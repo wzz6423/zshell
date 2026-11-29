@@ -7,7 +7,8 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
     private let interfacePicker = NSPopUpButton()
     private let portField = NSTextField()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
-    private let addressLabel = NSTextField(wrappingLabelWithString: "")
+    private let localAddressLabel = NSTextField(wrappingLabelWithString: "")
+    private let remoteAddressLabel = NSTextField(wrappingLabelWithString: "")
     private let fingerprintLabel = NSTextField(wrappingLabelWithString: "")
     private let pendingStack = NSStackView()
     private let clientsStack = NSStackView()
@@ -19,6 +20,9 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
     private var pairingGroup: SettingsGroup?
     private var clientsGroup: SettingsGroup?
     private var certificateGroup: SettingsGroup?
+    private lazy var retryButton = SettingsActionButton(title: String(localized: "Retry")) { [weak self] in
+        self?.access.retry()
+    }
     private lazy var openButton = SettingsActionButton(title: String(localized: "Open Local Access Page")) { [weak self] in
         if let url = self?.access.localURL { NSWorkspace.shared.open(url) }
     }
@@ -47,7 +51,7 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
         formatter.maximum = 65_535
         formatter.allowsFloats = false
         portField.formatter = formatter
-        for label in [statusLabel, addressLabel, fingerprintLabel] {
+        for label in [statusLabel, localAddressLabel, remoteAddressLabel, fingerprintLabel] {
             label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
             label.textColor = .secondaryLabelColor
             label.maximumNumberOfLines = 0
@@ -59,8 +63,7 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
             header: String(localized: "Browser Access"),
             rows: [
                 SettingsRow(title: String(localized: "Enable browser access"), control: enabledSwitch, symbolName: "network"),
-                SettingsCustomRow(statusLabel),
-                SettingsButtonRow(title: String(localized: "Retry")) { [weak self] in self?.access.retry() },
+                SettingsStackRow(views: [statusLabel, retryButton]),
             ])
         mainGroup = main
         let network = SettingsGroup(
@@ -68,7 +71,8 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
             rows: [
                 SettingsRow(title: String(localized: "Listen on"), control: interfacePicker),
                 SettingsRow(title: String(localized: "HTTPS port"), control: portField),
-                SettingsCustomRow(addressLabel), SettingsCustomRow(openButton), SettingsCustomRow(openRemoteButton),
+                SettingsStackRow(views: [localAddressLabel, openButton]),
+                SettingsStackRow(views: [remoteAddressLabel, openRemoteButton]),
             ])
         networkGroup = network
         let trust = NSTextField(
@@ -82,7 +86,8 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
         let certificates = SettingsGroup(
             header: String(localized: "TLS Certificate"),
             rows: [
-                SettingsCustomRow(trust), SettingsCustomRow(fingerprintLabel), SettingsCustomRow(exportButton),
+                SettingsCustomRow(trust),
+                SettingsStackRow(views: [fingerprintLabel, exportButton]),
             ])
         certificateGroup = certificates
         for stack in [pendingStack, clientsStack] {
@@ -120,10 +125,10 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
         }
         if portField.currentEditor() == nil { portField.stringValue = String(settings.browserAccessPort) }
         networkGroup?.setRowHidden(settings.browserAccessInterface == "loopback", at: 1)
-        addressLabel.stringValue = access.remoteURL?.absoluteString ?? access.localURL?.absoluteString ?? ""
-        networkGroup?.setRowHidden(addressLabel.stringValue.isEmpty, at: 2)
-        networkGroup?.setRowHidden(access.localURL == nil, at: 3)
-        networkGroup?.setRowHidden(access.remoteURL == nil, at: 4)
+        localAddressLabel.stringValue = access.localURL?.absoluteString ?? ""
+        remoteAddressLabel.stringValue = access.remoteURL?.absoluteString ?? ""
+        networkGroup?.setRowHidden(access.localURL == nil, at: 2)
+        networkGroup?.setRowHidden(access.remoteURL == nil, at: 3)
         // Row updates also recompute group visibility, so apply the service state last.
         networkGroup?.isHidden = !settings.browserAccessEnabled
         openButton.isEnabled = access.localURL != nil
@@ -139,10 +144,10 @@ final class SettingsBrowserAccessPane: SettingsPaneViewController, NSTextFieldDe
         let canRetry =
             settings.browserAccessEnabled && access.error != nil && !access.isStarting
             && access.localURL == nil && access.remoteURL == nil
-        mainGroup?.setRowHidden(!canRetry, at: 2)
+        retryButton.isHidden = !canRetry
         fingerprintLabel.stringValue = access.fingerprint ?? ""
-        certificateGroup?.setRowHidden(fingerprintLabel.stringValue.isEmpty, at: 1)
-        certificateGroup?.setRowHidden(access.certificate == nil, at: 2)
+        exportButton.isHidden = access.certificate == nil
+        certificateGroup?.setRowHidden(fingerprintLabel.stringValue.isEmpty && exportButton.isHidden, at: 1)
         certificateGroup?.isHidden = !settings.browserAccessEnabled || access.remoteURL == nil
         exportButton.isEnabled = access.certificate != nil
         updateClients()

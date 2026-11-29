@@ -41,6 +41,8 @@ the original feature bullet instead of adding separate entries for them.
 
 ### Fixed
 
+- Place bulk tool actions beside the recommendation count and browser actions
+  beside their filter status, access address, or TLS fingerprint.
 - Vertically center settings titles beside their icons when no description is shown.
 - Remember a project's last local shell directory when opening its next session,
   including after a relaunch.

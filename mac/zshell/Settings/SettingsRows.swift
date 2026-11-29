@@ -6,17 +6,19 @@
 import AppKit
 
 /// Multiline editors stay top-aligned so their first control remains beside
-/// the title, while single controls center beside the row's text.
+/// the title, while buttons and other single-line controls center beside the text.
 final class SettingsRow: NSView {
     private let control: NSView
+    private let actions: NSStackView?
     private let labels: SettingsLabelColumn
     private let descriptionLabel: NSTextField?
     private let stack = NSStackView()
-    private var compoundWidths: [NSLayoutConstraint] = []
-    private var compactWidth: CGFloat?
+    private var compactWidths: [NSLayoutConstraint] = []
+    private var minimumInlineWidth: CGFloat?
 
     init(title: String, description: String? = nil, control: NSView, symbolName: String? = nil, symbolColor: NSColor? = nil) {
         self.control = control
+        actions = control as? NSStackView
         let titleLabel = NSTextField(wrappingLabelWithString: title)
         titleLabel.font = SettingsMetrics.rowTitleFont
         titleLabel.maximumNumberOfLines = 0
@@ -57,25 +59,27 @@ final class SettingsRow: NSView {
         stack.addArrangedSubview(labels)
         stack.addArrangedSubview(control)
         stack.orientation = .horizontal
-        stack.alignment = control is NSControl ? .centerY : labels.alignment
+        stack.alignment = horizontalAlignment
         stack.spacing = SettingsMetrics.labelControlGap
         stack.distribution = .fill
         labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
         labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         control.setContentHuggingPriority(.required, for: .horizontal)
-        if let actions = control as? NSStackView {
+        if let actions {
             actions.setHuggingPriority(.required, for: .horizontal)
             for view in actions.arrangedSubviews {
                 view.setContentHuggingPriority(.required, for: .horizontal)
             }
-        }
-        if !(control is NSControl), description != nil,
-            !(control is NSStackView)
-        {
-            compactWidth =
+            // Leave room for the title to wrap before moving the entire group below it.
+            minimumInlineWidth =
+                SettingsMetrics.labelControlGap + SettingsMetrics.rowIconSize + SettingsMetrics.iconLabelGap
+                + min(titleLabel.fittingSize.width, SettingsMetrics.rowTitleFont.pointSize * 8)
+            compactWidths = [labels.widthAnchor.constraint(equalTo: stack.widthAnchor)]
+        } else if !(control is NSControl), description != nil {
+            minimumInlineWidth =
                 control.fittingSize.width + SettingsMetrics.labelControlGap + SettingsMetrics.rowIconSize
                 + SettingsMetrics.iconLabelGap + SettingsMetrics.rowTitleFont.pointSize * 12
-            compoundWidths = [
+            compactWidths = [
                 labels.widthAnchor.constraint(equalTo: stack.widthAnchor),
                 control.widthAnchor.constraint(equalTo: stack.widthAnchor),
             ]
@@ -105,17 +109,21 @@ final class SettingsRow: NSView {
         guard descriptionLabel.isHidden != text.isEmpty else { return }
         descriptionLabel.isHidden = text.isEmpty
         labels.alignment = text.isEmpty ? .centerY : .top
-        if stack.orientation == .horizontal, !(control is NSControl) { stack.alignment = labels.alignment }
+        if stack.orientation == .horizontal { stack.alignment = horizontalAlignment }
+    }
+
+    private var horizontalAlignment: NSLayoutConstraint.Attribute {
+        control is NSControl || actions != nil ? .centerY : labels.alignment
     }
 
     override func layout() {
-        if let compactWidth, bounds.width > 0 {
-            let compact = bounds.width < compactWidth
+        if let minimumInlineWidth, bounds.width > 0 {
+            let compact = bounds.width < minimumInlineWidth + (actions?.fittingSize.width ?? 0)
             if (stack.orientation == .vertical) != compact {
-                NSLayoutConstraint.deactivate(compoundWidths)
+                NSLayoutConstraint.deactivate(compactWidths)
                 stack.orientation = compact ? .vertical : .horizontal
-                stack.alignment = compact ? .leading : labels.alignment
-                if compact { NSLayoutConstraint.activate(compoundWidths) }
+                stack.alignment = compact ? (actions == nil ? .leading : .trailing) : horizontalAlignment
+                if compact { NSLayoutConstraint.activate(compactWidths) }
             }
         }
         super.layout()
@@ -155,6 +163,7 @@ final class SettingsStackRow: NSView {
         let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.alignment = alignment
+        stack.detachesHiddenViews = true
         stack.spacing = SettingsMetrics.labelControlGap
         stack.distribution = .fill
         views.first?.setContentHuggingPriority(.defaultLow, for: .horizontal)
