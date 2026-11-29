@@ -81,9 +81,9 @@ function MinimalHeader({ lang, copy, release }: { lang: string; copy: HomeCopy; 
 /* Download                                                            */
 /* ------------------------------------------------------------------ */
 
-function DownloadSection({ copy, release }: { copy: HomeCopy; release: Release }) {
+export function DownloadSection({ copy, release }: { copy: HomeCopy; release: Release }) {
   return (
-    <MinimalSection className="border-t border-border">
+    <MinimalSection id="download" className="scroll-mt-16 border-t border-border">
       <div className="text-center">
         <h2 className="mb-6 text-4xl font-light text-foreground">{copy.download.title}</h2>
         <p className="mb-8 text-lg text-muted-foreground">
