@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { CheckIcon } from '../components/Icons';
 import { AgentBadge, type AgentPhase } from '../components/Workspace';
-import { during, linear, mix, pop, SPRING } from '../lib/motion';
+import { during, linear, pop, SPRING } from '../lib/motion';
 import { alpha, color, type Tone } from '../theme';
 
 export type CardProps = { frame: number; fps: number };
