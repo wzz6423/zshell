@@ -270,8 +270,9 @@ struct QuickCommandSurfaceTests {
         draftName.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: draftName))
         draftKind.selectItem(at: 1)
         NSApp.sendAction(draftKind.action!, to: draftKind.target, from: draftKind)
+        let expectedTitles = preset.parameters.map(\.name) + ["environment"]
         try check(
-            draftPicker.itemTitles == ["environment", "environment"] && draftPicker.indexOfSelectedItem == 1,
+            draftPicker.itemTitles == expectedTitles && draftPicker.indexOfSelectedItem == expectedTitles.count - 1,
             "parameter refresh preserves the index of a duplicate draft name")
         try view("quick-command-cancel", in: cancelledContent, type: NSButton.self).performClick(nil)
         try check(QuickCommandStore.shared.presets[0].name == preset.name, "editor Cancel keeps stored presets")
