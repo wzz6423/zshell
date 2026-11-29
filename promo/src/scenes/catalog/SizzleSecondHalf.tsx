@@ -231,7 +231,7 @@ export const BeatAiDecide = ({ frame, fps }: BeatProps) => {
   return (
     <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
       <SilkCanvas tone="pearl" />
-      <div style={{ width: 1380, transform: `scale(${mix(0.93, 1, enter)})` }}>
+      <div style={{ position: 'relative', width: 1380, transform: `scale(${mix(0.93, 1, enter)})` }}>
         <GlassCard radius={34} style={{ padding: '54px 62px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 36 }}>
           <div>
             <div className="font-mono" style={{ fontSize: 22, fontWeight: 700, color: approved > 0.5 ? GREEN : AMBER }}>
@@ -325,12 +325,12 @@ export const BeatFork = ({ frame, fps }: BeatProps) => {
         <path d="M 740 540 C 880 540, 880 760, 1040 760" fill="none" stroke={VIOLET} strokeWidth={4} strokeDasharray={520} strokeDashoffset={520 * (1 - split)} />
       </svg>
 
-      <div style={{ position: 'absolute', left: 110, top: 270 }}>
+      <div style={{ position: 'absolute', left: 110, top: 186 }}>
         <div className="font-sans" style={{ fontSize: 118, fontWeight: 900, letterSpacing: -4, color: INK, lineHeight: 1 }}>
           Fork<br />
           <span style={{ color: VIOLET }}>live.</span>
         </div>
-        <div className="font-sans" style={{ marginTop: 18, fontSize: 28, color: MUTED }}>
+        <div className="font-sans" style={{ marginTop: 20, fontSize: 28, color: MUTED }}>
           原生会话分叉 · 不改写原线程
         </div>
       </div>
@@ -494,14 +494,20 @@ export const BeatNeverLost = ({ frame, fps }: BeatProps) => {
         <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 10, backgroundColor: 'rgba(15,23,42,0.06)' }}>
           <div style={{ width: `${progress * 100}%`, height: '100%', backgroundColor: progress > 0.96 ? GREEN : BLUE }} />
         </div>
-        <div style={{ textAlign: 'center' }}>
-          <div className="font-sans" style={{ fontSize: 150, fontWeight: 900, letterSpacing: -5, color: INK }}>
+        <div style={{ position: 'relative', textAlign: 'center' }}>
+          <div className="font-mono" style={{ fontSize: 24, fontWeight: 700, letterSpacing: 2.5, color: GREEN, marginBottom: 14 }}>
+            OSC 9;4 PROGRESS · NEXT-COMMAND ALERT
+          </div>
+          <div className="font-sans" style={{ fontSize: 156, fontWeight: 900, letterSpacing: -5, color: INK, lineHeight: 1 }}>
             DONE<span style={{ color: GREEN }}>.</span>
+          </div>
+          <div className="font-sans" style={{ marginTop: 18, fontSize: 30, color: MUTED }}>
+            单次命令完成提醒 · 点击通知直达分屏
           </div>
           <GlassCard
             radius={24}
             style={{
-              marginTop: 30,
+              marginTop: 36,
               display: 'inline-flex',
               alignItems: 'center',
               gap: 18,

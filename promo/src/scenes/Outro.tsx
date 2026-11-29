@@ -74,7 +74,7 @@ export const Outro = () => {
               boxShadow: `0 40px 100px ${alpha(color.shadow, 16)}, 0 0 ${mix(50, 130, press)}px ${alpha(color.cyan, mix(10, 34, press))}`,
             }}
           >
-            <PromptLine text={PRODUCT.install} frame={frame} from={TYPE[0]} to={TYPE[1]} showCursor={frame < ENTER_AT} />
+            <PromptLine text={PRODUCT.install} frame={frame} from={TYPE[0]} to={TYPE[1]} showCursor={frame < ENTER_AT} cursorVariant="bar" />
           </div>
           <Keycap pressed={press} size={34}>
             <ReturnIcon size={38} strokeWidth={2.2} />
