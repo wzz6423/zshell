@@ -14,7 +14,7 @@ Write release notes for the final product users receive, not the development
 history. When a feature is still unreleased, fold its fixes and refinements into
 the original feature bullet instead of adding separate entries for them.
 
-## [Unreleased]
+## [0.1.19]
 
 ### Added
 
@@ -35,7 +35,6 @@ the original feature bullet instead of adding separate entries for them.
   a command preview before inserting or running them in the original terminal.
 - Retain automation command results, exit status and duration in original local
   Bash sessions with compatible prompt hooks.
-
 - Preview, edit, and locally redact suspected secrets before copying selected
   terminal text, copying a command's output, or saving retained terminal output.
 
@@ -48,6 +47,13 @@ the original feature bullet instead of adding separate entries for them.
   including after a relaunch.
 - Keep shells in the installed app running when quitting a Debug build launched
   from one of its terminals.
+- Keep Alacritty responsive while programs redraw progress and shell prompts.
+- Load TOML settings with Windows line endings or a UTF-8 byte-order mark.
+- Keep terminal titles with multibyte characters intact in remote sessions,
+  including when reconnecting to a shared Codex session.
+- Keep distinct browser profiles, Git refs, and saved hosts selectable when
+  their menu labels match.
+- Center the Git panel's sync icon beside the button label and commit counts.
 
 ## [0.1.18]
 
