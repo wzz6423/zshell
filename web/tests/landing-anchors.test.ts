@@ -44,7 +44,7 @@ function htmlFileForPath(pathname: string): string {
 }
 
 describe('docs navbar download anchor', () => {
-  test('links to `${homePath(locale)}#download` across all 17 locales', () => {
+  test('links to the home page download section in every locale', () => {
     for (const locale of [...i18n.languages, 'zh-Hans']) {
       const hashLinks = docsHashLinks(locale)
       expect(hashLinks.length, locale).toBeGreaterThan(0)
