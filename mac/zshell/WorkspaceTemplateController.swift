@@ -281,13 +281,15 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
         hostPopup.removeAllItems()
         let hosts = RemoteHostStore.shared.hosts
         for host in hosts {
-            hostPopup.addItem(withTitle: host.name)
-            hostPopup.lastItem?.representedObject = host.id
+            let item = NSMenuItem(title: host.name, action: nil, keyEquivalent: "")
+            item.representedObject = host.id
+            hostPopup.menu?.addItem(item)
         }
         if let index = hosts.firstIndex(where: { $0.name == remote.host }) {
             hostPopup.selectItem(at: index)
         } else {
-            hostPopup.insertItem(withTitle: String(localized: "Choose a Saved Host"), at: 0)
+            let placeholder = NSMenuItem(title: String(localized: "Choose a Saved Host"), action: nil, keyEquivalent: "")
+            hostPopup.menu?.insertItem(placeholder, at: 0)
             hostPopup.selectItem(at: 0)
             showRemoteNotice(WorkspaceTemplateError.remoteHostUnavailable(remote.host).localizedDescription)
         }

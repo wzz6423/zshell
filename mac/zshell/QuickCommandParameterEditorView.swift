@@ -145,7 +145,10 @@ final class QuickCommandParameterEditorView: NSView, NSTextFieldDelegate, NSText
         isUpdating = true
         defer { isUpdating = false }
         parameterPicker.removeAllItems()
-        for parameter in draft { parameterPicker.addItem(withTitle: parameter.name) }
+        // Draft names can repeat until validation, so keep one item per index.
+        for parameter in draft {
+            parameterPicker.menu?.addItem(NSMenuItem(title: parameter.name, action: nil, keyEquivalent: ""))
+        }
         parameterPicker.isEnabled = !draft.isEmpty
         addButton.isEnabled = draft.count < QuickCommandTemplate.maximumParameters
         removeButton.isEnabled = selectedIndex >= 0

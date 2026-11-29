@@ -175,13 +175,14 @@ final class AgentContextDraftController: NSObject, NSWindowDelegate, NSTextViewD
         let selected = project.agentContextDraft.target
         targets = candidates
         targetPicker.removeAllItems()
+        var menuTargets = candidates
         if let selected, !candidates.contains(selected) {
-            targetPicker.addItem(withTitle: selected.name)
-            targetPicker.lastItem?.representedObject = selected
+            menuTargets.insert(selected, at: 0)
         }
-        for target in candidates {
-            targetPicker.addItem(withTitle: target.name)
-            targetPicker.lastItem?.representedObject = target
+        for target in menuTargets {
+            let item = NSMenuItem(title: target.name, action: nil, keyEquivalent: "")
+            item.representedObject = target
+            targetPicker.menu?.addItem(item)
         }
         if targetPicker.numberOfItems == 0 { targetPicker.addItem(withTitle: String(localized: "No active agents in this project")) }
         if let selected, let item = targetPicker.itemArray.first(where: { ($0.representedObject as? AgentContextDraftTarget) == selected })

@@ -262,6 +262,17 @@ struct QuickCommandSurfaceTests {
         let cancelledContent = cancelled.window!.contentView!
         let edited = try view("quick-command-name", in: cancelledContent, type: NSTextField.self)
         edited.stringValue = "unsaved preset name"
+        try view("quick-command-add-parameter", in: cancelledContent, type: NSButton.self).performClick(nil)
+        let draftName = try view("quick-command-parameter-name", in: cancelledContent, type: NSTextField.self)
+        let draftKind = try view("quick-command-parameter-kind", in: cancelledContent, type: NSPopUpButton.self)
+        let draftPicker = try view("quick-command-parameter-picker", in: cancelledContent, type: NSPopUpButton.self)
+        draftName.stringValue = "environment"
+        draftName.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: draftName))
+        draftKind.selectItem(at: 1)
+        NSApp.sendAction(draftKind.action!, to: draftKind.target, from: draftKind)
+        try check(
+            draftPicker.itemTitles == ["environment", "environment"] && draftPicker.indexOfSelectedItem == 1,
+            "parameter refresh preserves the index of a duplicate draft name")
         try view("quick-command-cancel", in: cancelledContent, type: NSButton.self).performClick(nil)
         try check(QuickCommandStore.shared.presets[0].name == preset.name, "editor Cancel keeps stored presets")
     }
