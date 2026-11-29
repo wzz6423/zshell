@@ -54,6 +54,8 @@ const copy: HomeCopy = {
           { name: 'Split and restore', detail: "Keep terminals and browser panes side by side, close split panes from their headers, and restore layouts on relaunch. Closing asks to save unsaved edits; scrollback follows the history setting." },
           { name: "Persistent and shared sessions", detail: "Keep local jobs running after quitting; share host-owned sessions and inspect their processes over SSH or Tailscale. Pair a browser to operate this Mac’s new local panes over private LAN or Tailscale HTTPS, with revocable access." },
           { name: "Workspace templates", detail: "Save, edit, import and export tabs, splits, startup commands and browser URLs. Apply a template to create fresh local or saved remote-host workspaces." },
+          { name: "Sort by usage", detail: "Sort projects and tabs independently by how often you select them. Switch either back to manual order in General settings." },
+          { name: "SSH host aliases", detail: "Search hosts from your SSH configuration when creating or editing a saved SSH project." },
         ],
       },
       {
@@ -76,6 +78,9 @@ const copy: HomeCopy = {
           { name: 'Long-command notifications', detail: "Keep terminal and Agent notification history, filter unread, failed or pending items, and return to the originating pane. See progress when a program reports it." },
           { name: "Conversation history and forks", detail: "Search, archive, resume or fork saved Codex, Claude Code, OpenCode and Pi conversations with native context, locally or on supported remote hosts." },
           { name: "Background tasks and browser automation", detail: "Wait for background command results, follow live workspace events, and let agents inspect, interact with or capture project browser pages and save logins." },
+          { name: "Agent context drafts", detail: "Collect terminal selections and command output in an editable project draft. Copy it and focus a local agent when you're ready to paste." },
+          { name: "Project mute and one-time alerts", detail: "Mute routine project notifications while keeping history and agent attention alerts. Get a one-time alert when the next command in a local zsh pane finishes." },
+          { name: "Bash command results", detail: "Keep automation command output, exit status and duration in original local Bash sessions with compatible prompt hooks." },
         ],
       },
       {
@@ -91,6 +96,9 @@ const copy: HomeCopy = {
           { name: "Read-only terminals", detail: "Lock a pane to prevent input while output, selection, copy, search and scrollback remain available. Drafts and queued prompts stay in place; unlock from the pane or Terminal menu." },
           { name: "Save terminal output", detail: "Export the current screen and retained scrollback as a UTF-8 text file from the Terminal menu or context menu, with Ghostty, Alacritty and Quick Terminal." },
           { name: "System permissions", detail: "Review macOS permissions in Settings, request access or open the matching system pane. A floating app icon helps you add Zshell to supported permission lists." },
+          { name: "Command bookmarks", detail: "Bookmark a command block and jump back to its output from the Terminal menu during the current session." },
+          { name: "Quick command parameters", detail: "Use text fields or dropdowns with saved defaults. Preview the filled-in command before inserting or running it." },
+          { name: "Redact terminal text", detail: "Review and edit terminal text before copying or saving it. Redact suspected secrets locally." },
         ],
       },
     ],

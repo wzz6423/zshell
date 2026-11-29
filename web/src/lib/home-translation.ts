@@ -13,7 +13,7 @@ type HomeTranslation = {
   actions: { skip: string; copy: string; copied: string; copyAria: string }
   featureTitle: string
   groups: Tuple<string, 4>
-  features: Tuple<Pair, 28>
+  features: Tuple<Pair, 36>
   shortcutsTitle: string
   allShortcuts: string
   shortcuts: Tuple<string, 19>
@@ -24,6 +24,7 @@ type HomeTranslation = {
 
 const keys = ['Cmd+N', 'Cmd+T', 'Cmd+W', 'Cmd+1–9', 'Ctrl+1–9', 'Ctrl+Tab', 'Cmd+P', 'Cmd+D / Cmd+Shift+D', 'Opt+Cmd+arrows', 'Cmd+[ / Cmd+]', 'Cmd+Shift+Return', 'Ctrl+Cmd+arrows / =', 'Cmd+B / Cmd+Shift+B', 'Cmd+Shift+G / E / I', 'Cmd+F / Cmd+G', 'Cmd+K', 'Cmd+S', 'Cmd+L / Cmd+R', 'Cmd+Shift+A']
 const slugs = ['projects', 'files', 'automation', 'configuration']
+const featureGroupStarts = [0, 8, 14, 23]
 
 /** Only technical identifiers are shared; every visible sentence is supplied by its locale. */
 export function defineHomeCopy(lang: Language, t: HomeTranslation, changelog: string): HomeCopy {
@@ -37,7 +38,7 @@ export function defineHomeCopy(lang: Language, t: HomeTranslation, changelog: st
     video: { title: t.video.title, musicCredit: { before: t.video.musicCredit[0], after: t.video.musicCredit[1] } },
     preview: { label: t.preview.label, tabs: t.preview.tabs, captions: t.preview.captions, projects, local, remote, files, changes, agents, running, attention, queue, prompts: t.preview.prompts },
     skipLink: t.actions.skip, copy: t.actions.copy, copied: t.actions.copied, copyAria: t.actions.copyAria,
-    features: { title: t.featureTitle, docsLink: docs, groups: t.groups.map((name, index) => ({ name, slug: slugs[index], rows: t.features.slice(index * 6, index === t.groups.length - 1 ? undefined : index * 6 + 6).map(([name, detail]) => ({ name, detail })) })) },
+    features: { title: t.featureTitle, docsLink: docs, groups: t.groups.map((name, index) => ({ name, slug: slugs[index], rows: t.features.slice(featureGroupStarts[index], featureGroupStarts[index + 1]).map(([name, detail]) => ({ name, detail })) })) },
     shortcuts: { title: t.shortcutsTitle, docsLink: t.allShortcuts, rows: t.shortcuts.map((detail, index) => ({ name: keys[index], detail })) },
     download: { ...t.download, changelog },
     faq: { title: faq, items: t.faq.map(([q, a]) => ({ q, a })) },
