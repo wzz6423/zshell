@@ -1806,9 +1806,12 @@ nonisolated enum TOML {
     ) -> (values: [String: Value], malformed: MalformedLine?) {
         var table = ""
         var result: [String: Value] = [:]
-        for (index, rawLine) in text.split(
-            separator: "\n", omittingEmptySubsequences: false
-        ).enumerated() {
+        let contents = text.first == "\u{FEFF}" ? text.dropFirst() : text[...]
+        // Swift treats CRLF as one Character, so a split on LF alone misses it.
+        let lines = contents.split(omittingEmptySubsequences: false) {
+            $0 == "\n" || $0 == "\r\n" || $0 == "\r"
+        }
+        for (index, rawLine) in lines.enumerated() {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             if line.hasPrefix("["), line.hasSuffix("]") {
@@ -1850,6 +1853,7 @@ nonisolated enum TOML {
                 if escaped {
                     switch ch {
                     case "n": out.append("\n")
+                    case "r": out.append("\r")
                     case "t": out.append("\t")
                     default: out.append(ch)
                     }
@@ -1891,6 +1895,8 @@ nonisolated enum TOML {
         for ch in s {
             switch ch {
             case "\"", "\\": out.append("\\\(ch)")
+            case "\r\n": out.append("\\r\\n")
+            case "\r": out.append("\\r")
             case "\n": out.append("\\n")
             case "\t": out.append("\\t")
             default: out.append(ch)

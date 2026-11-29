@@ -768,9 +768,137 @@ struct SettingsReloadTests {
         NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
         check(TOML.parse(at: url)?["font-size"]?.double == 32, "termination flush saves last UI update")
         check(Theme.reloads == unchangedThemeReloads + 1, "reset reloads changed themes once")
+        try checkLineEndings(settings: settings, url: url)
         print(
-            "SettingsReload: all \(parsed.values.count) config keys, changed-only publication, theme/hotkey batching, invalid/delete/empty edits, AI contracts and termination flush passed"
+            "SettingsReload: all \(parsed.values.count) config keys, changed-only publication, theme/hotkey batching, invalid/delete/empty edits, AI contracts, CRLF/CR/BOM TOML handling and termination flush passed"
         )
         withExtendedLifetime(observation) {}
+    }
+
+    @MainActor private static func checkLineEndings(settings: AppSettings, url: URL) throws {
+        let lfConfig = [
+            "# Windows-edited config fixture",
+            "",
+            "font-size = 21",
+            "font-family = \"CRLF Mono\" # inline comment",
+            "",
+            "[terminal]",
+            "minimum-contrast = 6.5",
+            "font-ligatures = false",
+            "cursor-shape = \"block\"",
+            "term = \"vt100\"",
+            "",
+        ].joined(separator: "\n")
+        let crlfConfig = lfConfig.replacingOccurrences(of: "\n", with: "\r\n")
+        let crConfig = lfConfig.replacingOccurrences(of: "\n", with: "\r")
+        let bomCrlfConfig = "\u{FEFF}" + crlfConfig
+
+        let lfParsed = TOML.parseStrictly(text: lfConfig)
+        check(lfParsed.malformed == nil, "LF fixture parses cleanly")
+        let crlfParsed = TOML.parseStrictly(text: crlfConfig)
+        check(
+            crlfParsed.malformed == nil && crlfParsed.values == lfParsed.values,
+            "CRLF config parses identically to LF in strict text mode")
+        let crParsed = TOML.parseStrictly(text: crConfig)
+        check(
+            crParsed.malformed == nil && crParsed.values == lfParsed.values,
+            "standalone CR config parses identically to LF")
+        let bomCrlfParsed = TOML.parseStrictly(text: bomCrlfConfig)
+        check(
+            bomCrlfParsed.malformed == nil && bomCrlfParsed.values == lfParsed.values,
+            "UTF-8 BOM + CRLF config parses identically to LF")
+
+        let fixtureURL = url.deletingLastPathComponent().appendingPathComponent("crlf-fixture.toml")
+        defer { try? FileManager.default.removeItem(at: fixtureURL) }
+        try Data(crlfConfig.utf8).write(to: fixtureURL, options: .atomic)
+        check(TOML.parse(at: fixtureURL) == lfParsed.values, "TOML.parse(at:) parses CRLF files identically to LF")
+        let strictFile = TOML.parseStrictly(at: fixtureURL)
+        check(
+            strictFile?.malformed == nil && strictFile?.values == lfParsed.values,
+            "TOML.parseStrictly(at:) parses CRLF files identically to LF")
+
+        try Data([0xEF, 0xBB, 0xBF] + Array(crlfConfig.utf8)).write(to: fixtureURL, options: .atomic)
+        check(TOML.parse(at: fixtureURL) == lfParsed.values, "TOML.parse(at:) strips UTF-8 BOM from CRLF files")
+        let strictBOMFile = TOML.parseStrictly(at: fixtureURL)
+        check(
+            strictBOMFile?.malformed == nil && strictBOMFile?.values == lfParsed.values,
+            "TOML.parseStrictly(at:) strips UTF-8 BOM from CRLF files")
+
+        try Data(crConfig.utf8).write(to: fixtureURL, options: .atomic)
+        check(TOML.parse(at: fixtureURL) == lfParsed.values, "TOML.parse(at:) parses standalone CR files")
+
+        let malformedCRLF = [
+            "# header comment",
+            "",
+            "[terminal]",
+            "font-ligatures = false",
+            "not-a-key-value",
+            "font-size = 18",
+        ].joined(separator: "\r\n")
+        let malformedResult = TOML.parseStrictly(text: malformedCRLF)
+        check(
+            malformedResult.malformed?.number == 5 && malformedResult.malformed?.text == "not-a-key-value",
+            "malformed line inside CRLF config reports exact 1-based line number")
+
+        let mixedLineEndingsMalformed = "font-size = 18\r\r\nbroken-line\r\n"
+        let mixedMalformedResult = TOML.parseStrictly(text: mixedLineEndingsMalformed)
+        check(
+            mixedMalformedResult.malformed?.number == 3 && mixedMalformedResult.malformed?.text == "broken-line",
+            "mixed CR + CRLF blank line preserves exact 1-based line number")
+
+        let specialString = "line1\rline2\nline3\r\nline4\t\"quoted\"\\slash"
+        let quoted = TOML.quote(specialString)
+        check(
+            !quoted.unicodeScalars.contains("\r") && !quoted.unicodeScalars.contains("\n"),
+            "TOML.quote escapes CR, LF, and CRLF without emitting raw line breaks")
+        let escapedRoundTrip = TOML.parseStrictly(text: "sample = \(quoted)\r\n")
+        check(
+            escapedRoundTrip.malformed == nil && escapedRoundTrip.values["sample"] == .string(specialString),
+            "TOML.quote and TOML.parseStrictly round-trip CR, LF, CRLF, tab, quote, and backslash")
+
+        let legacy = "A\"\u{0301}B"
+        let legacyConfig = "sample = \"A\"\u{0301}B\"\r\n"
+        check(
+            TOML.parseStrictly(text: legacyConfig).values["sample"] == .string(legacy),
+            "a quote with a combining mark in a previously saved value stays part of the value")
+        check("sample = \(TOML.quote(legacy))\r\n" == legacyConfig, "shared quoting preserves the existing form")
+
+        settings.applyImported(strictFile?.values ?? [:])
+        check(
+            settings.fontSize == 21 && settings.fontFamily == "CRLF Mono"
+                && settings.terminalMinimumContrast == 6.5 && !settings.fontLigatures
+                && settings.cursorShape == .block && settings.terminalTerm == "vt100",
+            "importing parsed CRLF config applies every setting")
+
+        settings.resetToDefaults()
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        spin(0.4)
+
+        let liveCRLF = [
+            "# Live-reloaded CRLF config",
+            "",
+            "font-size = 22",
+            "font-family = \"Reload CRLF Mono\"",
+            "",
+            "[terminal]",
+            "minimum-contrast = 8.5",
+            "font-ligatures = false",
+            "cursor-shape = \"underline\"",
+            "term = \"screen-256color\"",
+            "",
+        ].joined(separator: "\r\n")
+        try Data(liveCRLF.utf8).write(to: url, options: .atomic)
+        wait(
+            {
+                settings.fontSize == 22 && settings.fontFamily == "Reload CRLF Mono"
+                    && settings.terminalMinimumContrast == 8.5 && !settings.fontLigatures
+                    && settings.cursorShape == .underline && settings.terminalTerm == "screen-256color"
+            },
+            "live reload applies settings from a CRLF config.toml file")
+        check(try SettingsConfigFile.read(at: url) == liveCRLF, "live CRLF reload preserves the external file on disk")
+
+        let liveBOMCRLF = "\u{FEFF}" + liveCRLF.replacingOccurrences(of: "font-size = 22", with: "font-size = 23")
+        try Data(liveBOMCRLF.utf8).write(to: url, options: .atomic)
+        wait({ settings.fontSize == 23 }, "live reload applies settings from a UTF-8 BOM + CRLF config.toml file")
     }
 }
