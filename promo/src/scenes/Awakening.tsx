@@ -1,6 +1,5 @@
 import { AbsoluteFill, Easing, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Lockup } from '../components/Lockup';
-import { AnamorphicFlare } from '../components/StudioLights';
 import { Cursor } from '../components/Terminal';
 import { Workspace } from '../components/Workspace';
 import { LEGACY_FILES, LEGACY_LINE_COUNT, type LegacyFile } from '../data/legacy';
@@ -91,16 +90,15 @@ export const Awakening = () => {
       </div>
 
       <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
-        <AnamorphicFlare color="#22d3ee" top="50%" opacity={flash} width={1700} scaleX={0.6 + flash * 0.65} />
         <div
           style={{
-            width: 18,
-            height: 18,
+            width: 14,
+            height: 14,
             borderRadius: 999,
-            backgroundColor: color.cyan,
-            opacity: flash,
-            transform: `scale(${1 + flash * 5.5})`,
-            boxShadow: `0 0 ${140 * flash}px ${48 * flash}px ${alpha(color.cyan, 75)}`,
+            backgroundColor: color.blue,
+            opacity: flash * 0.85,
+            transform: `scale(${1 + flash * 3.2})`,
+            boxShadow: `0 0 ${60 * flash}px ${18 * flash}px ${alpha(color.blue, 35)}`,
           }}
         />
       </AbsoluteFill>

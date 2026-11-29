@@ -1,24 +1,24 @@
 @import "tailwindcss";
 
 @theme static {
-  /* Apple Pro Obsidian Studio palette — unified across the entire 1:40 film. */
-  --color-ink: #05070e;
-  --color-surface: #0c1220;
-  --color-raised: #131c2f;
-  --color-line: rgb(255 255 255 / 0.10);
-  --color-line-strong: rgb(255 255 255 / 0.20);
-  --color-fg: #f4f7ff;
-  --color-muted: #9aa7c2;
-  --color-faint: #5b6985;
-  /* Luminous Pro accents tuned to glow vividly against dark obsidian glass. */
-  --color-cyan: #22d3ee;
-  --color-blue: #4f8bff;
-  --color-violet: #a78bfa;
-  --color-pink: #f472b6;
-  --color-red: #fb7185;
-  --color-amber: #fbbf24;
-  --color-green: #34d399;
-  --color-shadow: #000000;
+  /* Refined Apple Light Studio & Frosted Glass palette across the 1:40 film. */
+  --color-ink: #f4f6fb;
+  --color-surface: #ffffff;
+  --color-raised: #eef1f7;
+  --color-line: rgb(15 23 42 / 0.08);
+  --color-line-strong: rgb(15 23 42 / 0.14);
+  --color-fg: #111318;
+  --color-muted: #5a6375;
+  --color-faint: #96a0b5;
+  /* Clean, high-craft Apple-grade accents legible on bright frosted glass. */
+  --color-cyan: #0891b2;
+  --color-blue: #0071e3;
+  --color-violet: #6d28d9;
+  --color-pink: #db2777;
+  --color-red: #dc2626;
+  --color-amber: #d97706;
+  --color-green: #059669;
+  --color-shadow: #0f172a;
 
   /* PingFang SC sits before the generic family so the bilingual labels never
      fall through to a serif CJK face on the render machine. */
