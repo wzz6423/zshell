@@ -1,23 +1,24 @@
 @import "tailwindcss";
 
 @theme static {
-  --color-ink: #f6f7fc;
-  --color-surface: #ffffff;
-  --color-raised: #eef1f8;
-  --color-line: rgb(24 32 72 / 0.09);
-  --color-line-strong: rgb(24 32 72 / 0.16);
-  --color-fg: #12141d;
-  --color-muted: #586074;
-  --color-faint: #98a0b3;
-  /* Accents are tuned dark enough to stay legible as text on white. */
-  --color-cyan: #0891b2;
-  --color-blue: #2f6bff;
-  --color-violet: #7c4dff;
-  --color-pink: #e6399b;
-  --color-red: #e03a4e;
-  --color-amber: #e0700a;
-  --color-green: #12924a;
-  --color-shadow: #2a3a7c;
+  /* Apple Pro Obsidian Studio palette — unified across the entire 1:40 film. */
+  --color-ink: #05070e;
+  --color-surface: #0c1220;
+  --color-raised: #131c2f;
+  --color-line: rgb(255 255 255 / 0.10);
+  --color-line-strong: rgb(255 255 255 / 0.20);
+  --color-fg: #f4f7ff;
+  --color-muted: #9aa7c2;
+  --color-faint: #5b6985;
+  /* Luminous Pro accents tuned to glow vividly against dark obsidian glass. */
+  --color-cyan: #22d3ee;
+  --color-blue: #4f8bff;
+  --color-violet: #a78bfa;
+  --color-pink: #f472b6;
+  --color-red: #fb7185;
+  --color-amber: #fbbf24;
+  --color-green: #34d399;
+  --color-shadow: #000000;
 
   /* PingFang SC sits before the generic family so the bilingual labels never
      fall through to a serif CJK face on the render machine. */

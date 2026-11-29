@@ -100,9 +100,9 @@ export const Workspace = ({
         flexDirection: 'column',
         overflow: 'hidden',
         borderRadius: 16,
-        backgroundColor: color.surface,
+        backgroundColor: alpha(color.surface, 92),
         border: `1px solid ${color.lineStrong}`,
-        boxShadow: `0 60px 140px ${alpha(color.shadow, 18)}, 0 0 0 1px ${alpha(color.shadow, 6)}, 0 0 120px ${alpha(color.blue, 12)}`,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.16), 0 60px 140px ${alpha(color.shadow, 55)}, 0 0 110px ${alpha(color.cyan, 16)}`,
         ...style,
       }}
     >

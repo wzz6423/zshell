@@ -2,6 +2,7 @@ import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Keycap } from '../components/Hud';
 import { ReturnIcon } from '../components/Icons';
 import { Lockup } from '../components/Lockup';
+import { AnamorphicFlare } from '../components/StudioLights';
 import { PromptLine } from '../components/Terminal';
 import { PRODUCT } from '../data/product';
 import { during, mix, pop, ramp, SPRING } from '../lib/motion';
@@ -26,14 +27,15 @@ export const Outro = () => {
 
   return (
     <AbsoluteFill style={{ opacity: ramp(rawFrame, [0, 18]) }}>
+      <AnamorphicFlare color="#4f8bff" top={340} opacity={Math.min(1, lift * 1.1)} width={1680} scaleX={0.8 + lift * 0.25} />
       <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
         <div
           style={{
             width: 240,
             height: 240,
             borderRadius: 999,
-            border: `2px solid ${alpha(color.cyan, 80 * (1 - wave))}`,
-            boxShadow: `0 0 ${90 * (1 - wave)}px ${alpha(color.cyan, 50 * (1 - wave))}`,
+            border: `2px solid ${alpha(color.cyan, 90 * (1 - wave))}`,
+            boxShadow: `0 0 ${110 * (1 - wave)}px ${alpha(color.cyan, 65 * (1 - wave))}`,
             opacity: frame >= ENTER_AT ? 1 : 0,
             transform: `translateY(${mix(0, 330, lift)}px) scale(${0.3 + wave * 8})`,
           }}
