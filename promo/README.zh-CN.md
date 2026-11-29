@@ -56,7 +56,7 @@ faststart。封面取自 4.5 秒处的标题与工作空间展示。
 | 1 · 终端苏醒 | 0–5 | [`Awakening.tsx`](src/scenes/Awakening.tsx) | Shell 与 tmux 配置文件堆叠，收缩成一个点，再展开为一个 Zshell 窗口。 |
 | 2 · 速度与核心工作流 | 5–14 | [`Workflow.tsx`](src/scenes/Workflow.tsx) | 输入并执行三条自动化命令：返回真实退出状态（支持本地 zsh 与 Bash）的后台分屏、启动代理、向代理发送提示。 |
 | 3 · 内部机制 | 14–25 | [`UnderTheHood.tsx`](src/scenes/UnderTheHood.tsx) | 窗口倾斜并拆为四层，依次展示架构、两种终端后端、自动化边界和事件流。 |
-| 4 · 完整功能介绍 | 25–85 | [`Catalog.tsx`](src/scenes/catalog/Catalog.tsx) | 以四幕节奏明快的叙事场景取代逐页幻灯片式演示：（1）动态镜头推进展示本地与 OpenSSH 项目、实时分屏、zsh 补全、键盘提示与本地脱敏；（2）双舞台联动展示跨项目搜索、源码/Markdown/图片预览与智能体同步驱动内置浏览器；（3）三栏 AI 协同舞台（人工审批、提示词队列、上下文草稿）衔接原生会话分叉与程序进度上报；（4）可编辑 Split Diff 与 GitHub PR 审查、会话保活/单次提醒/自动配置卡片，以及实时主题与参数化快捷命令收尾。 |
+| 4 · 高能功能快剪 | 25–85 | [`Catalog.tsx`](src/scenes/catalog/Catalog.tsx) | 借鉴 Apple 发布会宣传片的无进度条全屏 60 秒快剪：以硬切、黑白高反差翻转、节奏爆字（Stomp Typography）与 3D 微距镜头串联本地与 OpenSSH 裂屏、zsh 补全与键盘提示、激光扫描本地脱敏、Spotlight 搜索与多视图预览、智能体隔空驱动内置浏览器与快门截图、人工 AI 审批与提示词队列、原生会话分叉光束、实时可编辑 Diff 与 PR 批准、退出保活与 OSC 9;4 进度提醒，以及万花筒主题连字收尾。 |
 | 5 · 功能网格 | 85–94 | [`BentoGrid.tsx`](src/scenes/BentoGrid.tsx) | 展示 Git 暂存、提交与推送，轮次审查、代理状态、worktree 会话、远程 `zshell-server` 会话、全局 Quick Terminal 与配套浏览器访问，并使用中英文标签。 |
 | 6 · 结尾与开始使用 | 94–100 | [`Outro.tsx`](src/scenes/Outro.tsx) | 自动输入 Homebrew 安装命令，随后保留 Logo 和仓库地址。 |
 

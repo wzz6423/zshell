@@ -39,7 +39,7 @@ export const BentoGrid = () => {
 
   return (
     <AbsoluteFill style={{ opacity: sceneOpacity }}>
-      <SceneLabel index="08" en="Everything in one window" zh="一个窗口，全部就位" opacity={chrome} />
+      <SceneLabel index="04" en="Everything in one window" zh="一个窗口，全部就位" opacity={chrome} />
 
       <div
         style={{
