@@ -99,10 +99,12 @@ export const Workspace = ({
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        borderRadius: 16,
-        backgroundColor: color.surface,
-        border: `1px solid ${color.lineStrong}`,
-        boxShadow: `0 60px 140px ${alpha(color.shadow, 18)}, 0 0 0 1px ${alpha(color.shadow, 6)}, 0 0 120px ${alpha(color.blue, 12)}`,
+        borderRadius: 18,
+        backgroundColor: 'rgba(255, 255, 255, 0.78)',
+        backdropFilter: 'blur(26px) saturate(180%)',
+        WebkitBackdropFilter: 'blur(26px) saturate(180%)',
+        border: '1px solid rgba(255, 255, 255, 0.9)',
+        boxShadow: 'inset 0 1.5px 1px rgba(255,255,255,0.96), 0 36px 90px rgba(15,23,42,0.10), 0 6px 22px rgba(15,23,42,0.05)',
         ...style,
       }}
     >

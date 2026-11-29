@@ -1,23 +1,24 @@
 @import "tailwindcss";
 
 @theme static {
-  --color-ink: #f6f7fc;
+  /* Refined Apple Light Studio & Frosted Glass palette across the 1:40 film. */
+  --color-ink: #f4f6fb;
   --color-surface: #ffffff;
-  --color-raised: #eef1f8;
-  --color-line: rgb(24 32 72 / 0.09);
-  --color-line-strong: rgb(24 32 72 / 0.16);
-  --color-fg: #12141d;
-  --color-muted: #586074;
-  --color-faint: #98a0b3;
-  /* Accents are tuned dark enough to stay legible as text on white. */
+  --color-raised: #eef1f7;
+  --color-line: rgb(15 23 42 / 0.08);
+  --color-line-strong: rgb(15 23 42 / 0.14);
+  --color-fg: #111318;
+  --color-muted: #5a6375;
+  --color-faint: #96a0b5;
+  /* Clean, high-craft Apple-grade accents legible on bright frosted glass. */
   --color-cyan: #0891b2;
-  --color-blue: #2f6bff;
-  --color-violet: #7c4dff;
-  --color-pink: #e6399b;
-  --color-red: #e03a4e;
-  --color-amber: #e0700a;
-  --color-green: #12924a;
-  --color-shadow: #2a3a7c;
+  --color-blue: #0071e3;
+  --color-violet: #6d28d9;
+  --color-pink: #db2777;
+  --color-red: #dc2626;
+  --color-amber: #d97706;
+  --color-green: #059669;
+  --color-shadow: #0f172a;
 
   /* PingFang SC sits before the generic family so the bilingual labels never
      fall through to a serif CJK face on the render machine. */

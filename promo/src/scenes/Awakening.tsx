@@ -92,13 +92,13 @@ export const Awakening = () => {
       <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
         <div
           style={{
-            width: 18,
-            height: 18,
+            width: 14,
+            height: 14,
             borderRadius: 999,
-            backgroundColor: color.cyan,
-            opacity: flash,
-            transform: `scale(${1 + flash * 5})`,
-            boxShadow: `0 0 ${120 * flash}px ${40 * flash}px ${alpha(color.cyan, 60)}`,
+            backgroundColor: color.blue,
+            opacity: flash * 0.85,
+            transform: `scale(${1 + flash * 3.2})`,
+            boxShadow: `0 0 ${60 * flash}px ${18 * flash}px ${alpha(color.blue, 35)}`,
           }}
         />
       </AbsoluteFill>

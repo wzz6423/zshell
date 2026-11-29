@@ -32,10 +32,9 @@ export const Outro = () => {
             width: 240,
             height: 240,
             borderRadius: 999,
-            border: `2px solid ${alpha(color.cyan, 80 * (1 - wave))}`,
-            boxShadow: `0 0 ${90 * (1 - wave)}px ${alpha(color.cyan, 50 * (1 - wave))}`,
+            border: `1.5px solid ${alpha(color.blue, 50 * (1 - wave))}`,
             opacity: frame >= ENTER_AT ? 1 : 0,
-            transform: `translateY(${mix(0, 330, lift)}px) scale(${0.3 + wave * 8})`,
+            transform: `translateY(${mix(0, 330, lift)}px) scale(${0.3 + wave * 7})`,
           }}
         />
       </AbsoluteFill>
@@ -75,7 +74,7 @@ export const Outro = () => {
               boxShadow: `0 40px 100px ${alpha(color.shadow, 16)}, 0 0 ${mix(50, 130, press)}px ${alpha(color.cyan, mix(10, 34, press))}`,
             }}
           >
-            <PromptLine text={PRODUCT.install} frame={frame} from={TYPE[0]} to={TYPE[1]} showCursor={frame < ENTER_AT} />
+            <PromptLine text={PRODUCT.install} frame={frame} from={TYPE[0]} to={TYPE[1]} showCursor={frame < ENTER_AT} cursorVariant="bar" />
           </div>
           <Keycap pressed={press} size={34}>
             <ReturnIcon size={38} strokeWidth={2.2} />
