@@ -15,7 +15,6 @@ const TEAL = '#0891b2';
 const VIOLET = '#6d28d9';
 const GREEN = '#059669';
 const AMBER = '#d97706';
-const RED = '#dc2626';
 
 // Beat 1 (0–270f / 4.5s): Crisp Apple "Don't Blink" stomp opener — airy pearl white
 // with a single Space Black contrast beat, zero tacky glow spam.
