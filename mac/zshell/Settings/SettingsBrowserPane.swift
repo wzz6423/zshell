@@ -60,11 +60,6 @@ final class SettingsBrowserPane: SettingsPaneViewController, NSTextViewDelegate 
         editor.alignment = .leading
         editor.spacing = 8
         for view in [listEditor, validationLabel] { view.widthAnchor.constraint(equalTo: editor.widthAnchor).isActive = true }
-        let status = NSStackView(views: [statusLabel, updateButton])
-        status.orientation = .vertical
-        status.alignment = .leading
-        status.spacing = 8
-        statusLabel.widthAnchor.constraint(equalTo: status.widthAnchor).isActive = true
         observe(BrowserContentBlocker.shared.$status.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncFromSettings() })
         let filters = SettingsGroup(
             header: String(localized: "Filter Lists"),
@@ -76,7 +71,7 @@ final class SettingsBrowserPane: SettingsPaneViewController, NSTextViewDelegate 
         filterGroup = filters
         let blocking = SettingsGroup(rows: [
             SettingsRow(title: String(localized: "Block ads and trackers"), control: enabledSwitch, symbolName: "hand.raised.fill"),
-            SettingsCustomRow(status),
+            SettingsStackRow(views: [statusLabel, updateButton]),
         ])
         blockingGroup = blocking
         return [

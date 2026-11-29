@@ -31,28 +31,31 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
     private lazy var homebrewRow = SettingsRow(
         title: "Homebrew", description: "", control: homebrewButton
     )
-
-    override func makeGroups() -> [NSView] {
-        progress.style = .spinning
-        progress.controlSize = .small
-        progress.isDisplayedWhenStopped = false
-        status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        status.textColor = .secondaryLabelColor
-        status.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    private lazy var managementRow: SettingsRow = {
         let actions = NSStackView(views: [refreshButton, installAllButton, updateAllButton])
         actions.orientation = .horizontal
         actions.spacing = 6
         actions.detachesHiddenViews = true
+        return SettingsRow(
+            title: String(localized: "\(RecommendedTool.allCases.count) recommended tools"),
+            control: actions,
+            symbolName: "shippingbox",
+            symbolColor: SettingsCategory.recommendations.iconColor
+        )
+    }()
+
+    override func makeGroups() -> [NSView] {
+        progress.style = .spinning
+        progress.controlSize = .small
+        status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        status.textColor = .secondaryLabelColor
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let management = SettingsGroup(
             header: String(localized: "Manage Tools"),
             rows: [
-                SettingsRow(
-                    title: String(localized: "\(RecommendedTool.allCases.count) recommended tools"),
-                    control: progress
-                ),
+                managementRow,
                 homebrewRow,
-                SettingsCustomRow(actions),
-                SettingsCustomRow(status),
+                SettingsStackRow(views: [status, progress]),
             ])
         return [management]
             + RecommendedToolGroup.allCases.map { group in
@@ -124,8 +127,13 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
             hasUpdatableTools: !service.updatableTools.isEmpty
         )
         refreshButton.isEnabled = !service.isBusy
-        installAllButton.isHidden = !recommendations.installMissing
-        updateAllButton.isHidden = !recommendations.updateAll
+        let hidesInstallAll = !recommendations.installMissing
+        let hidesUpdateAll = !recommendations.updateAll
+        if installAllButton.isHidden != hidesInstallAll || updateAllButton.isHidden != hidesUpdateAll {
+            installAllButton.isHidden = hidesInstallAll
+            updateAllButton.isHidden = hidesUpdateAll
+            managementRow.needsLayout = true
+        }
         installAllButton.isEnabled = !service.isBusy
         updateAllButton.isEnabled = !service.isBusy
         installAllButton.toolTip = String(localized: "Download and install every missing recommended tool with Homebrew.")
@@ -135,6 +143,7 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
             service.homebrewURL == nil
                 ? String(localized: "Install Homebrew, then click Refresh to enable one-click installation.")
                 : String(localized: "Tools are downloaded, installed, and updated through your Homebrew installation."))
+        progress.isHidden = !service.isBusy
         if service.isBusy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
         if let tool = service.activeTool {
             status.stringValue = String(localized: "Installing or updating \(tool.name)…")
