@@ -35,6 +35,7 @@ describe("stable release preflight", () => {
   });
 });
 
+// The real lipo and codesign calls can exceed Bun's default timeout on macOS runners.
 test.skipIf(process.platform !== "darwin")("rejects an unsigned executable hidden from deep bundle verification", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zshell-signature-test-"));
   try {
@@ -62,4 +63,4 @@ test.skipIf(process.platform !== "darwin")("rejects an unsigned executable hidde
     run(["codesign", "--force", "--deep", "--sign", "-", app]);
     await verifyCodeSignatures(app);
   } finally { rmSync(dir, { recursive: true }); }
-});
+}, { timeout: 30_000 });
