@@ -122,7 +122,10 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
         } else if profiles.isEmpty {
             profilePopUp.addItem(withTitle: String(localized: "No browser profiles available"))
         } else {
-            profilePopUp.addItems(withTitles: profiles.map { "\($0.browserName) — \($0.name)" })
+            for profile in profiles {
+                let item = NSMenuItem(title: "\(profile.browserName) — \(profile.name)", action: nil, keyEquivalent: "")
+                profilePopUp.menu?.addItem(item)
+            }
             if profiles.indices.contains(selected) { profilePopUp.selectItem(at: selected) }
         }
     }
