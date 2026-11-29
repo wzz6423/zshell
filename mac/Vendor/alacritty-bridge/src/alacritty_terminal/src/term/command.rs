@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::{Cell, Flags, Term, TermMode};
@@ -31,6 +32,14 @@ pub struct CommandRegion {
     pub end: Point,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CompletedEndBound {
+    #[default]
+    Empty,
+    Known(Point),
+    Unknown,
+}
+
 #[derive(Default)]
 pub(super) struct CommandBlocks {
     pub zone: Option<(u64, u8)>,
@@ -41,8 +50,66 @@ pub(super) struct CommandBlocks {
     directory: Option<String>,
     revision: u64,
     pub grid_revision: u64,
-    pub(super) last_write: Option<Point>,
+    completed_end_bound: CompletedEndBound,
     anchors: RefCell<(u64, HashMap<u64, [Option<Point>; 4]>)>,
+}
+
+impl CommandBlocks {
+    pub(super) fn invalidate_completed_end_bound(&mut self) {
+        if matches!(self.completed_end_bound, CompletedEndBound::Known(_)) {
+            self.completed_end_bound = CompletedEndBound::Unknown;
+        }
+    }
+
+    pub(super) fn invalidate_completed_end_bound_for_raw_grid(&mut self) {
+        if self
+            .records
+            .iter()
+            .any(|record| record.finished_at_ms.is_some() && record.location_valid)
+        {
+            self.completed_end_bound = CompletedEndBound::Unknown;
+        }
+    }
+
+    pub(super) fn invalidate_completed_end_bound_from(&mut self, start: Point) {
+        if let CompletedEndBound::Known(max_end) = self.completed_end_bound {
+            if (start.line, start.column) <= (max_end.line, max_end.column) {
+                self.completed_end_bound = CompletedEndBound::Unknown;
+            }
+        }
+    }
+
+    pub(super) fn scroll_down(&mut self, region: &Range<Line>, lines: usize) {
+        if let CompletedEndBound::Known(mut point) = self.completed_end_bound {
+            if region.contains(&point.line) {
+                point.line += lines;
+                if point.line >= region.end {
+                    self.completed_end_bound = CompletedEndBound::Unknown;
+                } else {
+                    self.completed_end_bound = CompletedEndBound::Known(point);
+                }
+            }
+        }
+    }
+
+    pub(super) fn scroll_up(&mut self, region: &Range<Line>, lines: usize, topmost_line: Line) {
+        if let CompletedEndBound::Known(mut point) = self.completed_end_bound {
+            if point.line < region.end && (region.start == 0 || point.line >= region.start) {
+                point.line -= lines;
+                if region.start != 0 {
+                    if point.line < region.start {
+                        self.completed_end_bound = CompletedEndBound::Unknown;
+                    } else {
+                        self.completed_end_bound = CompletedEndBound::Known(point);
+                    }
+                } else if point.line < topmost_line {
+                    self.completed_end_bound = CompletedEndBound::Empty;
+                } else {
+                    self.completed_end_bound = CompletedEndBound::Known(point);
+                }
+            }
+        }
+    }
 }
 
 fn now_ms() -> u64 {
@@ -98,8 +165,29 @@ impl<T> Term<T> {
         }
         self.command_blocks.pending = None;
         self.command_blocks.zone = None;
-        self.command_blocks.last_write = None;
+        self.command_blocks.completed_end_bound = CompletedEndBound::Empty;
         self.command_blocks.revision = self.command_blocks.revision.wrapping_add(1);
+    }
+
+    fn resolve_max_completed_end(&mut self) -> Option<Point> {
+        match self.command_blocks.completed_end_bound {
+            CompletedEndBound::Empty => None,
+            CompletedEndBound::Known(max_end) => Some(max_end),
+            CompletedEndBound::Unknown => {
+                let max_end = self
+                    .command_blocks
+                    .records
+                    .iter()
+                    .filter(|record| record.finished_at_ms.is_some() && record.location_valid)
+                    .filter_map(|record| self.find_command_anchors(record.id)[3])
+                    .max_by_key(|point| (point.line, point.column));
+                self.command_blocks.completed_end_bound = match max_end {
+                    Some(point) => CompletedEndBound::Known(point),
+                    None => CompletedEndBound::Empty,
+                };
+                max_end
+            }
+        }
     }
 
     pub(super) fn invalidate_command_range(&mut self, start: Point, end: Point) {
@@ -107,63 +195,46 @@ impl<T> Term<T> {
             return;
         }
         let key = |point: Point| (point.line, point.column);
-        let ids: Vec<_> = self
-            .command_blocks
-            .records
-            .iter()
-            .filter(|record| record.finished_at_ms.is_some() && record.location_valid)
-            .filter_map(|record| {
-                let region = self.command_region(record.id)?;
-                (key(start) < key(region.end) && key(end) >= key(region.prompt))
-                    .then_some(record.id)
-            })
-            .collect();
-        if ids.is_empty() {
+        // Completed command regions are half-open [prompt, end). Any edit
+        // starting at or after the highest completed end cannot overlap them.
+        let Some(max_end) = self.resolve_max_completed_end() else {
+            return;
+        };
+        if key(start) >= key(max_end) {
             return;
         }
-        for record in &mut self.command_blocks.records {
-            if ids.contains(&record.id) {
-                record.location_valid = false;
+        let mut invalidated = Vec::new();
+        let mut remaining_max_end: Option<Point> = None;
+        for (index, record) in self.command_blocks.records.iter().enumerate() {
+            if record.finished_at_ms.is_none() || !record.location_valid {
+                continue;
+            }
+            // An out-of-order intermediate anchor can make the region temporarily
+            // unresolvable. The end still bounds future writes if the region recovers.
+            let [prompt, _, _, Some(region_end)] = self.find_command_anchors(record.id) else {
+                continue;
+            };
+            if key(start) < key(region_end) && prompt.is_some_and(|prompt| key(end) >= key(prompt))
+            {
+                invalidated.push(index);
+            } else {
+                remaining_max_end = Some(match remaining_max_end {
+                    Some(current) if key(current) >= key(region_end) => current,
+                    _ => region_end,
+                });
             }
         }
+        self.command_blocks.completed_end_bound = match remaining_max_end {
+            Some(point) => CompletedEndBound::Known(point),
+            None => CompletedEndBound::Empty,
+        };
+        if invalidated.is_empty() {
+            return;
+        }
+        for index in invalidated {
+            self.command_blocks.records[index].location_valid = false;
+        }
         self.command_blocks.revision = self.command_blocks.revision.wrapping_add(1);
-    }
-
-    pub(super) fn invalidate_written_command_row(&mut self) {
-        // New output is after the last completed block. Inspect old ranges
-        // only when a program moves back into already completed output.
-        if self.mode.contains(TermMode::ALT_SCREEN) {
-            return;
-        }
-        let point = self.grid.cursor.point;
-        let previous = self.command_blocks.last_write.replace(point);
-        if previous
-            .is_none_or(|previous| (point.line, point.column) >= (previous.line, previous.column))
-        {
-            return;
-        }
-        let Some(record) = self
-            .command_blocks
-            .records
-            .iter()
-            .rev()
-            .find(|record| record.finished_at_ms.is_some() && record.location_valid)
-        else {
-            return;
-        };
-        let anchors = self.grid.cursor_cell().semantic_anchors();
-        if anchors
-            .iter()
-            .any(|&(id, kind)| id == record.id && kind == 3)
-        {
-            return;
-        }
-        let Some(region) = self.command_region(record.id) else {
-            return;
-        };
-        if (point.line, point.column) < (region.end.line, region.end.column) {
-            self.invalidate_command_range(point, Point::new(point.line, self.last_column()));
-        }
     }
 
     fn command_anchor(&mut self, id: u64, kind: u8) {
@@ -349,7 +420,6 @@ impl<T: EventListener> Term<T> {
             }
             return;
         }
-        self.command_blocks.last_write = Some(self.grid.cursor.point);
         let exit_code = if action == b'D' {
             params
                 .get(1)
@@ -440,7 +510,9 @@ impl<T: EventListener> Term<T> {
             }
             b'D' => {
                 if let Some(id) = self.command_blocks.active.take() {
+                    let end = self.grid.cursor.point;
                     self.command_anchor(id, 3);
+                    let mut location_valid = false;
                     if let Some(record) = self
                         .command_blocks
                         .records
@@ -451,6 +523,22 @@ impl<T: EventListener> Term<T> {
                         record.duration_ns =
                             Some(record.started.elapsed().as_nanos().min(u64::MAX as u128) as u64);
                         record.exit_code = exit_code;
+                        location_valid = record.location_valid;
+                    }
+                    if location_valid {
+                        match self.command_blocks.completed_end_bound {
+                            CompletedEndBound::Empty => {
+                                self.command_blocks.completed_end_bound =
+                                    CompletedEndBound::Known(end);
+                            }
+                            CompletedEndBound::Known(current) => {
+                                if (end.line, end.column) > (current.line, current.column) {
+                                    self.command_blocks.completed_end_bound =
+                                        CompletedEndBound::Known(end);
+                                }
+                            }
+                            CompletedEndBound::Unknown => {}
+                        }
                     }
                     self.command_blocks.zone = None;
                     self.command_blocks.revision = self.command_blocks.revision.wrapping_add(1);
@@ -547,14 +635,16 @@ mod tests {
     }
 
     #[test]
-    fn alternate_screen_scroll_keeps_primary_write_position() {
+    fn alternate_screen_scroll_keeps_primary_command_bound() {
         let (mut term, mut parser) = terminal();
-        parser.advance(&mut term, b"\x1b]133;A\x07> \x1b]133;B\x07make update\r\n\x1b]133;C;cmdline_url=make%20update\x07output");
-        let previous = term.command_blocks.last_write;
+        parser.advance(&mut term, b"\x1b]133;A\x07> \x1b]133;B\x07make update\r\n\x1b]133;C;cmdline_url=make%20update\x07output\r\n\x1b]133;D;0\x07");
+        let id = term.command_records()[0].id;
+        let previous = term.command_blocks.completed_end_bound;
         parser.advance(&mut term, b"\x1b[?1049h");
         parser.advance(&mut term, b"tui\r\n".repeat(10).as_slice());
         parser.advance(&mut term, b"\x1b[2T\x1b[?1049l");
-        assert_eq!(term.command_blocks.last_write, previous);
+        assert_eq!(term.command_blocks.completed_end_bound, previous);
+        assert_eq!(term.command_text(id, 1).as_deref(), Some("output"));
     }
 
     #[test]
@@ -601,5 +691,292 @@ mod tests {
         assert!(term.command_records().is_empty());
         parser.advance(&mut term, b"\x1b[?2026l");
         assert_eq!(term.command_records()[0].exit_code, Some(17));
+    }
+
+    #[test]
+    fn in_place_progress_updates_and_zle_redraws_do_not_scan_anchors() {
+        let mut term = Term::new(Config::default(), &TermSize::new(80, 12), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo previous\r\n\x1b]133;C;cmdline_url=echo%20previous\x07previous\r\n\x1b]133;D;0\x07\x1b]133;A\x07> \x1b]133;B\x07cargo build\r\n\x1b]133;C;cmdline_url=cargo%20build\x07Building 0%",
+        );
+        let first_id = term.command_records()[0].id;
+        let anchor_revision = term.command_blocks.anchors.borrow().0;
+        let grid_revision = term.command_blocks.grid_revision;
+
+        for percent in 1..=20 {
+            let tick = format!("\rBuilding {percent}%   \r\x1b[KBuilding {percent}%");
+            parser.advance(&mut term, tick.as_bytes());
+        }
+        // Cursor moves, anchor-preserving cell writes, and erase_chars must not bump grid_revision.
+        parser.advance(&mut term, b"\x1b[3D\x1b[2Xok");
+        assert_eq!(term.command_blocks.grid_revision, grid_revision);
+        assert_eq!(
+            term.command_blocks.anchors.borrow().0,
+            anchor_revision,
+            "in-place progress updates must not scan scrollback anchors"
+        );
+
+        // Finish the running command and exercise ZLE prompt redraws (\x1b[J, \x1b[K, \r, ICH/DCH).
+        parser.advance(
+            &mut term,
+            b"\r\n\x1b]133;D;0\x07\x1b]133;A\x07\x1b[J> \x1b[K\x1b]133;B\x07echo draft\r\x1b[J> \x1b[Kecho final\x1b[3D\x1b[1P\x1b[1@x",
+        );
+        assert_eq!(
+            term.command_blocks.anchors.borrow().0,
+            anchor_revision,
+            "ZLE prompt redraws after completed commands must not scan scrollback anchors"
+        );
+        assert!(term.command_records()[0].location_valid);
+        assert_eq!(term.command_text(first_id, 1).as_deref(), Some("previous"));
+    }
+
+    #[test]
+    fn scrolled_output_interleaved_with_in_place_edits_does_not_scan_anchors() {
+        // Case 1: completed command remains in scrollback while scrolling + \r\x1b[K run.
+        let mut term = Term::new(Config::default(), &TermSize::new(80, 8), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo first\r\n\x1b]133;C;cmdline_url=echo%20first\x07first\r\n\x1b]133;D;0\x07\x1b]133;A\x07> \x1b]133;B\x07make\r\n\x1b]133;C;cmdline_url=make\x07",
+        );
+        let first_id = term.command_records()[0].id;
+        let anchor_revision = term.command_blocks.anchors.borrow().0;
+        for step in 0..64 {
+            let chunk = format!("line {step}\r\n\rprogress {step}\r\x1b[Kdone {step}\r\n");
+            parser.advance(&mut term, chunk.as_bytes());
+        }
+        assert_eq!(
+            term.command_blocks.anchors.borrow().0,
+            anchor_revision,
+            "scrolled output interleaved with \\r\\x1b[K must not scan anchors"
+        );
+        assert!(term.command_records()[0].location_valid);
+        assert_eq!(term.command_text(first_id, 1).as_deref(), Some("first"));
+
+        // Case 2: completed command scrolls completely past history limit.
+        let config = Config {
+            scrolling_history: 4,
+            ..Config::default()
+        };
+        let mut small = Term::new(config, &TermSize::new(40, 4), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut small,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo old\r\n\x1b]133;C;cmdline_url=echo%20old\x07old\r\n\x1b]133;D;0\x07\x1b]133;A\x07> \x1b]133;B\x07run\r\n\x1b]133;C;cmdline_url=run\x07",
+        );
+        let small_anchor_revision = small.command_blocks.anchors.borrow().0;
+        for step in 0..20 {
+            let chunk = format!("scroll {step}\r\n\r\x1b[Ktick {step}\r\n");
+            parser.advance(&mut small, chunk.as_bytes());
+        }
+        assert_eq!(
+            small.command_blocks.anchors.borrow().0,
+            small_anchor_revision,
+            "evicted completed commands must not trigger rescans on subsequent \\r\\x1b[K"
+        );
+        assert!(small
+            .command_region(small.command_records()[0].id)
+            .is_none());
+    }
+
+    #[test]
+    fn write_before_prompt_on_the_same_row_keeps_location() {
+        let (mut term, mut parser) = terminal();
+        parser.advance(
+            &mut term,
+            b"\x1b[2;8H\x1b]133;A\x07> \x1b]133;B\x07:\x1b]133;C;cmdline_url=:\x07ok\x1b]133;D;0\x07",
+        );
+        let id = term.command_records()[0].id;
+        parser.advance(&mut term, b"\x1b[2;1H\x1b[7X\x1b]133;P\x07x");
+        assert_eq!(term.command_text(id, 1).as_deref(), Some("ok"));
+        parser.advance(&mut term, b"\x1b[2;11H!");
+        assert!(term.command_region(id).is_none());
+    }
+
+    #[test]
+    fn clearing_duplicate_input_anchor_keeps_completed_end_bound() {
+        let (mut term, mut parser) = terminal();
+        parser.advance(
+            &mut term,
+            b"\x1b[1;8H\x1b]133;A\x07> \x1b]133;B\x07:\x1b[4;1H\x1b]133;B\x07\x1b[2;1H\x1b]133;C;cmdline_url=:\x07ok\r\n\x1b]133;D;0\x07",
+        );
+        let id = term.command_records()[0].id;
+        assert!(term.command_region(id).is_none());
+        parser.advance(&mut term, b"\x1b[1;1H!\x1b[3;1H\x1b[J");
+        assert_eq!(term.command_text(id, 1).as_deref(), Some("ok"));
+        parser.advance(&mut term, b"\x1b[2;1H!");
+        assert!(term.command_region(id).is_none());
+    }
+
+    #[test]
+    fn editing_completed_command_boundaries_invalidates_accurately() {
+        // Output with trailing newline: end anchor is at (Line(2), Column(0)).
+        for invalidating in [
+            b"\x1b[2;6H!".as_slice(),
+            b"\x1b[2;6H\x1b[K".as_slice(),
+            b"\x1b[2;6H\x1b[1X".as_slice(),
+        ] {
+            let (mut term, mut parser) = terminal();
+            parser.advance(
+                &mut term,
+                b"\x1b]133;A\x07> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07result\r\n\x1b]133;D;0\x07",
+            );
+            let id = term.command_records()[0].id;
+            let anchor_revision = term.command_blocks.anchors.borrow().0;
+            // Editing at exact exclusive end (Line(2), Column(0)) keeps the command valid without scanning.
+            parser.advance(&mut term, b"\x1b[3;1H\x1b[K\x1b[1Xnext");
+            assert_eq!(term.command_blocks.anchors.borrow().0, anchor_revision);
+            assert!(term.command_records()[0].location_valid);
+            assert_eq!(term.command_text(id, 1).as_deref(), Some("result"));
+
+            // Editing the last output cell just before end invalidates the command.
+            parser.advance(&mut term, invalidating);
+            assert!(!term.command_records()[0].location_valid);
+            assert!(term.command_region(id).is_none());
+        }
+
+        // Output without trailing newline: "ok" occupies (1, 0..2), end anchor is at (1, 2).
+        for invalidating in [
+            b"\x1b[2;2H!".as_slice(),
+            b"\x1b[2;2H\x1b[K".as_slice(),
+            b"\x1b[2;2H\x1b[1X".as_slice(),
+            b"\x1b[2;3H\x1b[1K".as_slice(),
+            b"\x1b[2;3H\xcc\x81".as_slice(),
+        ] {
+            let (mut term, mut parser) = terminal();
+            parser.advance(
+                &mut term,
+                b"\x1b]133;A\x07> \x1b]133;B\x07printf ok\r\n\x1b]133;C\x07ok\x1b]133;D;0\x07",
+            );
+            let id = term.command_records()[0].id;
+            let anchor_revision = term.command_blocks.anchors.borrow().0;
+            // Writing/clearing at exact exclusive end (1, 2) keeps "ok" intact without scanning.
+            parser.advance(&mut term, b"\x1b[2;3H\x1b[K\x1b[1X>");
+            assert_eq!(term.command_blocks.anchors.borrow().0, anchor_revision);
+            assert!(term.command_records()[0].location_valid);
+            assert_eq!(term.command_text(id, 1).as_deref(), Some("ok"));
+
+            // Overwriting or clearing into (1, 1) (inside [prompt, end)) invalidates the command.
+            parser.advance(&mut term, invalidating);
+            assert!(!term.command_records()[0].location_valid);
+            assert!(term.command_region(id).is_none());
+        }
+    }
+
+    #[test]
+    fn resize_recomputes_bound_and_preserves_invalidation_accuracy() {
+        // After resize, one scan re-establishes the bound and subsequent \r\x1b[K edits are O(1).
+        let mut term = Term::new(Config::default(), &TermSize::new(24, 6), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo abcdefghijklmnop\r\n\x1b]133;C\x07abcdefghijklmnop\r\n\x1b]133;D;0\x07\x1b]133;A\x07> \x1b]133;B\x07run\r\n\x1b]133;C\x07",
+        );
+        let id = term.command_records()[0].id;
+        term.resize(TermSize::new(8, 6));
+        parser.advance(&mut term, b"\r\x1b[Ktick 0");
+        let after_recompute = term.command_blocks.anchors.borrow().0;
+        for step in 1..=10 {
+            let chunk = format!("\r\x1b[Ktick {step}");
+            parser.advance(&mut term, chunk.as_bytes());
+        }
+        assert_eq!(term.command_blocks.anchors.borrow().0, after_recompute);
+        assert_eq!(
+            term.command_text(id, 1).as_deref(),
+            Some("abcdefghijklmnop")
+        );
+
+        // Moving the cursor into a completed region before resize, then writing after resize,
+        // still invalidates the reflowed command.
+        let mut term = Term::new(Config::default(), &TermSize::new(24, 6), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07result\r\n\x1b]133;D;0\x07",
+        );
+        let id = term.command_records()[0].id;
+        parser.advance(&mut term, b"\x1b[2;1H");
+        term.resize(TermSize::new(12, 8));
+        parser.advance(&mut term, b"X");
+        assert!(!term.command_records()[0].location_valid);
+        assert!(term.command_region(id).is_none());
+
+        // Growing lines pulls a scrolled command back into the viewport; overwriting it invalidates it.
+        let mut term = Term::new(Config::default(), &TermSize::new(24, 4), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07result\r\n\x1b]133;D;0\x07a\r\nb\r\nc\r\n",
+        );
+        let id = term.command_records()[0].id;
+        term.resize(TermSize::new(24, 8));
+        let output_line = term.command_region(id).unwrap().output.line.0 as usize + 1;
+        parser.advance(&mut term, format!("\x1b[{output_line};1Hedit").as_bytes());
+        assert!(!term.command_records()[0].location_valid);
+        assert!(term.command_region(id).is_none());
+    }
+
+    #[test]
+    fn scroll_down_partial_scroll_regions_and_char_shifts_keep_bounds_accurate() {
+        // Non-clipped scroll_down shifts the bound without scanning and invalidates on overwrite.
+        let mut term = Term::new(Config::default(), &TermSize::new(24, 6), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07result\r\n\x1b]133;D;0\x07",
+        );
+        let id = term.command_records()[0].id;
+        parser.advance(&mut term, b"\x1b[1T");
+        let anchor_revision = term.command_blocks.anchors.borrow().0;
+        // Command shifted from rows 0..2 to rows 1..3; row 3 col 0 is the new exclusive end.
+        parser.advance(&mut term, b"\x1b[4;1H\x1b[Kafter");
+        assert_eq!(term.command_blocks.anchors.borrow().0, anchor_revision);
+        assert_eq!(term.command_text(id, 1).as_deref(), Some("result"));
+        // Overwriting row 2 (the shifted output row) must invalidate command 1.
+        parser.advance(&mut term, b"\x1b[3;1Hoverwrite");
+        assert!(!term.command_records()[0].location_valid);
+        assert!(term.command_region(id).is_none());
+
+        // Clipped scroll_down in a partial scroll region keeps earlier commands trackable.
+        let mut term = Term::new(Config::default(), &TermSize::new(24, 8), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07first\r\n\x1b]133;D;0\x07\r\n\r\n\x1b]133;A\x07> \x1b]133;B\x07echo two\r\n\x1b]133;C\x07second\r\n\x1b]133;D;0\x07",
+        );
+        let id1 = term.command_records()[0].id;
+        // Scroll region rows 4..7 (0-indexed 3..7); scroll down 2 clips command 2's end anchor.
+        parser.advance(&mut term, b"\x1b[4;7r\x1b[2T\x1b[2;1Hoverwrite");
+        assert!(!term.command_records()[0].location_valid);
+        assert!(term.command_region(id1).is_none());
+
+        // Clipped scroll_up in a partial scroll region (region.start > 0) keeps earlier commands trackable.
+        let mut term = Term::new(Config::default(), &TermSize::new(24, 8), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07first\r\n\x1b]133;D;0\x07\r\n\x1b]133;A\x07> \x1b]133;B\x07echo two\r\n\x1b]133;C\x07second\r\n\x1b]133;D;0\x07",
+        );
+        let id1 = term.command_records()[0].id;
+        // Scroll region rows 4..7 (0-indexed 3..7); scroll up 3 clips command 2 at top of region.
+        parser.advance(&mut term, b"\x1b[4;7r\x1b[3S\x1b[2;1Hoverwrite");
+        assert!(!term.command_records()[0].location_valid);
+        assert!(term.command_region(id1).is_none());
+
+        // delete_chars strictly after end does not scan; delete_chars at exact end drops the anchor.
+        let (mut term, mut parser) = terminal();
+        parser.advance(
+            &mut term,
+            b"\x1b]133;A\x07> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07result\r\n\x1b]133;D;0\x07> abc",
+        );
+        let id = term.command_records()[0].id;
+        let anchor_revision = term.command_blocks.anchors.borrow().0;
+        parser.advance(&mut term, b"\x1b[3;3H\x1b[1@\x1b[1P");
+        assert_eq!(term.command_blocks.anchors.borrow().0, anchor_revision);
+        assert_eq!(term.command_text(id, 1).as_deref(), Some("result"));
+        parser.advance(&mut term, b"\x1b[3;1H\x1b[1P");
+        assert!(term.command_region(id).is_none());
     }
 }
