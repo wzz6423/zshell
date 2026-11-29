@@ -264,9 +264,18 @@ struct AgentContextDraftSurfaceTests {
         controller.show(for: project, manager: manager)
         try check(try button("draft-focus").isEnabled == false, "stale identity disables focus without retargeting")
         try check(project.agentContextDraft.target == target, "identity change retains chosen target and draft")
+        let current = AgentContextDraftTarget(context: ZshellAutomationRouter.context(forSession: agent.id)!)!
+        let controls = descendants(controller.panel?.contentView)
+        guard let picker = controls.first(where: { $0.identifier?.rawValue == "draft-agent" }) as? NSPopUpButton else {
+            throw DraftFailure.failed("agent picker missing")
+        }
+        let menuTargets = picker.itemArray.compactMap { $0.representedObject as? AgentContextDraftTarget }
+        try check(
+            current.name == target.name && menuTargets == [target, current]
+                && picker.selectedItem?.representedObject as? AgentContextDraftTarget == target,
+            "stale and current agent identities keep separate entries with the same title")
         controller.close()
 
-        let current = AgentContextDraftTarget(context: ZshellAutomationRouter.context(forSession: agent.id)!)!
         project.agentContextDraft.target = current
         let tab = ZshellAutomationRouter.context(forSession: agent.id)!.tab
         let moved = project.detachTabForTransfer(id: tab.id)!

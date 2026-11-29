@@ -55,14 +55,16 @@ export function MinimalFeature({ number, title, description, icon }: MinimalFeat
 }
 
 export function MinimalSection({
+  id,
   children,
   className = '',
 }: {
+  id?: string
   children: React.ReactNode
   className?: string
 }) {
   return (
-    <section className={`py-24 ${className}`}>
+    <section id={id} className={`py-24 ${className}`}>
       <div className="mx-auto max-w-6xl px-6">{children}</div>
     </section>
   )

@@ -270,8 +270,9 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         for reference in refs {
             let label = reference.replacingOccurrences(of: "refs/heads/", with: "")
                 .replacingOccurrences(of: "refs/remotes/", with: "")
-            basePicker.addItem(withTitle: label)
-            basePicker.lastItem?.representedObject = reference
+            let item = NSMenuItem(title: label, action: nil, keyEquivalent: "")
+            item.representedObject = reference
+            basePicker.menu?.addItem(item)
         }
         let preferred = ["refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master"]
         if let index = preferred.compactMap({ refs.firstIndex(of: $0) }).first {

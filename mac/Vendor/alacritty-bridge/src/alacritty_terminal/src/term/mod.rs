@@ -556,6 +556,7 @@ impl<T> Term<T> {
         } else {
             self.grid.update_history(self.config.scrolling_history);
         }
+        self.command_blocks.invalidate_completed_end_bound();
 
         if self.config.kitty_keyboard != old_config.kitty_keyboard {
             self.keyboard_mode_stack = Vec::new();
@@ -716,6 +717,8 @@ impl<T> Term<T> {
 
     /// Mutable access to the raw grid data structure.
     pub fn grid_mut(&mut self) -> &mut Grid<Cell> {
+        self.command_blocks
+            .invalidate_completed_end_bound_for_raw_grid();
         self.mark_fully_damaged();
         &mut self.grid
     }
@@ -733,6 +736,7 @@ impl<T> Term<T> {
             debug!("Term::resize dimensions unchanged");
             return;
         }
+        self.command_blocks.invalidate_completed_end_bound();
 
         debug!("New num_cols is {num_cols} and num_lines is {num_lines}");
 
@@ -843,16 +847,7 @@ impl<T> Term<T> {
         // Scroll between origin and bottom
         self.grid.scroll_down(&region, lines);
         if !self.mode.contains(TermMode::ALT_SCREEN) {
-            self.command_blocks.last_write =
-                self.command_blocks.last_write.and_then(|mut point| {
-                    if region.contains(&point.line) {
-                        point.line += lines;
-                        if point.line >= region.end {
-                            return None;
-                        }
-                    }
-                    Some(point)
-                });
+            self.command_blocks.scroll_down(&region, lines);
         }
         self.mark_fully_damaged();
     }
@@ -880,20 +875,12 @@ impl<T> Term<T> {
 
         self.grid.scroll_up(&region, lines);
 
-        // The previous write moves with its row. Otherwise streaming at the
-        // bottom looks like a cursor rewind and scans all command anchors.
+        // Keep completed-command bounds aligned with scrolled rows
+        // so streaming output and in-place line edits avoid full-scrollback
+        // anchor rescans while the PTY holds the terminal lock.
         if !self.mode.contains(TermMode::ALT_SCREEN) {
-            self.command_blocks.last_write =
-                self.command_blocks.last_write.and_then(|mut point| {
-                    if point.line < region.end && (region.start == 0 || point.line >= region.start)
-                    {
-                        point.line -= lines;
-                        if region.start != 0 && point.line < region.start {
-                            return None;
-                        }
-                    }
-                    Some(point)
-                });
+            let topmost = self.topmost_line();
+            self.command_blocks.scroll_up(&region, lines, topmost);
         }
 
         // Scroll vi mode cursor.
@@ -920,6 +907,9 @@ impl<T> Term<T> {
 
         // Clear grid.
         self.grid.reset_region(..);
+        if !self.mode.contains(TermMode::ALT_SCREEN) {
+            self.command_blocks.invalidate_completed_end_bound();
+        }
         self.mark_fully_damaged();
     }
 
@@ -1110,7 +1100,8 @@ impl<T> Term<T> {
     #[inline(always)]
     fn write_at_cursor(&mut self, c: char) {
         self.damage_cursor();
-        self.invalidate_written_command_row();
+        let point = self.grid.cursor.point;
+        self.invalidate_command_range(point, point);
         let c = self.grid.cursor.charsets[self.active_charset].map(c);
         let fg = self.grid.cursor.template.fg;
         let bg = self.grid.cursor.template.bg;
@@ -1133,21 +1124,31 @@ impl<T> Term<T> {
         {
             // Remove wide char and spacer.
             let wide = cursor_cell.flags.contains(Flags::WIDE_CHAR);
-            let point = self.grid.cursor.point;
             if wide && point.column < self.last_column() {
-                self.grid[point.line][point.column + 1]
+                let spacer = Point::new(point.line, point.column + 1);
+                self.invalidate_command_range(spacer, spacer);
+                self.grid[spacer.line][spacer.column]
                     .flags
                     .remove(Flags::WIDE_CHAR_SPACER);
             } else if point.column > 0 {
-                self.grid[point.line][point.column - 1].clear_wide();
+                let glyph = Point::new(point.line, point.column - 1);
+                self.invalidate_command_range(glyph, glyph);
+                self.grid[glyph.line][glyph.column].clear_wide();
             }
 
             // Remove leading spacers.
             if point.column <= 1 && point.line != self.topmost_line() {
                 let column = self.last_column();
-                self.grid[point.line - 1i32][column]
+                let spacer = Point::new(point.line - 1i32, column);
+                if self.grid[spacer]
                     .flags
-                    .remove(Flags::LEADING_WIDE_CHAR_SPACER);
+                    .contains(Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    self.invalidate_command_range(spacer, spacer);
+                    self.grid[spacer.line][spacer.column]
+                        .flags
+                        .remove(Flags::LEADING_WIDE_CHAR_SPACER);
+                }
             }
 
             cursor_cell = self.grid.cursor_cell();
@@ -1165,7 +1166,6 @@ impl<T> Term<T> {
 
     #[inline]
     fn damage_cursor(&mut self) {
-        self.command_blocks.grid_revision = self.command_blocks.grid_revision.wrapping_add(1);
         // The normal cursor coordinates are always in viewport.
         let point = Point::new(
             self.grid.cursor.point.line.0 as usize,
@@ -1238,6 +1238,8 @@ impl<T: EventListener> Handler for Term<T> {
                 column.0 = column.saturating_sub(1);
             }
 
+            let point = Point::new(line, column);
+            self.invalidate_command_range(point, point);
             self.grid[line][column].push_zerowidth(c);
             self.damage
                 .damage_point(Point::new(line.0 as usize, column));
@@ -1249,21 +1251,24 @@ impl<T: EventListener> Handler for Term<T> {
             self.wrapline();
         }
 
-        // Preserve insert-mode invalidation for actual writes, not idle host frames.
-        if self.mode.contains(TermMode::INSERT) {
-            self.mark_fully_damaged();
-        }
-
         // If in insert mode, first shift cells to the right.
         let columns = self.columns();
-        if self.mode.contains(TermMode::INSERT) && self.grid.cursor.point.column + width < columns {
-            let line = self.grid.cursor.point.line;
-            let col = self.grid.cursor.point.column;
-            let row = &mut self.grid[line][..];
+        if self.mode.contains(TermMode::INSERT) {
+            let point = self.grid.cursor.point;
+            if point.column + width < columns {
+                self.invalidate_command_range(point, Point::new(point.line, self.last_column()));
+                if !self.mode.contains(TermMode::ALT_SCREEN) {
+                    self.command_blocks
+                        .invalidate_completed_end_bound_from(point);
+                }
+                let row = &mut self.grid[point.line][..];
 
-            for col in (col.0..(columns - width)).rev() {
-                row.swap(col + width, col);
+                for col in (point.column.0..(columns - width)).rev() {
+                    row.swap(col + width, col);
+                }
             }
+            // Shifted cells carry anchors, so invalidate the cache after moving them.
+            self.mark_fully_damaged();
         }
 
         if width == 1 {
@@ -1330,6 +1335,9 @@ impl<T: EventListener> Handler for Term<T> {
             }
         }
 
+        if !self.mode.contains(TermMode::ALT_SCREEN) {
+            self.command_blocks.invalidate_completed_end_bound();
+        }
         self.mark_fully_damaged();
     }
 
@@ -1381,6 +1389,10 @@ impl<T: EventListener> Handler for Term<T> {
             Point::new(line, source),
             Point::new(line, self.last_column()),
         );
+        if !self.mode.contains(TermMode::ALT_SCREEN) {
+            self.command_blocks
+                .invalidate_completed_end_bound_from(Point::new(line, source));
+        }
         // Shifted cells carry their anchors, so cached positions are stale.
         self.command_blocks.grid_revision = self.command_blocks.grid_revision.wrapping_add(1);
         self.damage
@@ -1734,11 +1746,14 @@ impl<T: EventListener> Handler for Term<T> {
 
         let start = cursor.point.column;
         let end = cmp::min(start + count, Column(self.columns()));
+        if start == end {
+            return;
+        }
 
         // Cleared cells have current background color set.
         let bg = self.grid.cursor.template.bg;
         let line = cursor.point.line;
-        self.invalidate_command_range(Point::new(line, start), Point::new(line, end));
+        self.invalidate_command_range(Point::new(line, start), Point::new(line, end - 1));
         self.damage.damage_line(line.0 as usize, start.0, end.0);
         let row = &mut self.grid[line];
         for cell in &mut row[start..end] {
@@ -1764,6 +1779,10 @@ impl<T: EventListener> Handler for Term<T> {
             Point::new(line, Column(start)),
             Point::new(line, self.last_column()),
         );
+        if !self.mode.contains(TermMode::ALT_SCREEN) {
+            self.command_blocks
+                .invalidate_completed_end_bound_from(Point::new(line, Column(start)));
+        }
         // Shifted cells carry their anchors, so cached positions are stale.
         self.command_blocks.grid_revision = self.command_blocks.grid_revision.wrapping_add(1);
         self.damage
@@ -1999,6 +2018,10 @@ impl<T: EventListener> Handler for Term<T> {
                     cell.clear_preserving_semantic_anchors(bg);
                 }
 
+                if !self.mode.contains(TermMode::ALT_SCREEN) {
+                    self.command_blocks.invalidate_completed_end_bound();
+                }
+
                 let range = Line(0)..=cursor.line;
                 self.selection = self.selection.take().filter(|s| !s.intersects_range(range));
             }
@@ -2026,6 +2049,7 @@ impl<T: EventListener> Handler for Term<T> {
                     let old_offset = self.grid.display_offset();
 
                     self.grid.clear_viewport();
+                    self.command_blocks.invalidate_completed_end_bound();
 
                     // Compute number of lines scrolled by clearing the viewport.
                     let lines = self.grid.display_offset().saturating_sub(old_offset);
@@ -2038,6 +2062,9 @@ impl<T: EventListener> Handler for Term<T> {
             }
             ansi::ClearMode::Saved if self.history_size() > 0 => {
                 self.grid.clear_history();
+                if !self.mode.contains(TermMode::ALT_SCREEN) {
+                    self.command_blocks.invalidate_completed_end_bound();
+                }
 
                 self.vi_mode_cursor.point.line = self
                     .vi_mode_cursor
