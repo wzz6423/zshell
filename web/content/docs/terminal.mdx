@@ -118,6 +118,18 @@ In **Settings → Terminal → Input → Right-click action**, choose **Context 
 
 When shell integration identifies the block you right-click, the menu offers **Copy Command**, **Copy Output**, **Copy Command Block** (visible prompt, command, and output), and **Select Command Output**. **Insert at Prompt** fills a ready, empty native zsh prompt with the command for editing; press Enter yourself to run it. Empty output disables output actions. These actions use the clicked block in both backends; the keyboard menu keeps the general terminal actions.
 
+## Copy Mode [#copy-mode]
+
+Choose **Terminal → Copy Mode**, choose **Copy Mode** in the terminal context
+menu, or open the command palette and run **Copy Mode**. The read-only snapshot
+opens at the last populated line of the focused terminal, with its retained
+scrollback above. Full-screen programs provide their current screen.
+
+Use the arrow keys to move, hold <kbd>Shift</kbd> to extend the selection,
+and press <kbd>Cmd</kbd>+<kbd>C</kbd> to copy it. Press <kbd>Esc</kbd> to
+return to the terminal. The shell keeps running while you browse. Copy Mode
+opens terminal exports up to 2 MiB and works with both terminal backends.
+
 ## Agent context draft [#agent-context-draft]
 
 Select terminal text and choose **Add Selection to Agent Draft** from the context
