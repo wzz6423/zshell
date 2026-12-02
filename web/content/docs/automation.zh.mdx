@@ -188,6 +188,32 @@ zshell +events --event command.task.finished --once --timeout 30000
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
 
+## 通过 MCP 查看项目元数据 [#project-mcp]
+
+从要查看的项目中的 Zshell 终端启动本地 MCP 客户端。添加一个 stdio 服务，将命令设为 `zshell`，参数设为 `+mcp`。
+如果客户端要求绝对路径，请在该终端运行 `command -v zshell`，使用它返回的路径。
+常规安装的应用程序路径为 `/Applications/zshell.app/Contents/MacOS/zshell`。
+
+服务使用启动终端现有的自动化权限。如果客户端会过滤子进程的环境变量，请将以下变量配置为继承：
+`ZSHELL_CLI_STATE`、`ZSHELL_CLI_TOKEN`、`ZSHELL_AUTOMATION_SOCKET`、`ZSHELL_AUTOMATION_TOKEN` 和 `ZSHELL_TERMINAL_ID`。
+持久化终端还需要继承当前环境中已有的 `ZSHELL_PERSISTENT_CONNECTION`、`ZSHELL_PERSISTENT_TOKEN` 和 `ZSHELL_PTY_MUX_DIRECTORY`。
+只在配置中填写变量名。变量值是私有的，终端或应用重启后可能变化。
+
+| 工具 | 返回内容 |
+| --- | --- |
+| `zshell_current_pane` | 启动 MCP 的终端窗格 ID 和状态 |
+| `zshell_list_panes` | 启动终端所在项目的窗格类型、ID 和焦点状态 |
+| `zshell_list_agents` | 启动终端所在项目中已识别 agent 的类型和状态 |
+
+三个工具都使用空参数对象。每个列表最多返回 64 条记录，超过时将 `truncated` 设为 `true`。
+切换其他项目的焦点时，服务仍绑定到启动终端所在的项目。
+如果把启动终端移到另一个项目，请从该终端重新启动 MCP 客户端，访问新项目。
+服务只读取元数据。Zshell 会保留窗格标题、路径、终端和文件内容、agent 消息和凭据。
+
+服务通过标准输入和输出传输逐行分隔的 MCP 消息。`2026-07-28` 版使用 `server/discover` 和每条请求的元数据。
+`2025-11-25` 和 `2025-06-18` 版使用 `initialize` 握手。
+如果启动时提示权限失效，请从新建或恢复连接的 Zshell 终端重新启动客户端。
+
 ## 分叉对话 [#fork-a-conversation]
 
 打开 **终端 → Agent → Agent 对话历史**，选中对话，在右键菜单或分叉按钮中选择 **在新窗格中分叉对话**。Zshell 调用 provider 原生分叉，保留其对话上下文并创建独立的新对话；源窗格和原对话保持不变。Codex、Claude Code、OpenCode 和 Pi 需要支持原生分叉的 CLI 版本，Pi 还需要已保存的会话文件。远程对话通过已更新的 Zshell 服务使用同一操作。CLI 缺失或版本不支持时，会在创建窗格前报错；登录或原生 hook 未能确认独立对话时，请先检查新窗格输出。窗格内可使用 `zshell +agent fork --id UUID [--focus]`，范围限定为该窗格项目；外部终端还须传入 `--project UUID`，与恢复对话相同。

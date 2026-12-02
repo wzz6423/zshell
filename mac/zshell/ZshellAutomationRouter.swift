@@ -36,6 +36,16 @@ enum ZshellAutomationRouter {
             )
         }
 
+        if let tool = ZshellProjectMCPTool(rawValue: request.method) {
+            // A caller can move to a different project while the stdio process remains open.
+            let startup = tool == .currentPane && request.params.isEmpty
+            let projectID = request.params["project_id"]?.stringValue.flatMap(UUID.init(uuidString:))
+            guard startup || (request.params.count == 1 && projectID == caller.project.id) else {
+                return failure(request, "project_scope_violation", "The terminal no longer belongs to this MCP server's project.")
+            }
+            return success(request, mcpSnapshot(tool, caller: caller))
+        }
+
         switch request.method {
         case let method where method.hasPrefix("session."):
             return await ZshellSessionAutomationRouter.route(request, manager: caller.manager, project: caller.project, caller: caller)
@@ -849,9 +859,26 @@ enum ZshellAutomationRouter {
         }
     }
 
+    private static func mcpSnapshot(_ tool: ZshellProjectMCPTool, caller: PaneContext) -> ZshellJSONValue {
+        if tool == .currentPane {
+            return paneSnapshot(caller, caller: caller, metadataOnly: true)
+        }
+        let limit = 64
+        let contexts = projectContexts(caller.project, manager: caller.manager).lazy.filter {
+            tool == .listPanes || $0.session?.agentStatus != nil
+        }
+        let page = Array(contexts.prefix(limit + 1))
+        return .object([
+            tool == .listPanes ? "panes" : "agents": .array(
+                page.prefix(limit).map { paneSnapshot($0, caller: caller, metadataOnly: true) }),
+            "truncated": .bool(page.count > limit),
+        ])
+    }
+
     static func paneSnapshot(
         _ context: PaneContext,
-        caller: PaneContext?
+        caller: PaneContext?,
+        metadataOnly: Bool = false
     ) -> ZshellJSONValue {
         let contentKind: String =
             switch context.pane.content {
@@ -862,11 +889,9 @@ enum ZshellAutomationRouter {
             }
         var object: [String: ZshellJSONValue] = [
             "project_id": .string(context.project.id.uuidString),
-            "project_name": .string(context.project.name),
             "tab_id": .string(context.tab.id.uuidString),
             "pane_id": .string(context.pane.id.uuidString),
             "content": .string(contentKind),
-            "title": .string(context.pane.content.title),
             "is_caller": .bool(context.pane.id == caller?.pane.id),
             "is_focused": .bool(
                 context.manager.selectedProjectID == context.project.id
@@ -876,11 +901,16 @@ enum ZshellAutomationRouter {
         ]
         if let session = context.session {
             object["terminal_id"] = .string(session.id.uuidString)
-            object["cwd"] = .string(session.currentDirectoryPath)
             object["shell_available"] = .bool(session.isShellAvailableForAutomation)
             object["exited"] = .bool(session.hasExited)
             object["read_only"] = .bool(session.isReadOnly)
-            object["agent"] = session.agentStatus.map(agentSnapshot) ?? .null
+            object["agent"] = session.agentStatus.map { agentSnapshot($0, metadataOnly: metadataOnly) } ?? .null
+        }
+        if metadataOnly { return .object(object) }
+        object["project_name"] = .string(context.project.name)
+        object["title"] = .string(context.pane.content.title)
+        if let session = context.session {
+            object["cwd"] = .string(session.currentDirectoryPath)
             object["worktree"] = session.worktree?.snapshot ?? .null
         }
         if case .browser(let browser) = context.pane.content {
@@ -890,22 +920,28 @@ enum ZshellAutomationRouter {
     }
 
     static func agentSnapshot(_ status: ZshellAgentStatus) -> ZshellJSONValue {
-        .object([
-            "alias": .string(status.alias),
+        agentSnapshot(status, metadataOnly: false)
+    }
+
+    private static func agentSnapshot(_ status: ZshellAgentStatus, metadataOnly: Bool) -> ZshellJSONValue {
+        var object: [String: ZshellJSONValue] = [
             "kind": .string(status.kind.rawValue),
-            "recognition_id": status.recognitionID.map(ZshellJSONValue.string) ?? .null,
-            "name": .string(status.displayName),
             "state": .string(status.phase.rawValue),
             "authority": .string(status.authority.rawValue),
-            "reason": .string(status.reason),
-            "updated_at": .string(ISO8601DateFormatter().string(from: status.updatedAt)),
-            "process_id": status.processID.map { .number(Double($0)) } ?? .null,
             "unseen": .bool(status.unseen),
             "inferred": .bool(status.authority == .screen),
             "progress": status.progress.map { .number(Double($0)) } ?? .null,
             "attention": status.attention.map { .string($0.rawValue) } ?? .null,
-            "tasks": .array(status.tasks.map(\.snapshot)),
-        ])
+        ]
+        if metadataOnly { return .object(object) }
+        object["alias"] = .string(status.alias)
+        object["recognition_id"] = status.recognitionID.map(ZshellJSONValue.string) ?? .null
+        object["name"] = .string(status.displayName)
+        object["reason"] = .string(status.reason)
+        object["updated_at"] = .string(ISO8601DateFormatter().string(from: status.updatedAt))
+        object["process_id"] = status.processID.map { .number(Double($0)) } ?? .null
+        object["tasks"] = .array(status.tasks.map(\.snapshot))
+        return .object(object)
     }
 
     private static func paneEdge(_ value: String) -> PaneDropEdge? {

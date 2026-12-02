@@ -263,6 +263,33 @@ Other projects/windows are never included, even if a caller supplies their pane
 UUID. A move of another terminal appears as removal in the source project and
 creation in the destination project.
 
+## Read project metadata with MCP [#project-mcp]
+
+Launch a local MCP client from the Zshell terminal whose project you want to inspect.
+Configure a stdio server with the command `zshell` and the single argument `+mcp`.
+If your client needs an absolute command path, use the path returned by `command -v zshell` in that terminal.
+For a regular installation, the app executable is `/Applications/zshell.app/Contents/MacOS/zshell`.
+
+The server uses the launching terminal's existing automation capability. If your client filters the subprocess environment, configure it to inherit
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, and `ZSHELL_TERMINAL_ID`.
+For a persistent terminal, also inherit `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, and `ZSHELL_PTY_MUX_DIRECTORY` when present.
+Pass these variables by name from the current environment. Their values are private and can change when the terminal or app restarts.
+
+| Tool | Returns |
+| --- | --- |
+| `zshell_current_pane` | IDs and status of the terminal pane that launched MCP |
+| `zshell_list_panes` | Pane types, IDs, and focus state in the originating project |
+| `zshell_list_agents` | Recognized agent kinds and status in the originating project |
+
+All tools take an empty arguments object. The lists contain up to 64 entries each and set `truncated` if more exist.
+The project is tied to the launching terminal even when you focus another project.
+If you move the launching terminal to another project, restart the MCP client from that terminal to access its new project.
+The server exposes only metadata. Pane titles, paths, terminal and file contents, agent messages, and credentials stay in Zshell.
+
+The server uses newline-delimited MCP over standard input and output. It supports the `2026-07-28` revision with `server/discover` and per-request metadata.
+It also supports the `2025-11-25` and `2025-06-18` revisions with `initialize`.
+If startup reports an invalid capability, launch the client again from a new or reattached Zshell terminal.
+
 ## Fork a conversation [#fork-a-conversation]
 
 Open **Terminal → Agents → Agent Conversation History**, select a conversation, then choose **Fork Conversation in New Pane** from its context menu or the branch button. Zshell uses the provider’s native fork to preserve its conversation context in an independent new conversation; the source pane and saved conversation remain unchanged. Codex, Claude Code, OpenCode and Pi require a CLI version with native fork support; Pi also requires its saved session file. Remote conversations use the same action through an updated Zshell server. A missing or older CLI is rejected before creating a pane. If sign-in or a native hook prevents confirmation, check the new pane’s output before continuing. From a Zshell pane, `zshell +agent fork --id UUID [--focus]` uses that pane’s project. External terminals also require `--project UUID`, as with resume.

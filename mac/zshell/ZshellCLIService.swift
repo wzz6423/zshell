@@ -205,7 +205,9 @@ final class ZshellCLIService {
                 id: request.id, code: "unsupported_version",
                 message: "Zshell supports automation protocol version 1.")
         }
-        if request.token == sessionControlToken, request.terminalID == ZshellSessionControlConnection.callerID {
+        if !request.method.hasPrefix("mcp."), request.token == sessionControlToken,
+            request.terminalID == ZshellSessionControlConnection.callerID
+        {
             return await ZshellSessionAutomationRouter.routeExternal(request)
         }
         if let failure = authorizationFailure(request) { return failure }

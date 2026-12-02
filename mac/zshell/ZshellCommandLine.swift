@@ -642,6 +642,10 @@ private func run() throws -> Int32 {
     if arguments.first == "+events" {
         return try ZshellEventsCommandLine.run(arguments: Array(arguments.dropFirst()))
     }
+    if arguments.first == "+mcp" {
+        try ZshellProjectMCPCommandLine.run(arguments: Array(arguments.dropFirst()))
+        return 0
+    }
     if arguments.first == "+browser" {
         try ZshellBrowserAutomationCommandLine.run(
             arguments: Array(arguments.dropFirst())
