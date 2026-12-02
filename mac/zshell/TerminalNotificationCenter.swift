@@ -14,19 +14,34 @@ final class TerminalNotificationCenterController: NSObject {
 
     func installMenu(in mainMenu: NSMenu) {
         guard let menu = AppMenuController.submenu(.notifications, in: mainMenu) else { return }
-        let commands: [(String, String, Selector)] = [
-            ("notification-history", String(localized: "Notification History…"), #selector(showHistory(_:))),
-            ("notification-unread", String(localized: "Show Unread Notifications"), #selector(showUnread(_:))),
+        let settings = AppSettings.shared
+        let jumpShortcut = CommandShortcut(character: "u", modifiers: [.command, .shift])
+        let quickShortcut = settings.quickTerminalShortcut
+        let hasConflict =
+            AppCommand.allCases.contains { settings.commandShortcut(for: $0) == jumpShortcut }
+            || (settings.quickTerminalEnabled && QuickTerminalShortcut.keyCode(for: jumpShortcut.character) == quickShortcut.keyCode
+                && jumpShortcut.carbonModifiers == quickShortcut.modifiers)
+        let commands: [(String, String, Selector, CommandShortcut?)] = [
+            ("notification-history", String(localized: "Notification History…"), #selector(showHistory(_:)), nil),
+            ("notification-unread", String(localized: "Show Unread Notifications"), #selector(showUnread(_:)), nil),
+            (
+                "notification-jump-unread", String(localized: "Jump to Latest Unread Notification"), #selector(jumpToUnread(_:)),
+                hasConflict ? nil : jumpShortcut
+            ),
         ]
-        for (id, title, action) in commands {
+        for (id, title, action, shortcut) in commands {
             let id = NSUserInterfaceItemIdentifier(id)
+            let key = shortcut.map { String($0.character) } ?? ""
+            let modifiers = shortcut?.modifiers ?? []
             let command =
                 menu.items.first { $0.identifier == id }
-                ?? NSMenuItem(title: title, action: action, keyEquivalent: "")
+                ?? NSMenuItem(title: title, action: action, keyEquivalent: key)
             if command.identifier != id { command.identifier = id }
             if command.title != title { command.title = title }
             if command.target !== self { command.target = self }
             if command.action != action { command.action = action }
+            if command.keyEquivalent != key { command.keyEquivalent = key }
+            if command.keyEquivalentModifierMask != modifiers { command.keyEquivalentModifierMask = modifiers }
             if command.menu == nil { menu.addItem(command) }
         }
     }
@@ -58,6 +73,17 @@ final class TerminalNotificationCenterController: NSObject {
 
     @objc private func showHistory(_ sender: Any?) { show() }
     @objc private func showUnread(_ sender: Any?) { show(filter: .unread) }
+
+    @objc private func jumpToUnread(_ sender: Any?) {
+        Task { [weak self] in
+            guard let self else { return }
+            if await service.revealLatestUnread() {
+                windowController?.window?.orderOut(nil)
+            } else {
+                show(filter: .unread)
+            }
+        }
+    }
 }
 
 @MainActor
@@ -255,7 +281,7 @@ final class TerminalNotificationCenterViewController: NSViewController, NSTableV
         readButton.isEnabled = record?.isRead == false
         removeButton.isHidden = record == nil
         openButton.isEnabled = record != nil
-        topologyObservation = record.flatMap { TerminalManager.notificationContext(for: $0.target)?.manager }
+        topologyObservation = record.flatMap { TerminalManager.notificationContext(for: $0.target, requiringWindow: true)?.manager }
             .map { manager in
                 manager.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateDetails() }
             }

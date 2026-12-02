@@ -31,7 +31,6 @@ with tempfile.TemporaryDirectory(prefix="zshell-notification-surface-", dir="/tm
         path = ROOT / "mac/Vendor" / include
         args += ["-I", str(path), "-Xcc", f"-fmodule-map-file={path / 'module.modulemap'}"]
     args += ["-I", str(ROOT / "mac/Vendor/alacritty-bridge/include"),
-             "-I", str(ROOT / "mac/Vendor/libghostty-spm/GhosttyKit.xcframework/macos-arm64_arm64e_x86_64/Headers"),
              "-I", str(ROOT / "mac/Vendor/tree-sitter/lib/include"), str(library),
              "-Xlinker", "-rpath", "-Xlinker", str(products),
              "-Xlinker", "-rpath", "-Xlinker", str(library.parent),

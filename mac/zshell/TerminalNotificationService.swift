@@ -409,6 +409,16 @@ final class TerminalNotificationService: NSObject, UNUserNotificationCenterDeleg
         return TerminalManager.revealNotification(target: record.target)
     }
 
+    func revealLatestUnread() async -> Bool {
+        await history.waitUntilLoaded()
+        for record in history.filtered(.unread).sorted(by: { $0.createdAt > $1.createdAt }) {
+            guard TerminalManager.revealNotification(target: record.target) else { continue }
+            markRead(id: record.id)
+            return true
+        }
+        return false
+    }
+
     func markRead(id: UUID) { history.markRead(id: id); delivery.remove(ids: [id]) }
     func markAllRead() { delivery.remove(ids: history.records.map(\.id)); history.markAllRead() }
     func remove(id: UUID) { delivery.remove(ids: [id]); history.remove(id: id) }

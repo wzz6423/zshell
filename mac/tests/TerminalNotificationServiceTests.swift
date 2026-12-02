@@ -41,6 +41,7 @@ struct TerminalNotificationServiceTests {
 
     static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
+        await verifyUnreadJump(in: root)
         let history = TerminalNotificationHistoryStore(url: root.appendingPathComponent("service/records.json"))
         let delivery = NotificationDeliveryFixture()
         let service = TerminalNotificationService(history: history, delivery: delivery)
@@ -520,5 +521,48 @@ struct TerminalNotificationServiceTests {
         TerminalManager.automationManagers.removeAll()
         ZshellAutomationRouter.contexts.removeAll()
         print("PASS history-load completion rechecks current project mute before requesting delivery")
+    }
+
+    static func verifyUnreadJump(in root: URL) async {
+        let url = root.appendingPathComponent("jump/records.json")
+        let saved = TerminalNotificationHistoryStore(url: url)
+        let older = TerminalNotificationTarget(terminalID: UUID())
+        let latest = TerminalNotificationTarget(terminalID: UUID())
+        let unavailable = TerminalNotificationTarget(terminalID: UUID())
+        let start = Date(timeIntervalSinceReferenceDate: 123)
+        let latestRecord = saved.note(message: "Latest", target: latest, eventKey: "latest", at: start + 2).record!
+        let unavailableRecord = saved.note(message: "Closed", target: unavailable, at: start + 3).record!
+        await saved.flush()
+
+        let history = TerminalNotificationHistoryStore(url: url)
+        let delivery = NotificationDeliveryFixture()
+        let service = TerminalNotificationService(history: history, delivery: delivery)
+        precondition(history.isLoading)
+        history.note(message: "Latest", target: latest, eventKey: "latest", at: start + 2)
+        let olderRecord = history.note(message: "Older", target: older, at: start).record!
+        TerminalManager.reachableNotificationTargets = [older.terminalID!, latest.terminalID!]
+        defer {
+            TerminalManager.reachableNotificationTargets = []
+            TerminalManager.notificationRevealAttempts = []
+        }
+
+        let jumpedLatest = await service.revealLatestUnread()
+        precondition(jumpedLatest && delivery.removed == [latestRecord.id])
+        precondition(TerminalManager.notificationRevealAttempts == [unavailable.terminalID!, latest.terminalID!])
+        precondition(history.filtered(.unread).map(\.id) == [unavailableRecord.id, olderRecord.id])
+        precondition(history.records.count == 3 && history.record(id: latestRecord.id)?.isRead == true)
+
+        // Insert an older event after the newer one to exercise chronological selection.
+        let earlierRecord = history.note(message: "Earlier", target: latest, at: start - 1).record!
+        let jumpedOlder = await service.revealLatestUnread()
+        let jumpedEarlier = await service.revealLatestUnread()
+        let jumpedUnavailable = await service.revealLatestUnread()
+        precondition(jumpedOlder && jumpedEarlier && !jumpedUnavailable)
+        precondition(delivery.removed == [latestRecord.id, olderRecord.id, earlierRecord.id])
+        precondition(history.filtered(.unread).map(\.id) == [unavailableRecord.id])
+        await history.flush()
+        print(
+            "PASS unread jump waits for persisted history, preserves deduplication, routes in timestamp order, and marks only successful jumps read"
+        )
     }
 }

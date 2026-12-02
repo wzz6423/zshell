@@ -215,6 +215,20 @@ private final class AppMenuProbe {
         check(
             attention.menu === agents && attention.keyEquivalent == "a"
                 && attention.keyEquivalentModifierMask == [.command, .shift], "Agent 注意力快捷键改变")
+        let jumpTitle = "Jump to Latest Unread Notification"
+        let jump = item(jumpTitle)
+        let jumpShortcut = CommandShortcut(character: "u", modifiers: [.command, .shift])
+        func jumpKeyOwners() -> [NSMenuItem] {
+            descendants(menu).filter { $0.keyEquivalent == "u" && $0.keyEquivalentModifierMask == [.command, .shift] }
+        }
+        check(jump.menu === notifications && jumpKeyOwners() == [jump], "通知跳转必须独占默认快捷键")
+        let settings = AppSettings.shared
+        let newSession = item(AppCommand.newSession.title)
+        check(settings.setCommandShortcut(jumpShortcut, for: .newSession) == nil, "核心命令无法设置已有绑定")
+        waitUntil("通知跳转未让出核心命令的快捷键") { jumpKeyOwners() == [newSession] && jump.keyEquivalent.isEmpty }
+        check(item(jumpTitle) === jump && jump.action != nil, "快捷键冲突移除了通知动作")
+        settings.setCommandShortcut(AppCommand.newSession.defaultShortcut, for: .newSession)
+        waitUntil("通知跳转未恢复默认快捷键") { jumpKeyOwners() == [jump] }
         let quickTerminal = item("Quick Terminal")
         check(quickTerminal.isHidden, "禁用 Quick Terminal 后菜单入口未隐藏")
         AppSettings.shared.quickTerminalEnabled = true
@@ -222,7 +236,15 @@ private final class AppMenuProbe {
         check(
             !quickTerminal.isHidden && item("Quick Terminal") === quickTerminal,
             "启用 Quick Terminal 替换或遗漏了原入口")
+        let oldQuickShortcut = settings.quickTerminalShortcut
+        GlobalTerminalOverlay.shared.stop()
+        settings.quickTerminalShortcut = QuickTerminalShortcut(
+            keyCode: UInt32(jumpShortcut.ansiKeyCode!), modifiers: jumpShortcut.carbonModifiers)
+        waitUntil("通知跳转未让出 Quick Terminal 的快捷键") { jumpKeyOwners().isEmpty && jump.keyEquivalent.isEmpty }
+        settings.quickTerminalShortcut = oldQuickShortcut
+        waitUntil("Quick Terminal 更换快捷键后，通知跳转未恢复") { jumpKeyOwners() == [jump] }
         AppSettings.shared.quickTerminalEnabled = false
+        GlobalTerminalOverlay.shared.start()
         AppSettings.shared.terminalTextHints = true
         AppMenuLocalization.shared.perform(NSSelectorFromString("refresh"))
         let copyHint = item("Copy Terminal Hint…")
@@ -396,6 +418,9 @@ private final class AppMenuProbe {
             check(
                 descendants(menu).filter { $0.identifier?.rawValue == "browser-profile-import" }.first?.title
                     == String(localized: "Import Browser Data…"), "嵌套浏览器导入动作未本地化")
+            check(
+                jump.title == String(localized: "Jump to Latest Unread Notification") && jumpKeyOwners() == [jump],
+                "切换语言未保留通知跳转动作和快捷键")
             check(projectItem.title == "File" && tabItem.title == "Window", "用户命名被当成本地化查找键")
         }
         AppLocalization.apply(.english)
@@ -415,7 +440,7 @@ private final class AppMenuProbe {
         check(projects.items.count == 3 && tabs.items.last?.isSeparatorItem == true, "关闭全部项目后动态菜单残留")
         file.update()
         check(newSessionItem.isEnabled, "无项目工作区的新建会话动作意外禁用")
-        print("PASS \(CommandLine.arguments[1]): 原动作、快捷键、动态 ID、17 种语言及系统菜单")
+        print("PASS \(CommandLine.arguments[1]): 原动作、快捷键、通知跳转冲突处理、动态 ID、17 种语言及系统菜单")
     }
 
     private func verifyBrowserImport(manager: TerminalManager, menu: NSMenu) {

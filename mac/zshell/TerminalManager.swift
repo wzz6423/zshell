@@ -1399,9 +1399,11 @@ final class TerminalManager: nonisolated ObservableObject {
         }
     }
 
-    static func notificationContext(for target: TerminalNotificationTarget) -> ZshellAutomationRouter.PaneContext? {
+    static func notificationContext(
+        for target: TerminalNotificationTarget, requiringWindow: Bool = false
+    ) -> ZshellAutomationRouter.PaneContext? {
         var remoteFallback: ZshellAutomationRouter.PaneContext?
-        for manager in registry {
+        for manager in registry where !requiringWindow || manager.window != nil {
             for project in manager.projects {
                 for context in ZshellAutomationRouter.projectContexts(project, manager: manager) {
                     guard let session = context.session, !session.hasExited else { continue }
@@ -1450,31 +1452,33 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     static func notificationAvailable(for target: TerminalNotificationTarget) -> Bool {
-        if notificationContext(for: target) != nil { return true }
+        if notificationContext(for: target, requiringWindow: true) != nil { return true }
         guard target.remoteHostID == nil, let id = target.terminalID else { return false }
         return GlobalTerminalOverlay.shared.canRevealNotification(sessionID: id)
     }
 
     @discardableResult
     static func revealNotification(target: TerminalNotificationTarget) -> Bool {
-        guard let context = notificationContext(for: target), let session = context.session else {
+        guard let context = notificationContext(for: target, requiringWindow: true), let session = context.session,
+            let window = context.manager.window
+        else {
             guard target.remoteHostID == nil, let id = target.terminalID else { return false }
             return GlobalTerminalOverlay.shared.revealNotification(sessionID: id)
         }
         NSApp.activate()
         context.manager.revealSession(session)
-        let window = context.manager.window
-        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
-        window?.makeKeyAndOrderFront(nil)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
         // The project/tab selection reparents the surface on the next UI pass.
         // Recheck focus so a second click cannot be undone by this deferred work.
         DispatchQueue.main.async { [weak window, weak session] in
-            guard let session, let current = notificationContext(for: target),
+            guard let window, window.isKeyWindow, let session, session.surface.window === window,
+                let current = notificationContext(for: target, requiringWindow: true), current.session === session,
                 current.project.selectedTabID == current.tab.id,
                 current.manager.selectedProjectID == current.project.id,
                 current.tab.focusedPaneID == current.pane.id
             else { return }
-            window?.makeFirstResponder(session.surface)
+            window.makeFirstResponder(session.surface)
         }
         session.markAutomationAgentSeen()
         return true
