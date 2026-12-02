@@ -103,8 +103,8 @@ final class ProjectSidebarNSView: NSView {
     private let scrollView = NSScrollView()
     private let document = ProjectSidebarDocumentView()
     private let sidebarButton = WorkspaceChromeButton(symbol: "sidebar.left", label: AppCommand.toggleLeftSidebar.title)
-    private let historyButton = WorkspaceChromeButton(
-        symbol: "clock.arrow.circlepath", label: String(localized: "Agent Conversation History"))
+    private let searchButton = WorkspaceChromeButton(symbol: "magnifyingglass", label: String(localized: "Search Projects and Tabs"))
+    private var searchPopover: NSPopover?
     private let updateButton = WorkspaceChromeButton(symbol: "arrow.down.circle", label: String(localized: "Update Available")) {
         Updater.shared.showAvailableUpdate()
     }
@@ -164,9 +164,9 @@ final class ProjectSidebarNSView: NSView {
         fpsLabel.textColor = .secondaryLabelColor
         fpsLabel.isHidden = true
         addSubview(material)
-        for view in [windowDrag, scrollView, fpsLabel, historyButton, sidebarButton] { addSubview(view) }
+        for view in [windowDrag, scrollView, fpsLabel, searchButton, sidebarButton] { addSubview(view) }
         sidebarButton.onAction = { [weak manager] in manager?.toggleLeftSidebar() }
-        historyButton.onAction = { [weak manager] in manager?.showConversationHistory() }
+        searchButton.onAction = { [weak self] in self?.toggleWorkspaceSearch() }
         footerButtons = [
             WorkspaceChromeButton(symbol: "plus", label: AppCommand.newProject.title) { [weak manager] in manager?.newProject() },
             WorkspaceChromeButton(symbol: "folder.badge.plus", label: String(localized: "New Group")) { [weak self] in
@@ -176,6 +176,10 @@ final class ProjectSidebarNSView: NSView {
             },
             WorkspaceChromeButton(symbol: "bolt", label: String(localized: "Quick Launch (⌘O)")) { [weak manager] in
                 manager?.toggleQuickLaunch()
+            },
+            WorkspaceChromeButton(symbol: "clock.arrow.circlepath", label: String(localized: "Agent Conversation History")) {
+                [weak manager] in
+                manager?.showConversationHistory()
             },
             WorkspaceChromeButton(symbol: "exclamationmark.bubble", label: String(localized: "Send Feedback")) {
                 NSWorkspace.shared.open(URL(string: "https://github.com/wzz6423/zshell/issues/new")!)
@@ -209,6 +213,23 @@ final class ProjectSidebarNSView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func toggleWorkspaceSearch() {
+        guard searchButton.window != nil else { return }
+        if let searchPopover, searchPopover.isShown {
+            searchPopover.close()
+            return
+        }
+        let popover = NSPopover()
+        let controller = WorkspaceSearchViewController(manager: manager, popover: popover)
+        popover.behavior = .transient
+        popover.animates = false
+        popover.contentViewController = controller
+        popover.delegate = controller
+        searchPopover = popover
+        controller.refresh()
+        popover.show(relativeTo: .zero, of: searchButton, preferredEdge: searchButton.isFlipped ? .maxY : .minY)
+    }
 
     private func scheduleRefresh() {
         guard !refreshScheduled else { return }
@@ -252,13 +273,16 @@ final class ProjectSidebarNSView: NSView {
         outline.drawsOuterEdge = material.isHidden
         outline.needsDisplay = true
         sidebarButton.configure(symbol: "sidebar.left", command: .toggleLeftSidebar, pointSize: 12 * scale)
-        historyButton.configure(
-            symbol: "clock.arrow.circlepath", label: String(localized: "Agent Conversation History"), pointSize: 12 * scale)
+        searchButton.configure(symbol: "magnifyingglass", label: String(localized: "Search Projects and Tabs"), pointSize: 12 * scale)
+        if let searchPopover, searchPopover.isShown {
+            (searchPopover.contentViewController as? WorkspaceSearchViewController)?.refresh()
+        }
         footerButtons[0].configure(symbol: "plus", command: .newProject, pointSize: 12 * scale)
         let footerItems = [
             ("folder.badge.plus", String(localized: "New Group")),
             ("network", String(localized: "Remote Connections")),
             ("bolt", String(localized: "Quick Launch (⌘O)")),
+            ("clock.arrow.circlepath", String(localized: "Agent Conversation History")),
             ("exclamationmark.bubble", String(localized: "Send Feedback")),
             ("gearshape", String(localized: "Settings (⌘,)")),
         ]
@@ -416,16 +440,18 @@ final class ProjectSidebarNSView: NSView {
         let buttonSize = min(34, max(24, 24 * scale))
         sidebarButton.frame = NSRect(
             x: bounds.width - buttonSize - 8, y: (headerHeight - buttonSize) / 2, width: buttonSize, height: buttonSize)
-        historyButton.frame = NSRect(
+        searchButton.frame = NSRect(
             x: sidebarButton.frame.minX - buttonSize - 4, y: sidebarButton.frame.minY, width: buttonSize, height: buttonSize)
-        windowDrag.frame = NSRect(x: 0, y: 0, width: historyButton.frame.minX, height: headerHeight)
+        windowDrag.frame = NSRect(x: 0, y: 0, width: searchButton.frame.minX, height: headerHeight)
         fpsLabel.isHidden = !manager.isFPSCounterVisible || bounds.width < 250
-        fpsLabel.frame = NSRect(x: historyButton.frame.minX - 55, y: 12, width: 52, height: 16)
+        fpsLabel.frame = NSRect(x: searchButton.frame.minX - 55, y: 12, width: 52, height: 16)
         let footerY = max(headerHeight, bounds.height - bottomBarHeight)
         scrollView.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, footerY - headerHeight))
-        let side = min(max(24, 26 * scale), max(0, (bounds.width - 16) / (updateButton.isHidden ? 6 : 7)))
+        let buttonCount = footerButtons.count + (updateButton.isHidden ? 0 : 1)
+        let side = min(max(24, 26 * scale), max(0, (bounds.width - 16) / CGFloat(buttonCount)))
         for (index, button) in footerButtons.enumerated() {
-            let x = index < 4 ? 8 + CGFloat(index) * side : bounds.width - 8 - CGFloat(6 - index) * side
+            let remaining = footerButtons.count - index
+            let x = remaining > 2 ? 8 + CGFloat(index) * side : bounds.width - 8 - CGFloat(remaining) * side
             button.frame = NSRect(x: x, y: footerY + (bottomBarHeight - side) / 2, width: side, height: side)
         }
         updateButton.frame = NSRect(
@@ -472,6 +498,8 @@ final class ProjectSidebarNSView: NSView {
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refresh() }
 
     func detach() {
+        searchPopover?.close()
+        searchPopover = nil
         fpsCounter.stop()
         draggedItem = nil
         dropItem = nil
