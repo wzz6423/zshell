@@ -54,6 +54,49 @@ nonisolated struct ProjectPullRequest: Equatable, Sendable {
     let number: Int
     let status: Status
     let url: URL
+    let headOID: String?
+    let checks: ProjectPullRequestChecks
+
+    init(number: Int, status: Status, url: URL, headOID: String? = nil, checks: ProjectPullRequestChecks = .unavailable) {
+        self.number = number
+        self.status = status
+        self.url = url
+        self.headOID = headOID
+        self.checks = checks
+    }
+
+    var checksURL: URL { url.appendingPathComponent("checks") }
+}
+
+nonisolated struct ProjectPullRequestCheck: Equatable, Sendable {
+    enum Status: Int, Sendable {
+        case failed, pending, cancelled, unknown, passed, neutral, skipped
+
+        var label: String {
+            switch self {
+            case .failed: String(localized: "Failed")
+            case .pending: String(localized: "Pending")
+            case .cancelled: String(localized: "Cancelled")
+            case .unknown: String(localized: "Unknown")
+            case .passed: String(localized: "Passed")
+            case .neutral: String(localized: "Neutral")
+            case .skipped: String(localized: "Skipped")
+            }
+        }
+    }
+
+    let name: String
+    let status: Status
+    let url: URL?
+}
+
+nonisolated enum ProjectPullRequestChecks: Equatable, Sendable {
+    case unavailable, loaded([ProjectPullRequestCheck])
+
+    var status: ProjectPullRequestCheck.Status? {
+        guard case .loaded(let checks) = self else { return nil }
+        return checks.first?.status
+    }
 }
 
 nonisolated enum ProjectPullRequestState: Equatable, Sendable {
@@ -257,41 +300,201 @@ nonisolated enum GitHubPullRequestWorker {
         do {
             let base = context.baseRepository ?? context.headRepository
             let response = try load(base)
-            var candidates = try matches(response, in: base)
+            var candidates = try matches(response, in: base).map { Candidate(request: $0, base: base) }
             if base != context.headRepository {
                 candidates += try matches(load(context.headRepository), in: context.headRepository)
+                    .map { Candidate(request: $0, base: context.headRepository) }
             } else if context.baseRepository == nil, let parent = response.parent,
                 let parentRepository = GitHubRepository(parent.nameWithOwner), parentRepository != base
             {
                 candidates += try matches(load(parentRepository), in: parentRepository)
+                    .map { Candidate(request: $0, base: parentRepository) }
             }
             let selected = candidates.sorted {
-                let lhsOpen = $0.state == "OPEN", rhsOpen = $1.state == "OPEN"
+                let lhs = $0.request, rhs = $1.request
+                let lhsOpen = lhs.state == "OPEN", rhsOpen = rhs.state == "OPEN"
                 if lhsOpen != rhsOpen { return lhsOpen }
-                if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
-                return $0.number > $1.number
+                if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+                return lhs.number > rhs.number
             }.first
-            guard let selected, let status = ProjectPullRequest.Status(rawValue: selected.state),
-                let url = URL(string: selected.url)
+            guard let selected, let status = ProjectPullRequest.Status(rawValue: selected.request.state),
+                let url = URL(string: selected.request.url)
             else { return .none }
             return .pullRequest(
                 ProjectPullRequest(
-                    number: selected.number,
-                    status: status == .open && selected.isDraft ? .draft : status, url: url))
+                    number: selected.request.number, status: status == .open && selected.request.isDraft ? .draft : status,
+                    url: url, headOID: selected.request.headRefOid, checks: loadChecks(selected, context: context, run: run)))
         } catch QueryFailure.notSignedIn { return .failed(.notSignedIn) } catch { return .failed(.unavailable) }
     }
 
+    private static func loadChecks(
+        _ selected: Candidate, context: ProjectPullRequestContext, run: ([String]) throws -> Data
+    ) -> ProjectPullRequestChecks {
+        let request = selected.request
+        guard let head = request.headRefOid, head.utf8.count == 40,
+            head.utf8.allSatisfy({ (48 ... 57).contains($0) || (97 ... 102).contains($0) })
+        else { return .unavailable }
+        let parts = selected.base.nameWithOwner.split(separator: "/")
+        var checks: [ProjectPullRequestCheck] = []
+        var cursor: String?
+        var seenCursors: Set<String> = []
+        for _ in 0 ..< 5 {
+            var arguments = [
+                "api", "graphql", "--hostname", "github.com",
+                "-f", "query=" + checksQuery, "-f", "owner=" + parts[0], "-f", "name=" + parts[1],
+                "-F", "number=\(request.number)",
+            ]
+            if let cursor { arguments += ["-f", "cursor=" + cursor] }
+            guard let data = try? run(arguments), let response = try? JSONDecoder().decode(ChecksResponse.self, from: data),
+                response.errors?.isEmpty != false, let current = response.data?.repository?.pullRequest,
+                current.number == request.number, current.url == request.url,
+                current.headRefName == request.headRefName, current.headRefOid == head,
+                current.headRepository.flatMap({ GitHubRepository($0.nameWithOwner) }) == context.headRepository,
+                let commits = current.commits.nodes, commits.count == 1, let commit = commits.first?.commit, commit.oid == head
+            else { return .unavailable }
+            guard let connection = commit.statusCheckRollup?.contexts else {
+                return cursor == nil ? .loaded([]) : .unavailable
+            }
+            checks += connection.nodes.map {
+                $0.check(url: validatedCheckURL($0.permalink ?? $0.targetUrl, for: selected, head: context.headRepository))
+            }
+            if !connection.pageInfo.hasNextPage {
+                return .loaded(checks.sorted { $0.status.rawValue < $1.status.rawValue })
+            }
+            guard let next = connection.pageInfo.endCursor, !next.isEmpty, next.utf8.count <= 1_024,
+                seenCursors.insert(next).inserted
+            else { return .unavailable }
+            cursor = next
+        }
+        return .unavailable
+    }
+
+    private static func validatedCheckURL(_ raw: String?, for selected: Candidate, head: GitHubRepository) -> URL? {
+        guard let raw, raw.utf8.count <= 2_048, let url = URLComponents(string: raw),
+            url.scheme == "https", url.host?.lowercased() == "github.com", url.user == nil,
+            url.password == nil, url.port == nil, url.fragment == nil
+        else { return nil }
+        let path = url.percentEncodedPath.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+        guard path.count >= 4, let repository = GitHubRepository(path.prefix(2).joined(separator: "/")),
+            repository == selected.base || repository == head
+        else { return nil }
+        func numericID(_ value: Substring) -> Bool {
+            !value.isEmpty && value.utf8.allSatisfy { (48 ... 57).contains($0) }
+        }
+        // GitHub's own run permalink avoids navigating to an external provider.
+        switch Array(path.dropFirst(2)) {
+        case let parts where parts.starts(with: ["actions", "runs"]):
+            guard url.query == nil, parts.count == 3 || parts.count == 5, numericID(parts[2]),
+                parts.count == 3 || (parts[3] == "job" && numericID(parts[4]))
+            else { return nil }
+        case let parts where parts.count == 2 && parts[0] == "runs":
+            guard url.query == nil, numericID(parts[1]) else { return nil }
+        case ["pull", Substring(String(selected.request.number)), "checks"] where repository == selected.base:
+            guard let items = url.queryItems, items.count == 1, items[0].name == "check_run_id",
+                let value = items[0].value, numericID(Substring(value))
+            else { return nil }
+        default:
+            return nil
+        }
+        return url.url
+    }
+
     private enum QueryFailure: Error { case notSignedIn, unavailable }
+    private struct Candidate {
+        let request: RepositoryResponse.Repository.PullRequest
+        let base: GitHubRepository
+    }
     private static let queryText = """
         query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){
         parent{nameWithOwner} pullRequests(headRefName:$branch,states:[OPEN,MERGED,CLOSED],first:50,
         orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number url state isDraft
-        headRefName headRepository{nameWithOwner} updatedAt}}}}
+        headRefName headRefOid headRepository{nameWithOwner} updatedAt}}}}
         """
     private static let filteredFields = """
         [.[] | {number,url:.html_url,state:(if .state == "open" then "OPEN" elif .merged_at != null then "MERGED" else "CLOSED" end),
-        isDraft:(.draft // false),headRefName:.head.ref,headRepository:(if .head.repo then {nameWithOwner:.head.repo.full_name} else null end),updatedAt:.updated_at}]
+        isDraft:(.draft // false),headRefName:.head.ref,headRefOid:.head.sha,
+        headRepository:(if .head.repo then {nameWithOwner:.head.repo.full_name} else null end),updatedAt:.updated_at}]
         """
+    private static let checksQuery = """
+        query($owner:String!,$name:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$name){
+          pullRequest(number:$number){number url headRefName headRefOid headRepository{nameWithOwner}
+            commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100,after:$cursor){
+              pageInfo{hasNextPage endCursor}
+              nodes{
+                ... on CheckRun{name status conclusion permalink checkSuite{workflowRun{workflow{name}}}}
+                ... on StatusContext{context state targetUrl}
+              }
+            }}}}}
+          }
+        }}
+        """
+
+    private struct ChecksResponse: Decodable {
+        struct Node: Decodable {
+            struct Suite: Decodable {
+                struct Run: Decodable { let workflow: Workflow }
+                struct Workflow: Decodable { let name: String }
+                let workflowRun: Run?
+            }
+            let name: String?
+            let status: String?
+            let conclusion: String?
+            let permalink: String?
+            let checkSuite: Suite?
+            let context: String?
+            let state: String?
+            let targetUrl: String?
+
+            func check(url: URL?) -> ProjectPullRequestCheck {
+                let result: ProjectPullRequestCheck.Status
+                switch status == "COMPLETED" ? conclusion : (status ?? state) {
+                case "SUCCESS": result = .passed
+                case "FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STALE", "STARTUP_FAILURE": result = .failed
+                case "QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED", "EXPECTED": result = .pending
+                case "CANCELLED": result = .cancelled
+                case "SKIPPED": result = .skipped
+                case "NEUTRAL": result = .neutral
+                default: result = .unknown
+                }
+                let names = [checkSuite?.workflowRun?.workflow.name, name ?? context].compactMap { $0 }
+                let title = names.joined(separator: " / ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                return ProjectPullRequestCheck(name: title, status: result, url: url)
+            }
+        }
+        struct Connection: Decodable {
+            struct PageInfo: Decodable { let hasNextPage: Bool; let endCursor: String? }
+            let pageInfo: PageInfo
+            let nodes: [Node]
+        }
+        struct Commit: Decodable {
+            struct Rollup: Decodable { let contexts: Connection }
+            enum CodingKeys: String, CodingKey { case oid, statusCheckRollup }
+            let oid: String
+            let statusCheckRollup: Rollup?
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                oid = try values.decode(String.self, forKey: .oid)
+                statusCheckRollup = try values.decode(Rollup?.self, forKey: .statusCheckRollup)
+            }
+        }
+        struct PullRequest: Decodable {
+            struct Commits: Decodable {
+                struct Node: Decodable { let commit: Commit }
+                let nodes: [Node]?
+            }
+            let number: Int
+            let url: String
+            let headRefName: String
+            let headRefOid: String
+            let headRepository: RepositoryResponse.Repository.Reference?
+            let commits: Commits
+        }
+        struct Repository: Decodable { let pullRequest: PullRequest? }
+        struct Payload: Decodable { let repository: Repository? }
+        let data: Payload?
+        let errors: [RepositoryResponse.Failure]?
+    }
 
     private struct RepositoryResponse: Decodable {
         struct Repository: Decodable {
@@ -302,6 +505,7 @@ nonisolated enum GitHubPullRequestWorker {
                 let state: String
                 let isDraft: Bool
                 let headRefName: String
+                let headRefOid: String?
                 let headRepository: Reference?
                 let updatedAt: String
 
@@ -340,7 +544,11 @@ actor ProjectPullRequestCache {
         let expires: Date
         var used: Date
     }
-    private struct Pending { let id: UUID; let task: Task<ProjectPullRequestState, Never> }
+    private struct Pending {
+        let id: UUID
+        let task: Task<ProjectPullRequestState, Never>
+        let forced: Bool
+    }
     private let lookup: Lookup
     private let now: @Sendable () -> Date
     private let capacity: Int
@@ -365,22 +573,38 @@ actor ProjectPullRequestCache {
             return cached.state
         }
         let request: Pending
-        if let existing = pending[context] {
+        let previous = pending[context]
+        if let existing = previous, !force || existing.forced {
             request = existing
         } else {
-            guard pending.count < 16 else { return .failed(.unavailable) }
+            guard previous != nil || pending.count < 16 else { return .failed(.unavailable) }
             let lookup = lookup
-            request = Pending(id: UUID(), task: Task { await lookup(context) })
+            // A manual refresh supersedes the background result without running two queries for this branch at once.
+            request = Pending(
+                id: UUID(),
+                task: Task {
+                    if let previous { _ = await previous.task.value }
+                    return await lookup(context)
+                }, forced: force)
             pending[context] = request
         }
         let state = await request.task.value
-        if pending[context]?.id == request.id {
-            pending[context] = nil
-            let lifetime: TimeInterval = if case .failed = state { 15 } else { 60 }
-            entries[context] = Entry(state: state, expires: now().addingTimeInterval(lifetime), used: now())
-            while entries.count > capacity, let oldest = entries.min(by: { $0.value.used < $1.value.used })?.key {
-                entries[oldest] = nil
+        guard pending[context]?.id == request.id else {
+            if pending[context] != nil {
+                return await value(for: context)
             }
+            return entries[context]?.state ?? state
+        }
+        pending[context] = nil
+        let lifetime: TimeInterval =
+            switch state {
+            case .failed: 15
+            case .pullRequest(let pr) where pr.checks == .unavailable: 15
+            default: 60
+            }
+        entries[context] = Entry(state: state, expires: now().addingTimeInterval(lifetime), used: now())
+        while entries.count > capacity, let oldest = entries.min(by: { $0.value.used < $1.value.used })?.key {
+            entries[oldest] = nil
         }
         return state
     }
@@ -397,6 +621,7 @@ final class ProjectPullRequestModel: ObservableObject {
     private var sources: [DispatchSourceFileSystemObject] = []
     private var scheduledProbe: DispatchWorkItem?
     private var generation: UInt = 0
+    private var lookupVersion: UInt = 0
     private var lastProbe = Date.distantPast
     private var lastLookup = Date.distantPast
     private var isProbing = false
@@ -457,15 +682,30 @@ final class ProjectPullRequestModel: ObservableObject {
     func detach() { sync(directory: nil) }
 
     func open(_ opener: @escaping (URL) -> Void) {
-        guard case .pullRequest(let pr) = state, let expected = snapshot, let directory else { return }
+        guard case .pullRequest(let pr) = state else { return }
+        open(pr.url, for: pr, using: opener)
+    }
+
+    func openCheck(_ url: URL, for pr: ProjectPullRequest, using opener: @escaping (URL) -> Void) {
+        if url != pr.checksURL {
+            guard case .loaded(let checks) = pr.checks, checks.contains(where: { $0.url == url }) else { return }
+        }
+        open(url, for: pr, using: opener)
+    }
+
+    private func open(_ url: URL, for pr: ProjectPullRequest, using opener: @escaping (URL) -> Void) {
+        guard state == .pullRequest(pr), let expected = snapshot, let directory else { return }
         let generation = generation, probe = probe
         queue.async { [weak self] in
             let result = probe(directory)
             Task { @MainActor [weak self] in
                 guard let self, self.generation == generation else { return }
                 guard case .repository(let current) = result, current == expected else { self.invalidate(); return }
-                guard self.state == .pullRequest(pr) else { return }
-                opener(pr.url)
+                guard case .pullRequest(let active) = self.state, active.number == pr.number,
+                    active.url == pr.url, active.status == pr.status,
+                    url == pr.url || (active.headOID == pr.headOID && active.checks == pr.checks)
+                else { return }
+                opener(url)
             }
         }
     }
@@ -530,14 +770,15 @@ final class ProjectPullRequestModel: ObservableObject {
 
     private func lookup(_ context: ProjectPullRequestContext, snapshot: GitStatusModel.BranchSnapshot, force: Bool) {
         lastLookup = Date()
+        lookupVersion &+= 1
         if force || state == .hidden { state = .loading }
-        let generation = generation, cache = cache, probe = probe, queue = queue
+        let generation = generation, version = lookupVersion, cache = cache, probe = probe, queue = queue
         Task { [weak self] in
             let result = await cache.value(for: context, force: force)
             let verified = await withCheckedContinuation { continuation in
                 queue.async { continuation.resume(returning: probe(context.root)) }
             }
-            guard let self, self.generation == generation else { return }
+            guard let self, self.generation == generation, self.lookupVersion == version else { return }
             guard case .repository(let current) = verified, current == snapshot else { self.invalidate(); return }
             self.state = result
         }

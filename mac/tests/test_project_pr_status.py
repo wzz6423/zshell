@@ -94,21 +94,40 @@ with tempfile.TemporaryDirectory(prefix="zshell-pr-status-") as directory:
                       "-I", str(ROOT / "mac/Vendor/tree-sitter/lib/include"), str(library),
                       "-Xlinker", "-rpath", "-Xlinker", str(products),
                       "-Xlinker", "-rpath", "-Xlinker", str(library.parent),
-                      str(ROOT / "mac/tests/ProjectPullRequestSurfaceTests.swift"), "-o", str(binary)]
+                      str(ROOT / "mac/tests/ProjectPullRequestSurfaceTests.swift"),
+                      str(ROOT / "mac/tests/QuickTerminalOffscreen.swift"), "-o", str(binary)]
         subprocess.run(arguments, cwd=ROOT, check=True)
+
+        def pull_request(branch, number):
+            return {"number": number, "url": f"https://github.com/example/base/pull/{number}", "state": "OPEN",
+                    "isDraft": False, "headRefName": branch, "headRefOid": str(number) * 40,
+                    "headRepository": {"nameWithOwner": "example/fork"}, "updatedAt": "2026-01-01T00:00:00Z"}
 
         def response(branch, number):
             return json.dumps({"data": {"repository": {"parent": None, "pullRequests": {
-                "pageInfo": {"hasNextPage": False}, "nodes": [{"number": number,
-                "url": f"https://github.com/example/base/pull/{number}", "state": "OPEN",
-                "isDraft": False, "headRefName": branch, "headRepository": {"nameWithOwner": "example/fork"},
-                "updatedAt": "2026-01-01T00:00:00Z"}]}}}})
+                "pageInfo": {"hasNextPage": False}, "nodes": [pull_request(branch, number)]}}}})
+
+        def check_response(branch, number, nodes):
+            pr = pull_request(branch, number)
+            rollup = {"contexts": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}} if nodes else None
+            pr["commits"] = {"nodes": [{"commit": {"oid": pr["headRefOid"], "statusCheckRollup": rollup}}]}
+            return json.dumps({"data": {"repository": {"pullRequest": pr}}})
+
+        checks = [{"name": "Tests", "status": "IN_PROGRESS"},
+                  {"name": "Build", "status": "COMPLETED", "conclusion": "FAILURE",
+                   "checkSuite": {"workflowRun": {"workflow": {"name": "Swift"}}},
+                   "permalink": "https://github.com/example/base/actions/runs/12/job/34"},
+                  {"name": "Review", "status": "COMPLETED", "conclusion": "NEUTRAL"},
+                  {"name": "Lint", "status": "COMPLETED", "conclusion": "SKIPPED"}]
 
         bindir = temporary / "bin"
         bindir.mkdir()
         fake_gh = bindir / "gh"
         fake_gh.write_text("#!/bin/sh\nprintf . >> \"$ZSHELL_PR_COUNT_FILE\"\n"
                            + "printf '%s\\n' \"${HTTPS_PROXY:-none}\" >> \"$ZSHELL_PR_PROXY_FILE\"\ncase \"$*\" in\n"
+                           + "*number=1*) printf '%s\\n' '" + check_response("feature/one", 1, checks) + "' ;;\n"
+                           + "*number=2*) [ ! -f \"$ZSHELL_PR_CHECKS_ERROR_FILE\" ] || exit 4\n"
+                           + "printf '%s\\n' '" + check_response("feature/other", 2, []) + "' ;;\n"
                            + "*branch=feature/other*) printf '%s\\n' '" + response("feature/other", 2) + "' ;;\n"
                            + "*) printf '%s\\n' '" + response("feature/one", 1) + "' ;;\nesac\n")
         fake_gh.chmod(0o755)
@@ -129,6 +148,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-pr-status-") as directory:
                         "ZSHELL_PTY_MUX_DIRECTORY": str(fixture / "mux"),
                         "ZSHELL_PR_COUNT_FILE": str(fixture / "queries"),
                         "ZSHELL_PR_PROXY_FILE": str(fixture / "proxies"),
+                        "ZSHELL_PR_CHECKS_ERROR_FILE": str(fixture / "checks-error"),
                         "ZSHELL_PR_TERMINAL_DIRECTORY": str(fixture)})
             if backend == "ghostty" and "ZSHELL_PR_TEST_SCREENSHOT" in os.environ:
                 env["ZSHELL_PR_TEST_SCREENSHOT"] = os.environ["ZSHELL_PR_TEST_SCREENSHOT"]

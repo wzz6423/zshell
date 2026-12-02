@@ -12,10 +12,16 @@ import SwiftUI
 final class GitPullRequestBarView: NSView {
     var onHeightChanged: (() -> Void)?
     let button = WorkspaceChromeButton(symbol: "arrow.triangle.pull", label: "")
+    let checksButton: WorkspaceChromeButton = GitPullRequestChecksButton(symbol: "checkmark.circle", label: "")
+    private struct CheckDestination {
+        let pr: ProjectPullRequest
+        let url: URL
+    }
     private let model = ProjectPullRequestModel()
     private var observations: [AnyCancellable] = []
     private var fontScale: CGFloat = 1
     private var directory: String?
+    private var checksFullWidth: CGFloat = 0
 
     override var isFlipped: Bool { true }
 
@@ -25,6 +31,11 @@ final class GitPullRequestBarView: NSView {
         button.alignment = .left
         button.lineBreakMode = .byTruncatingTail
         addSubview(button)
+        checksButton.alignment = .left
+        checksButton.setAccessibilityElement(true)
+        checksButton.setAccessibilityRole(.button)
+        checksButton.onAction = { [weak self] in self?.showChecks() }
+        addSubview(checksButton)
         let refresh = NSMenuItem(
             title: String(localized: "Refresh Pull Request Status"),
             action: #selector(refreshStatus), keyEquivalent: "")
@@ -32,6 +43,7 @@ final class GitPullRequestBarView: NSView {
         menu = NSMenu()
         menu?.addItem(refresh)
         button.menu = menu
+        checksButton.menu = menu
         observations = [
             model.$state.removeDuplicates().sink { [weak self] _ in
                 // `@Published` fires before the stored value changes.
@@ -69,14 +81,77 @@ final class GitPullRequestBarView: NSView {
 
     @objc func refreshStatus() { model.refresh() }
 
+    private func showChecks() {
+        guard case .pullRequest(let pr) = model.state else { return }
+        let menu = NSMenu()
+        func addItem(_ title: String, url: URL, status: ProjectPullRequestCheck.Status? = nil) {
+            let item = NSMenuItem(title: title, action: #selector(openCheck(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = CheckDestination(pr: pr, url: url)
+            if let status { item.image = NSImage(systemSymbolName: checkSymbol(status), accessibilityDescription: nil) }
+            menu.addItem(item)
+        }
+        if case .loaded(let checks) = pr.checks, !checks.isEmpty {
+            for check in checks {
+                let name = check.name.isEmpty ? String(localized: "Unknown check") : String(check.name.prefix(120))
+                addItem(String(localized: "\(name) — \(check.status.label)"), url: check.url ?? pr.checksURL, status: check.status)
+            }
+            menu.addItem(.separator())
+        }
+        addItem(String(localized: "Open Checks on GitHub"), url: pr.checksURL)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: checksButton.bounds.minY), in: checksButton)
+    }
+
+    @objc private func openCheck(_ item: NSMenuItem) {
+        guard let destination = item.representedObject as? CheckDestination else { return }
+        model.openCheck(destination.url, for: destination.pr) { NSWorkspace.shared.open($0) }
+    }
+
+    private func checkSymbol(_ status: ProjectPullRequestCheck.Status) -> String {
+        switch status {
+        case .failed: "xmark.circle"
+        case .pending: "clock"
+        case .cancelled: "stop.circle"
+        case .unknown: "questionmark.circle"
+        case .passed: "checkmark.circle"
+        case .neutral: "minus.circle"
+        case .skipped: "forward.end"
+        }
+    }
+
+    private func configureChecks(_ checks: ProjectPullRequestChecks) {
+        let symbol: String
+        let title: String
+        if let status = checks.status {
+            symbol = checkSymbol(status)
+            title = String(
+                localized: "Checks: \(status.label)", comment: "Pull request check summary. The placeholder is the overall status.")
+        } else if checks == .unavailable {
+            symbol = "exclamationmark.circle"
+            title = String(localized: "Checks unavailable")
+        } else {
+            symbol = "list.bullet"
+            title = String(localized: "No checks")
+        }
+        checksButton.configure(symbol: symbol, label: title, pointSize: 9.5 * fontScale)
+        checksButton.font = button.font
+        checksButton.imagePosition = .imageLeading
+        checksButton.title = title
+        checksFullWidth = ceil(checksButton.intrinsicContentSize.width)
+    }
+
     private func apply() {
         let state = model.state
         button.configure(symbol: "arrow.triangle.pull", label: state.help, pointSize: 9.5 * fontScale)
         button.font = .systemFont(ofSize: 9.5 * fontScale)
         button.title = state.label
+        menu?.items.first?.title = String(localized: "Refresh Pull Request Status")
+        checksButton.isHidden = true
         switch state {
-        case .pullRequest:
+        case .pullRequest(let pr):
             button.onAction = { [weak model] in model?.open { NSWorkspace.shared.open($0) } }
+            configureChecks(pr.checks)
+            checksButton.isHidden = false
         case .failed, .none:
             button.onAction = { [weak model] in model?.refresh() }
         case .hidden, .loading:
@@ -96,8 +171,38 @@ final class GitPullRequestBarView: NSView {
 
     override func layout() {
         super.layout()
-        let width = min(bounds.width - 24, ceil(button.intrinsicContentSize.width))
-        button.frame = NSRect(x: 12, y: 0, width: max(0, width), height: max(0, bounds.height - 6))
+        let available = max(0, bounds.width - 24), height = max(0, bounds.height - 6)
+        let preferred = ceil(button.intrinsicContentSize.width)
+        let gap: CGFloat = 5
+        var checksWidth: CGFloat = 0
+        if !checksButton.isHidden {
+            let showTitle = preferred + gap + checksFullWidth <= available
+            if showTitle && checksButton.imagePosition != .imageLeading {
+                checksButton.imagePosition = .imageLeading
+            } else if !showTitle && checksButton.imagePosition != .imageOnly {
+                checksButton.imagePosition = .imageOnly
+            }
+            checksWidth = min(showTitle ? checksFullWidth : height + 4, max(0, available - gap))
+        }
+        let width = min(preferred, max(0, available - (checksWidth > 0 ? checksWidth + gap : 0)))
+        button.frame = NSRect(x: 12, y: 0, width: width, height: height)
+        checksButton.frame = NSRect(x: button.frame.maxX + gap, y: 0, width: checksWidth, height: height)
+    }
+}
+
+private final class GitPullRequestChecksButton: WorkspaceChromeButton {
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 49 {
+            _ = accessibilityPerformPress()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, !isHiddenOrHasHiddenAncestor, let onAction else { return false }
+        onAction()
+        return true
     }
 }
 
