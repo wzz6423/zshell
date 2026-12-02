@@ -12,10 +12,10 @@ struct DiffWrapSurfaceTests {
         }
     }
 
-    static func wait(_ message: String, until condition: () -> Bool) {
+    static func wait(_ message: @autoclosure () -> String, until condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(15)
         while !condition() && Date() < deadline { pump() }
-        precondition(condition(), message)
+        precondition(condition(), message())
     }
 
     static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
@@ -77,7 +77,9 @@ struct DiffWrapSurfaceTests {
     static func jump(_ button: NSButton, in web: WKWebView, to expected: String, showing text: String) {
         precondition(button.isEnabled)
         button.performClick(nil)
-        wait("Change jump did not reach \(expected)") {
+        wait(
+            "Change jump did not reach \(expected): selection \(selectedChange(web) ?? "none"), scroll \(evaluate(web, "window.__INSTANCE.getScrollTop()") ?? "none")"
+        ) {
             selectedChange(web) == expected
                 && evaluate(
                     web,
@@ -119,7 +121,11 @@ struct DiffWrapSurfaceTests {
             jump(next, in: web, to: "deletions:400", showing: "// navigation old 400")
             jump(next, in: web, to: "additions:799", showing: "// navigation added")
             jump(next, in: web, to: "deletions:1550", showing: "// navigation old 1550")
+            let bottomScroll = evaluate(web, "window.__INSTANCE.getScrollTop()") as? Double
             jump(next, in: web, to: "deletions:1600", showing: "// navigation old 1600")
+            precondition(
+                evaluate(web, "window.__INSTANCE.getScrollTop()") as? Double == bottomScroll,
+                "The last two changes did not exercise a shared clamped scroll position")
             next.performClick(nil)
             pump()
             precondition(selectedChange(web) == "deletions:1600", "Next wrapped at the final change")
@@ -127,15 +133,19 @@ struct DiffWrapSurfaceTests {
         }
 
         let path = URL(fileURLWithPath: root).appendingPathComponent("Navigation.swift")
-        let current = diff.web.newContent
         let original = diff.web.oldContent
         try! original.write(to: path, atomically: true, encoding: .utf8)
         diff.reload()
-        wait("The empty diff kept navigation enabled") { !diff.isLoading && !previous.isEnabled && !next.isEnabled }
-        try! current.write(to: path, atomically: true, encoding: .utf8)
+        wait("The empty diff kept navigation enabled") {
+            !diff.isLoading && !previous.isEnabled && !next.isEnabled && !diff.web.changeNavigationAvailable
+        }
+        let updated = original.replacingOccurrences(of: "// navigation old 700\n", with: "// replaced on reload\n")
+        try! updated.write(to: path, atomically: true, encoding: .utf8)
         diff.reload()
         wait("The reloaded diff did not re-enable navigation") { !diff.isLoading && previous.isEnabled && next.isEnabled }
-        jump(next, in: web, to: "deletions:1", showing: "// navigation old 1")
+        _ = evaluate(web, "document.getElementById('diff-container').scrollTop = 0")
+        pump(0.1)
+        jump(next, in: web, to: "deletions:700", showing: "// navigation old 700")
 
         let binary = DiffTab(repoRoot: root, path: "Navigation.bin", staged: false, untracked: true, origPath: nil)
         let binaryView = DiffViewerNSView(diff: binary)
