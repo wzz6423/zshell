@@ -7,7 +7,7 @@ import AppKit
 
 /// Small native controls shared by the project sidebar and session strip.
 /// Colors are resolved when drawn, including live appearance/theme changes.
-final class WorkspaceChromeButton: NSButton {
+class WorkspaceChromeButton: NSButton {
     var onAction: (() -> Void)?
     private var isHovered = false
 

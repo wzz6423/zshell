@@ -125,6 +125,116 @@ private nonisolated final class QueryLog: @unchecked Sendable {
     func calls() -> [[String]] { lock.withLock { stored } }
 }
 
+private func checkPullRequestChecks(_ context: ProjectPullRequestContext) {
+    let oid = String(repeating: "a", count: 40), base = "https://github.com/example/base"
+    let alternateOID = String(repeating: "b", count: 40)
+    let actions = base + "/actions/runs/123/job/456"
+    let permalink = "https://github.com/example/fork/runs/789"
+    let perPR = base + "/pull/42/checks?check_run_id=4242"
+    var selected = node(42)
+    selected["headRefOid"] = oid
+    var unrelated = node(99, repo: "someone/else")
+    unrelated["headRefOid"] = alternateOID
+    let discovery = response([unrelated, selected])
+
+    func page(
+        _ nodes: [[String: Any]], end: String? = nil, rollup: Bool = true,
+        head: String? = nil, commit: String? = nil, repo: String = "example/fork",
+        commits: Bool = true, omitRollup: Bool = false
+    ) -> String {
+        let rollupValue: [String: Any] = [
+            "contexts": ["nodes": nodes, "pageInfo": ["hasNextPage": end != nil, "endCursor": end as Any? ?? NSNull()]]
+        ]
+        var commitValue: [String: Any] = ["oid": commit ?? oid]
+        if !omitRollup { commitValue["statusCheckRollup"] = rollup ? rollupValue as Any : NSNull() }
+        let payload: [String: Any] = [
+            "number": 42, "url": base + "/pull/42", "headRefName": "feature/one", "headRefOid": head ?? oid,
+            "headRepository": ["nameWithOwner": repo],
+            "commits": [
+                "nodes": commits ? [["commit": commitValue]] : []
+            ],
+        ]
+        return String(
+            decoding: try! JSONSerialization.data(withJSONObject: ["data": ["repository": ["pullRequest": payload]]]), as: UTF8.self)
+    }
+
+    func inspect(
+        _ first: String, next: String? = nil, status: Int32 = 0, timedOut: Bool = false, truncated: Bool = false,
+        log: QueryLog = QueryLog()
+    ) -> ProjectPullRequestChecks {
+        let result = GitHubPullRequestWorker.query(
+            context, locate: { _ in URL(fileURLWithPath: "/usr/bin/true") },
+            command: { _, arguments, _, _ in
+                log.append(arguments)
+                let isChecks = arguments.contains("number=42")
+                if isChecks {
+                    require(arguments.contains("name=base"), "checks must use the selected PR's base")
+                } else {
+                    require(!arguments.contains(where: { $0.hasPrefix("number=") }), "unrelated PR checks must not be queried")
+                }
+                let value =
+                    isChecks
+                    ? (arguments.contains("cursor=page-two") ? next ?? first : first)
+                    : arguments.contains("name=base") ? discovery : response([])
+                return BoundedProcessResult(
+                    terminationStatus: isChecks ? status : 0, timedOut: isChecks && timedOut,
+                    output: BoundedProcessOutput(stdout: value, stderr: "", wasTruncated: isChecks && truncated))
+            })
+        guard case .pullRequest(let pr) = result, pr.number == 42 else {
+            fatalError("a failed or unrelated checks lookup must not replace the selected PR")
+        }
+        require(pr.checksURL.absoluteString == base + "/pull/42/checks", "fallback must stay on the selected PR")
+        return pr.checks
+    }
+
+    let log = QueryLog()
+    let first = page(
+        [
+            ["name": "Test", "status": "IN_PROGRESS", "permalink": permalink],
+            ["name": "Changes", "status": "COMPLETED", "conclusion": "SKIPPED"],
+            ["name": "Local", "status": "COMPLETED", "conclusion": "SUCCESS"],
+            ["context": "Code review", "state": "SUCCESS", "targetUrl": perPR],
+        ], end: "page-two")
+    let second = page([
+        [
+            "name": "Build", "status": "COMPLETED", "conclusion": "FAILURE", "permalink": actions,
+            "checkSuite": ["workflowRun": ["workflow": ["name": "Swift"]]],
+        ],
+        ["name": "Review", "status": "COMPLETED", "conclusion": "NEUTRAL"],
+        ["context": "Legacy", "state": "ERROR", "targetUrl": "https://checks.example.com/legacy"],
+    ])
+    let result = inspect(first, next: second, log: log)
+    guard case .loaded(let checks) = result else { fatalError("complete checks from both pages must load") }
+    require(log.calls().count == 4, "only the verified PR should load checks, once per page")
+    require(result.status == .failed, "a failure takes precedence over a pending check")
+    require(
+        checks.map(\.status) == [.failed, .failed, .pending, .passed, .passed, .neutral, .skipped],
+        "mixed check types must be grouped by outcome")
+    require(checks.first?.name == "Swift / Build", "workflow names disambiguate check names")
+    require(checks.compactMap { $0.url?.absoluteString } == [actions, permalink, perPR], "only scoped GitHub detail links are returned")
+    for unsafe in [
+        "https://github.com.attacker.invalid/example/base/runs/123", "http://github.com/example/base/runs/123",
+        "https://me@github.com/example/base/runs/123", "https://github.com:443/example/base/runs/123",
+        "https://github.com/another/repo/actions/runs/123", base + "/actions/runs/123?redirect=https://other.invalid",
+        base + "/runs/%2f123", base + "/pull/41/checks?check_run_id=123", base + "/runs/123#redirect",
+    ] {
+        let value = inspect(page([["context": "External", "state": "SUCCESS", "targetUrl": unsafe]]))
+        guard case .loaded(let checks) = value, checks.first?.url == nil else { fatalError("untrusted check link: \(unsafe)") }
+    }
+    require(inspect(page([], rollup: false)) == .loaded([]), "a verified commit with no rollup has no checks")
+    require(inspect(page([], omitRollup: true)) == .unavailable, "an incomplete check payload is not an empty rollup")
+    require(inspect(page([], commits: false)) == .unavailable, "an empty commit connection cannot establish the current head")
+    require(inspect(page([], repo: "wrong/fork")) == .unavailable, "a check result for another fork must be discarded")
+    require(inspect(first, next: page([], head: alternateOID)) == .unavailable, "head changes must discard earlier pages")
+    require(inspect(page([], commit: alternateOID)) == .unavailable, "the commit must match the selected PR head")
+    require(inspect(first, next: first) == .unavailable, "repeated cursors must discard incomplete pages")
+    require(inspect("{\"errors\":[{\"message\":\"Forbidden\"}]}") == .unavailable, "GraphQL errors are not empty checks")
+    require(inspect(second, status: 4) == .unavailable, "auth errors during checks must preserve the selected PR")
+    require(inspect(second, timedOut: true) == .unavailable, "a timed-out checks response must not be accepted")
+    require(inspect(second, truncated: true) == .unavailable, "a truncated checks response must not be accepted")
+    print("PR checks: verified head and fork, pagination, mixed outcomes, scoped links, empty and unavailable passed")
+}
+
 private func checkFilteredLookup(_ context: ProjectPullRequestContext) {
     let crowded = response((1 ... 50).map { node($0, repo: "other/fork") }, hasNext: true)
     let firstPage = filteredResponse((1 ... 50).map { node($0, repo: "example/another-fork") })
@@ -275,6 +385,71 @@ private actor LookupGate {
     func release() { continuation?.resume(); continuation = nil }
 }
 
+private func checkForcedChecksRefresh(_ repo: String) async {
+    let expected = snapshot(repo)
+    let first = LookupGate(), second = LookupGate()
+    let calls = Counter(), probes = QueryLog()
+    let url = URL(string: "https://github.com/example/base/pull/43")!
+    let stale = ProjectPullRequest(number: 43, status: .open, url: url, checks: .loaded([]))
+    let fresh = ProjectPullRequest(
+        number: 43, status: .open, url: url,
+        checks: .loaded([ProjectPullRequestCheck(name: "Build", status: .passed, url: nil)]))
+    let cache = ProjectPullRequestCache(lookup: { _ in
+        await calls.increment()
+        if await calls.calls == 1 {
+            await first.wait()
+            return .pullRequest(stale)
+        }
+        await second.wait()
+        return .pullRequest(fresh)
+    })
+    let model = ProjectPullRequestModel(
+        cache: cache,
+        probe: { directory in
+            probes.append([directory])
+            return .repository(expected)
+        })
+    model.sync(directory: repo)
+    for _ in 0 ..< 150 {
+        if await first.started { break }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    let firstStarted = await first.started
+    require(firstStarted, "the original checks lookup must be in flight")
+    let follower = Task { await cache.value(for: context(expected)) }
+    var updates: [ProjectPullRequestState] = []
+    let observation = model.$state.sink { updates.append($0) }
+    model.refresh()
+    model.refresh()
+    for _ in 0 ..< 150 {
+        if probes.calls().count >= 2 { break }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    try? await Task.sleep(nanoseconds: 80_000_000)
+    let callsBeforeRelease = await calls.calls
+    require(callsBeforeRelease == 1, "same-context refreshes must wait for the original query")
+    await first.release()
+    for _ in 0 ..< 150 {
+        if await second.started { break }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    let secondStarted = await second.started
+    require(secondStarted, "manual refresh must load checks again")
+    await second.release()
+    await waitForPR(43, in: model)
+    require(model.state == .pullRequest(fresh), "the model must publish freshly requested checks")
+    require(!updates.contains(.pullRequest(stale)), "old checks must not replace a manual refresh")
+    let cached = await cache.value(for: context(expected))
+    require(cached == .pullRequest(fresh), "old checks must not replace the refreshed cache entry")
+    let shared = await follower.value
+    require(shared == .pullRequest(fresh), "other readers must receive the updated checks")
+    let finalCalls = await calls.calls
+    require(finalCalls == 2, "repeated refreshes must coalesce")
+    observation.cancel()
+    model.detach()
+    print("PR checks refresh: coalescing and publishing only the latest checks passed")
+}
+
 private func waitForPR(_ number: Int, in model: ProjectPullRequestModel) async {
     for _ in 0 ..< 150 {
         if case .pullRequest(let pr) = model.state, pr.number == number { return }
@@ -352,8 +527,8 @@ private func checkWatchedGitNoise(_ repo: String) async {
 
 private func writeInPlace(_ data: Data, to url: URL) {
     let handle = try! FileHandle(forWritingTo: url)
-    try! handle.truncate(atOffset: 0)
     try! handle.write(contentsOf: data)
+    try! handle.truncate(atOffset: UInt64(data.count))
     try! handle.close()
 }
 
@@ -375,8 +550,9 @@ private func checkWatchedContextChanges(_ repo: String) async {
     let model = ProjectPullRequestModel(
         cache: cache,
         probe: { directory in
+            let result = GitStatusModel.branchSnapshot(in: directory)
             probes.append([directory])
-            return GitStatusModel.branchSnapshot(in: directory)
+            return result
         })
     model.sync(directory: repo)
     await waitForPR(72, in: model)
@@ -673,6 +849,7 @@ struct ProjectPullRequestTests {
             query(firstContext, output: response([], hasNext: true)) == .failed(.unavailable),
             "incomplete results must not claim no PR")
         checkFilteredLookup(firstContext)
+        checkPullRequestChecks(firstContext)
         require(query(firstContext, output: "", status: 4) == .failed(.notSignedIn), "authentication error")
         require(query(firstContext, output: "", timedOut: true) == .failed(.unavailable), "timeout")
         require(query(firstContext, output: "", truncated: true) == .failed(.unavailable), "truncated output")
@@ -693,6 +870,7 @@ struct ProjectPullRequestTests {
         require(forcedCalls == 2, "force refresh should requery")
 
         await checkWatchedGitNoise(repo)
+        await checkForcedChecksRefresh(repo)
         await checkWatchedContextChanges(repo)
         await checkWatchedLookupRace(repo)
         await checkOpenDuringRefresh(repo)
@@ -736,7 +914,10 @@ struct ProjectPullRequestTests {
             guard case .pullRequest(let livePR) = GitHubPullRequestWorker.query(liveContext), livePR.number == expected else {
                 fatalError("live GitHub lookup did not match the expected pull request")
             }
-            print("Live GitHub PR lookup passed")
+            guard case .loaded(let checks) = livePR.checks,
+                checks.contains(where: { !$0.name.isEmpty && $0.url?.host == "github.com" })
+            else { fatalError("live GitHub lookup did not return a named check with a GitHub run permalink") }
+            print("Live GitHub PR lookup and \(checks.count) checks passed")
         }
         print("Project PR status: Git worktrees, four states, filtered pagination, remote safety, errors, cache and branch race passed")
     }
