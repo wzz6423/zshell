@@ -30,6 +30,8 @@ let currentNewFile = null;
 // of `currentDiffInstance` / `currentCodeView` is ever live at a time.
 let currentCodeView = null;
 let currentCodeViewOptions = null;
+let changeTargets = [];
+let lastChangeJump = null;
 /** Scroll request that arrived before its file existed; applied after setItems. */
 let pendingScrollTarget = null;
 let pendingEditorState = null;
@@ -574,6 +576,67 @@ function createCodeViewItem(file) {
   };
 }
 
+function updateChangeTargets(items) {
+  const wasAvailable = changeTargets.length > 0;
+  if (lastChangeJump && lastChangeJump.selection === currentCodeView.getSelectedLines()) {
+    currentCodeView.clearSelectedLines({ notify: false });
+  }
+  lastChangeJump = null;
+  changeTargets = [];
+  for (const item of items) {
+    if (item.type !== 'diff' || item.edit) continue;
+    for (const hunk of item.fileDiff.hunks) {
+      const change = hunk.hunkContent.find(content => content.type === 'change');
+      if (!change) continue;
+      // The first deletion precedes the first addition in unified view and
+      // shares its row in split view. Deletion-only hunks still have a target.
+      const [side, lineNumber] = change.deletions > 0
+        ? ['deletions', hunk.deletionStart + change.deletionLineIndex - hunk.deletionLineIndex]
+        : ['additions', hunk.additionStart + change.additionLineIndex - hunk.additionLineIndex];
+      changeTargets.push({ type: 'line', id: item.id, side, lineNumber });
+    }
+  }
+  const available = changeTargets.length > 0;
+  if (wasAvailable !== available) postToSwift('changeNavigationAvailable', { available });
+}
+
+function navigateChange(direction) {
+  const view = currentCodeView;
+  if (!view || changeTargets.length === 0) return;
+  const offset = 8;
+  view.render(true);
+  const scrollTop = view.getScrollTop();
+  let index;
+  // Near the end, several targets can share the same clamped scroll position.
+  // Keep the highlighted target as the cursor until the reader scrolls away.
+  if (lastChangeJump && Math.abs(lastChangeJump.scrollTop - scrollTop) <= 1 &&
+      lastChangeJump.selection === view.getSelectedLines()) {
+    index = lastChangeJump.index + direction;
+  } else {
+    const mounted = new Map(view.getRenderedItems().map(item => [item.id, item.instance]));
+    let low = 0;
+    let high = changeTargets.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      const { id, lineNumber, side } = changeTargets[middle];
+      // Unmounted files are entirely before or after the viewport. For
+      // mounted files, measured geometry accounts for wraps and annotations.
+      const lineTop = mounted.get(id)?.getLinePosition(lineNumber, side)?.top ?? 0;
+      const distance = view.getTopForItem(id) + lineTop - scrollTop - offset;
+      if (direction > 0 ? distance <= 1 : distance < -1) low = middle + 1;
+      else high = middle;
+    }
+    index = direction > 0 ? low : low - 1;
+  }
+  const target = changeTargets[index];
+  if (!target) return;
+  const { id, lineNumber, side } = target;
+  view.scrollTo({ ...target, align: 'start', offset, behavior: 'instant' });
+  view.setSelectedLines({ id, range: { start: lineNumber, end: lineNumber, side } }, { notify: false });
+  view.render(true);
+  lastChangeJump = { index, scrollTop: view.getScrollTop(), selection: view.getSelectedLines() };
+}
+
 /**
  * Applies a queued scroll request once its file is present. Requests can
  * arrive before the files they name (the Swift side asks for a file at the
@@ -665,6 +728,7 @@ function primeHighlighting(items) {
  */
 function destroyCodeView() {
   if (!currentCodeView) return;
+  updateChangeTargets([]);
   currentCodeView.cleanUp();
   currentCodeView = null;
   currentCodeViewOptions = null;
@@ -885,6 +949,7 @@ window.pierreBridge = {
         if (!currentFilesForEditing.includes(id)) activeEditors.delete(id);
       }
       preservingScrollPosition(() => currentCodeView.setItems(items));
+      updateChangeTargets(items);
       flushPendingScroll();
       primeHighlighting(items);
 
@@ -916,6 +981,10 @@ window.pierreBridge = {
       console.error('Error scrolling to file:', error);
       postToSwift('error', { message: error.message });
     }
+  },
+
+  navigateChange(direction) {
+    if (direction === -1 || direction === 1) navigateChange(direction);
   },
 
   /**

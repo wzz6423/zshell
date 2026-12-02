@@ -44,6 +44,8 @@ I controlli sopra il diff ricordano le tue scelte globalmente:
 - **Unificato / Affiancato** alterna tra una colonna e due viste affiancate.
 - **Revisione / Modifica** compare per file non in staging nel worktree corrente. Modifica direttamente il lato nuovo e salva con <kbd>Cmd</kbd>+<kbd>S</kbd>; la chiusura di file non salvati funziona come nell'editor normale.
 
+Usa **Modifica precedente** e **Modifica successiva** nella barra degli strumenti del diff per passare tra i blocchi di modifiche del file corrente. I pulsanti funzionano sia nella vista unificata sia in quella affiancata quando leggi un diff testuale.
+
 Usa **Adatta le righe alla larghezza del diff** nella barra per leggere righe lunghe senza scorrere orizzontalmente. Lo stesso interruttore si trova in **Impostazioni → Editor** (`editor.diff-wrap-lines`, predefinito `true`). Vale per i diff aperti e nuovi, inclusi commit storici, modifiche editabili e commenti PR, mantenendo la bozza di modifica.
 
 I diff in staging e dei commit storici restano in sola lettura perché sono snapshot, non file scrivibili in sicurezza. Passare un diff a Modifica o Affiancato aggiorna la preferenza degli altri diff aperti senza rendere modificabile un diff non idoneo.

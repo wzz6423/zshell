@@ -32,6 +32,7 @@ public final class DiffWebViewCoordinator: NSObject {
     /// Callback when an editable CodeView item leaves edit mode
     var onFileEditComplete: ((String, String) -> Void)?
     var onEditorStateChange: ((String, PierreEditorState) -> Void)?
+    var onChangeNavigationAvailable: ((Bool) -> Void)?
 
     /// Callback when expand is requested
     var onExpandRequest: (() -> Void)?
@@ -180,6 +181,11 @@ public final class DiffWebViewCoordinator: NSObject {
         executeWhenReady { [weak self] in
             self?.callJavaScript("scrollToFile", with: PierreScrollToFileInput(request))
         }
+    }
+
+    func navigateChange(forward: Bool) {
+        guard isReady else { return }
+        evaluateJavaScript("window.pierreBridge.navigateChange(\(forward ? 1 : -1))")
     }
 
     /// Sets the current theme
@@ -443,6 +449,10 @@ extension DiffWebViewCoordinator: WKScriptMessageHandler {
         let event: DiffWebViewEvent
 
         switch typeString {
+        case "changeNavigationAvailable":
+            guard let available = body["available"] as? Bool else { return }
+            onChangeNavigationAvailable?(available)
+            return
         case "editorStateChanged":
             guard let fileID = body["fileId"] as? String, let state = body["state"],
                 let data = try? JSONSerialization.data(withJSONObject: state),

@@ -24,6 +24,9 @@ public final class PierreMultiDiffNSView: NSView {
     public var onReady: (() -> Void)? {
         didSet { coordinator.onReady = onReady }
     }
+    public var onChangeNavigationAvailable: ((Bool) -> Void)? {
+        didSet { coordinator.onChangeNavigationAvailable = onChangeNavigationAvailable }
+    }
 
     public override init(frame frameRect: NSRect) {
         coordinator = DiffWebViewCoordinator()
@@ -96,6 +99,8 @@ public final class PierreMultiDiffNSView: NSView {
     }
 
     public func cleanup() { coordinator.cleanup() }
+
+    public func navigateChange(forward: Bool) { coordinator.navigateChange(forward: forward) }
 
     public func restoreEditorState(_ state: PierreEditorState, fileID: String) {
         guard state.isValid else { return }
