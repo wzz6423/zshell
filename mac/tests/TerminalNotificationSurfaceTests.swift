@@ -277,57 +277,59 @@ struct TerminalNotificationSurfaceTests {
         try wait("closed terminal did not finish teardown") { session1.hasExited }
         try check(!TerminalManager.notificationAvailable(for: latestTarget), "closed pane remains unavailable")
 
-        let originalTabID = project1.selectedTabID
-        guard let splitSession = project1.newSession(), let splitTab = project1.selectedTab,
-            let splitPaneID = splitTab.paneID(forContent: splitSession.id)
-        else { preconditionFailure("Jump fixture requires a terminal tab") }
-        project1.splitRight()
-        try check(splitTab.focusedPaneID != splitPaneID, "a different split pane starts focused")
-        project1.selectedTabID = originalTabID
-        first.selectedProjectID = otherProject.id
-        windows[0].contentView = splitSession.surface
+        do {
+            let originalTabID = project1.selectedTabID
+            guard let splitSession = project1.newSession(), let splitTab = project1.selectedTab,
+                let splitPaneID = splitTab.paneID(forContent: splitSession.id)
+            else { preconditionFailure("Jump fixture requires a terminal tab") }
+            project1.splitRight()
+            try check(splitTab.focusedPaneID != splitPaneID, "a different split pane starts focused")
+            project1.selectedTabID = originalTabID
+            first.selectedProjectID = otherProject.id
+            windows[0].contentView = splitSession.surface
 
-        let unattached = TerminalManager()
-        defer { unattached.projects.forEach { $0.terminateAll() } }
-        let unattachedTarget = TerminalNotificationService.target(for: unattached.selectedSession!.id)
-        try check(!TerminalManager.notificationAvailable(for: unattachedTarget), "a pane without a window is unavailable")
-        let older = history.note(message: "Older reachable", target: .init(terminalID: session2.id)).record!
-        let latest = history.note(message: "Latest reachable", target: .init(terminalID: splitSession.id)).record!
-        let closed = history.note(message: "Closed", target: latestTarget).record!
-        let unmounted = history.note(message: "No window", target: unattachedTarget).record!
+            let unattached = TerminalManager()
+            defer { unattached.windowClosed() }
+            let unattachedTarget = TerminalNotificationService.target(for: unattached.selectedSession!.id)
+            try check(!TerminalManager.notificationAvailable(for: unattachedTarget), "a pane without a window is unavailable")
+            let older = history.note(message: "Older reachable", target: .init(terminalID: session2.id)).record!
+            let latest = history.note(message: "Latest reachable", target: .init(terminalID: splitSession.id)).record!
+            let closed = history.note(message: "Closed", target: latestTarget).record!
+            let unmounted = history.note(message: "No window", target: unattachedTarget).record!
 
-        let jump = notifications.submenu!.items.first { $0.identifier?.rawValue == "notification-jump-unread" }!
-        let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_U), keyDown: true)!
-        key.flags = [.maskCommand, .maskShift]
-        let shortcut = NSEvent(cgEvent: key)!
-        windows[1].makeKeyAndOrderFront(nil)
-        let firstRequests = windows[0].foregroundRequests
-        let firstResponderRequests = windows[0].responderRequests
-        let secondRequests = windows[1].foregroundRequests
-        controller.show()
-        try check(
-            jump.keyEquivalent == "u" && jump.keyEquivalentModifierMask == [.command, .shift]
-                && menu.performKeyEquivalent(with: shortcut),
-            "native Command-Shift-U dispatches the notification jump")
-        try wait("the most recent reachable notification was not opened") { history.record(id: latest.id)?.isRead == true }
-        try check(
-            first.selectedProjectID == project1.id && project1.selectedTabID == splitTab.id && splitTab.focusedPaneID == splitPaneID
-                && windows[0].foregroundRequests == firstRequests + 1 && !panel.isVisible
-                && history.filtered(.unread).map(\.id) == [unmounted.id, closed.id, older.id],
-            "jump raises the other window, selects the exact project, tab, and split pane, and reads just its notice")
-        try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut can be invoked again")
-        try wait("the second shortcut did not advance") { history.record(id: older.id)?.isRead == true }
-        try check(
-            windows[1].foregroundRequests == secondRequests + 1 && windows[0].responderRequests == firstResponderRequests,
-            "repeated jumps reach the next window without refocusing an offscreen non-key window")
-        try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut works with only unavailable notices")
-        try wait("the Unread filter did not open") {
-            panel.isVisible && filter.selectedSegment == TerminalNotificationHistoryStore.Filter.unread.rawValue
-                && content.table.numberOfRows == 2
+            let jump = notifications.submenu!.items.first { $0.identifier?.rawValue == "notification-jump-unread" }!
+            let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_U), keyDown: true)!
+            key.flags = [.maskCommand, .maskShift]
+            let shortcut = NSEvent(cgEvent: key)!
+            windows[1].makeKeyAndOrderFront(nil)
+            let firstRequests = windows[0].foregroundRequests
+            let firstResponderRequests = windows[0].responderRequests
+            let secondRequests = windows[1].foregroundRequests
+            controller.show()
+            try check(
+                jump.keyEquivalent == "u" && jump.keyEquivalentModifierMask == [.command, .shift]
+                    && menu.performKeyEquivalent(with: shortcut),
+                "native Command-Shift-U dispatches the notification jump")
+            try wait("the most recent reachable notification was not opened") { history.record(id: latest.id)?.isRead == true }
+            try check(
+                first.selectedProjectID == project1.id && project1.selectedTabID == splitTab.id && splitTab.focusedPaneID == splitPaneID
+                    && windows[0].foregroundRequests == firstRequests + 1 && !panel.isVisible
+                    && history.filtered(.unread).map(\.id) == [unmounted.id, closed.id, older.id],
+                "jump raises the other window, selects the exact project, tab, and split pane, and reads just its notice")
+            try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut can be invoked again")
+            try wait("the second shortcut did not advance") { history.record(id: older.id)?.isRead == true }
+            try check(
+                windows[1].foregroundRequests == secondRequests + 1 && windows[0].responderRequests == firstResponderRequests,
+                "repeated jumps reach the next window without refocusing an offscreen non-key window")
+            try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut works with only unavailable notices")
+            try wait("the Unread filter did not open") {
+                panel.isVisible && filter.selectedSegment == TerminalNotificationHistoryStore.Filter.unread.rawValue
+                    && content.table.numberOfRows == 2
+            }
+            try check(
+                history.filtered(.unread).map(\.id) == [unmounted.id, closed.id] && QuickTerminalOffscreen.isSafe(),
+                "the Unread history keeps both unavailable records unread, without GPU-window or keyboard interference")
         }
-        try check(
-            history.filtered(.unread).map(\.id) == [unmounted.id, closed.id] && QuickTerminalOffscreen.isSafe(),
-            "the Unread history keeps both unavailable records unread, without GPU-window or keyboard interference")
 
         let overlay = GlobalTerminalOverlay.shared
         overlay.toggle()
