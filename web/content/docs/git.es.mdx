@@ -44,6 +44,8 @@ Los controles sobre la vista de diferencias recuerdan tus preferencias globalmen
 - **Unificado / Dividido** cambia entre una columna y una disposición en paralelo.
 - **Revisar / Editar** aparece para un archivo sin preparar del árbol de trabajo actual. Edita directamente el lado nuevo y guarda con <kbd>Cmd</kbd>+<kbd>S</kbd>; al cerrar un archivo con cambios sin guardar se aplica el mismo tratamiento que en el editor normal.
 
+Usa **Cambio anterior** y **Cambio siguiente** en la barra de herramientas para saltar entre los bloques de cambios del archivo actual. Los botones funcionan en las vistas unificada y en paralelo al leer una diferencia de texto.
+
 Usa **Ajustar líneas al ancho de la diferencia** en la barra para leer líneas largas sin desplazamiento horizontal. El mismo interruptor está en **Ajustes → Editor** (`editor.diff-wrap-lines`, predeterminado `true`). Se aplica a las diferencias abiertas y nuevas, incluidos commits históricos, cambios editables y comentarios de PR, y conserva el borrador de edición.
 
 Las diferencias preparadas y las de commits históricos siguen siendo de solo lectura porque son instantáneas, no archivos que Zshell pueda escribir con seguridad. Cambiar una vista a Editar o Dividido actualiza la preferencia de otras vistas abiertas, sin convertir en editable una que no cumpla los requisitos.

@@ -74,6 +74,7 @@ final class DiffWebModel: nonisolated ObservableObject {
     /// The WKWebView renders blank until its JS bundle has drawn the diff;
     /// a skeleton covers it until the bridge reports ready.
     @Published var isReady = false
+    @Published var changeNavigationAvailable = false
     /// Explicit appearance follows the retained AppKit host when it is reparented.
     @Published private(set) var usesDarkAppearance = false
 
@@ -956,6 +957,7 @@ private final class DiffWebHostingView: NSView {
         renderer.onEditorStateChange = { [weak model] in model?.onEditorStateChange?($0, $1) }
         renderer.onAnnotationClick = { [weak model] in model?.onAnnotationClick?($0) }
         renderer.onReady = { [weak model] in model?.isReady = true }
+        renderer.onChangeNavigationAvailable = { [weak model] in model?.changeNavigationAvailable = $0 }
         observations = [
             model.objectWillChange.sink { [weak self] _ in self?.scheduleUpdate() },
             AppSettings.shared.$fontFamily.removeDuplicates().sink { [weak self] _ in self?.scheduleUpdate() },
@@ -968,6 +970,10 @@ private final class DiffWebHostingView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    var canNavigateChanges: Bool { model.isReady && model.changeNavigationAvailable }
+
+    func navigateChange(forward: Bool) { renderer.navigateChange(forward: forward) }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -1324,6 +1330,7 @@ final class DiffViewerNSView: NSView {
             onDiffStyleChange: { [weak diff] in diff?.setDiffStyle($0) },
             onWrapLinesChange: { AppSettings.shared.diffWrapLines = $0 },
             onEditingChange: { [weak diff] in diff?.setEditing($0) },
+            onNavigateChange: { [weak self] forward in self?.navigateChange(forward: forward) },
             onReviewChange: { reviewed in
                 guard let snapshot else { return }
                 DiffReviewStore.shared.setReviewed(reviewed, for: snapshot)
@@ -1390,8 +1397,27 @@ final class DiffViewerNSView: NSView {
                 }
             }
         }
+        controls.setChangeNavigationEnabled(navigationHost != nil)
         updateColors()
         needsLayout = true
+    }
+
+    private var navigationHost: DiffWebHostingView? {
+        guard let host = shownContent as? DiffWebHostingView, host.canNavigateChanges else { return nil }
+        if diff.showsPullRequestComments {
+            guard host === diff.pullRequestWebHostView, case .ready(let file) = diff.pullRequestReviewState,
+                file.identity == diff.currentPullRequestIdentity
+            else { return nil }
+            return host
+        }
+        guard host === diff.webHostView, !diff.isLoading, diff.error == nil, diff.imageComparison == nil,
+            !(diff.isEditable && DiffViewPreferences.shared.prefersEditing)
+        else { return nil }
+        return host
+    }
+
+    private func navigateChange(forward: Bool) {
+        navigationHost?.navigateChange(forward: forward)
     }
 
     private func showPlaceholder(_ text: String) {
@@ -1442,6 +1468,8 @@ private final class DiffControlsNSView: NSView {
     private let commentsButton = NSButton(title: "", target: nil, action: nil)
     private let refreshButton = WorkspaceChromeButton(symbol: "arrow.clockwise", label: "")
     private let pullRequestReviewButton = WorkspaceChromeButton(symbol: "checkmark.bubble", label: "")
+    private let previousChangeButton = WorkspaceChromeButton(symbol: "chevron.up", label: "")
+    private let nextChangeButton = WorkspaceChromeButton(symbol: "chevron.down", label: "")
     private let wrapLinesButton = WorkspaceChromeButton(symbol: "arrow.turn.down.left", label: "")
     private let optionsButton = WorkspaceChromeButton(symbol: "ellipsis", label: "")
     private let leadingControls = NSStackView()
@@ -1468,6 +1496,7 @@ private final class DiffControlsNSView: NSView {
     private var onDiffStyleChange: ((DiffStyle) -> Void)?
     private var onWrapLinesChange: ((Bool) -> Void)?
     private var onEditingChange: ((Bool) -> Void)?
+    private var onNavigateChange: ((Bool) -> Void)?
     private var onReviewChange: ((Bool) -> Void)?
     private var onComments: (() -> Void)?
     private var onRefreshComments: (() -> Void)?
@@ -1506,7 +1535,11 @@ private final class DiffControlsNSView: NSView {
             trailingControls.addArrangedSubview(control)
         }
         trailingControls.addArrangedSubview(optionsButton)
+        trailingControls.addArrangedSubview(previousChangeButton)
+        trailingControls.addArrangedSubview(nextChangeButton)
         trailingControls.addArrangedSubview(wrapLinesButton)
+        previousChangeButton.onAction = { [weak self] in self?.onNavigateChange?(false) }
+        nextChangeButton.onAction = { [weak self] in self?.onNavigateChange?(true) }
         optionsButton.isHidden = true
         optionsButton.onAction = { [weak self] in self?.showOptions() }
         wrapLinesButton.setButtonType(.pushOnPushOff)
@@ -1533,6 +1566,10 @@ private final class DiffControlsNSView: NSView {
             refreshButton.heightAnchor.constraint(equalToConstant: 24),
             pullRequestReviewButton.widthAnchor.constraint(equalToConstant: 24),
             pullRequestReviewButton.heightAnchor.constraint(equalToConstant: 24),
+            previousChangeButton.widthAnchor.constraint(equalToConstant: 24),
+            previousChangeButton.heightAnchor.constraint(equalToConstant: 24),
+            nextChangeButton.widthAnchor.constraint(equalToConstant: 24),
+            nextChangeButton.heightAnchor.constraint(equalToConstant: 24),
             wrapLinesButton.widthAnchor.constraint(equalToConstant: 24),
             wrapLinesButton.heightAnchor.constraint(equalToConstant: 24),
             optionsButton.widthAnchor.constraint(equalToConstant: 24),
@@ -1565,6 +1602,7 @@ private final class DiffControlsNSView: NSView {
         onDiffStyleChange: @escaping (DiffStyle) -> Void,
         onWrapLinesChange: @escaping (Bool) -> Void,
         onEditingChange: @escaping (Bool) -> Void,
+        onNavigateChange: @escaping (Bool) -> Void,
         onReviewChange: @escaping (Bool) -> Void,
         onComments: @escaping () -> Void,
         onRefreshComments: @escaping () -> Void,
@@ -1575,6 +1613,7 @@ private final class DiffControlsNSView: NSView {
         self.onDiffStyleChange = onDiffStyleChange
         self.onWrapLinesChange = onWrapLinesChange
         self.onEditingChange = onEditingChange
+        self.onNavigateChange = onNavigateChange
         self.onReviewChange = onReviewChange
         self.onComments = onComments
         self.onRefreshComments = onRefreshComments
@@ -1604,6 +1643,12 @@ private final class DiffControlsNSView: NSView {
         layoutControl.selectedSegment = diffStyle == .split ? 1 : 0
         modeControl.isHidden = !canEdit
         layoutControl.isHidden = !showsLayout
+        previousChangeButton.isHidden = !showsLayout
+        nextChangeButton.isHidden = !showsLayout
+        previousChangeButton.configure(
+            symbol: "chevron.up", label: String(localized: "Previous Change", comment: "Jump to the previous change in a Git diff."))
+        nextChangeButton.configure(
+            symbol: "chevron.down", label: String(localized: "Next Change", comment: "Jump to the next change in a Git diff."))
         wrapLinesButton.isHidden = !showsLayout
         wrapLinesButton.configure(symbol: "arrow.turn.down.left", label: String(localized: "Wrap lines to diff width"))
         wrapLinesButton.state = wrapsLines ? .on : .off
@@ -1615,6 +1660,11 @@ private final class DiffControlsNSView: NSView {
         needsLayout = true
     }
 
+    func setChangeNavigationEnabled(_ enabled: Bool) {
+        previousChangeButton.isEnabled = enabled
+        nextChangeButton.isEnabled = enabled
+    }
+
     override func layout() {
         let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         func width(_ title: String, hidden: Bool) -> CGFloat {
@@ -1624,11 +1674,12 @@ private final class DiffControlsNSView: NSView {
             (modeControl, [String(localized: "Review"), String(localized: "Edit")], ["eye", "pencil"]),
             (layoutControl, [String(localized: "Unified"), String(localized: "Split")], ["rectangle", "rectangle.split.2x1"]),
         ]
+        let fixedTrailingWidth: CGFloat = showsLayout ? 96 : 0
         let trailingWidth =
             segments.reduce(CGFloat(0)) { total, entry in
                 let available = entry.0 === modeControl ? canEdit : showsLayout
                 return total + (available ? entry.1.reduce(CGFloat(0)) { $0 + width($1, hidden: false) } + 8 : 0)
-            } + (wrapLinesButton.isHidden ? 0 : 32)
+            } + fixedTrailingWidth
         let expandedWidth =
             width(reviewTitle, hidden: reviewButton.isHidden)
             + width(commentsTitle, hidden: commentsButton.isHidden)
@@ -1655,7 +1706,7 @@ private final class DiffControlsNSView: NSView {
         }
         let minimumWidth =
             compactLeadingWidth + (canEdit ? 68 : 0) + (showsLayout ? 68 : 0)
-            + (wrapLinesButton.isHidden ? 0 : 32) + 36
+            + fixedTrailingWidth + 36
         let usesMenu = bounds.width < minimumWidth
         leadingControls.isHidden = usesMenu
         modeControl.isHidden = !canEdit || usesMenu

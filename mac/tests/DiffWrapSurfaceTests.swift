@@ -55,6 +55,98 @@ struct DiffWrapSurfaceTests {
         return button
     }
 
+    static func navigationButton(in view: NSView, forward: Bool) -> NSButton {
+        let label = forward ? String(localized: "Next Change") : String(localized: "Previous Change")
+        guard let button = descendants(view).compactMap({ $0 as? NSButton }).first(where: { $0.accessibilityLabel() == label })
+        else { fatalError("Native diff toolbar is missing \(label)") }
+        precondition(button.image != nil && button.toolTip == label && !button.isHiddenOrHasHiddenAncestor)
+        return button
+    }
+
+    static func selectedChange(_ web: WKWebView) -> String? {
+        evaluate(
+            web,
+            """
+            (() => {
+              const range = window.__INSTANCE?.getSelectedLines()?.range
+              return range ? range.side + ':' + range.start : null
+            })()
+            """) as? String
+    }
+
+    static func jump(_ button: NSButton, in web: WKWebView, to expected: String, showing text: String) {
+        precondition(button.isEnabled)
+        button.performClick(nil)
+        wait("Change jump did not reach \(expected)") {
+            selectedChange(web) == expected
+                && evaluate(
+                    web,
+                    """
+                    (() => {
+                      const viewport = document.getElementById('diff-container').getBoundingClientRect()
+                      return [...document.querySelectorAll('diffs-container')].some(node =>
+                        [...node.shadowRoot.querySelectorAll('[data-line][data-selected-line]')].some(row => {
+                          if (row.textContent.trim() !== '\(text)') return false
+                          const rect = row.getBoundingClientRect()
+                          return rect.top >= viewport.top - 1 && rect.top < viewport.bottom
+                        }))
+                    })()
+                    """) as? Bool == true
+        }
+    }
+
+    static func verifyChangeNavigation(_ root: String) {
+        let diff = DiffTab(repoRoot: root, path: "Navigation.swift", staged: false, untracked: false, origPath: nil)
+        let (window, view) = mount(diff, width: 180)
+        defer { window.close(); diff.pullRequest.detach() }
+        let web = webView(in: diff.webHostView)
+        let previous = navigationButton(in: view, forward: false), next = navigationButton(in: view, forward: true)
+        wait("Text diff did not enable change navigation") { previous.isEnabled && next.isEnabled }
+        for layout in [DiffStyle.unified, .split] {
+            diff.setDiffStyle(layout)
+            pump(0.1)
+            _ = evaluate(web, "document.getElementById('diff-container').scrollTop = 0")
+            pump(0.1)
+            previous.performClick(nil)
+            pump()
+            precondition((evaluate(web, "window.__INSTANCE.getScrollTop()") as? Double) == 0, "Previous wrapped at the first change")
+            jump(next, in: web, to: "deletions:1", showing: "// navigation old 1")
+            jump(next, in: web, to: "deletions:21", showing: "// navigation old 21")
+            // Move away from the last jump into its block without using the toolbar.
+            _ = evaluate(web, "document.getElementById('diff-container').scrollTop += 170")
+            pump(0.1)
+            jump(previous, in: web, to: "deletions:21", showing: "// navigation old 21")
+            jump(next, in: web, to: "deletions:400", showing: "// navigation old 400")
+            jump(next, in: web, to: "additions:799", showing: "// navigation added")
+            jump(next, in: web, to: "deletions:1550", showing: "// navigation old 1550")
+            jump(next, in: web, to: "deletions:1600", showing: "// navigation old 1600")
+            next.performClick(nil)
+            pump()
+            precondition(selectedChange(web) == "deletions:1600", "Next wrapped at the final change")
+            jump(previous, in: web, to: "deletions:1550", showing: "// navigation old 1550")
+        }
+
+        let path = URL(fileURLWithPath: root).appendingPathComponent("Navigation.swift")
+        let current = diff.web.newContent
+        let original = diff.web.oldContent
+        try! original.write(to: path, atomically: true, encoding: .utf8)
+        diff.reload()
+        wait("The empty diff kept navigation enabled") { !diff.isLoading && !previous.isEnabled && !next.isEnabled }
+        try! current.write(to: path, atomically: true, encoding: .utf8)
+        diff.reload()
+        wait("The reloaded diff did not re-enable navigation") { !diff.isLoading && previous.isEnabled && next.isEnabled }
+        jump(next, in: web, to: "deletions:1", showing: "// navigation old 1")
+
+        let binary = DiffTab(repoRoot: root, path: "Navigation.bin", staged: false, untracked: true, origPath: nil)
+        let binaryView = DiffViewerNSView(diff: binary)
+        binaryView.setSelected(true)
+        wait("Binary diff did not load") { !binary.isLoading && binary.error != nil }
+        precondition(
+            !navigationButton(in: binaryView, forward: false).isEnabled && !navigationButton(in: binaryView, forward: true).isEnabled)
+        binary.pullRequest.detach()
+        print("Native diff change navigation: unified/split, manual scrolling, deletions/additions, boundaries, reload, and binary passed")
+    }
+
     static func wrapping(_ web: WKWebView, _ wraps: Bool) -> Bool {
         let modes =
             evaluate(
@@ -220,6 +312,13 @@ struct DiffWrapSurfaceTests {
         wait("PR comments ignored wrapping") { wrapping(commentsWeb, true) }
         let commentsHost = ordinary.pullRequestWebHostView
         let reviewState = ordinary.pullRequestReviewState
+        let commentNext = navigationButton(in: view, forward: true)
+        wait("PR comments did not enable change navigation") { commentNext.isEnabled }
+        let localSelection = selectedChange(web)
+        jump(
+            commentNext, in: commentsWeb, to: "deletions:10",
+            showing: "let line10 = 10 // " + String(repeating: "tab\t中文🙂👩‍💻long_token_", count: 30))
+        precondition(selectedChange(web) == localSelection, "PR navigation changed the hidden local diff selection")
         precondition(
             evaluate(commentsWeb, "window.__INSTANCE?.getEditor('Review.swift') == null") as? Bool == true,
             "PR comments became editable")
@@ -304,6 +403,9 @@ struct DiffWrapSurfaceTests {
                     }
                 }
                 let localizedButton = wrapButton(in: view)
+                precondition(
+                    !navigationButton(in: view, forward: false).isEnabled && !navigationButton(in: view, forward: true).isEnabled,
+                    "Edit mode left change navigation enabled")
                 // SF Symbol controls add optical insets outside the layout rectangle.
                 precondition(
                     localizedButton.alignmentRect(forFrame: localizedButton.frame).size == NSSize(width: 24, height: 24),
@@ -322,6 +424,7 @@ struct DiffWrapSurfaceTests {
         }
         ordinary.setEditing(false)
         AppLocalization.apply(.english)
+        verifyChangeNavigation(root)
         if let directory = ProcessInfo.processInfo.environment["ZSHELL_DIFF_WRAP_GUI_DIRECTORY"] {
             let pane = SettingsEditorPane()
             pane.setCategory(.editor)

@@ -55,6 +55,8 @@ with tempfile.TemporaryDirectory(prefix="zshell-pr-review-", dir="/tmp") as dire
         for index in (10, 30):
             line = f"let line{index} = {index}"
             before = before.replace(line, line + " // " + "tab\t中文🙂👩‍💻long_token_" * 30)
+        navigation_lines = [f"// navigation old {line}\n" for line in range(1, 1601)]
+        (repo / "Navigation.swift").write_text("".join(navigation_lines))
     (repo / "Before.swift").write_text(before)
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "merge base")
@@ -78,6 +80,13 @@ with tempfile.TemporaryDirectory(prefix="zshell-pr-review-", dir="/tmp") as dire
     base = git(repo, "rev-parse", "HEAD")
     git(repo, "checkout", "-q", "feature/review")
     (repo / "Review.swift").write_text(after.replace("let line30 = 31", "let line30 = 999 // working tree"))
+    if options.diff_wrap:
+        for line in [1, *range(21, 71), 1550, 1600]:
+            navigation_lines[line - 1] = f"// navigation new {line}\n"
+        navigation_lines[799:799] = ["// navigation added\n"]
+        del navigation_lines[399]
+        (repo / "Navigation.swift").write_text("".join(navigation_lines))
+        (repo / "Navigation.bin").write_bytes(b"\0\x01")
     git(repo, "remote", "add", "origin", "git@github.com:example/fork.git")
     git(repo, "remote", "add", "upstream", "https://github.com/example/base.git")
     git(repo, "config", "branch.feature/review.remote", "origin")
