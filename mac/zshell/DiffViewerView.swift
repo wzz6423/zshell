@@ -75,6 +75,7 @@ final class DiffWebModel: nonisolated ObservableObject {
     /// a skeleton covers it until the bridge reports ready.
     @Published var isReady = false
     @Published var changeNavigationAvailable = false
+    @Published var reviewSelectionAvailable = false
     /// Explicit appearance follows the retained AppKit host when it is reparented.
     @Published private(set) var usesDarkAppearance = false
 
@@ -268,6 +269,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         guard force || !isEditing, !isDirty || draft == editedNewContent else { return }
         reloadGeneration &+= 1
         let generation = reloadGeneration
+        (webHostView as? DiffWebHostingView)?.clearReviewSelection()
         isLoading = true
         error = nil
         reviewSnapshot = nil
@@ -379,12 +381,15 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 self.web.fileID = "\(self.path)#reload-\(generation)"
             }
             let hasChanges = comparison.map { $0.beforeData != $0.afterData } ?? (old != new)
+            // A reader may have selected lines in the still-mounted old snapshot during the load.
+            (self.webHostView as? DiffWebHostingView)?.clearReviewSelection()
             self.isLoading = false
             self.error = failure
             self.isUnmerged = result.unmerged
             self.imageComparison = failure == nil ? comparison : nil
             self.isEditable = result.editable && failure == nil && comparison == nil
             self.web.canEdit = self.isEditable
+            self.web.oldFileName = oldPath == path ? nil : oldPath
             self.web.oldContent = old
             self.web.newContent = new
             self.savedNewContent = new
@@ -464,7 +469,10 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     func showPullRequestComments(force: Bool = false, preserveVisibility: Bool = false) {
         pullRequestChanged()
         guard canShowPullRequestComments, let identity = currentPullRequestIdentity else { return }
-        if !preserveVisibility { showsPullRequestComments = true }
+        if !preserveVisibility {
+            (webHostView as? DiffWebHostingView)?.clearReviewSelection()
+            showsPullRequestComments = true
+        }
         pullRequestGeneration &+= 1
         let generation = pullRequestGeneration
         pullRequestReviewState = .loading
@@ -539,6 +547,33 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         updateEditedContent(fileID: fileID, contents: contents)
         guard isEditable, fileID == web.fileID else { return }
         web.newContent = contents
+    }
+
+    fileprivate func draftSource(
+        for selection: PierreMultiDiffNSView.ReviewSelection
+    ) -> (text: String?, source: AgentContextDraft.Source)? {
+        guard selection.fileId == web.fileID, selection.startLine > 0, selection.endLine >= selection.startLine else { return nil }
+        let isOld = selection.side == .deletions
+        let filePath = isOld ? web.oldFileName ?? path : path
+        let version: String
+        if let comparison = treeComparison {
+            version = isOld ? comparison.before : comparison.after
+        } else if let commitHash {
+            version = isOld ? commitParentHash ?? "\(commitHash)^" : commitHash
+        } else if staged {
+            version = isOld ? "HEAD" : "index"
+        } else {
+            version = isOld ? "index" : "worktree"
+        }
+        let lines =
+            selection.startLine == selection.endLine
+            ? "\(selection.startLine)" : "\(selection.startLine)-\(selection.endLine)"
+        let location = "\(String(reflecting: filePath)):\(lines) (\(isOld ? "left" : "right"), \(version))"
+        let excerpt: String? = selection.text.flatMap { text in
+            guard text.utf8.count + location.utf8.count + 1 <= AgentContextDraft.maximumBytes else { return nil }
+            return "\(location)\n\(text)"
+        }
+        return (excerpt, .init(kind: .diff, title: location, command: nil))
     }
 
     func setDiffStyle(_ style: DiffStyle) {
@@ -938,6 +973,7 @@ private enum DiffFont {
 private final class DiffWebHostingView: NSView {
     private let model: DiffWebModel
     private let renderer = PierreMultiDiffNSView()
+    private(set) var reviewSelectionRevision = 0
     private var observations: [AnyCancellable] = []
     private var updateScheduled = false
 
@@ -958,6 +994,10 @@ private final class DiffWebHostingView: NSView {
         renderer.onAnnotationClick = { [weak model] in model?.onAnnotationClick?($0) }
         renderer.onReady = { [weak model] in model?.isReady = true }
         renderer.onChangeNavigationAvailable = { [weak model] in model?.changeNavigationAvailable = $0 }
+        renderer.onReviewSelectionAvailable = { [weak model] available in
+            guard let model, model.reviewSelectionAvailable != available else { return }
+            model.reviewSelectionAvailable = available
+        }
         observations = [
             model.objectWillChange.sink { [weak self] _ in self?.scheduleUpdate() },
             AppSettings.shared.$fontFamily.removeDuplicates().sink { [weak self] _ in self?.scheduleUpdate() },
@@ -974,6 +1014,16 @@ private final class DiffWebHostingView: NSView {
     var canNavigateChanges: Bool { model.isReady && model.changeNavigationAvailable }
 
     func navigateChange(forward: Bool) { renderer.navigateChange(forward: forward) }
+
+    func clearReviewSelection() {
+        reviewSelectionRevision &+= 1
+        if model.reviewSelectionAvailable { model.reviewSelectionAvailable = false }
+        renderer.clearReviewSelection()
+    }
+
+    func captureReviewSelection(_ completion: @escaping (PierreMultiDiffNSView.ReviewSelection?) -> Void) {
+        renderer.captureReviewSelection(maxBytes: AgentContextDraft.maximumBytes, completion: completion)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -1215,6 +1265,9 @@ struct DiffViewerView: NSViewRepresentable {
 @MainActor
 final class DiffViewerNSView: NSView {
     private let diff: DiffTab
+    private weak var manager: TerminalManager?
+    private weak var owningProject: Project?
+    private var isAddingSelection = false
     private let controls = DiffControlsNSView()
     private let conflict = NSTextField(labelWithString: "")
     private let saveError = NSTextField(labelWithString: "")
@@ -1229,8 +1282,9 @@ final class DiffViewerNSView: NSView {
     private var scheduled = false
     private var materializing = false
 
-    init(diff: DiffTab) {
+    init(diff: DiffTab, manager: TerminalManager? = nil) {
         self.diff = diff
+        self.manager = manager
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
@@ -1268,11 +1322,19 @@ final class DiffViewerNSView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override var isFlipped: Bool { true }
 
-    func setSelected(_ selected: Bool) {
-        guard self.selected != selected else { return }
+    func setSelected(_ selected: Bool, project: Project? = nil) {
+        guard self.selected != selected || owningProject !== project else { return }
+        (diff.webHostView as? DiffWebHostingView)?.clearReviewSelection()
         self.selected = selected
+        owningProject = project
         if selected { diff.refreshWhenSelected() }
         updateContent()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { (diff.webHostView as? DiffWebHostingView)?.clearReviewSelection() }
+        scheduleUpdate()
     }
 
     override func layout() {
@@ -1331,6 +1393,7 @@ final class DiffViewerNSView: NSView {
             onWrapLinesChange: { AppSettings.shared.diffWrapLines = $0 },
             onEditingChange: { [weak diff] in diff?.setEditing($0) },
             onNavigateChange: { [weak self] forward in self?.navigateChange(forward: forward) },
+            onAddSelection: { [weak self] in self?.addSelectionToDraft() },
             onReviewChange: { reviewed in
                 guard let snapshot else { return }
                 DiffReviewStore.shared.setReviewed(reviewed, for: snapshot)
@@ -1398,6 +1461,7 @@ final class DiffViewerNSView: NSView {
             }
         }
         controls.setChangeNavigationEnabled(navigationHost != nil)
+        updateDraftAction()
         updateColors()
         needsLayout = true
     }
@@ -1418,6 +1482,51 @@ final class DiffViewerNSView: NSView {
 
     private func navigateChange(forward: Bool) {
         navigationHost?.navigateChange(forward: forward)
+    }
+
+    private var draftProject: Project? {
+        guard selected, !isHiddenOrHasHiddenAncestor, !visibleRect.isEmpty,
+            let window, window.isVisible, !window.isMiniaturized, let manager, window === manager.presentationWindow,
+            let project = owningProject, !project.isRemote, project === manager.selectedProject, let tab = project.selectedTab,
+            tab.allPanes.contains(where: { pane in
+                guard !tab.isZoomed || pane.id == tab.focusedPaneID, case .diff(let displayed) = pane.content else { return false }
+                return displayed === diff
+            })
+        else { return nil }
+        return project
+    }
+
+    private var draftHost: DiffWebHostingView? {
+        guard !diff.showsPullRequestComments, !diff.isUnmerged, !diff.isDirty else { return nil }
+        return navigationHost
+    }
+
+    private func updateDraftAction() {
+        let available = draftHost != nil && draftProject != nil
+        controls.setDraftAction(available: available, enabled: available && diff.web.reviewSelectionAvailable && !isAddingSelection)
+    }
+
+    private func addSelectionToDraft() {
+        guard !isAddingSelection, diff.web.reviewSelectionAvailable,
+            let manager, let project = draftProject, let host = draftHost
+        else { return }
+        let revision = host.reviewSelectionRevision
+        isAddingSelection = true
+        updateDraftAction()
+        host.captureReviewSelection { [weak self, weak project, weak host] selection in
+            guard let self else { return }
+            defer {
+                self.isAddingSelection = false
+                self.updateDraftAction()
+            }
+            guard let project, self.draftProject === project, let host, self.draftHost === host,
+                host.reviewSelectionRevision == revision,
+                let selection, let source = self.diff.draftSource(for: selection)
+            else { return }
+            if AgentContextDraftController.shared.append(source.text, source: source.source, for: project, manager: manager) {
+                host.clearReviewSelection()
+            }
+        }
     }
 
     private func showPlaceholder(_ text: String) {
@@ -1471,6 +1580,7 @@ private final class DiffControlsNSView: NSView {
     private let previousChangeButton = WorkspaceChromeButton(symbol: "chevron.up", label: "")
     private let nextChangeButton = WorkspaceChromeButton(symbol: "chevron.down", label: "")
     private let wrapLinesButton = WorkspaceChromeButton(symbol: "arrow.turn.down.left", label: "")
+    private let addSelectionButton = WorkspaceChromeButton(symbol: "text.badge.plus", label: "")
     private let optionsButton = WorkspaceChromeButton(symbol: "ellipsis", label: "")
     private let leadingControls = NSStackView()
     private let trailingControls = NSStackView()
@@ -1497,6 +1607,8 @@ private final class DiffControlsNSView: NSView {
     private var onWrapLinesChange: ((Bool) -> Void)?
     private var onEditingChange: ((Bool) -> Void)?
     private var onNavigateChange: ((Bool) -> Void)?
+    private var onAddSelection: (() -> Void)?
+    private var showsDraftAction = false
     private var onReviewChange: ((Bool) -> Void)?
     private var onComments: (() -> Void)?
     private var onRefreshComments: (() -> Void)?
@@ -1538,6 +1650,9 @@ private final class DiffControlsNSView: NSView {
         trailingControls.addArrangedSubview(previousChangeButton)
         trailingControls.addArrangedSubview(nextChangeButton)
         trailingControls.addArrangedSubview(wrapLinesButton)
+        trailingControls.addArrangedSubview(addSelectionButton)
+        addSelectionButton.isHidden = true
+        addSelectionButton.onAction = { [weak self] in self?.onAddSelection?() }
         previousChangeButton.onAction = { [weak self] in self?.onNavigateChange?(false) }
         nextChangeButton.onAction = { [weak self] in self?.onNavigateChange?(true) }
         optionsButton.isHidden = true
@@ -1572,6 +1687,8 @@ private final class DiffControlsNSView: NSView {
             nextChangeButton.heightAnchor.constraint(equalToConstant: 24),
             wrapLinesButton.widthAnchor.constraint(equalToConstant: 24),
             wrapLinesButton.heightAnchor.constraint(equalToConstant: 24),
+            addSelectionButton.widthAnchor.constraint(equalToConstant: 24),
+            addSelectionButton.heightAnchor.constraint(equalToConstant: 24),
             optionsButton.widthAnchor.constraint(equalToConstant: 24),
             optionsButton.heightAnchor.constraint(equalToConstant: 24),
             trailingControls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -1603,6 +1720,7 @@ private final class DiffControlsNSView: NSView {
         onWrapLinesChange: @escaping (Bool) -> Void,
         onEditingChange: @escaping (Bool) -> Void,
         onNavigateChange: @escaping (Bool) -> Void,
+        onAddSelection: @escaping () -> Void,
         onReviewChange: @escaping (Bool) -> Void,
         onComments: @escaping () -> Void,
         onRefreshComments: @escaping () -> Void,
@@ -1614,6 +1732,7 @@ private final class DiffControlsNSView: NSView {
         self.onWrapLinesChange = onWrapLinesChange
         self.onEditingChange = onEditingChange
         self.onNavigateChange = onNavigateChange
+        self.onAddSelection = onAddSelection
         self.onReviewChange = onReviewChange
         self.onComments = onComments
         self.onRefreshComments = onRefreshComments
@@ -1654,6 +1773,7 @@ private final class DiffControlsNSView: NSView {
         wrapLinesButton.state = wrapsLines ? .on : .off
         wrapLinesButton.contentTintColor = wrapsLines ? .controlAccentColor : .secondaryLabelColor
         wrapLinesButton.setAccessibilityValue(wrapsLines ? 1 : 0)
+        addSelectionButton.configure(symbol: "text.badge.plus", label: String(localized: "Add Selection to Agent Draft"))
         optionsButton.configure(symbol: "ellipsis", label: String(localized: "Diff Options"))
         modeControl.setEnabled(canEdit, forSegment: 1)
         modeControl.selectedSegment = canEdit && isEditing ? 1 : 0
@@ -1665,6 +1785,14 @@ private final class DiffControlsNSView: NSView {
         nextChangeButton.isEnabled = enabled
     }
 
+    func setDraftAction(available: Bool, enabled: Bool) {
+        if showsDraftAction != available {
+            showsDraftAction = available
+            needsLayout = true
+        }
+        addSelectionButton.isEnabled = enabled
+    }
+
     override func layout() {
         let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         func width(_ title: String, hidden: Bool) -> CGFloat {
@@ -1674,7 +1802,7 @@ private final class DiffControlsNSView: NSView {
             (modeControl, [String(localized: "Review"), String(localized: "Edit")], ["eye", "pencil"]),
             (layoutControl, [String(localized: "Unified"), String(localized: "Split")], ["rectangle", "rectangle.split.2x1"]),
         ]
-        let fixedTrailingWidth: CGFloat = showsLayout ? 96 : 0
+        let fixedTrailingWidth: CGFloat = (showsLayout ? 96 : 0) + (showsDraftAction ? 32 : 0)
         let trailingWidth =
             segments.reduce(CGFloat(0)) { total, entry in
                 let available = entry.0 === modeControl ? canEdit : showsLayout
@@ -1712,6 +1840,7 @@ private final class DiffControlsNSView: NSView {
         modeControl.isHidden = !canEdit || usesMenu
         layoutControl.isHidden = !showsLayout || usesMenu
         optionsButton.isHidden = !usesMenu
+        addSelectionButton.isHidden = !showsDraftAction || usesMenu
         super.layout()
     }
 
@@ -1763,6 +1892,9 @@ private final class DiffControlsNSView: NSView {
         if !pullRequestReviewButton.isHidden {
             item(String(localized: "Review Pull Request…"), tag: 3, enabled: pullRequestReviewButton.isEnabled)
         }
+        if showsDraftAction {
+            item(String(localized: "Add Selection to Agent Draft"), tag: 8, enabled: addSelectionButton.isEnabled)
+        }
         if !menu.items.isEmpty && (canEdit || showsLayout) { menu.addItem(.separator()) }
         if canEdit {
             item(String(localized: "Review"), tag: 4, checked: modeControl.selectedSegment == 0)
@@ -1783,6 +1915,7 @@ private final class DiffControlsNSView: NSView {
         case 3: onPullRequestReview?()
         case 4, 5: onEditingChange?(item.tag == 5)
         case 6, 7: onDiffStyleChange?(item.tag == 7 ? .split : .unified)
+        case 8: onAddSelection?()
         default: break
         }
     }

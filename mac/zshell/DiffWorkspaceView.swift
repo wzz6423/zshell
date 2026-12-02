@@ -124,7 +124,8 @@ final class DiffWorkspaceNSView: NSView {
 
     override func layout() {
         super.layout()
-        let tab = manager.selectedProject?.selectedTab
+        let project = manager.selectedProject
+        let tab = project?.selectedTab
         let visible = Set(
             tab?.allPanes.compactMap { pane -> UUID? in
                 guard !((tab?.isZoomed ?? false) && tab?.focusedPaneID != pane.id),
@@ -137,7 +138,7 @@ final class DiffWorkspaceNSView: NSView {
             let shown = frame.map { !$0.isEmpty && bounds.intersects($0) } ?? false
             if view.isHidden == shown { view.isHidden = !shown }
             if let frame, shown, view.frame != frame { view.frame = frame }
-            view.setSelected(shown)
+            view.setSelected(shown, project: shown ? project : nil)
         }
     }
 
@@ -156,7 +157,7 @@ final class DiffWorkspaceNSView: NSView {
         let ids = Set(diffs.map(\.id))
         for id in views.keys where !ids.contains(id) { views.removeValue(forKey: id)?.removeFromSuperview() }
         for diff in diffs where views[diff.id] == nil {
-            let view = DiffViewerNSView(diff: diff)
+            let view = DiffViewerNSView(diff: diff, manager: manager)
             view.isHidden = true
             views[diff.id] = view
             addSubview(view)

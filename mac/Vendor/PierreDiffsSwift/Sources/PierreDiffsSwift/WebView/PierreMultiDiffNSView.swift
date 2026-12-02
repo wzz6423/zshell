@@ -24,6 +24,18 @@ public final class PierreMultiDiffNSView: NSView {
     public var onReady: (() -> Void)? {
         didSet { coordinator.onReady = onReady }
     }
+    public struct ReviewSelection: Decodable {
+        public enum Side: String, Decodable { case deletions, additions }
+        public let fileId: String
+        public let side: Side
+        public let startLine: Int
+        public let endLine: Int
+        public let text: String?
+    }
+
+    public var onReviewSelectionAvailable: ((Bool) -> Void)? {
+        didSet { coordinator.onReviewSelectionAvailable = onReviewSelectionAvailable }
+    }
     public var onChangeNavigationAvailable: ((Bool) -> Void)? {
         didSet { coordinator.onChangeNavigationAvailable = onChangeNavigationAvailable }
     }
@@ -101,6 +113,19 @@ public final class PierreMultiDiffNSView: NSView {
     public func cleanup() { coordinator.cleanup() }
 
     public func navigateChange(forward: Bool) { coordinator.navigateChange(forward: forward) }
+
+    public func clearReviewSelection() {
+        guard coordinator.isReady else { return }
+        webView.evaluateJavaScript("window.pierreBridge.clearReviewSelection()")
+    }
+
+    public func captureReviewSelection(maxBytes: Int, completion: @escaping (ReviewSelection?) -> Void) {
+        guard coordinator.isReady else { completion(nil); return }
+        webView.evaluateJavaScript("JSON.stringify(window.pierreBridge.captureReviewSelection(\(maxBytes)))") { value, _ in
+            guard let json = value as? String else { completion(nil); return }
+            completion(try? JSONDecoder().decode(ReviewSelection.self, from: Data(json.utf8)))
+        }
+    }
 
     public func restoreEditorState(_ state: PierreEditorState, fileID: String) {
         guard state.isValid else { return }

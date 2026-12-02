@@ -113,6 +113,7 @@ struct DiffWrapSurfaceTests {
             pump()
             precondition((evaluate(web, "window.__INSTANCE.getScrollTop()") as? Double) == 0, "Previous wrapped at the first change")
             jump(next, in: web, to: "deletions:1", showing: "// navigation old 1")
+            precondition(!diff.web.reviewSelectionAvailable, "Programmatic change navigation enabled draft capture")
             jump(next, in: web, to: "deletions:21", showing: "// navigation old 21")
             // Move away from the last jump into its block without using the toolbar.
             _ = evaluate(web, "document.getElementById('diff-container').scrollTop += 170")
@@ -157,6 +158,214 @@ struct DiffWrapSurfaceTests {
         print("Native diff change navigation: unified/split, manual scrolling, deletions/additions, boundaries, reload, and binary passed")
     }
 
+    static func selectLines(_ web: WKWebView, from first: Int, _ firstSide: String, through last: Int, _ lastSide: String) {
+        let script = """
+            (dispatch => {
+              const shadow = document.querySelector('diffs-container')?.shadowRoot;
+              if (!shadow) return false;
+              function gutter(line, side) {
+                return [...shadow.querySelectorAll('[data-column-number="' + line + '"]')].find(node => {
+                  const type = node.dataset.lineType;
+                  const old = type === 'change-deletion' ||
+                    (type !== 'change-addition' && node.closest('[data-deletions]'));
+                  return (old ? 'left' : 'right') === side;
+                });
+              }
+              const start = gutter(\(first), '\(firstSide)');
+              const end = gutter(\(last), '\(lastSide)');
+              if (!start || !end) return false;
+              if (dispatch) {
+                function pointer(type, row) {
+                  const rect = row.getBoundingClientRect();
+                  row.dispatchEvent(new PointerEvent(type, {
+                    bubbles: true, composed: true, cancelable: true,
+                    pointerId: 10, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1,
+                    clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2
+                  }));
+                }
+                pointer('pointerdown', start);
+                if (start !== end) pointer('pointermove', end);
+                pointer('pointerup', end);
+              }
+              return true;
+            })
+            """
+        wait("Diff gutter did not show \(firstSide) \(first) through \(lastSide) \(last)") {
+            evaluate(web, script + "(false)") as? Bool == true
+        }
+        precondition(evaluate(web, script + "(true)") as? Bool == true, "Diff gutter changed before selecting")
+        pump()
+    }
+
+    static func verifyAgentDraft(_ root: String) {
+        let manager = TerminalManager()
+        manager.projects.forEach { manager.close($0) }
+        let project = manager.newProject()
+        let other = manager.newProject()
+        manager.selectedProjectID = project.id
+        let terminal = project.sessions.first!
+        let commandIDs = terminal.commandRecords.map(\.id)
+
+        let path = "Sources/Draft.swift"
+        project.openDiff(repoRoot: root, path: path, staged: false, untracked: false, origPath: nil)
+        let diff = project.selectedTab!.diffs.first!
+        diff.setEditing(false)
+        diff.setDiffStyle(.split)
+        AppSettings.shared.diffWrapLines = false
+
+        let window = NSWindow(
+            contentRect: NSRect(x: -100_000, y: -100_000, width: 850, height: 540),
+            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.identifier = .init("main-diff-draft-fixture")
+        manager.attach(to: window)
+        let rootView = NSView()
+        window.contentView = rootView
+        let workspace = DiffWorkspaceNSView(manager: manager)
+        rootView.addSubview(workspace)
+        workspace.frame = rootView.bounds
+        workspace.autoresizingMask = [.width, .height]
+        func mountAnchor(_ diff: DiffTab) -> DiffPaneAnchorNSView {
+            let anchor = DiffPaneAnchorNSView(diffID: diff.id, layout: manager.diffWorkspaceLayout)
+            rootView.addSubview(anchor, positioned: .below, relativeTo: workspace)
+            anchor.frame = rootView.bounds
+            anchor.autoresizingMask = [.width, .height]
+            return anchor
+        }
+        let anchor = mountAnchor(diff)
+        window.orderFront(nil)
+        let controller = AgentContextDraftController.shared
+        let clipboardCount = NSPasteboard.general.changeCount
+        defer {
+            controller.close(restoreFocus: false)
+            manager.windowClosed()
+            window.contentView = nil
+            window.close()
+            diff.pullRequest.detach()
+        }
+        wait("Workspace diff did not mount") {
+            rootView.layoutSubtreeIfNeeded()
+            return !diff.isLoading && diff.web.isReady && diff.webHostView?.window === window
+        }
+        let view = descendants(workspace).compactMap { $0 as? DiffViewerNSView }.first!
+        let web = webView(in: diff.webHostView)
+        let addLabel = String(localized: "Add Selection to Agent Draft")
+        func button(_ label: String, in pane: DiffViewerNSView = view) -> NSButton {
+            descendants(pane).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label }!
+        }
+        let add = button(addLabel)
+        let draft = project.agentContextDraft
+        func expectDraft(_ expected: String, sources: Int) {
+            wait("Agent draft did not open with the expected code and source count") {
+                draft.text.utf8.elementsEqual(expected.utf8) && draft.sources.count == sources
+                    && controller.editor.string.utf8.elementsEqual(expected.utf8) && controller.panel?.isVisible == true
+            }
+            precondition(NSPasteboard.general.changeCount == clipboardCount && other.agentContextDraft.text.isEmpty)
+            precondition(terminal.commandRecords.map(\.id) == commandIDs, "Adding diff context dispatched a terminal command")
+        }
+
+        wait("Review toolbar did not present a disabled Agent Draft action") {
+            rootView.layoutSubtreeIfNeeded()
+            return add.image != nil && !add.isHiddenOrHasHiddenAncestor && !add.isEnabled
+        }
+
+        selectLines(web, from: 2, "left", through: 3, "right")
+        precondition(!add.isEnabled && draft.text.isEmpty, "Mixed sides were offered as a single source")
+        selectLines(web, from: 3, "left", through: 2, "left")
+        wait("Reverse old-side selection did not enable capture") { add.isEnabled }
+        add.performClick(nil)
+        let old = "\"Sources/Draft.swift\":2-3 (left, index)\nlet indexOne = 2\r\nlet indexTwo = 3\r\n"
+        expectDraft(old, sources: 1)
+        let edited = "Review this input handling\n\n" + old
+        controller.editor.string = edited
+        controller.textDidChange(Notification(name: NSText.didChangeNotification))
+        controller.close()
+
+        selectLines(web, from: 2, "right", through: 3, "right")
+        wait("Right-side selection did not enable capture") { add.isEnabled }
+        window.setContentSize(NSSize(width: 180, height: 540))
+        wait("Narrow toolbar did not use Diff Options") {
+            rootView.layoutSubtreeIfNeeded()
+            return add.isHiddenOrHasHiddenAncestor && !button(String(localized: "Diff Options")).isHiddenOrHasHiddenAncestor
+        }
+        let options = button(String(localized: "Diff Options"))
+        let action = NSMenuItem(title: addLabel, action: nil, keyEquivalent: "")
+        action.tag = 8
+        options.superview!.superview!.perform(NSSelectorFromString("optionSelected:"), with: action)
+        let new = "\"Sources/Draft.swift\":2-3 (right, worktree)\nlet worktreeOne = 2\t// 中文😀  \r\nlet worktreeTwo = 3\r\n"
+        expectDraft(edited + "\n\n" + new, sources: 2)
+        controller.close()
+        let final = draft.text
+        window.setContentSize(NSSize(width: 850, height: 540))
+
+        selectLines(web, from: 5, "right", through: 5, "right")
+        wait("Oversized source did not present the native action") { add.isEnabled }
+        add.performClick(nil)
+        expectDraft(final, sources: 2)
+        precondition(
+            descendants(controller.panel!.contentView!).compactMap { $0 as? NSTextField }.contains {
+                !$0.isHidden && $0.stringValue == String(localized: "The source is unavailable or exceeds 256 KiB. Select a smaller range.")
+            }, "Oversized UTF-8 source was not reported")
+        controller.close()
+
+        diff.setDiffStyle(.unified)
+        wait("Unified diff did not clear the old selection") {
+            evaluate(web, "window.__INSTANCE?.options.diffStyle") as? String == "unified" && !add.isEnabled
+        }
+        selectLines(web, from: 1, "right", through: 2, "right")
+        precondition(!add.isEnabled, "Unified selection was mislabeled despite crossing deletion rows")
+        selectLines(web, from: 2, "right", through: 2, "right")
+        wait("Unified one-line selection did not enable capture") { add.isEnabled }
+        diff.reload()
+        wait("Reload did not clear the draft action") { !diff.isLoading && !add.isEnabled && !diff.web.reviewSelectionAvailable }
+        add.performClick(nil)
+        precondition(draft.text == final && controller.panel?.isVisible == false)
+
+        selectLines(web, from: 3, "right", through: 3, "right")
+        wait("Selection did not enable capture before entering PR Comments") { add.isEnabled && diff.canShowPullRequestComments }
+        diff.showPullRequestComments()
+        wait("PR Comments retained the local draft action") { add.isHiddenOrHasHiddenAncestor && !add.isEnabled }
+        diff.hidePullRequestComments()
+        wait("Leaving PR Comments restored a stale selection") {
+            !add.isHiddenOrHasHiddenAncestor && !add.isEnabled && !diff.web.reviewSelectionAvailable
+        }
+
+        selectLines(web, from: 3, "right", through: 3, "right")
+        wait("Selection did not enable capture before switching projects") { add.isEnabled }
+        add.performClick(nil)
+        manager.selectedProjectID = other.id
+        wait("Hidden pane kept a pending draft request") { view.isHidden && !add.isEnabled }
+        precondition(draft.text == final && other.agentContextDraft.text.isEmpty && controller.panel?.isVisible == false)
+        manager.selectedProjectID = project.id
+        wait("Project switch restored a stale selection") { !view.isHidden && !diff.isLoading && !add.isEnabled }
+
+        diff.setEditing(true)
+        wait("Edit mode exposed the draft action") {
+            add.isHiddenOrHasHiddenAncestor && evaluate(web, "window.__INSTANCE?.getEditor('Sources/Draft.swift') != null") as? Bool == true
+        }
+        diff.setEditing(false)
+        wait("Review mode did not return to the workspace") { !add.isHiddenOrHasHiddenAncestor }
+
+        project.openDiff(repoRoot: root, path: path, staged: true, untracked: false, origPath: nil)
+        let staged = project.selectedTab!.diffs.first!
+        let stagedAnchor = mountAnchor(staged)
+        defer { stagedAnchor.removeFromSuperview(); anchor.removeFromSuperview(); staged.pullRequest.detach() }
+        wait("Staged diff did not mount") {
+            rootView.layoutSubtreeIfNeeded()
+            return !staged.isLoading && staged.web.isReady && staged.webHostView?.window === window
+        }
+        let stagedWeb = webView(in: staged.webHostView)
+        let stagedView = descendants(workspace).compactMap { $0 as? DiffViewerNSView }.first { !$0.isHidden }!
+        let stagedAdd = button(addLabel, in: stagedView)
+        selectLines(stagedWeb, from: 2, "left", through: 2, "left")
+        wait("Staged line did not enable capture") { stagedAdd.isEnabled }
+        stagedAdd.performClick(nil)
+        expectDraft(final + "\n\n\"Sources/Draft.swift\":2 (left, HEAD)\nlet baseOne = 2\r\n", sources: 3)
+        print(
+            "Native diff draft: project routing, programmatic jumps, mixed sides, exact CRLF/Unicode, limits, reload, PR mode, edit mode, staged HEAD, and clipboard passed"
+        )
+    }
+
     static func wrapping(_ web: WKWebView, _ wraps: Bool) -> Bool {
         let modes =
             evaluate(
@@ -199,6 +408,8 @@ struct DiffWrapSurfaceTests {
         settings.diffWrapLines = false
         settings.fontSize = 12
         let root = CommandLine.arguments[1]
+        AppLocalization.apply(.english)
+        verifyAgentDraft(root)
         let ordinary = DiffTab(repoRoot: root, path: "Review.swift", staged: false, untracked: false, origPath: nil)
         let (window, view) = mount(ordinary)
         let web = webView(in: ordinary.webHostView)

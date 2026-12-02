@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, default=os.environ.get("ZSHELL_TEST_DERIVED_DATA"))
 parser.add_argument("--query-only", action="store_true")
-parser.add_argument("--diff-wrap", action="store_true", help="Exercise long-line wrapping in the native diff toolbar and settings")
+parser.add_argument("--diff-wrap", action="store_true", help="Exercise native diff wrapping, navigation, and Agent Draft actions")
 parser.add_argument("--gui-directory", type=Path, help="Keep the diff-wrap fixture visible until this directory contains a done file")
 options = parser.parse_args()
 if options.gui_directory:
@@ -57,6 +57,10 @@ with tempfile.TemporaryDirectory(prefix="zshell-pr-review-", dir="/tmp") as dire
             before = before.replace(line, line + " // " + "tab\t中文🙂👩‍💻long_token_" * 30)
         navigation_lines = [f"// navigation old {line}\n" for line in range(1, 1601)]
         (repo / "Navigation.swift").write_text("".join(navigation_lines))
+        draft_path = repo / "Sources/Draft.swift"
+        draft_path.parent.mkdir()
+        draft_before = "let anchor = 1\r\nlet baseOne = 2\r\nlet baseTwo = 3\r\nlet end = 4\r\n"
+        draft_path.write_bytes(draft_before.encode())
     (repo / "Before.swift").write_text(before)
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "merge base")
@@ -87,6 +91,12 @@ with tempfile.TemporaryDirectory(prefix="zshell-pr-review-", dir="/tmp") as dire
         del navigation_lines[399]
         (repo / "Navigation.swift").write_text("".join(navigation_lines))
         (repo / "Navigation.bin").write_bytes(b"\0\x01")
+        draft_index = draft_before.replace("base", "index")
+        draft_path.write_bytes(draft_index.encode())
+        git(repo, "add", str(draft_path))
+        draft_worktree = draft_index.replace("indexOne = 2", "worktreeOne = 2\t// 中文😀  ")
+        draft_worktree = draft_worktree.replace("indexTwo = 3", "worktreeTwo = 3") + "// " + "界" * 90_000
+        draft_path.write_bytes(draft_worktree.encode())
     git(repo, "remote", "add", "origin", "git@github.com:example/fork.git")
     git(repo, "remote", "add", "upstream", "https://github.com/example/base.git")
     git(repo, "config", "branch.feature/review.remote", "origin")
