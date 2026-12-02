@@ -803,7 +803,8 @@ enum PTYMuxCommandLine {
     nonisolated static func exchange(
         method: String,
         params: [String: ZshellJSONValue] = [:],
-        timeout: TimeInterval = PTYMuxConstants.socketTimeout
+        timeout: TimeInterval = PTYMuxConstants.socketTimeout,
+        onPeerConnected: ((ZshellAgentProcessIdentity?) -> Void)? = nil
     ) throws -> PTYMuxResponse {
         let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw PTYMuxWire.errnoError("socket") }
@@ -816,6 +817,7 @@ enum PTYMuxCommandLine {
             }
         }
         guard connected == 0 else { throw PTYMuxWire.errnoError("connect") }
+        onPeerConnected?(unixSocketPeerProcessID(descriptor).flatMap(ZshellAgentProcessIdentity.init(pid:)))
         let request = PTYMuxRequest(
             version: PTYMuxConstants.protocolVersion,
             id: UUID().uuidString,

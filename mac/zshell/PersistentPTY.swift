@@ -9,12 +9,13 @@ final class PersistentPTY: @unchecked Sendable {
     let shellPID: pid_t
     let bindingToken: String
     let launchDirectoryURL: URL?
+    private let daemonIdentity: ZshellAgentProcessIdentity?
     private var lastWorkingDirectory: String
     private let lock = NSLock()
     private var foreground: pid_t
     private var monitor: DispatchSourceTimer?
 
-    private init?(result: ZshellJSONValue) {
+    private init?(result: ZshellJSONValue, daemonIdentity: ZshellAgentProcessIdentity?) {
         guard let info = result.objectValue,
             let text = info["id"]?.stringValue, let id = UUID(uuidString: text),
             let pid = info["pid"]?.intValue, pid > 1,
@@ -22,11 +23,14 @@ final class PersistentPTY: @unchecked Sendable {
         else { return nil }
         self.id = id
         shellPID = pid_t(pid)
+        self.daemonIdentity = daemonIdentity
         foreground = pid_t(info["foregroundPid"]?.intValue ?? pid)
         bindingToken = info["bindingToken"]?.stringValue ?? ""
         launchDirectoryURL = info["launchDirectory"]?.stringValue.map { URL(fileURLWithPath: $0) }
         lastWorkingDirectory = info["workingDirectory"]?.stringValue ?? NSHomeDirectory()
     }
+
+    var daemonIsAlive: Bool? { daemonIdentity?.isAlive }
 
     var workingDirectory: String {
         get { lock.withLock { lastWorkingDirectory } }
@@ -40,12 +44,14 @@ final class PersistentPTY: @unchecked Sendable {
     }
 
     static func reconnect(id: UUID) -> PersistentPTY? {
+        var daemonIdentity: ZshellAgentProcessIdentity?
         guard
             let response = try? PTYMuxCommandLine.exchange(
-                method: "get", params: ["id": .string(id.uuidString)], timeout: 0.2
+                method: "get", params: ["id": .string(id.uuidString)], timeout: 0.2,
+                onPeerConnected: { daemonIdentity = $0 }
             ), let result = response.result
         else { return nil }
-        return Self(result: result)
+        return Self(result: result, daemonIdentity: daemonIdentity)
     }
 
     static func create(id: UUID, launch: TerminalLaunch, launchDirectoryURL: URL?, theme: ZshellTheme) throws -> PersistentPTY {
@@ -61,8 +67,10 @@ final class PersistentPTY: @unchecked Sendable {
             "theme": .string(encodedTheme),
         ]
         if let launchDirectoryURL { params["launchDirectory"] = .string(launchDirectoryURL.path) }
-        let response = try PTYMuxCommandLine.exchange(method: "create", params: params)
-        guard let result = response.result, let pty = Self(result: result) else {
+        var daemonIdentity: ZshellAgentProcessIdentity?
+        let response = try PTYMuxCommandLine.exchange(
+            method: "create", params: params, onPeerConnected: { daemonIdentity = $0 })
+        guard let result = response.result, let pty = Self(result: result, daemonIdentity: daemonIdentity) else {
             throw PTYMuxError.message("Could not create persistent PTY.")
         }
         return pty

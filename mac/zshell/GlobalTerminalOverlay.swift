@@ -492,8 +492,8 @@ final class GlobalTerminalOverlay: NSObject {
     }
 
     private func newWorkspace(allowsPersistence: Bool) -> PaneTab? {
+        // Quick Terminal has its own workspace, so only an explicit custom directory overrides home.
         let directory = TerminalSessionDirectory.resolve(
-            context: TerminalManager.activeWindowManager?.selectedProject?.newSessionDirectoryContext ?? .init(),
             policy: AppSettings.shared.newSessionDirectoryPolicy,
             customDirectory: AppSettings.shared.newSessionCustomDirectory
         )

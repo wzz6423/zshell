@@ -168,6 +168,70 @@ extension NSApplication {
             else { throw NSError(domain: "pane header \(title)", code: 1) }
             return header
         }
+        settings.preserveTerminalSessions = true
+        let muxSessions = try ["first", "second", "exit"].map { title in
+            guard
+                let session = project.newSession(
+                    directory: repository.path, commandArguments: ["/bin/sh", "-i"], tabTitle: title)
+            else { throw NSError(domain: "persistent session", code: 1) }
+            allSessions.append(session)
+            return session
+        }
+        try await layout()
+        try await wait("persistent test shells and relays start") {
+            muxSessions.allSatisfy { $0.persistentSessionID == $0.id && $0.shellPid.map { Darwin.kill($0, 0) == 0 } == true }
+        }
+        let survivorTabs = Array(project.tabs.prefix(2)).map(\.id)
+        let exiting = muxSessions[2]
+        // Keep the Ghostty relay alive past its abnormal startup exit window.
+        guard exiting.surface.sendText("/bin/sleep 1; exit"), exiting.surface.sendEnter() else {
+            throw NSError(domain: "send exit to persistent shell", code: 1)
+        }
+        try await wait("explicit Shell exit closes its tab") { project.tabs.count == 2 }
+        try check(Set(project.tabs.map(\.id)) == Set(survivorTabs), "Shell exit closes only its own tab")
+        let selectedBeforeMuxLoss = project.selectedTabID
+        guard ProcessInfo.processInfo.environment["ZSHELL_PTY_MUX_DIRECTORY"] == root.appendingPathComponent("mux").path,
+            let shellPID = muxSessions[0].shellPid,
+            let daemonPID = ZshellAgentProcessIdentity.parent(of: shellPID),
+            let daemon = ZshellAgentProcessIdentity(pid: daemonPID),
+            muxSessions.prefix(2).allSatisfy({ $0.shellPid.flatMap(ZshellAgentProcessIdentity.parent(of:)) == daemon.pid }),
+            Darwin.kill(daemon.pid, SIGKILL) == 0
+        else { throw NSError(domain: "isolated PTY daemon", code: 1) }
+        try await wait("the isolated daemon and its PTYs stop") {
+            !daemon.isAlive && muxSessions.prefix(2).allSatisfy(\.hasExited)
+        }
+        try check(
+            Set(project.tabs.map(\.id)) == Set(survivorTabs) && project.selectedTabID == selectedBeforeMuxLoss,
+            "losing the PTY daemon keeps both disconnected tabs and selection")
+        project.customName = "Saved after PTY loss"
+        try await wait("workspace is saved after PTY loss") {
+            SessionStore.load().first?.projects.first?.customName == project.customName
+        }
+        guard let savedProject = SessionStore.load().first?.projects.first else {
+            throw NSError(domain: "saved project", code: 1)
+        }
+        try check(
+            savedProject.tabs.map(\.customName) == ["first", "second"] && savedProject.selectedTabIndex == 1,
+            "persisted workspace retains both disconnected tabs and selection")
+        project.customName = "Pane fixture"
+        for session in muxSessions.prefix(2) { session.prepareForApplicationQuit(preserve: true) }
+        project.closeAll()
+        let recovered = Project(fallbackName: "Recovery fixture", manager: manager, createInitialSession: false)
+        defer { recovered.terminateAll() }
+        for snapshot in savedProject.tabs { recovered.restoreTab(from: snapshot) }
+        allSessions.append(contentsOf: recovered.sessions)
+        let savedDirectory = repository.resolvingSymlinksInPath().path
+        try check(
+            recovered.sessions.count == 2
+                && recovered.sessions.allSatisfy {
+                    URL(fileURLWithPath: $0.currentDirectoryPath).resolvingSymlinksInPath().path == savedDirectory
+                        && $0.shellPid.map { Darwin.kill($0, 0) == 0 } == true
+                        && PersistentPTY.reconnect(id: $0.id)?.launchDirectoryURL != nil
+                },
+            "restoring both tabs starts fresh shells with launch state in their saved directories")
+        recovered.terminateAll()
+        for session in recovered.sessions { _ = await session.waitUntilTerminated() }
+        settings.preserveTerminalSessions = false
         let first = try await session()
         let tab = project.selectedTab!
         first.title = "FIRST"
