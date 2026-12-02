@@ -14,6 +14,32 @@ Write release notes for the final product users receive, not the development
 history. When a feature is still unreleased, fold its fixes and refinements into
 the original feature bullet instead of adding separate entries for them.
 
+## [0.1.20]
+
+### Added
+
+- Search sidebar projects and tabs by name, then switch directly to the result.
+- Navigate terminal output and scrollback, select text, and copy it with the
+  keyboard in Copy Mode on Ghostty, Alacritty, and Quick Terminal.
+- See individual checks for the current GitHub pull request in the Git panel
+  and open their runs on GitHub.
+- Set up terminal notifications for matching local command output in
+  `config.toml`.
+- Review and approve a repository's setup command before running it once in a
+  new worktree session.
+- Read pane and agent metadata from the originating project through the local,
+  read-only `zshell +mcp` server.
+- Add selected lines from a local Git diff to the project's editable agent
+  context draft, with the file path, version, and line range.
+- Jump to the newest unread terminal notification whose pane is available and
+  mark that notification as read.
+- Jump between change blocks in a text diff from the toolbar in Unified and
+  Split views.
+
+### Changed
+
+- Open command history from the terminal session toolbar.
+
 ## [0.1.19]
 
 ### Added
