@@ -83,7 +83,13 @@ struct Pane { let id: UUID }
               session.remoteStatus?.state == .connected, !session.hasExited else { return nil }
         return session
     }
-    static func revealNotification(target: TerminalNotificationTarget) -> Bool { false }
+    static var reachableNotificationTargets: Set<UUID> = []
+    static var notificationRevealAttempts: [UUID] = []
+    static func revealNotification(target: TerminalNotificationTarget) -> Bool {
+        guard let id = target.terminalID else { return false }
+        notificationRevealAttempts.append(id)
+        return reachableNotificationTargets.contains(id)
+    }
     static func revealSession(id: UUID) {}
 }
 @MainActor final class TerminalNotificationCenterController {

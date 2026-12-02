@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import UserNotifications
 @testable import zshell
@@ -23,6 +24,22 @@ private final class NotificationSurfaceDelivery: TerminalNotificationDelivery {
     }
     func deliver(_ record: TerminalNotificationRecord) { delivered.append(record) }
     func remove(ids: [UUID]) {}
+}
+
+@MainActor
+private final class NotificationSurfaceWindow: NSWindow {
+    private(set) var foregroundRequests = 0
+    private(set) var responderRequests = 0
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        foregroundRequests += 1
+        super.makeKeyAndOrderFront(sender)
+    }
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        responderRequests += 1
+        return super.makeFirstResponder(responder)
+    }
 }
 
 @main
@@ -80,11 +97,11 @@ struct TerminalNotificationSurfaceTests {
         else {
             throw NSError(domain: "NotificationSurface", code: 3)
         }
-        var windows: [NSWindow] = []
+        var windows: [NotificationSurfaceWindow] = []
         func mount(_ session: TerminalSession, manager: TerminalManager) {
             let surface = session.surface
             surface.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
-            let window = NSWindow(contentRect: surface.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            let window = NotificationSurfaceWindow(contentRect: surface.frame, styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = surface
             manager.attach(to: window)
@@ -170,7 +187,7 @@ struct TerminalNotificationSurfaceTests {
         controller.installMenu(in: menu)
         controller.installMenu(in: menu)
         try check(
-            menu.items.count == 1 && notifications.submenu?.items.count == 2,
+            menu.items.count == 1 && notifications.submenu?.items.count == 3,
             "native notification menu installs once")
         controller.show()
         guard let panel = controller.windowController?.window,
@@ -259,6 +276,58 @@ struct TerminalNotificationSurfaceTests {
         session1.terminate()
         try wait("closed terminal did not finish teardown") { session1.hasExited }
         try check(!TerminalManager.notificationAvailable(for: latestTarget), "closed pane remains unavailable")
+
+        let originalTabID = project1.selectedTabID
+        guard let splitSession = project1.newSession(), let splitTab = project1.selectedTab,
+            let splitPaneID = splitTab.paneID(forContent: splitSession.id)
+        else { preconditionFailure("Jump fixture requires a terminal tab") }
+        project1.splitRight()
+        try check(splitTab.focusedPaneID != splitPaneID, "a different split pane starts focused")
+        project1.selectedTabID = originalTabID
+        first.selectedProjectID = otherProject.id
+        windows[0].contentView = splitSession.surface
+
+        let unattached = TerminalManager()
+        defer { unattached.projects.forEach { $0.terminateAll() } }
+        let unattachedTarget = TerminalNotificationService.target(for: unattached.selectedSession!.id)
+        try check(!TerminalManager.notificationAvailable(for: unattachedTarget), "a pane without a window is unavailable")
+        let older = history.note(message: "Older reachable", target: .init(terminalID: session2.id)).record!
+        let latest = history.note(message: "Latest reachable", target: .init(terminalID: splitSession.id)).record!
+        let closed = history.note(message: "Closed", target: latestTarget).record!
+        let unmounted = history.note(message: "No window", target: unattachedTarget).record!
+
+        let jump = notifications.submenu!.items.first { $0.identifier?.rawValue == "notification-jump-unread" }!
+        let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_U), keyDown: true)!
+        key.flags = [.maskCommand, .maskShift]
+        let shortcut = NSEvent(cgEvent: key)!
+        windows[1].makeKeyAndOrderFront(nil)
+        let firstRequests = windows[0].foregroundRequests
+        let firstResponderRequests = windows[0].responderRequests
+        let secondRequests = windows[1].foregroundRequests
+        controller.show()
+        try check(
+            jump.keyEquivalent == "u" && jump.keyEquivalentModifierMask == [.command, .shift]
+                && menu.performKeyEquivalent(with: shortcut),
+            "native Command-Shift-U dispatches the notification jump")
+        try wait("the most recent reachable notification was not opened") { history.record(id: latest.id)?.isRead == true }
+        try check(
+            first.selectedProjectID == project1.id && project1.selectedTabID == splitTab.id && splitTab.focusedPaneID == splitPaneID
+                && windows[0].foregroundRequests == firstRequests + 1 && !panel.isVisible
+                && history.filtered(.unread).map(\.id) == [unmounted.id, closed.id, older.id],
+            "jump raises the other window, selects the exact project, tab, and split pane, and reads just its notice")
+        try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut can be invoked again")
+        try wait("the second shortcut did not advance") { history.record(id: older.id)?.isRead == true }
+        try check(
+            windows[1].foregroundRequests == secondRequests + 1 && windows[0].responderRequests == firstResponderRequests,
+            "repeated jumps reach the next window without refocusing an offscreen non-key window")
+        try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut works with only unavailable notices")
+        try wait("the Unread filter did not open") {
+            panel.isVisible && filter.selectedSegment == TerminalNotificationHistoryStore.Filter.unread.rawValue
+                && content.table.numberOfRows == 2
+        }
+        try check(
+            history.filtered(.unread).map(\.id) == [unmounted.id, closed.id] && QuickTerminalOffscreen.isSafe(),
+            "the Unread history keeps both unavailable records unread, without GPU-window or keyboard interference")
 
         let overlay = GlobalTerminalOverlay.shared
         overlay.toggle()

@@ -356,8 +356,12 @@ final class TerminalNotificationHistoryStore: ObservableObject {
         persist()
     }
 
-    func flush() async {
+    func waitUntilLoaded() async {
         if isLoading { await withCheckedContinuation { loadingWaiters.append($0) } }
+    }
+
+    func flush() async {
+        await waitUntilLoaded()
         guard generation > 0 else { return }
         persistenceError = await withCheckedContinuation { continuation in
             persistence.flush { continuation.resume(returning: $0) }

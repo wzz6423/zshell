@@ -11,10 +11,11 @@ final class AppMenuLocalization: NSObject {
 
     func start(applicationDelegate: ZshellApplicationDelegate) {
         self.applicationDelegate = applicationDelegate
-        shortcutObservation = Publishers.CombineLatest3(
+        shortcutObservation = Publishers.CombineLatest4(
             AppSettings.shared.$commandShortcuts,
             AppSettings.shared.$terminalTextHints.removeDuplicates(),
-            AppSettings.shared.$quickTerminalEnabled.removeDuplicates()
+            AppSettings.shared.$quickTerminalEnabled.removeDuplicates(),
+            AppSettings.shared.$quickTerminalShortcut.removeDuplicates()
         ).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
         for name in [AppLocalization.didChange, NSMenu.didBeginTrackingNotification] {
