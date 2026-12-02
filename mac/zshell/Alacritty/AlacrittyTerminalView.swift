@@ -1109,6 +1109,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     var commandRecords: [TerminalCommandRecord] { commandRecordState.records }
+    var commandOutputColumns: Int? { gridGeometry.columns }
 
     func commandRegion(at location: TerminalCommandOutputLocation) -> TerminalCommandRegion? {
         guard commandRecordState.owns(location), let handle else { return nil }

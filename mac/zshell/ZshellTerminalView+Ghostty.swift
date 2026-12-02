@@ -424,6 +424,7 @@ extension ZshellTerminalView: TerminalSurfaceCommandRecordsDelegate {
     }
 
     var commandRecords: [TerminalCommandRecord] { commandRecordState.records }
+    var commandOutputColumns: Int? { viewportGridMetrics.map { Int($0.columns) } }
 
     func commandRegion(at location: TerminalCommandOutputLocation) -> TerminalCommandRegion? {
         guard commandRecordState.owns(location), let region = semanticCommandRegion(id: location.blockID) else { return nil }

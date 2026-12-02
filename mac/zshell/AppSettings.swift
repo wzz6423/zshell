@@ -394,6 +394,13 @@ final class AppSettings: nonisolated ObservableObject {
         didSet { save() }
     }
 
+    @Published private(set) var terminalOutputTriggers: TerminalOutputTriggerConfiguration {
+        didSet {
+            TerminalOutputTriggers.shared.replaceRules(terminalOutputTriggers)
+            save()
+        }
+    }
+
     @Published var terminalTextHints: Bool {
         didSet { save() }
     }
@@ -762,6 +769,7 @@ final class AppSettings: nonisolated ObservableObject {
         vimCommandHints = toml["terminal.vim-command-hints"]?.bool ?? (existing == nil)
         shellCompletions = toml["terminal.shell-completions"]?.bool ?? true
         commandHistoryEnabled = toml["terminal.command-history"]?.bool ?? true
+        terminalOutputTriggers = .init(toml)
         terminalTextHints = toml["terminal.text-hints"]?.bool ?? true
         promptQueueEnabled = toml["terminal.prompt-queue-enabled"]?.bool ?? true
         promptQueueAutoDispatch = toml["terminal.prompt-queue-auto-dispatch"]?.bool ?? false
@@ -860,6 +868,7 @@ final class AppSettings: nonisolated ObservableObject {
         showPullRequestStatus = toml["git.pull-request-status"]?.bool ?? true
         automaticallyApplyTerminalProfiles = toml["terminal.auto-profiles"]?.bool ?? true
         terminalProfiles = TerminalProfile.read(toml)
+        TerminalOutputTriggers.shared.replaceRules(terminalOutputTriggers)
         applyGitProxy()
         applyAppearance()
         applyApplicationIcon()
@@ -985,6 +994,7 @@ final class AppSettings: nonisolated ObservableObject {
             && vimCommandHints
             && shellCompletions
             && commandHistoryEnabled
+            && terminalOutputTriggers == .init()
             && terminalTextHints
             && promptQueueEnabled
             && !promptQueueAutoDispatch
@@ -1063,6 +1073,7 @@ final class AppSettings: nonisolated ObservableObject {
         vimCommandHints = true
         shellCompletions = true
         commandHistoryEnabled = true
+        assign(\.terminalOutputTriggers, .init())
         terminalTextHints = true
         promptQueueEnabled = true
         promptQueueAutoDispatch = false
@@ -1323,6 +1334,7 @@ final class AppSettings: nonisolated ObservableObject {
         assign(\.vimCommandHints, toml["terminal.vim-command-hints"]?.bool ?? false)
         assign(\.shellCompletions, toml["terminal.shell-completions"]?.bool ?? true)
         assign(\.commandHistoryEnabled, toml["terminal.command-history"]?.bool ?? true)
+        assign(\.terminalOutputTriggers, .init(toml))
         assign(\.terminalTextHints, toml["terminal.text-hints"]?.bool ?? true)
         assign(\.promptQueueEnabled, toml["terminal.prompt-queue-enabled"]?.bool ?? true)
         assign(\.promptQueueAutoDispatch, toml["terminal.prompt-queue-auto-dispatch"]?.bool ?? false)
@@ -1646,6 +1658,7 @@ final class AppSettings: nonisolated ObservableObject {
             lines.append("terminal.notify-finish-seconds = \(TOML.number(Double(notifyFinishSeconds)))")
         }
         lines.append("terminal.notify-on-error = \(notifyOnError)")
+        lines.append(contentsOf: terminalOutputTriggers.configLines)
         if !quickTerminalEnabled { lines.append("quick-terminal.enabled = false") }
         if quickTerminalSize != Self.defaultQuickTerminalSize {
             lines.append("quick-terminal.size = \(TOML.number(quickTerminalSize))")

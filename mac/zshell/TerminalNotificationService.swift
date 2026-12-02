@@ -150,6 +150,16 @@ final class TerminalNotificationService: NSObject, UNUserNotificationCenterDeleg
             eventKey: eventKey, isFailure: isFailure, isPending: false, notify: notify)
     }
 
+    func postOutputTrigger(label: String, session: TerminalSession, commandID: UUID) {
+        var target = Self.target(for: session)
+        // The shell can supply titles. Keep routing IDs without persisting those strings.
+        target.projectName = nil
+        target.tabName = nil
+        post(
+            message: label, target: target, kind: .command,
+            eventKey: "output-trigger:\(commandID)", isFailure: false, isPending: false, notify: true)
+    }
+
     private func post(
         message: String, target: TerminalNotificationTarget, kind: TerminalNotificationRecord.Kind,
         eventKey: String?, isFailure: Bool, isPending: Bool, notify: Bool
