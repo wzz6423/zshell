@@ -58,6 +58,11 @@ import Foundation
     }
 }
 
+@MainActor final class TerminalOutputTriggers {
+    static let shared = TerminalOutputTriggers()
+    func replaceRules(_ configuration: TerminalOutputTriggerConfiguration) {}
+}
+
 @MainActor final class AgentAutomationMonitor {
     static let shared = AgentAutomationMonitor()
     func recognitionSettingsChanged(invalidateAliases: Bool = true) {}

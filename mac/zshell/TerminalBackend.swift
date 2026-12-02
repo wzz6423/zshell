@@ -198,6 +198,7 @@ protocol TerminalBackendSurface: NSView {
     func readSelectedText(maxBytes: Int) -> String?
 
     var commandRecords: [TerminalCommandRecord] { get }
+    var commandOutputColumns: Int? { get }
     func commandRegion(at location: TerminalCommandOutputLocation) -> TerminalCommandRegion?
     func commandText(at location: TerminalCommandOutputLocation, part: TerminalCommandTextPart) -> String?
     func commandText(at location: TerminalCommandOutputLocation, part: TerminalCommandTextPart, maxBytes: Int) -> String?
@@ -308,6 +309,8 @@ protocol TerminalBackendSurface: NSView {
 extension TerminalBackendSurface {
     func readSelectedText(maxBytes: Int) -> String? { nil }
     func readSelectedText() -> String? { readSelectedText(maxBytes: 262_144) }
+    var commandOutputColumns: Int? { nil }
+
     func commandText(at location: TerminalCommandOutputLocation, part: TerminalCommandTextPart, maxBytes: Int) -> String? {
         guard maxBytes > 0, let text = commandText(at: location, part: part), text.utf8.count <= maxBytes else { return nil }
         return text

@@ -25,6 +25,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     @Published var hasExited = false {
         didSet {
             if hasExited {
+                TerminalOutputTriggers.shared.cancel(for: id)
                 commandBookmarks.close()
                 cancelNextCommandNotification()
                 cancelPromptQueueDispatch()
@@ -93,6 +94,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     private let launchDirectoryURL: URL?
     private let shellPidFileURL: URL?
     let supportsCommandTaskShellIntegration: Bool
+    private var didAttachTerminalEvents = false
     private var cachedShellPid: pid_t?
     private var lastHistorySnapshot: String?
     private(set) var isTerminating = false
@@ -362,6 +364,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
         }
 
         surface.events = self
+        didAttachTerminalEvents = true
         configureQuickCommandMenu()
         installOverlayScrollbar()
         promptQueueBar.attach(queue: promptQueue, session: self)
@@ -531,6 +534,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     /// close signal they received before the backend migration.
     func terminate() {
         guard !isTerminating, !hasExited || persistentPTY != nil else { return }
+        TerminalOutputTriggers.shared.cancel(for: id)
         cancelNextCommandNotification()
         cancelPromptQueueDispatch()
         quickCommandController?.dismiss()
@@ -571,6 +575,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     /// real PTY and its startup files. Closing a pane still calls terminate().
     func prepareForApplicationQuit(preserve: Bool) {
         guard !isTerminating else { return }
+        TerminalOutputTriggers.shared.cancel(for: id)
         cancelNextCommandNotification()
         commandBookmarks.close()
         cancelPromptQueueDispatch()
@@ -1592,16 +1597,23 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
 
     func terminalDidUpdateCommandRecords(_ records: [TerminalCommandRecord]) {
         guard commandRecords != records else { return }
+        let previous = commandRecords
         if AppSettings.shared.commandHistoryEnabled {
-            TerminalCommandHistoryStore.shared.observe(records, previous: commandRecords, terminalID: id)
+            TerminalCommandHistoryStore.shared.observe(records, previous: previous, terminalID: id)
         }
         commandRecords = records
         commandBookmarks.reconcile(records)
+        if didAttachTerminalEvents, supportsCommandTaskShellIntegration, remoteConnection == nil,
+            remotePasteTarget == nil, !hasExited, !isTerminating
+        {
+            TerminalOutputTriggers.shared.observe(records, previous: previous, in: self)
+        }
     }
 
     func terminalDidClose(processAlive: Bool) {
         quickCommandController?.dismiss()
         guard !isTerminating else { return }
+        TerminalOutputTriggers.shared.cancel(for: id)
         cancelNextCommandNotification()
         AgentAutomationMonitor.shared.unregister(self)
         TerminalNotificationService.shared.terminalClosed(self)

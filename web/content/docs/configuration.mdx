@@ -272,6 +272,33 @@ updated on reconnect; removing a development build can make the CLI unavailable
 until another build of Zshell reopens the session. Terminal image placements and
 backend-specific graphics are not restored; applications can redraw them.
 
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+Add output triggers to your personal `config.toml`. They are off by default.
+Changes apply to open terminals.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "^Build failed:\\s"
+terminal.output-triggers.1.label = "Build failed"
+```
+
+Use slots `1` through `8` in priority order. Each slot needs an ICU regular
+expression and a label. The pattern can span lines. `^` and `$` mark line
+boundaries. In a double-quoted TOML string, write two backslashes
+for each regex backslash. Patterns are limited to 256 UTF-8 bytes and labels
+to 120. Incomplete or invalid rules are skipped. The first matching rule sends
+one notification for the command, with its literal label. Notification history
+also stores the label. Project mute and macOS notification settings control delivery.
+
+Ghostty and Alacritty scan rendered output after the original integrated local
+shell finishes a command. The scan covers the command's output block, including
+standard error that appears there. Zshell skips output unavailable in scrollback,
+blocks above 8 KiB or 16,384 terminal cells, and scans that exceed a short time
+budget. During bursts, up to four commands can be scanned at once. Zshell loads
+these rules from your app configuration. Set `enabled` to `false` to pause
+matching while keeping the rules.
+
 ### `terminal.startup-program` / `terminal.startup-arguments`
 
 strings — default unset

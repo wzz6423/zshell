@@ -244,6 +244,27 @@ Zshell 在启动时和运行期间每小时清理过期备份，关闭备份开�
 启动器在重连时更新，删除开发构建后，需要另一个 Zshell 构建重开会话才能再次使用 CLI。
 终端图片摆放和后端专有图形不会恢复，应用可以自行重绘。
 
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+在个人 `config.toml` 中添加输出触发规则。功能默认关闭。修改后，已打开的终端也会应用新规则。
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "^Build failed:\\s"
+terminal.output-triggers.1.label = "构建失败"
+```
+
+按优先顺序使用编号 `1` 至 `8`。每条规则需要一个 ICU 正则表达式和一条通知文案。
+正则可以跨行匹配，`^` 和 `$` 匹配行首和行尾。
+在 TOML 双引号字符串中，每个正则反斜杠要写成两个反斜杠。正则最多 256 个 UTF-8 字节，
+文案最多 120 个 UTF-8 字节。Zshell 会跳过不完整或无效的规则。每条命令采用首条匹配规则，
+通知和历史记录都只使用预设文案。项目静音和 macOS 通知设置控制实际投递。
+
+本地终端的原 Shell 集成报告命令完成后，Ghostty 和 Alacritty 会匹配该命令输出块中的可见文字，
+包括写入终端的标准错误。Zshell 会跳过已移出回滚历史的输出、超过 8 KiB 或 16,384 个终端单元格的
+输出块，以及超出匹配时间预算的扫描。命令集中完成时，最多同时扫描四条。Zshell 从应用配置读取规则。
+将 `enabled` 改为 `false` 可以暂停匹配并保留规则。
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 字符串——默认未设置

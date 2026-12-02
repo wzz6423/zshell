@@ -66,7 +66,8 @@ struct TerminalNextCommandNotificationSurfaceTests {
         settings.promptQueueAutoDispatch = false
         settings.notifyFinishSeconds = 0
         settings.notifyOnError = false
-        let history = TerminalNotificationHistoryStore(url: root.appendingPathComponent("records.json"))
+        let historyURL = root.appendingPathComponent("notification-history/records.json")
+        let history = TerminalNotificationHistoryStore(url: historyURL)
         let delivery = NextCommandDelivery()
         let service = TerminalNotificationService(history: history, delivery: delivery)
         TerminalNotificationService.shared = service
@@ -336,6 +337,91 @@ struct TerminalNextCommandNotificationSurfaceTests {
         try wait("shell replacement cancels inherited reminder") { replacementSession.nextCommandNotification == nil }
         try check(!replacementSession.canNotifyWhenNextCommandFinishes, "replacement shell cannot reuse original readiness")
         try check(TerminalManager.notificationAvailable(for: target), "live origin remains available")
+
+        let configURL = AppSettings.configURL
+        let config = settings.serializedConfig()
+        try wait("existing fixture settings finish saving") { (try? String(contentsOf: configURL, encoding: .utf8)) == config }
+        let rules = #"""
+            terminal.output-triggers.1.pattern = "("
+            terminal.output-triggers.1.label = "Invalid regex"
+            terminal.output-triggers.2.pattern = "^OUTPUT_TRIGGER_SECRET:[0-9]+$"
+            terminal.output-triggers.2.label = "Configured label $1"
+            terminal.output-triggers.3.pattern = "OUTPUT_TRIGGER_SECRET"
+            terminal.output-triggers.3.label = "Lower priority label"
+            """#
+        func reloadTriggerConfig(enabled: Bool) throws {
+            let content = config + "terminal.output-triggers.enabled = \(enabled)\n" + rules + "\n"
+            try content.write(to: configURL, atomically: true, encoding: .utf8)
+            try wait("external config reloads output trigger rules") {
+                settings.terminalOutputTriggers
+                    == TerminalOutputTriggerConfiguration(TOML.parseStrictly(text: content).values)
+            }
+        }
+        func triggerRecords(_ records: [TerminalNotificationRecord]) -> [TerminalNotificationRecord] {
+            records.filter { $0.eventKey.hasPrefix("output-trigger:") }
+        }
+        let matchedOutput = #"printf '%s\n' 'first line' OUT''PUT_TRIGGER_SECRET:713 OUT''PUT_TRIGGER_SECRET:714 >&2"#
+        try check(settings.terminalOutputTriggers == .init(), "output triggers default to empty and disabled")
+        try reloadTriggerConfig(enabled: false)
+        try run(matchedOutput)
+        try reloadTriggerConfig(enabled: true)
+        try run(": 'OUTPUT_TRIGGER_SECRET:715'")
+        try run(#"printf '\033]0;OUTPUT_TRIGGER_SECRET:716\a'"#)
+        try run(#"printf '%s\n' 'an unrelated line'"#)
+        try run(#"printf '%s\n' OUT''PUT_TRIGGER_SECRET:717; /usr/bin/awk 'BEGIN { for (i=0;i<9500;i++) printf "x"; print "" }'"#)
+        pump(0.2)
+        try check(triggerRecords(history.records).isEmpty, "disabled, input-only, title-only, unrelated and oversized blocks do not notify")
+        try check(
+            TerminalOutputTriggerConfiguration(TOML.parseStrictly(text: settings.serializedConfig()).values)
+                == settings.terminalOutputTriggers, "settings serialization preserves ordered trigger rules")
+
+        let didPrint = root.appendingPathComponent("output-trigger-print")
+        let finish = root.appendingPathComponent("output-trigger-finish")
+        let runningMatch =
+            matchedOutput + "; : > " + TerminalSession.shellQuote(didPrint.path)
+            + "; for i in {1..100}; do [[ -e " + TerminalSession.shellQuote(finish.path) + " ]] && break; sleep 0.05; done"
+        session.terminalDidChangeTitle("OUTPUT_TRIGGER_SECRET:718")
+        try check(session.sendCommand(runningMatch) && session.sendEnter(), "real PTY starts a command with matching stderr")
+        try wait("running command has already printed to the PTY") { FileManager.default.fileExists(atPath: didPrint.path) }
+        try check(triggerRecords(history.records).isEmpty, "running command does not notify before its completion marker")
+        try Data().write(to: finish)
+        try wait("finished matching command adds one history row and one delivery") {
+            triggerRecords(history.records).count == 1 && triggerRecords(delivery.delivered).count == 1
+        }
+        let outputRecord = triggerRecords(history.records)[0]
+        try check(
+            outputRecord.message == "Configured label $1" && outputRecord.kind == .command
+                && outputRecord.target.terminalID == session.id && outputRecord.target.projectID == project.id
+                && outputRecord.target.projectName == nil && outputRecord.target.tabName == nil,
+            "first valid matching rule stores its literal label and routes without shell titles")
+        surface.events = nil
+        surface.events = session
+        surface.setSurfaceVisible(false)
+        surface.setSurfaceVisible(true)
+        session.terminalDidUpdateCommandRecords(surface.commandRecords)
+        pump(0.2)
+        try check(triggerRecords(history.records).count == 1, "reattaching events and redrawing do not re-evaluate completed commands")
+
+        project.notificationsMuted = true
+        try run(matchedOutput)
+        try wait("a muted project keeps the matching command in notification history") { triggerRecords(history.records).count == 2 }
+        try check(triggerRecords(delivery.delivered).count == 1, "project mute suppresses the output trigger banner")
+        project.notificationsMuted = false
+        var didFlush = false
+        Task {
+            await history.flush(); didFlush = true
+        }
+        try wait("trigger history is persisted") { didFlush }
+        try check(history.persistenceError == nil, "notification history has a private writable directory")
+        let saved = try String(contentsOf: historyURL, encoding: .utf8)
+        try check(
+            saved.contains("Configured label $1") && !saved.contains("OUTPUT_TRIGGER_SECRET"),
+            "history persistence excludes the matched contents, command input and shell titles")
+        try reloadTriggerConfig(enabled: false)
+        try run(matchedOutput)
+        pump(0.2)
+        try check(triggerRecords(history.records).count == 2, "disabling rules applies to the same open shell")
+
         window.makeFirstResponder(surface)
         try invoke(try contextItem())
         let staleItem = try contextItem()
@@ -347,7 +433,7 @@ struct TerminalNextCommandNotificationSurfaceTests {
             !staleItem.isEnabled && !TerminalManager.notificationAvailable(for: target),
             "stale menu and closed notification target stay unavailable")
         if !gui { try check(QuickTerminalOffscreen.isSafe(), "native fixture remains offscreen and preserves user focus") }
-        print("PASS \(backend): \(checks) next-command surface checks")
+        print("PASS \(backend): \(checks) command notification surface checks")
     }
 
     private static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
