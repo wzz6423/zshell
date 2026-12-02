@@ -44,6 +44,21 @@ nonisolated struct SessionWorktreeService: Sendable {
         let worktrees: [Record]
     }
 
+    struct Creation: Sendable {
+        struct Target: Equatable, Sendable {
+            let repositoryRoot: String
+            let commonGitDirectory: String
+            let commonGitIdentity: SessionWorktree.FileIdentity?
+            let path: String
+            let branch: String
+            let head: String
+        }
+
+        let target: Target
+        let baseReference: String?
+        let usesExistingBranch: Bool
+    }
+
     enum Base: Equatable, Sendable {
         case repositoryDefault
         case currentHead
@@ -114,15 +129,10 @@ nonisolated struct SessionWorktreeService: Sendable {
             branches: branches, defaultReference: defaultReference, worktrees: worktrees)
     }
 
-    func create(
-        in directory: String, branch: String, at destination: String? = nil,
-        base: Base = .repositoryDefault, expectedHead: String? = nil,
-        requiresExistingBranch: Bool = false
-    ) async throws -> SessionWorktree {
-        let repository = try await repository(at: directory)
-        if let expectedHead, repository.head != expectedHead {
-            throw SessionWorktreeError(message: String(localized: "Repository HEAD changed. Review the baseline and try again."))
-        }
+    func prepareCreation(
+        in repository: Repository, branch: String, at destination: String? = nil,
+        base: Base = .repositoryDefault, requiresExistingBranch: Bool = false
+    ) async throws -> Creation {
         let name = branch.trimmingCharacters(in: .whitespacesAndNewlines)
         let checked = await runner.run(["check-ref-format", "--branch", name], in: repository.root)
         guard !name.isEmpty, checked.status == 0, Self.line(checked.stdout) == name else {
@@ -159,6 +169,31 @@ nonisolated struct SessionWorktreeService: Sendable {
         guard !Self.entryExists(requested), !Self.entryExists(path) else {
             throw SessionWorktreeError(message: String(localized: "The worktree directory already exists. Choose a new directory."))
         }
+        return Creation(
+            target: .init(
+                repositoryRoot: repository.root, commonGitDirectory: repository.commonGitDirectory,
+                commonGitIdentity: Self.fileIdentity(repository.commonGitDirectory),
+                path: path, branch: name, head: initialHead),
+            baseReference: baseReference, usesExistingBranch: exists)
+    }
+
+    func create(
+        in directory: String, branch: String, at destination: String? = nil,
+        base: Base = .repositoryDefault, expectedHead: String? = nil,
+        requiresExistingBranch: Bool = false, approvedSetupTarget: Creation.Target? = nil
+    ) async throws -> SessionWorktree {
+        let repository = try await repository(at: directory)
+        if let expectedHead, repository.head != expectedHead {
+            throw SessionWorktreeError(message: String(localized: "Repository HEAD changed. Review the baseline and try again."))
+        }
+        let creation = try await prepareCreation(
+            in: repository, branch: branch, at: destination, base: base, requiresExistingBranch: requiresExistingBranch)
+        if let approvedSetupTarget, creation.target != approvedSetupTarget || approvedSetupTarget.commonGitIdentity == nil {
+            throw Self.setupTargetChanged
+        }
+        let path = creation.target.path
+        let name = creation.target.branch
+        let initialHead = creation.target.head
         var createdParents: [(path: String, identity: FileIdentity)] = []
         var reservedIdentity: FileIdentity?
         var ownsBranch = false
@@ -166,7 +201,7 @@ nonisolated struct SessionWorktreeService: Sendable {
             try Self.createParents(of: path, created: &createdParents)
             try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false)
             reservedIdentity = Self.fileIdentity(path)
-            if !exists {
+            if !creation.usesExistingBranch {
                 _ = try await command(["branch", "--no-track", "--", name, initialHead], in: repository.root)
                 ownsBranch = true
             }
@@ -175,7 +210,7 @@ nonisolated struct SessionWorktreeService: Sendable {
             guard run.status == 0 else { throw Self.failure(run) }
             let association = try await association(
                 at: path, repository: repository,
-                baseReference: baseReference, createdBranch: ownsBranch,
+                baseReference: creation.baseReference, createdBranch: ownsBranch,
                 initialHead: initialHead)
             guard association.branch == name else {
                 throw SessionWorktreeError(message: String(localized: "The worktree changed before the session could start."))
@@ -188,6 +223,20 @@ nonisolated struct SessionWorktreeService: Sendable {
             Self.removeEmptyParents(createdParents)
             throw error
         }
+    }
+
+    func validateSetupCheckout(_ worktree: SessionWorktree, target: Creation.Target) async throws -> SessionWorktree.FileIdentity {
+        guard worktree.path == target.path, worktree.branch == target.branch,
+            worktree.commonGitDirectory == target.commonGitDirectory,
+            Self.fileIdentity(target.commonGitDirectory) == target.commonGitIdentity,
+            try await validatedRecord(worktree).headOID == target.head,
+            let identity = Self.fileIdentity(worktree.path)
+        else { throw Self.setupTargetChanged }
+        return identity
+    }
+
+    private static var setupTargetChanged: SessionWorktreeError {
+        SessionWorktreeError(message: String(localized: "The worktree target changed. Review the setup command and try again."))
     }
 
     func association(at path: String, sourceDirectory: String) async throws -> SessionWorktree {

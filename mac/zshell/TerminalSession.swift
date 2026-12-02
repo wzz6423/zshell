@@ -143,6 +143,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
         agentResume: AgentConversationIdentity? = nil,
         agentFork: AgentConversationIdentity? = nil,
         worktree: SessionWorktree? = nil,
+        worktreeSetup: SessionWorktreeSetup.Launch? = nil,
         isRestoredSession: Bool = false,
         allowsPersistence: Bool = true,
         explicitlyResumeConversation: Bool = false,
@@ -232,6 +233,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
             pidFileURL: artifacts.pidFileURL,
             replayFileURL: artifacts.replayFileURL,
             shellIntegrationDirectoryURL: artifacts.shellIntegrationDirectoryURL,
+            worktreeSetupScript: worktreeSetup.map { $0.script(claimIn: artifacts.directoryURL, quote: Self.shellQuote) },
             resumeLaunch: resumeLaunch,
             conversationFork: agentFork != nil,
             resumeFailed: AppSettings.shared.aiEnabled
@@ -979,6 +981,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
         pidFileURL: URL?,
         replayFileURL: URL?,
         shellIntegrationDirectoryURL: URL?,
+        worktreeSetupScript: String? = nil,
         resumeLaunch: AgentConversationIdentity.ResumeLaunch? = nil,
         conversationFork: Bool = false,
         resumeFailed: Bool = false
@@ -1017,6 +1020,9 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
             )
         } else {
             commands.append("unset TERM_PROGRAM_VERSION")
+        }
+        if let worktreeSetupScript {
+            commands.append(worktreeSetupScript)
         }
         if let shellIntegrationDirectoryURL,
             (shellPath as NSString).lastPathComponent == "bash"

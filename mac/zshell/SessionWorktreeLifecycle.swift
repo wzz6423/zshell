@@ -58,7 +58,8 @@ extension TerminalManager {
         in project: Project, branch: String, directory: String? = nil,
         sourceDirectory: String? = nil, base: SessionWorktreeService.Base = .repositoryDefault,
         expectedHead: String? = nil, commandArguments: [String]? = nil,
-        environmentPath: String? = nil, focus: Bool = true
+        environmentPath: String? = nil, focus: Bool = true,
+        approvedSetup: SessionWorktreeSetup.Approval? = nil
     ) async throws -> TerminalSession {
         guard projects.contains(where: { $0 === project }), !project.isRemote else {
             throw SessionWorktreeError(message: String(localized: "Choose an open local project for the worktree session."))
@@ -70,16 +71,24 @@ extension TerminalManager {
         let service = SessionWorktreeService()
         let worktree = try await service.create(
             in: sourceDirectory ?? worktreeSourceDirectory(for: project), branch: branch,
-            at: directory, base: base, expectedHead: expectedHead
+            at: directory, base: base, expectedHead: expectedHead, approvedSetupTarget: approvedSetup?.target
         )
         var session: TerminalSession?
         do {
+            let setupLaunch: SessionWorktreeSetup.Launch?
+            if let approvedSetup {
+                let identity = try await service.validateSetupCheckout(worktree, target: approvedSetup.target)
+                setupLaunch = .init(approval: approvedSetup, worktree: worktree, directoryIdentity: identity)
+            } else {
+                setupLaunch = nil
+            }
             guard projects.contains(where: { $0 === project }) else {
                 throw SessionWorktreeError(message: String(localized: "The project closed before the worktree session could start."))
             }
             session = project.newSession(
                 directory: worktree.path, commandArguments: commandArguments,
-                environmentPath: environmentPath, tabTitle: branch, worktree: worktree, focus: focus)
+                environmentPath: environmentPath, tabTitle: branch, worktree: worktree,
+                worktreeSetup: setupLaunch, focus: focus)
             guard let session else {
                 throw SessionWorktreeError(message: String(localized: "The worktree is being removed. Try again after cleanup finishes."))
             }
@@ -91,6 +100,12 @@ extension TerminalManager {
             }
             return session
         } catch {
+            // A launched setup may already have made changes, even if the
+            // shell exits before the PTY is reported as ready.
+            if approvedSetup != nil, session != nil {
+                throw SessionWorktreeError(
+                    message: String(localized: "\(error.localizedDescription) The worktree was kept at \(worktree.path)."))
+            }
             let reserved = WorktreeLifecycle.removingPaths.insert(worktree.path).inserted
             defer { if reserved { WorktreeLifecycle.removingPaths.remove(worktree.path) } }
             var stopped = true

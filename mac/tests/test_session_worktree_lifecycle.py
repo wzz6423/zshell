@@ -5,6 +5,7 @@ Project windows stay hidden; Quick Terminal windows remain offscreen without inp
 Git fixtures, defaults, homes, binaries, and PTYs are disposable.
 """
 import argparse
+import json
 import os
 from pathlib import Path
 import platform
@@ -58,22 +59,55 @@ with tempfile.TemporaryDirectory(prefix="zshell-worktree-lifecycle-", dir="/tmp"
         config = home / ".config/zshell-dev"
         config.mkdir(parents=True)
         (config / "config.toml").write_text(f'ai.enabled = false\nterminal.backend = "{backend}"\n')
+        (home / ".zshenv").write_text('export HOME="$CFFIXED_USER_HOME"\n')
+        (home / ".zprofile").write_text("")
         (home / ".zshrc").write_text("PROMPT='LIFECYCLE> '; RPROMPT=''; HISTFILE=/dev/null\n")
         repo.mkdir()
         with (bundle / "Contents/Info.plist").open("wb") as info:
             plistlib.dump({"CFBundleIdentifier": f"sh.zshell.test.worktree.{uuid.uuid4().hex}",
                           "CFBundleExecutable": "probe", "CFBundlePackageType": "APPL"}, info)
-        environment = {**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home),
-                       "ZSHELL_PTY_MUX_DIRECTORY": str(fixture / "pty"),
-                       "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
-        for key in ("ZSHELL_CLI_STATE", "ZSHELL_CLI_TOKEN", "ZSHELL_AUTOMATION_TOKEN", "ZSHELL_AUTOMATION_SOCKET"):
-            environment.pop(key, None)
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("ZSHELL_")}
+        environment.update({"HOME": str(home), "CFFIXED_USER_HOME": str(home), "ZDOTDIR": str(home),
+                            "ZSHELL_PTY_MUX_DIRECTORY": str(fixture / "pty"),
+                            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"})
         for command in (
             ["init", "-q", "--initial-branch=main"], ["config", "user.name", "Lifecycle Fixture"],
             ["config", "user.email", "fixture@example.invalid"], ["config", "commit.gpgsign", "false"],
             ["config", "core.hooksPath", "/dev/null"], ["commit", "--allow-empty", "-qm", "base"],
         ):
             subprocess.run(["/usr/bin/git", *command], cwd=repo, env=environment, check=True)
+        def fixture_git(*command):
+            subprocess.run(["/usr/bin/git", *command], cwd=repo, env=environment, check=True)
+
+        setup = repo / ".zshell/worktree.toml"
+        for branch, configuration in (
+            ("setup-alternate", 'setup = ' + json.dumps("printf preserved > preserve.txt; exit 23") + "\n"),
+            ("setup-invalid", 'setup = "printf hidden"\nsetup = "printf other"\n'),
+            ("setup-symlink", None),
+        ):
+            fixture_git("switch", "-qc", branch)
+            setup.parent.mkdir(exist_ok=True)
+            if configuration is None:
+                setup.symlink_to("../../external-worktree.toml")
+                (fixture / "external-worktree.toml").write_text('setup = "printf external"\n')
+            else:
+                setup.write_text(configuration)
+            fixture_git("add", "--", ".zshell/worktree.toml")
+            fixture_git("commit", "-qm", branch)
+            fixture_git("switch", "-q", "main")
+        fixture_git("branch", "setup-missing")
+        fixture_git("branch", "setup-moved", "setup-alternate")
+        command = (
+            "printf '%s\\n' \"$(pwd -P)\" >> ../setup-runs.txt\n"
+            "printf '%s\\n' \"$(/usr/bin/git branch --show-current)\" >> ../setup-branches.txt\n"
+            "[ -z \"${GIT_INDEX_FILE+x}\" ] || printf redirected > ../setup-wrong-index\n"
+            "while [ ! -f ../setup-release ]; do /bin/sleep 0.1; done"
+        )
+        setup.parent.mkdir(exist_ok=True)
+        setup.write_text("setup = " + json.dumps(command) + "\n")
+        fixture_git("add", "--", ".zshell/worktree.toml")
+        fixture_git("commit", "-qm", "worktree setup")
+        setup.write_text('setup = "printf uncommitted > ../setup-uncommitted"\n')
         for phase in ("exercise", "restore"):
             subprocess.run([str(binary), phase, backend, str(fixture)], cwd=ROOT,
                            env=environment, check=True, timeout=90)
