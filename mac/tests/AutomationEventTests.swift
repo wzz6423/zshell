@@ -191,6 +191,13 @@ struct AutomationEventTests {
         let foreignSession = foreign.selectedSession!
         mount(foreignSession)
         let foreignPane = foreign.selectedTab!.focusedPaneID
+        status(.blocked, progress: 50, attention: .approval)
+        foreignSession.agentStatus = target.agentStatus
+        try checkProjectMCP(
+            executable: executable, environment: environment, root: root, project: project,
+            owner: owner, workerPane: targetPane)
+        foreignSession.agentStatus = nil
+        target.agentStatus = nil
         let rejected = Events(environment: environment, params: ["pane_id": .string(foreignPane.uuidString)])
         wait("cross-project rejected") { rejected.done.get() }
         precondition(rejected.error.get()?.contains("pane_not_found") == true)
@@ -266,10 +273,21 @@ struct AutomationEventTests {
         }
         let scope = Events(environment: environment)
         wait("scope stream ready") { scope.has("stream.ready") }
+        let originalMCP = try MCPProbe(executable: executable, environment: environment, root: root)
+        let originalPane = try originalMCP.call("zshell_current_pane")["structuredContent"] as! [String: Any]
+        precondition(originalPane["project_id"] as? String == project.id.uuidString)
         let ownerTab = project.tabs.first { $0.sessions.contains { $0.id == owner.id } }!
         let transferred = project.detachTabForTransfer(id: ownerTab.id)!
         foreign.adoptTransferredTab(transferred, manager: manager)
         wait("project transfer revokes") { scope.done.get() && events.done.get() }
+        let movedPane = try originalMCP.call("zshell_current_pane")
+        precondition(movedPane["isError"] as? Bool == true && movedPane["structuredContent"] == nil)
+        try originalMCP.finish()
+        let newMCP = try MCPProbe(executable: executable, environment: environment, root: root)
+        let newPane = try newMCP.call("zshell_current_pane")["structuredContent"] as! [String: Any]
+        precondition(newPane["project_id"] as? String == foreign.id.uuidString)
+        try newMCP.finish()
+        print("project MCP: original process rejects a project transfer, and a new process can read the new project")
         let oldCount = scope.values.get().count
         foreign.newSession()
         pump(0.2)
@@ -301,6 +319,131 @@ struct AutomationEventTests {
         print(
             "\(backend): real PTYs + authenticated socket + CLI: create/close, focus, shell/task exit 7, agent status/progress/attention/finish, tab moves and same-pane replacement, scope/forgery/env removal, project/window moves, token rotation and close passed"
         )
+    }
+
+    private static func checkProjectMCP(
+        executable: URL, environment: [String: String], root: URL, project: Project,
+        owner: TerminalSession, workerPane: UUID
+    ) throws {
+        let terminalID = owner.id.uuidString
+        let binding = UUID().uuidString
+        try PersistentCLIConnection.save(
+            id: owner.id, bindingToken: binding,
+            environment: environment.filter {
+                $0.key.hasPrefix("ZSHELL_CLI_") || $0.key.hasPrefix("ZSHELL_AUTOMATION_") || $0.key == "ZSHELL_TERMINAL_ID"
+            })
+        defer { PersistentCLIConnection.remove(for: owner.id) }
+        let launcher = try PersistentCLIConnection.updateLauncher(executable: executable.path) + "/zshell"
+        let persistent = environment.filter { !$0.key.hasPrefix("ZSHELL_CLI_") && !$0.key.hasPrefix("ZSHELL_AUTOMATION_") }
+            .merging([
+                "ZSHELL_TERMINAL_ID": terminalID,
+                "ZSHELL_PTY_MUX_DIRECTORY": PTYMuxPaths.directoryURL.path,
+                "ZSHELL_PERSISTENT_CONNECTION": PersistentCLIConnection.connectionURL(for: owner.id).path,
+                "ZSHELL_PERSISTENT_TOKEN": binding,
+            ]) { _, current in current }
+        let probe = try MCPProbe(executable: URL(fileURLWithPath: launcher), environment: persistent, root: root)
+        let snapshots = try ["zshell_current_pane", "zshell_list_panes", "zshell_list_agents"].map {
+            try probe.call($0)["structuredContent"] as! [String: Any]
+        }
+        try probe.finish()
+        let paneCLI = try readCLI(executable, ["+pane", "current"], environment)
+        precondition((paneCLI as? [String: Any])?["cwd"] as? String == owner.currentDirectoryPath)
+        let agentCLI = try readCLI(executable, ["+agent", "list"], environment) as! [[String: Any]]
+        precondition((agentCLI.first?["agent"] as? [String: Any])?["reason"] as? String == "event fixture")
+        precondition(snapshots.count == 3)
+        precondition(snapshots[0]["project_id"] as? String == project.id.uuidString)
+        precondition(snapshots[0]["terminal_id"] as? String == terminalID)
+        precondition(snapshots[0]["is_caller"] as? Bool == true)
+        let panes = snapshots[1]["panes"] as! [[String: Any]]
+        let expectedPanes = Set(project.tabs.flatMap(\.allPanes).map { $0.id.uuidString })
+        precondition(panes.count == expectedPanes.count)
+        precondition(Set(panes.compactMap { $0["pane_id"] as? String }) == expectedPanes)
+        precondition(panes.allSatisfy { $0["project_id"] as? String == project.id.uuidString })
+        let agents = snapshots[2]["agents"] as! [[String: Any]]
+        precondition(agents.count == 1 && agents[0]["pane_id"] as? String == workerPane.uuidString)
+        let status = agents[0]["agent"] as! [String: Any]
+        precondition(status["state"] as? String == "blocked" && status["progress"] as? Int == 50)
+        precondition(status["attention"] as? String == "approval")
+        precondition(Set(status.keys) == ["kind", "state", "authority", "unseen", "inferred", "progress", "attention"])
+        let paneFields: Set<String> = ["project_id", "tab_id", "pane_id", "content", "is_caller", "is_focused"]
+        let terminalFields: Set<String> = ["terminal_id", "shell_available", "exited", "read_only", "agent"]
+        for pane in panes {
+            let fields = pane["content"] as? String == "terminal" ? paneFields.union(terminalFields) : paneFields
+            precondition(Set(pane.keys) == fields)
+        }
+        precondition(snapshots[1]["truncated"] as? Bool == false && snapshots[2]["truncated"] as? Bool == false)
+        print("project MCP: persistent launcher, current terminal, project-only panes and agents, and metadata allowlist passed")
+    }
+
+    private static func readCLI(_ executable: URL, _ arguments: [String], _ environment: [String: String]) throws -> Any {
+        let output = Pipe()
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.environment = environment
+        process.standardOutput = output
+        try process.run()
+        wait("existing CLI \(arguments)") { !process.isRunning }
+        precondition(process.terminationStatus == 0)
+        return try JSONSerialization.jsonObject(with: output.fileHandleForReading.readDataToEndOfFile())
+    }
+
+    @MainActor
+    private final class MCPProbe {
+        private let input = Pipe()
+        private let process = Process()
+        private let log: URL
+        private var nextID = 0
+
+        init(executable: URL, environment: [String: String], root: URL) throws {
+            log = root.appendingPathComponent(UUID().uuidString)
+            FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            let output = try FileHandle(forWritingTo: log)
+            defer { try? output.close() }
+            process.executableURL = executable
+            process.arguments = ["+mcp"]
+            process.environment = environment
+            process.standardInput = input
+            process.standardOutput = output
+            try process.run()
+        }
+
+        deinit {
+            if process.isRunning { process.terminate() }
+        }
+
+        func call(_ tool: String) throws -> [String: Any] {
+            let id = nextID
+            nextID += 1
+            let request: [String: Any] = [
+                "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": [
+                    "name": tool,
+                    "_meta": [
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": [String: Any](),
+                    ],
+                ],
+            ]
+            try input.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: request) + Data([0x0A]))
+            var responses: [Data.SubSequence] = []
+            wait("project MCP tool \(tool)") {
+                guard let data = try? Data(contentsOf: log), data.last == 0x0A else { return false }
+                responses = data.split(separator: 0x0A)
+                return responses.count == nextID
+            }
+            let message = try JSONSerialization.jsonObject(with: Data(responses[id])) as! [String: Any]
+            precondition(message["id"] as? Int == id)
+            let result = message["result"] as! [String: Any]
+            precondition(result["resultType"] as? String == "complete")
+            return result
+        }
+
+        func finish() throws {
+            try input.fileHandleForWriting.close()
+            wait("project MCP EOF") { !process.isRunning }
+            precondition(process.terminationStatus == 0)
+        }
     }
 
     private static func rpc(
