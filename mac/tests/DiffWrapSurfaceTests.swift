@@ -159,39 +159,41 @@ struct DiffWrapSurfaceTests {
     }
 
     static func selectLines(_ web: WKWebView, from first: Int, _ firstSide: String, through last: Int, _ lastSide: String) {
+        let script = """
+            (dispatch => {
+              const shadow = document.querySelector('diffs-container')?.shadowRoot;
+              if (!shadow) return false;
+              function gutter(line, side) {
+                return [...shadow.querySelectorAll('[data-column-number="' + line + '"]')].find(node => {
+                  const type = node.dataset.lineType;
+                  const old = type === 'change-deletion' ||
+                    (type !== 'change-addition' && node.closest('[data-deletions]'));
+                  return (old ? 'left' : 'right') === side;
+                });
+              }
+              const start = gutter(\(first), '\(firstSide)');
+              const end = gutter(\(last), '\(lastSide)');
+              if (!start || !end) return false;
+              if (dispatch) {
+                function pointer(type, row) {
+                  const rect = row.getBoundingClientRect();
+                  row.dispatchEvent(new PointerEvent(type, {
+                    bubbles: true, composed: true, cancelable: true,
+                    pointerId: 10, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1,
+                    clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2
+                  }));
+                }
+                pointer('pointerdown', start);
+                if (start !== end) pointer('pointermove', end);
+                pointer('pointerup', end);
+              }
+              return true;
+            })
+            """
         wait("Diff gutter did not show \(firstSide) \(first) through \(lastSide) \(last)") {
-            evaluate(
-                web,
-                """
-                (() => {
-                  const shadow = document.querySelector('diffs-container')?.shadowRoot;
-                  if (!shadow) return false;
-                  function gutter(line, side) {
-                    return [...shadow.querySelectorAll('[data-column-number="' + line + '"]')].find(node => {
-                      const type = node.dataset.lineType;
-                      const old = type === 'change-deletion' ||
-                        (type !== 'change-addition' && node.closest('[data-deletions]'));
-                      return (old ? 'left' : 'right') === side;
-                    });
-                  }
-                  const start = gutter(\(first), '\(firstSide)');
-                  const end = gutter(\(last), '\(lastSide)');
-                  if (!start || !end) return false;
-                  function pointer(type, row) {
-                    const rect = row.getBoundingClientRect();
-                    row.dispatchEvent(new PointerEvent(type, {
-                      bubbles: true, composed: true, cancelable: true,
-                      pointerId: 10, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1,
-                      clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2
-                    }));
-                  }
-                  pointer('pointerdown', start);
-                  if (start !== end) pointer('pointermove', end);
-                  pointer('pointerup', end);
-                  return true;
-                })()
-                """) as? Bool == true
+            evaluate(web, script + "(false)") as? Bool == true
         }
+        precondition(evaluate(web, script + "(true)") as? Bool == true, "Diff gutter changed before selecting")
         pump()
     }
 
