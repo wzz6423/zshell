@@ -77,6 +77,15 @@ nonisolated enum ZshellJSONValue: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated func unixSocketPeerProcessID(_ descriptor: Int32) -> pid_t? {
+    var pid: pid_t = 0
+    var length = socklen_t(MemoryLayout<pid_t>.size)
+    guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0,
+        length == MemoryLayout<pid_t>.size, pid > 1
+    else { return nil }
+    return pid
+}
+
 nonisolated struct ZshellAutomationRequest: Codable, Sendable {
     let version: Int
     let id: String
@@ -259,7 +268,7 @@ final class ZshellAutomationSocketServer: @unchecked Sendable {
             if admitted { pendingClients += 1 }
             clientsLock.unlock()
             guard admitted else { Darwin.close(client); continue }
-            let peerProcessID = Self.peerProcessID(client)
+            let peerProcessID = unixSocketPeerProcessID(client)
             workers.async { [weak self] in
                 guard let self else {
                     Darwin.close(client)
@@ -361,15 +370,6 @@ final class ZshellAutomationSocketServer: @unchecked Sendable {
         }
     }
 
-    nonisolated private static func peerProcessID(_ descriptor: Int32) -> pid_t? {
-        var pid: pid_t = 0
-        var length = socklen_t(MemoryLayout<pid_t>.size)
-        guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0,
-            length == MemoryLayout<pid_t>.size, pid > 1
-        else { return nil }
-        return pid
-    }
-
     private func respond(_ response: ZshellAutomationResponse, to client: Int32) {
         defer { Darwin.close(client) }
         guard var data = try? JSONEncoder.zshellAutomation.encode(response) else { return }
@@ -424,7 +424,7 @@ final class ZshellAutomationSocketServer: @unchecked Sendable {
             var peerUser: uid_t = 0
             var peerGroup: gid_t = 0
             guard getpeereid(descriptor, &peerUser, &peerGroup) == 0,
-                peerUser == geteuid(), Self.peerProcessID(descriptor) == expectedPeerProcessID
+                peerUser == geteuid(), unixSocketPeerProcessID(descriptor) == expectedPeerProcessID
             else {
                 throw ZshellAutomationWireError.message("The history control socket has an unexpected owner or process.")
             }

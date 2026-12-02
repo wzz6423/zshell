@@ -15,6 +15,7 @@ import json
 import re
 import subprocess
 import tempfile
+import time
 import uuid
 
 
@@ -96,7 +97,16 @@ with tempfile.TemporaryDirectory(prefix="zshell-sidebar-surfaces-", dir="/tmp") 
                 capture_output=True, text=True, timeout=10)
             if listing.returncode == 0:
                 for session in json.loads(listing.stdout):
-                    subprocess.run(mux + ["terminate", session["id"]], cwd=ROOT, env=environment,
-                        capture_output=True, timeout=10)
-                subprocess.run(mux + ["shutdown"], cwd=ROOT, env=environment, capture_output=True, timeout=10)
+                    if session["running"]:
+                        subprocess.run(mux + ["terminate", session["id"]], cwd=ROOT, env=environment,
+                            capture_output=True, timeout=10)
+                deadline = time.monotonic() + 5
+                while True:
+                    shutdown = subprocess.run(mux + ["shutdown"], cwd=ROOT, env=environment,
+                        capture_output=True, text=True, timeout=10)
+                    if shutdown.returncode == 0 or "sessions_running" not in shutdown.stderr:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("The disposable PTY mux still owns sessions after termination.")
+                    time.sleep(0.05)
             subprocess.run(["defaults", "delete", domain], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

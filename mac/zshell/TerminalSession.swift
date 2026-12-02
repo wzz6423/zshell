@@ -1635,13 +1635,19 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
                 surface.events = nil
                 surface.detach()
                 hasExited = true
-                if Darwin.kill(persistentPTY.shellPID, 0) != 0 {
+                let shellExited = Darwin.kill(persistentPTY.shellPID, 0) != 0 && errno == ESRCH
+                let daemonIsAlive = persistentPTY.daemonIsAlive
+                if shellExited {
                     recordAgentConversation(nil, processID: nil)
                 }
+                // Keep tabs after daemon loss so relaunch can rebuild them.
+                // Dead launch files would block recreating a shell with the same ID.
+                if shellExited, daemonIsAlive == false {
+                    removeLaunchArtifacts()
+                    return
+                }
                 ZshellCLIService.shared.revokeTerminal(id: id)
-                // Keep a live daemon job represented in the layout so the
-                // user can explicitly close it or reconnect on relaunch.
-                if Darwin.kill(persistentPTY.shellPID, 0) != 0 { onExited?(self) }
+                if shellExited, daemonIsAlive == true { onExited?(self) }
             }
             return
         }

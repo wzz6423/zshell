@@ -424,21 +424,32 @@ struct TerminalSessionDirectorySurfaceTests {
         let quick = overlay.workspace!.sessions[0]
         try verify(quick, directory: custom.path, root: root, label: "fresh Quick Terminal custom")
         overlay.toggle()
+        for policy in [NewSessionDirectoryPolicy.current, .project] {
+            settings.newSessionDirectoryPolicy = policy
+            overlay.toggle()
+            try verify(overlay.workspace!.sessions[0], directory: home.path, root: root, label: "fresh Quick Terminal " + policy.rawValue)
+            overlay.toggle()
+        }
+        settings.quickTerminalMode = .reuse
         settings.newSessionDirectoryPolicy = .current
         overlay.toggle()
-        try verify(overlay.workspace!.sessions[0], directory: current.path, root: root, label: "fresh Quick Terminal current")
-        overlay.toggle()
-        settings.quickTerminalMode = .reuse
-        settings.newSessionDirectoryPolicy = .custom
-        overlay.toggle()
         let reusable = overlay.workspace!.sessions[0]
-        try verify(reusable, directory: custom.path, root: root, label: "first reusable Quick Terminal custom")
+        try verify(reusable, directory: home.path, root: root, label: "first reusable Quick Terminal")
+        let quickPID = reusable.shellPid
+        reusable.sendCommand("cd " + TerminalSession.shellQuote(custom.path))
+        reusable.sendEnter()
+        try verify(reusable, directory: custom.path, root: root, label: "Quick Terminal changes its own directory")
         overlay.toggle()
+        _ = ZshellApplicationDelegate().applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        try check(
+            project.selectedSession === anchor && anchor.shellPid == originalPID && !anchor.hasExited,
+            "Dock reopen keeps the selected project shell")
         settings.newSessionDirectoryPolicy = .home
         overlay.toggle()
         try check(
-            overlay.workspace!.sessions[0] === reusable && !reusable.hasExited,
-            "reusable Quick Terminal keeps its existing session after policy change")
+            overlay.workspace!.sessions[0] === reusable && reusable.shellPid == quickPID && !reusable.hasExited,
+            "reusable Quick Terminal keeps its shell after Dock reopen")
+        try verify(reusable, directory: custom.path, root: root, label: "reused Quick Terminal directory")
         overlay.toggle()
         overlay.stop()
         let pane = SettingsTerminalPane()
