@@ -70,21 +70,79 @@ final class NewWorktreeSessionController: NSObject, NSComboBoxDelegate {
         }
         let source = manager.worktreeSourceDirectory(for: project)
         do {
-            let repository = try await SessionWorktreeService().repository(at: source)
+            let service = SessionWorktreeService()
+            let repository = try await service.repository(at: source)
+            guard host.isVisible, host.attachedSheet == nil, manager.projects.contains(where: { $0 === project }) else { return }
             let controller = NewWorktreeSessionController(repository: repository)
             controller.alert.window.initialFirstResponder = controller.branchField
             let response = await controller.alert.beginSheetModal(for: host)
-            guard response == .alertFirstButtonReturn else { return }
+            guard response == .alertFirstButtonReturn, host.isVisible else { return }
             let base: SessionWorktreeService.Base =
                 controller.basePicker.indexOfSelectedItem == 1
                 ? .currentHead : .repositoryDefault
+            let branch = controller.branchField.stringValue
+            let directory = controller.directoryField.stringValue
+            let creation = try await service.prepareCreation(in: repository, branch: branch, at: directory, base: base)
+            let configuration = await SessionWorktreeSetup.configuration(for: creation.target, using: service.runner)
+            guard host.isVisible, host.attachedSheet == nil, manager.projects.contains(where: { $0 === project }) else { return }
+            var approval: SessionWorktreeSetup.Approval?
+            if let alert = setupAlert(for: creation.target, configuration: configuration) {
+                let choice = await alert.beginSheetModal(for: host)
+                if choice == .alertSecondButtonReturn, case .command(let command) = configuration {
+                    approval = .init(target: creation.target, command: command)
+                } else if choice != .alertFirstButtonReturn {
+                    return
+                }
+            }
+            guard host.isVisible else { return }
             _ = try await manager.newWorktreeSession(
-                in: project, branch: controller.branchField.stringValue,
-                directory: controller.directoryField.stringValue,
-                sourceDirectory: source, base: base, expectedHead: repository.head)
+                in: project, branch: branch, directory: directory,
+                sourceDirectory: source, base: base, expectedHead: repository.head,
+                approvedSetup: approval)
         } catch {
+            guard host.isVisible, host.attachedSheet == nil else { return }
             await manager.showWorktreeError(error, in: host)
         }
+    }
+
+    static func setupAlert(
+        for target: SessionWorktreeService.Creation.Target, configuration: SessionWorktreeSetup.Configuration
+    ) -> NSAlert? {
+        let alert = NSAlert()
+        switch configuration {
+        case .absent:
+            return nil
+        case .invalid:
+            alert.alertStyle = .warning
+            alert.messageText = String(localized: "Invalid Worktree Setup")
+            alert.informativeText = String(
+                localized: "The selected commit’s .zshell/worktree.toml must contain one nonempty setup command in double quotes.")
+            alert.addButton(withTitle: String(localized: "Create Session"))
+        case .command(let command):
+            alert.messageText = String(localized: "Run Worktree Setup?")
+            alert.informativeText = String(localized: "Review the worktree directory, branch, and command before running setup.")
+            let scroll = NSTextView.scrollableTextView()
+            scroll.frame = NSRect(x: 0, y: 0, width: 480, height: 140)
+            scroll.borderType = .bezelBorder
+            if let text = scroll.documentView as? NSTextView {
+                text.isEditable = false
+                text.isRichText = false
+                text.baseWritingDirection = .leftToRight
+                text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+                text.string = "\(target.path)\n\(target.branch)\n\n\(command)"
+                text.setAccessibilityLabel(String(localized: "Worktree Setup Preview"))
+                text.setAccessibilityIdentifier("worktreeSetupPreview")
+            }
+            alert.accessoryView = scroll
+            alert.addButton(withTitle: String(localized: "Skip Setup"))
+            let run = alert.addButton(withTitle: String(localized: "Run Setup"))
+            run.keyEquivalent = ""
+            run.setAccessibilityIdentifier("runWorktreeSetup")
+        }
+        alert.buttons[0].keyEquivalent = "\r"
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        cancel.keyEquivalent = "\u{1b}"
+        return alert
     }
 
     private func refreshLanguage() {

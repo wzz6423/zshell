@@ -131,6 +131,16 @@ From a terminal in a local Git repository, choose **Terminal → New Session in 
 
 Splits inherit the session’s worktree association, and the saved layout restores it. Closing an associated session offers **Keep Worktree**, **Remove Worktree**, or **Cancel**. Removal is available only when the checkout has no changed, untracked, or ignored files, no commits outside the recorded baseline, no lock, and no other open session using it. The Git branch is always kept. Sessions in the independent Quick Terminal also count as users of a worktree and prevent its removal while open.
 
+For optional setup, commit a `.zshell/worktree.toml` file to the repository with one command in double quotes.
+
+```toml
+setup = "/bin/sh ./scripts/setup-worktree.sh"
+```
+
+Zshell reads the commit the new checkout will use. For an existing branch, that is its tip. For a new branch, it is the selected baseline. When a command is present, Zshell shows the full command, branch, and destination. Choose **Run Setup** to run it once, **Skip Setup** to create the session normally, or **Cancel** to return without creating a checkout. Enter selects **Skip Setup**.
+
+Setup runs with `/bin/sh` at the worktree root before the terminal's usual startup. It uses the app and project's terminal environment. Set `PATH` in **Terminal → Project Terminal Environment…** if setup needs tools from your login shell configuration. Output and any failure status appear in the terminal. If setup fails, the worktree stays in place and the terminal proceeds with its usual startup. Splitting, reopening, restoring, opening an existing worktree, and creating through `zshell +session` use the normal startup flow.
+
 An external terminal can create and close sessions with `zshell +session`. Use `--project` with an ID returned by `projects`; inside Zshell, the invoking terminal’s project is used automatically. Creation opens a background session unless you add `--focus`. `--base HEAD` or `--base REF` selects another baseline, and `--worktree NEW_DIR` sets the directory. `--connection FILE` selects a particular running instance when needed. Closing keeps the worktree unless `--remove-worktree` is explicit; `check` reports whether cleanup is currently safe.
 
 ```sh

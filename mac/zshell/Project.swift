@@ -387,6 +387,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         environmentPath: String? = nil,
         tabTitle: String? = nil,
         worktree: SessionWorktree? = nil,
+        worktreeSetup: SessionWorktreeSetup.Launch? = nil,
         launchSettings: TerminalLaunchSettings? = nil,
         remoteSessionID: UUID? = nil,
         usesConfiguredStartupCommand: Bool = true,
@@ -406,6 +407,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
             launchSettings: launchSettings ?? self.launchSettings,
             remoteSessionID: remoteSessionID,
             worktree: worktree,
+            worktreeSetup: worktreeSetup,
             usesConfiguredStartupCommand: usesConfiguredStartupCommand,
             usesConfiguredInitializationCommand: usesConfiguredInitializationCommand
         )
@@ -473,6 +475,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         explicitlyResumeConversation: Bool = false,
         remoteSessionID: UUID? = nil,
         worktree: SessionWorktree? = nil,
+        worktreeSetup: SessionWorktreeSetup.Launch? = nil,
         usesConfiguredStartupCommand: Bool = true,
         usesConfiguredInitializationCommand: Bool = true
     ) -> TerminalSession {
@@ -586,6 +589,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
                     ?? selectedSession?.worktree.flatMap {
                         SessionWorktreeService.contains(initialDirectory ?? "", in: $0.path) ? $0 : nil
                     },
+            worktreeSetup: isRemote || isRestoredSession ? nil : worktreeSetup,
             isRestoredSession: isRestoredSession,
             allowsPersistence: sharedHost == nil,
             explicitlyResumeConversation: explicitlyResumeConversation,

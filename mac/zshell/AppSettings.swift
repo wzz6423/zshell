@@ -1784,9 +1784,9 @@ nonisolated enum TOML {
     }
 
     static func parseStrictly(
-        text: String
+        text: String, allowsLegacyEscapes: Bool = true
     ) -> (values: [String: Value], malformed: MalformedLine?) {
-        read(text: text, reportingMalformed: true)
+        read(text: text, reportingMalformed: true, allowsLegacyEscapes: allowsLegacyEscapes)
     }
 
     /// Both entry points share one grammar so import validation accepts
@@ -1802,7 +1802,7 @@ nonisolated enum TOML {
     }
 
     private static func read(
-        text: String, reportingMalformed: Bool
+        text: String, reportingMalformed: Bool, allowsLegacyEscapes: Bool = true
     ) -> (values: [String: Value], malformed: MalformedLine?) {
         var table = ""
         var result: [String: Value] = [:]
@@ -1833,7 +1833,9 @@ nonisolated enum TOML {
             let key = line[..<eq].trimmingCharacters(in: .whitespaces)
             let rawValue = line[line.index(after: eq)...]
                 .trimmingCharacters(in: .whitespaces)
-            guard !key.isEmpty, let value = parseValue(rawValue, strictly: reportingMalformed) else {
+            guard !key.isEmpty,
+                let value = parseValue(rawValue, strictly: reportingMalformed, allowsLegacyEscapes: allowsLegacyEscapes)
+            else {
                 if reportingMalformed {
                     return (result, MalformedLine(number: index + 1, text: line))
                 }
@@ -1844,7 +1846,7 @@ nonisolated enum TOML {
         return (result, nil)
     }
 
-    private static func parseValue(_ raw: String, strictly: Bool) -> Value? {
+    private static func parseValue(_ raw: String, strictly: Bool, allowsLegacyEscapes: Bool) -> Value? {
         if raw.hasPrefix("\"") {
             var out = ""
             var escaped = false
@@ -1855,7 +1857,10 @@ nonisolated enum TOML {
                     case "n": out.append("\n")
                     case "r": out.append("\r")
                     case "t": out.append("\t")
-                    default: out.append(ch)
+                    case "\\", "\"": out.append(ch)
+                    default:
+                        guard allowsLegacyEscapes else { return nil }
+                        out.append(ch)
                     }
                     escaped = false
                 } else if ch == "\\" {
