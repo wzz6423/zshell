@@ -468,6 +468,7 @@ final class TerminalContainerView: NSView {
             NSEvent.pressedMouseButtons == 0,
             event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
             !TerminalCommandRouting.isBlockingCommands(in: window),
+            !TerminalCopyModeController.isPresented(in: window),
             let terminal, terminal.superview === self, terminal.window === window,
             window.firstResponder !== terminal,
             (window.firstResponder as? NSTextView)?.isEditable != true,

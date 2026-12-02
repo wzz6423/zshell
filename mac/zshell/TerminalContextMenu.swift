@@ -46,6 +46,7 @@ enum TerminalContextMenu {
             item.target = surface
             menu.addItem(item)
         }
+        menu.addItem(TerminalCopyModeController.shared.menuItem(for: surface))
         if let upload = surface.events?.terminalFileUploadMenuItem { menu.addItem(upload) }
         menu.addItem(TerminalSharingMenuTarget.item(for: surface))
         menu.addItem(TerminalOutputExportController.shared.menuItem(for: surface))

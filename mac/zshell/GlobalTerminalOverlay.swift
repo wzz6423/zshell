@@ -721,7 +721,8 @@ private final class GlobalTerminalOverlayWindow: NSPanel {
         if event.type == .keyDown, content.handleKeyEquivalent(event) { return }
         if event.type == .keyDown, event.keyCode == UInt16(kVK_Escape),
             !TerminalCommandRouting.isBlockingCommands(in: self),
-            !TerminalHintMode.isPresented(in: self)
+            !TerminalHintMode.isPresented(in: self),
+            !TerminalCopyModeController.isPresented(in: self)
         {
             GlobalTerminalOverlay.shared.dismissFromWindow()
             return

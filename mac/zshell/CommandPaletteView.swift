@@ -314,6 +314,13 @@ struct CommandPaletteView: View {
             },
         ]
 
+        if TerminalCopyModeController.shared.canOpen(in: manager) {
+            items.append(
+                PaletteCommand(id: "terminal-copy-mode", title: "Copy Mode", systemImage: "text.cursor") {
+                    TerminalCopyModeController.shared.open(in: manager)
+                })
+        }
+
         if let project = manager.selectedProject {
             items.append(
                 PaletteCommand(id: "close-project", title: "Close Project: \(project.name)", systemImage: "folder.badge.minus") {

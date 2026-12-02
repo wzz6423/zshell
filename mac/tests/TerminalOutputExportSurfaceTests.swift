@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import ObjectiveC.runtime
 @testable import zshell
@@ -30,6 +31,11 @@ private enum OutputExportTemporaryDirectory {
 extension FileManager {
     @objc(outputExportTestTemporaryDirectory)
     nonisolated fileprivate func outputExportTestTemporaryDirectory() -> URL { OutputExportTemporaryDirectory.url }
+}
+
+extension NSPasteboard {
+    @objc(outputExportTestPasteboard)
+    fileprivate static let outputExportTestPasteboard = NSPasteboard.withUniqueName()
 }
 
 @MainActor
@@ -90,6 +96,12 @@ struct TerminalOutputExportSurfaceTests {
         let backend = CommandLine.arguments[1]
         let home = URL(fileURLWithPath: CommandLine.arguments[2]).resolvingSymlinksInPath()
         try OutputExportTemporaryDirectory.install(in: home)
+        guard let general = class_getClassMethod(NSPasteboard.self, #selector(getter: NSPasteboard.general)),
+            let isolated = class_getClassMethod(NSPasteboard.self, #selector(getter: NSPasteboard.outputExportTestPasteboard))
+        else { throw OutputExportFailure.check("the fixture cannot isolate its clipboard") }
+        method_exchangeImplementations(general, isolated)
+        let pasteboard = NSPasteboard.general
+        defer { pasteboard.releaseGlobally() }
         let temporary = files.temporaryDirectory.resolvingSymlinksInPath()
         print("Fixture \(backend): HOME=\(home.path); capture directory=\(temporary.path)")
         try check(
@@ -328,6 +340,10 @@ struct TerminalOutputExportSurfaceTests {
         source.sendCommand(typedDraft, asPaste: true)
         control("\u{14}", in: source)
         try wait("the PTY holds an unsent Unicode draft") { (try? String(contentsOf: draft, encoding: .utf8)) == typedDraft }
+        try exerciseCopyMode(
+            source: source, other: other, manager: manager, window: window,
+            menu: terminalMenu, application: app, original: original, draft: draft, typedDraft: typedDraft
+        )
         source.surface.isReadOnly = true
         let blocking = source.surface.commandRouting.contextMenuItem()
         try invoke(blocking)
@@ -446,6 +462,24 @@ struct TerminalOutputExportSurfaceTests {
                 return mode == "empty" ? visible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty : visible.contains("EXPORT_TUI_")
             }
             let snapshot = try capture(other)
+            manager.selectedProjectID = second.id
+            window.makeFirstResponder(other.surface)
+            TerminalCopyModeController.shared.open(in: manager)
+            if mode == "empty" {
+                try wait("Copy Mode reports the blank screen") {
+                    copyStatus(in: other.surface) == "There is no terminal output to copy."
+                }
+            } else {
+                try wait("Copy Mode uses the active alternate screen with no primary scrollback") {
+                    let editor = window.firstResponder as? TerminalCopyModeTextView
+                    return editor?.string.contains("EXPORT_TUI_") == true
+                        && editor?.string.contains("OTHER_PROJECT_ONLY") == false
+                }
+            }
+            sendKey(kVK_Escape, "\u{1b}", in: window)
+            try check(window.firstResponder === other.surface, "leaving the alternate or empty snapshot restores its terminal")
+            manager.selectedProjectID = first.id
+            window.makeFirstResponder(source.surface)
             let destination = home.appendingPathComponent(mode + ".txt")
             controller.save(from: other.surface)
             panel?.destination = destination
@@ -503,6 +537,248 @@ struct TerminalOutputExportSurfaceTests {
         }
         try check(!files.fileExists(atPath: closingHost.path), "a late save response after host closure cannot write")
         try check(QuickTerminalOffscreen.isSafe(), "acceptance windows stay offscreen and never activate the app")
+    }
+
+    private static func exerciseCopyMode(
+        source: TerminalSession, other: TerminalSession, manager: TerminalManager, window: NSWindow,
+        menu: NSMenu, application: OutputExportApplication, original: String, draft: URL, typedDraft: String
+    ) throws {
+        guard let mainCopy = menu.items.first(where: { $0.title == "Copy Mode" }),
+            let validation = mainCopy.target as? NSMenuItemValidation,
+            let contextCopy = TerminalContextMenu.make(for: other.surface, linkTarget: nil).items.first(where: {
+                $0.identifier?.rawValue == "zshell-terminal-copy-mode"
+            })
+        else { throw OutputExportFailure.check("Copy Mode is missing from a terminal menu") }
+        try check(validation.validateMenuItem(mainCopy) && mainCopy.keyEquivalent.isEmpty, "Copy Mode has no new default chord")
+        try check((contextCopy.representedObject as? NSView) === other.surface, "the context action binds to its clicked terminal")
+        let beforeCapture = try captureDirectories()
+        try invoke(contextCopy)
+        try wait("the real context command captures its clicked terminal, not the other project") {
+            let editor = window.firstResponder as? TerminalCopyModeTextView
+            return editor?.string.contains("OTHER_PROJECT_ONLY") == true
+                && editor?.string.contains("EXPORT_OLD_") == false
+        }
+        sendKey(kVK_Escape, "\u{1b}", in: window)
+        window.makeFirstResponder(source.surface)
+
+        try invoke(mainCopy)
+        try check(TerminalCopyModeController.isPresented(in: window), "the main menu takes keyboard focus before reading")
+        let originalProject = manager.selectedProjectID
+        manager.selectedProjectID = manager.projects.last?.id
+        window.makeFirstResponder(other.surface)
+        try wait("changing project during capture drops the stale pane and releases the file") {
+            !source.surface.subviews.contains(where: { $0.identifier?.rawValue == "terminal-copy-mode" })
+                && (try? captureDirectories()) == beforeCapture
+                && window.firstResponder === other.surface
+        }
+        manager.selectedProjectID = originalProject
+        window.makeFirstResponder(source.surface)
+
+        try invoke(mainCopy)
+        let differentWindow = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 160, height: 120), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        differentWindow.isReleasedWhenClosed = false
+        differentWindow.orderFront(nil)
+        application.fixtureWindow = differentWindow
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        try wait("a switch to another host clears the pending capture without presenting it") {
+            window.firstResponder === source.surface && !TerminalCopyModeController.isPresented(in: differentWindow)
+                && (try? captureDirectories()) == beforeCapture
+        }
+        let oldParent = other.surface.superview
+        differentWindow.contentView?.addSubview(other.surface)
+        differentWindow.makeFirstResponder(other.surface)
+        try wait("the original worker unlocks the Copy Mode menu in the new host") { validation.validateMenuItem(mainCopy) }
+        try invoke(mainCopy)
+        differentWindow.close()
+        application.fixtureWindow = window
+        oldParent?.addSubview(other.surface)
+        window.makeFirstResponder(source.surface)
+        try wait("closing the source window removes the overlay and its temporary file") {
+            !other.surface.subviews.contains(where: { $0.identifier?.rawValue == "terminal-copy-mode" })
+                && (try? captureDirectories()) == beforeCapture && validation.validateMenuItem(mainCopy)
+        }
+
+        let quick = GlobalTerminalOverlay.shared
+        AppSettings.shared.quickTerminalEnabled = true
+        AppSettings.shared.quickTerminalMode = .fresh
+        try exerciseQuickTerminalCopyMode(quick, menuItem: mainCopy, application: application, mainWindow: window)
+        AppSettings.shared.quickTerminalEnabled = false
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString("fixture sentinel", forType: .string)
+        let copy = TerminalCopyModeController.shared
+        try wait("the original capture worker finishes") { validation.validateMenuItem(mainCopy) }
+        manager.toggleCommandPalette()
+        manager.dismissCommandPalette()
+        copy.open(in: manager)
+        manager.restoreFocusAfterCommandPalette()
+        try wait("the focused real terminal supplies old and current rows after palette dismissal") {
+            let editor = window.firstResponder as? TerminalCopyModeTextView
+            return editor?.string.contains("EXPORT_OLD_") == true
+                && editor?.string.contains("EXPORT_NEW_") == true
+                && editor?.string.contains("OTHER_PROJECT_ONLY") == false
+                && (try? captureDirectories()) == beforeCapture
+        }
+        guard let editor = window.firstResponder as? TerminalCopyModeTextView else {
+            throw OutputExportFailure.check("the read-only text responder is missing")
+        }
+        try check(
+            !editor.isEditable && editor.selectedRange().length == 0 && editor.shouldDrawInsertionPoint,
+            "AppKit starts with a caret in read-only text")
+        try check(
+            editor.selectedRange().location > (editor.string as NSString).range(of: "EXPORT_NEW_").location,
+            "the caret starts near the live bottom")
+        try check(
+            (editor.enclosingScrollView?.documentVisibleRect.minY ?? 0) > 0,
+            "the real scroll view begins near the live bottom of a long terminal")
+        let beforeUp = editor.selectedRange().location
+        sendKey(kVK_UpArrow, "\u{f700}", in: window)
+        let afterUp = editor.selectedRange()
+        try check(afterUp.location < beforeUp && afterUp.length == 0, "Up Arrow moves the caret into older output")
+        sendKey(kVK_DownArrow, "\u{f701}", in: window)
+        try check(editor.selectedRange().location > afterUp.location, "Down Arrow moves the caret toward newer output")
+        sendKey(kVK_UpArrow, "\u{f700}", flags: .shift, in: window)
+        try check(editor.selectedRange().length > 0, "Shift+Up extends the selection across a visual row")
+        try check(pasteboard.string(forType: .string) == "fixture sentinel", "entry and selection do not auto-copy")
+        let line = "EXPORT_OLD_你好 café e\u{301} 👩🏽‍💻 🇨🇳"
+        let range = (editor.string as NSString).range(of: line)
+        try check(range.location != NSNotFound, "the snapshot retains the older Unicode row")
+        editor.setSelectedRange(NSRange(location: range.location + 1, length: 0))
+        sendKey(kVK_LeftArrow, "\u{f702}", in: window)
+        try check(editor.selectedRange().location == range.location, "Left Arrow moves the caret in AppKit")
+        for _ in line {
+            sendKey(kVK_RightArrow, "\u{f703}", flags: .shift, in: window)
+        }
+        try check(editor.selectedRange() == range, "Shift+Right selects exactly the Unicode grapheme clusters")
+        sendKey(kVK_ANSI_C, "c", flags: .command, in: window)
+        try check(
+            pasteboard.string(forType: .string)?.utf8.elementsEqual(line.utf8) == true,
+            "the standard Cmd+C menu action copies exact UTF-8 to an isolated pasteboard")
+
+        sendKey(kVK_ANSI_C, "\u{03}", flags: .control, unmodified: "c", in: window)
+        pasteboard.clearContents()
+        pasteboard.setString("FIXTURE_PASTE", forType: .string)
+        sendKey(kVK_ANSI_V, "v", flags: .command, in: window)
+        sendKey(kVK_ANSI_X, "x", in: window)
+        sendKey(kVK_Tab, "\t", in: window)
+        sendKey(kVK_Return, "\r", in: window)
+        try check(
+            window.firstResponder === editor && editor.string.contains("EXPORT_NEW_"),
+            "typing, pasting, tab and return stay in the read-only snapshot")
+        sendKey(kVK_Escape, "\u{1b}", in: window)
+        try check(window.firstResponder === source.surface, "Escape restores the original terminal focus")
+        try files.removeItem(at: draft)
+        control("\u{14}", in: source)
+        try wait("the real PTY receives no copy-mode keystrokes or paste") {
+            (try? String(contentsOf: draft, encoding: .utf8)) == typedDraft
+        }
+        sendKey(kVK_ANSI_X, "x", in: window)
+        try files.removeItem(at: draft)
+        control("\u{14}", in: source)
+        try wait("normal terminal input resumes when Copy Mode exits") {
+            (try? String(contentsOf: draft, encoding: .utf8)) == typedDraft + "x"
+        }
+        sendKey(kVK_Delete, "\u{7f}", in: window)
+        try files.removeItem(at: draft)
+        control("\u{14}", in: source)
+        try wait("normal terminal erase resumes when Copy Mode exits") {
+            (try? String(contentsOf: draft, encoding: .utf8)) == typedDraft
+        }
+
+        sendKey(kVK_ANSI_V, "v", flags: .command, in: window)
+        try files.removeItem(at: draft)
+        control("\u{14}", in: source)
+        try wait("the live terminal resumes normal Cmd+V after leaving Copy Mode") {
+            (try? String(contentsOf: draft, encoding: .utf8)) == typedDraft + "FIXTURE_PASTE"
+        }
+        control("\u{15}", in: source)
+        let interruptFixture = draft.deletingLastPathComponent().appendingPathComponent("interrupt.py")
+        try """
+        import signal
+        try:
+            print('COPY_INTERRUPT_RUNNING', flush=True)
+            signal.pause()
+        except KeyboardInterrupt:
+            print('COPY_INTERRUPT_CAUGHT', flush=True)
+        """.write(to: interruptFixture, atomically: true, encoding: .utf8)
+        source.sendCommand("/usr/bin/python3 " + quote(interruptFixture.path), asPaste: true)
+        source.sendEnter()
+        try wait("the real foreground process is ready to receive Ctrl+C") {
+            source.surface.readVisibleText(maxLines: 30, maxColumns: 160)?.contains("COPY_INTERRUPT_RUNNING") == true
+        }
+        sendKey(kVK_ANSI_C, "\u{03}", flags: .control, unmodified: "c", in: window)
+        try wait("the live terminal resumes normal Ctrl+C after leaving Copy Mode") {
+            source.surface.readVisibleText(maxLines: 30, maxColumns: 160)?.contains("COPY_INTERRUPT_CAUGHT") == true
+                && source.terminalPromptQueueIsReady
+        }
+        try files.removeItem(at: draft)
+        source.sendCommand(typedDraft, asPaste: true)
+        control("\u{14}", in: source)
+        try wait("the fixture restores the unsent draft for subsequent export checks") {
+            (try? String(contentsOf: draft, encoding: .utf8)) == typedDraft
+        }
+
+        let small = TerminalCopyModeController(maximumBytes: 32)
+        small.open(from: source.surface)
+        try wait("a real export larger than the read limit reports its size and cleans the temporary file") {
+            copyStatus(in: source.surface) == "The terminal output is too large for Copy Mode."
+                && (try? captureDirectories()) == beforeCapture
+        }
+        sendKey(kVK_Escape, "\u{1b}", in: window)
+        try check(window.firstResponder === source.surface, "Escape also restores focus from a size-limit error")
+        try check(original.contains(line), "the fixture source output matches the selected snapshot row")
+    }
+
+    private static func exerciseQuickTerminalCopyMode(
+        _ quick: GlobalTerminalOverlay, menuItem: NSMenuItem,
+        application: OutputExportApplication, mainWindow: NSWindow
+    ) throws {
+        defer {
+            quick.stop()
+            application.fixtureWindow = mainWindow
+        }
+        quick.toggle()
+        guard
+            let window = application.windows.first(where: {
+                $0.isVisible && String(describing: type(of: $0)) == "GlobalTerminalOverlayWindow"
+            }), case let .session(session)? = quick.workspace?.focusedContent
+        else { throw OutputExportFailure.check("the real Quick Terminal did not open offscreen") }
+        application.fixtureWindow = window
+        window.makeFirstResponder(session.surface)
+        try wait("the real Quick Terminal reaches its shell prompt") { session.terminalPromptQueueIsReady }
+        try run("printf 'COPY_QUICK_TERMINAL_ONLY\\n'", in: session)
+        try invoke(menuItem)
+        try wait("the Terminal menu captures the real Quick Terminal only") {
+            let editor = window.firstResponder as? TerminalCopyModeTextView
+            return editor?.string.contains("COPY_QUICK_TERMINAL_ONLY") == true
+                && editor?.string.contains("EXPORT_OLD_") == false
+        }
+        sendKey(kVK_Escape, "\u{1b}", in: window)
+        try check(
+            window.isVisible && window.firstResponder === session.surface,
+            "Escape exits Copy Mode without hiding the Quick Terminal")
+    }
+
+    private static func copyStatus(in surface: NSView) -> String? {
+        func label(in view: NSView) -> NSTextField? {
+            (view as? NSTextField) ?? view.subviews.lazy.compactMap(label).first
+        }
+        return surface.subviews.first { $0.identifier?.rawValue == "terminal-copy-mode" }.flatMap(label)?.stringValue
+    }
+
+    private static func sendKey(
+        _ code: Int, _ characters: String, flags: NSEvent.ModifierFlags = [],
+        unmodified: String? = nil, in window: NSWindow
+    ) {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: unmodified ?? characters, isARepeat: false, keyCode: UInt16(code))!
+        if flags.contains(.command), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
+        window.sendEvent(event)
     }
 
     private static func captureDirectories() throws -> Set<URL> {

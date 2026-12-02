@@ -195,6 +195,10 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             }, action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", modifiers: [.command, .control])
 
         let terminal = addMenu(to: menu, identifier: .terminal, title: { String(localized: "Terminal") })
+        command(
+            terminal, title: { String(localized: "Copy Mode") },
+            enabled: { TerminalCopyModeController.shared.canOpen(in: TerminalManager.activeWindowManager) }
+        ) { TerminalCopyModeController.shared.open(in: TerminalManager.activeWindowManager) }
         let readOnly = TerminalReadOnlyController.shared.menuItem()
         terminal.addItem(readOnly)
         titleUpdates.append { readOnly.title = String(localized: "Read Only") }

@@ -1933,7 +1933,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// AppKit ancestry before deciding whether palette dismissal can restore
     /// the page's keyboard focus.
     static func isStableWorkspaceResponder(_ responder: NSResponder) -> Bool {
-        if responder is any TerminalBackendSurface || responder is FocusReportingTextView {
+        if responder is any TerminalBackendSurface || responder is FocusReportingTextView || responder is TerminalCopyModeTextView {
             return true
         }
         var view = responder as? NSView
