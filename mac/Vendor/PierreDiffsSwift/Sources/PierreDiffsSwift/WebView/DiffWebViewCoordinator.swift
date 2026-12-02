@@ -33,6 +33,7 @@ public final class DiffWebViewCoordinator: NSObject {
     var onFileEditComplete: ((String, String) -> Void)?
     var onEditorStateChange: ((String, PierreEditorState) -> Void)?
     var onChangeNavigationAvailable: ((Bool) -> Void)?
+    var onReviewSelectionAvailable: ((Bool) -> Void)?
 
     /// Callback when expand is requested
     var onExpandRequest: (() -> Void)?
@@ -258,6 +259,7 @@ public final class DiffWebViewCoordinator: NSObject {
         onFileEditComplete = nil
         onEditorStateChange = nil
         onExpandRequest = nil
+        onReviewSelectionAvailable = nil
         onReady = nil
         onAnnotationClick = nil
         onAnnotationDelete = nil
@@ -452,6 +454,9 @@ extension DiffWebViewCoordinator: WKScriptMessageHandler {
         case "changeNavigationAvailable":
             guard let available = body["available"] as? Bool else { return }
             onChangeNavigationAvailable?(available)
+            return
+        case "reviewSelectionAvailable":
+            if let available = body["available"] as? Bool { onReviewSelectionAvailable?(available) }
             return
         case "editorStateChanged":
             guard let fileID = body["fileId"] as? String, let state = body["state"],

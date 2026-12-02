@@ -7,20 +7,25 @@ final class AgentContextDraft {
     nonisolated static let maximumSources = 64
 
     struct Source {
-        enum Kind { case selection, commandOutput }
+        enum Kind { case selection, commandOutput, diff }
         let kind: Kind
-        let terminalTitle: String
+        let title: String
         let command: String?
 
-        init(kind: Kind, terminalTitle: String, command: String?) {
+        init(kind: Kind, title: String, command: String?) {
             self.kind = kind
-            self.terminalTitle = AgentConversationHistoryRecord.normalizedText(terminalTitle, maximumBytes: 320) ?? ""
+            self.title = AgentConversationHistoryRecord.normalizedText(title, maximumBytes: 320) ?? ""
             self.command = AgentConversationHistoryRecord.normalizedText(command, maximumBytes: 320)
         }
 
         var label: String {
-            let kind = kind == .selection ? String(localized: "Selection") : String(localized: "Command Output")
-            return "\(kind) · \(terminalTitle)" + (command.map { " · \($0)" } ?? "")
+            let kindLabel =
+                switch kind {
+                case .selection: String(localized: "Selection")
+                case .commandOutput: String(localized: "Command Output")
+                case .diff: String(localized: "Git Diff", comment: "Source label in an Agent Context Draft.")
+                }
+            return "\(kindLabel) · \(title)" + (command.map { " · \($0)" } ?? "")
         }
     }
 
@@ -165,21 +170,11 @@ final class AgentContextDraftMenuTarget: NSObject, NSMenuItemValidation {
                 surface.commandRegion(at: location) == nil
                 ? nil : surface.commandText(at: location, part: .output, maxBytes: AgentContextDraft.maximumBytes)
             let command = surface.commandRecords.first { $0.outputLocation == location }?.command
-            source = .init(kind: .commandOutput, terminalTitle: session.title, command: command)
+            source = .init(kind: .commandOutput, title: session.title, command: command)
         } else {
             text = surface.readSelectedText(maxBytes: AgentContextDraft.maximumBytes)
-            source = .init(kind: .selection, terminalTitle: session.title, command: nil)
+            source = .init(kind: .selection, title: session.title, command: nil)
         }
-        let controller = AgentContextDraftController.shared
-        guard let text, !text.isEmpty else {
-            controller.show(
-                for: context.project, manager: context.manager,
-                error: String(localized: "The source is unavailable or exceeds 256 KiB. Select a smaller range."))
-            return
-        }
-        let appended = context.project.agentContextDraft.append(text, source: source)
-        controller.show(
-            for: context.project, manager: context.manager,
-            error: appended ? nil : String(localized: "The draft can hold 256 KiB and 64 sources. Remove text before adding more."))
+        AgentContextDraftController.shared.append(text, source: source, for: context.project, manager: context.manager)
     }
 }

@@ -46,6 +46,8 @@ Les commandes au-dessus d’un diff mémorisent vos préférences globalement :
 
 Utilisez **Modification précédente** et **Modification suivante** dans la barre d’outils du diff pour passer d’un bloc modifié à l’autre dans le fichier actuel. Ces boutons fonctionnent en vue unifiée et côte à côte lors de la lecture d’un diff de texte.
 
+Dans un diff Git local, cliquez sur un numéro de ligne ou faites glisser le pointeur sur les numéros du même côté. Choisissez **Ajouter la sélection au brouillon de l’agent** dans la barre d’outils ou dans le menu des options si le volet est étroit. Le brouillon contient le chemin, la version, la plage de lignes et le code sélectionné. Rédigez vos remarques et ajoutez d’autres sélections au besoin. Une fois le brouillon prêt, utilisez **Copier le brouillon** et **Afficher l’agent**, puis collez et envoyez le texte vous-même.
+
 Le bouton **Renvoyer les lignes à la largeur du diff** permet de lire les longues lignes sans défilement horizontal. Le même réglage se trouve dans **Réglages → Éditeur** (`editor.diff-wrap-lines`, valeur par défaut `true`). Il s’applique aux diffs ouverts et futurs, y compris les commits historiques, les modifications éditables et les commentaires de PR, en conservant le brouillon en cours.
 
 Les diffs indexés et ceux des commits historiques restent en lecture seule : ce sont des instantanés, pas des fichiers dans lesquels Zshell peut écrire sans risque. Passer un diff en mode Modification ou Séparé actualise la préférence des autres diffs ouverts, sans rendre modifiable un instantané qui ne l'est pas.

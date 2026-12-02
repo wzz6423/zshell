@@ -67,6 +67,22 @@ final class AgentContextDraftController: NSObject, NSWindowDelegate, NSTextViewD
         panel.makeFirstResponder(editor)
     }
 
+    @discardableResult
+    func append(_ text: String?, source: AgentContextDraft.Source, for project: Project, manager: TerminalManager) -> Bool {
+        guard manager.projects.contains(where: { $0 === project }) else { return false }
+        guard let text, !text.isEmpty else {
+            show(
+                for: project, manager: manager,
+                error: String(localized: "The source is unavailable or exceeds 256 KiB. Select a smaller range."))
+            return false
+        }
+        let appended = project.agentContextDraft.append(text, source: source)
+        show(
+            for: project, manager: manager,
+            error: appended ? nil : String(localized: "The draft can hold 256 KiB and 64 sources. Remove text before adding more."))
+        return appended
+    }
+
     func show(in manager: TerminalManager) {
         if let project = manager.selectedProject { show(for: project, manager: manager) }
     }

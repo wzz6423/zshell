@@ -191,7 +191,7 @@ struct AgentContextDraftSurfaceTests {
         other.customName = "Draft B"
         other.customDirectory = root.path
         manager.projects.append(other)
-        let otherSource = AgentContextDraft.Source(kind: .selection, terminalTitle: "B", command: nil)
+        let otherSource = AgentContextDraft.Source(kind: .selection, title: "B", command: nil)
         try check(other.agentContextDraft.append("OTHER_PROJECT_DRAFT", source: otherSource), "second project owns independent draft")
         controller.show(for: project, manager: manager)
         controller.editor.undoManager?.registerUndo(withTarget: controller.editor) { $0.string = "UNDO_FROM_A" }
@@ -317,9 +317,9 @@ struct AgentContextDraftSurfaceTests {
     private static func testDraftState() throws {
         let draft = AgentContextDraft()
         let combined = "a" + String(repeating: "\u{0301}", count: 400)
-        let source = AgentContextDraft.Source(kind: .selection, terminalTitle: combined, command: combined)
+        let source = AgentContextDraft.Source(kind: .selection, title: combined, command: combined)
         try check(
-            source.terminalTitle.utf8.count <= 320 && (source.command?.utf8.count ?? 0) <= 320,
+            source.title.utf8.count <= 320 && (source.command?.utf8.count ?? 0) <= 320,
             "source labels bounded by bytes with combining characters")
         try check(draft.append("中文😀\nsecond line", source: source), "multiline draft append")
         try check(draft.append("\ntrailing spaces  ", source: source), "whitespace source preserved")

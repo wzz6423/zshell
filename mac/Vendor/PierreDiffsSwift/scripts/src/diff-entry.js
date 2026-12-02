@@ -32,6 +32,7 @@ let currentCodeView = null;
 let currentCodeViewOptions = null;
 let changeTargets = [];
 let lastChangeJump = null;
+let reviewSelection = null;
 /** Scroll request that arrived before its file existed; applied after setItems. */
 let pendingScrollTarget = null;
 let pendingEditorState = null;
@@ -600,6 +601,46 @@ function updateChangeTargets(items) {
   if (wasAvailable !== available) postToSwift('changeNavigationAvailable', { available });
 }
 
+function reviewSelectionDetails(selection) {
+  if (!selection || selection === lastChangeJump?.selection ||
+      selection !== currentCodeView?.getSelectedLines()) return null;
+  const { id, range } = selection;
+  const item = currentCodeView.getItem(id);
+  if (item?.type !== 'diff' || item.edit || !item.fileDiff.hunks.length ||
+      range.endSide != null || (range.side !== 'deletions' && range.side !== 'additions')) return null;
+
+  const startLine = Math.min(range.start, range.end);
+  const endLine = Math.max(range.start, range.end);
+  const lines = range.side === 'deletions' ? item.fileDiff.deletionLines : item.fileDiff.additionLines;
+  if (!Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) ||
+      startLine < 1 || endLine > lines.length) return null;
+
+  if (currentDiffStyle === 'unified' && startLine !== endLine) {
+    // A larger gap in unified rows includes changes from the other side.
+    const instance = currentCodeView.getRenderedItems().find(({ id: renderedID }) => renderedID === id)?.instance;
+    const firstRow = instance?.getLineIndex(startLine, range.side)?.[0];
+    const lastRow = instance?.getLineIndex(endLine, range.side)?.[0];
+    if (lastRow - firstRow !== endLine - startLine) return null;
+  }
+  return { fileId: id, side: range.side, startLine, endLine, lines };
+}
+
+function setReviewSelection(selection) {
+  const available = reviewSelection !== null;
+  reviewSelection = reviewSelectionDetails(selection) ? selection : null;
+  if (available !== (reviewSelection !== null)) {
+    postToSwift('reviewSelectionAvailable', { available: reviewSelection !== null });
+  }
+}
+
+function clearReviewSelection() {
+  const selection = currentCodeView?.getSelectedLines();
+  if (selection && selection !== lastChangeJump?.selection) {
+    currentCodeView.clearSelectedLines({ notify: false });
+  }
+  setReviewSelection(null);
+}
+
 function navigateChange(direction) {
   const view = currentCodeView;
   if (!view || changeTargets.length === 0) return;
@@ -631,6 +672,7 @@ function navigateChange(direction) {
   const target = changeTargets[index];
   if (!target) return;
   const { id, lineNumber, side } = target;
+  setReviewSelection(null);
   view.scrollTo({ ...target, align: 'start', offset, behavior: 'instant' });
   view.setSelectedLines({ id, range: { start: lineNumber, end: lineNumber, side } }, { notify: false });
   view.render(true);
@@ -728,6 +770,7 @@ function primeHighlighting(items) {
  */
 function destroyCodeView() {
   if (!currentCodeView) return;
+  clearReviewSelection();
   updateChangeTargets([]);
   currentCodeView.cleanUp();
   currentCodeView = null;
@@ -762,7 +805,9 @@ function buildCodeViewOptions(options) {
         fileId: context?.item?.id ?? '',
       });
     },
+    onLineSelectionStart: () => setReviewSelection(null),
     onLineSelectionEnd: (range, context) => {
+      setReviewSelection(range ? currentCodeView?.getSelectedLines() : null);
       if (range) {
         postToSwift('selectionChanged', {
           startLine: range.start,
@@ -948,6 +993,7 @@ window.pierreBridge = {
       for (const id of activeEditors.keys()) {
         if (!currentFilesForEditing.includes(id)) activeEditors.delete(id);
       }
+      clearReviewSelection();
       preservingScrollPosition(() => currentCodeView.setItems(items));
       updateChangeTargets(items);
       flushPendingScroll();
@@ -983,6 +1029,22 @@ window.pierreBridge = {
     }
   },
 
+  clearReviewSelection,
+
+  captureReviewSelection(maxBytes) {
+    const details = reviewSelectionDetails(reviewSelection);
+    if (!details) return null;
+    const { lines, ...result } = details;
+    let units = 0;
+    for (let i = result.startLine - 1; i < result.endLine; i++) {
+      units += lines[i].length;
+      if (units > maxBytes) return result;
+    }
+    const text = lines.slice(result.startLine - 1, result.endLine).join('');
+    if (new TextEncoder().encode(text).byteLength <= maxBytes) result.text = text;
+    return result;
+  },
+
   navigateChange(direction) {
     if (direction === -1 || direction === 1) navigateChange(direction);
   },
@@ -1014,6 +1076,7 @@ window.pierreBridge = {
    * @param {string} style - "split" or "unified"
    */
   setDiffStyle(style) {
+    if (currentDiffStyle !== style) clearReviewSelection();
     currentDiffStyle = style;
     if (currentDiffInstance) {
       currentDiffInstance.setOptions({
