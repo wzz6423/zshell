@@ -46,6 +46,7 @@ private final class NotificationSurfaceWindow: NSWindow {
 @MainActor
 struct TerminalNotificationSurfaceTests {
     static func main() {
+        if RemoteSessionRelay.shouldRun { RemoteSessionRelay.run() }
         do { try run() } catch { fputs("Notification surface failed: \(error)\n", stderr); exit(1) }
     }
 
@@ -329,6 +330,41 @@ struct TerminalNotificationSurfaceTests {
             try check(
                 history.filtered(.unread).map(\.id) == [unmounted.id, closed.id] && QuickTerminalOffscreen.isSafe(),
                 "the Unread history keeps both unavailable records unread, without GPU-window or keyboard interference")
+
+            let host = try RemoteHost(name: "Notification fixture", address: "tailscale://127.0.0.1:1")
+            let remoteID = UUID()
+            let mirror = first.sharedProject(host: host, directory: "/notifications", focus: false)
+            let preferred = second.sharedProject(host: host, directory: "/notifications", focus: false)
+            let windowless = unattached.sharedProject(host: host, directory: "/notifications", focus: false)
+            defer {
+                first.close(mirror)
+                second.close(preferred)
+            }
+            guard let mirrorSession = mirror.newSession(remoteSessionID: remoteID),
+                let preferredSession = preferred.newSession(remoteSessionID: remoteID),
+                let windowlessSession = windowless.newSession(remoteSessionID: remoteID),
+                [mirrorSession, preferredSession, windowlessSession].allSatisfy({ $0.remoteConnection?.sessionID == remoteID })
+            else { preconditionFailure("Remote notification fixture requires three local panes for the same remote session") }
+
+            let windowlessTarget = TerminalNotificationService.target(for: windowlessSession)
+            try check(
+                TerminalManager.notificationSession(for: windowlessTarget) === windowlessSession,
+                "notification delivery can still resolve a windowless remote pane")
+            try check(TerminalManager.notificationAvailable(for: windowlessTarget), "the attached remote mirror makes the notice available")
+            let remoteFallback = history.note(message: "Remote mirror", target: windowlessTarget).record!
+            try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut can open a remote mirror")
+            try wait("the windowless remote notification did not open through its mirror") {
+                history.record(id: remoteFallback.id)?.isRead == true
+            }
+            try check(
+                first.selectedSession === mirrorSession, "the remote jump selects the mounted mirror when the exact pane has no window")
+
+            let preferredTarget = TerminalNotificationService.target(for: preferredSession)
+            let remoteExact = history.note(message: "Exact remote pane", target: preferredTarget).record!
+            try check(menu.performKeyEquivalent(with: shortcut), "the native shortcut can open the exact remote pane")
+            try wait("the exact remote notification was not opened") { history.record(id: remoteExact.id)?.isRead == true }
+            try check(
+                second.selectedSession === preferredSession, "the exact remote pane with a window takes priority over the earlier mirror")
         }
 
         let overlay = GlobalTerminalOverlay.shared

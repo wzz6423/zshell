@@ -281,7 +281,7 @@ final class TerminalNotificationCenterViewController: NSViewController, NSTableV
         readButton.isEnabled = record?.isRead == false
         removeButton.isHidden = record == nil
         openButton.isEnabled = record != nil
-        topologyObservation = record.flatMap { TerminalManager.notificationContext(for: $0.target)?.manager }
+        topologyObservation = record.flatMap { TerminalManager.notificationContext(for: $0.target, requiringWindow: true)?.manager }
             .map { manager in
                 manager.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateDetails() }
             }
