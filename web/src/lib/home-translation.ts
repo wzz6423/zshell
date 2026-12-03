@@ -13,7 +13,7 @@ type HomeTranslation = {
   actions: { skip: string; copy: string; copied: string; copyAria: string }
   featureTitle: string
   groups: Tuple<string, 4>
-  features: Tuple<Pair, 36>
+  features: Tuple<Pair, 44>
   shortcutsTitle: string
   allShortcuts: string
   shortcuts: Tuple<string, 19>
@@ -24,7 +24,7 @@ type HomeTranslation = {
 
 const keys = ['Cmd+N', 'Cmd+T', 'Cmd+W', 'Cmd+1–9', 'Ctrl+1–9', 'Ctrl+Tab', 'Cmd+P', 'Cmd+D / Cmd+Shift+D', 'Opt+Cmd+arrows', 'Cmd+[ / Cmd+]', 'Cmd+Shift+Return', 'Ctrl+Cmd+arrows / =', 'Cmd+B / Cmd+Shift+B', 'Cmd+Shift+G / E / I', 'Cmd+F / Cmd+G', 'Cmd+K', 'Cmd+S', 'Cmd+L / Cmd+R', 'Cmd+Shift+A']
 const slugs = ['projects', 'files', 'automation', 'configuration']
-const featureGroupStarts = [0, 8, 14, 23]
+const featureGroupStarts = [0, 9, 18, 30]
 
 /** Only technical identifiers are shared; every visible sentence is supplied by its locale. */
 export function defineHomeCopy(lang: Language, t: HomeTranslation, changelog: string): HomeCopy {

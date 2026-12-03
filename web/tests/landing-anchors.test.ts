@@ -10,9 +10,9 @@ import { homePath, i18n } from '../src/lib/i18n'
 import type { Release } from '../src/lib/release'
 
 const SAMPLE_RELEASE: Release = {
-  version: '0.1.19',
+  version: '0.1.20',
   minSystem: '15.6',
-  dmg: 'https://github.com/wzz6423/zshell/releases/download/v0.1.19/zshell-v0.1.19-macOS-universal.dmg',
+  dmg: 'https://github.com/wzz6423/zshell/releases/download/v0.1.20/zshell-v0.1.20-macOS-universal.dmg',
   architecturePackages: true,
 }
 
