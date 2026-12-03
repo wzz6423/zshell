@@ -40,6 +40,15 @@ the original feature bullet instead of adding separate entries for them.
 
 - Open command history from the terminal session toolbar.
 
+### Fixed
+
+- Give new Quick Terminal workspaces their own starting directory (home or the
+  configured custom directory) while keeping the shell and working directory in
+  reuse mode when hidden.
+- Preserve project tabs and the selected tab when their persistent PTY daemon
+  stops unexpectedly, while still closing tabs on normal shell exits, so
+  disconnected tabs can be rebuilt from their saved directories on relaunch.
+
 ## [0.1.19]
 
 ### Added
