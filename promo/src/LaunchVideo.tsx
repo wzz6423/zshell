@@ -67,19 +67,20 @@ export const LaunchVideo = () => (
       </Sequence>
     ))}
     <Backdrop />
-    <Sequence name="1 · The Terminal Awakening" from={SCENES.awakening.from} durationInFrames={SCENES.awakening.duration}>
+    {/* Extend outgoing scenes across the 14-16f seam overlaps so no hard snap or white gap appears. */}
+    <Sequence name="1 · The Terminal Awakening" from={SCENES.awakening.from} durationInFrames={SCENES.awakening.duration + 14}>
       <Awakening />
     </Sequence>
     <Sequence name="2 · Speed & Core Workflow" from={SCENES.workflow.from} durationInFrames={SCENES.workflow.duration}>
       <Workflow />
     </Sequence>
-    <Sequence name="3 · Under the Hood" from={SCENES.underTheHood.from} durationInFrames={SCENES.underTheHood.duration}>
+    <Sequence name="3 · Under the Hood" from={SCENES.underTheHood.from} durationInFrames={SCENES.underTheHood.duration + 16}>
       <UnderTheHood />
     </Sequence>
-    <Sequence name="4 · Complete feature tour" from={SCENES.catalog.from} durationInFrames={SCENES.catalog.duration}>
+    <Sequence name="4 · Complete feature tour" from={SCENES.catalog.from} durationInFrames={SCENES.catalog.duration + 14}>
       <FeatureCatalog />
     </Sequence>
-    <Sequence name="5 · Feature Bento Grid" from={SCENES.bentoGrid.from} durationInFrames={SCENES.bentoGrid.duration}>
+    <Sequence name="5 · Feature Bento Grid" from={SCENES.bentoGrid.from} durationInFrames={SCENES.bentoGrid.duration + 14}>
       <BentoGrid />
     </Sequence>
     <Sequence name="6 · Outro & Get Started" from={SCENES.outro.from} durationInFrames={SCENES.outro.duration}>

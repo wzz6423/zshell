@@ -63,10 +63,8 @@ export const CodeSlice = ({ title, lines, reveal = lines.length, focusLine, focu
     style={{
       borderRadius: 16,
       overflow: 'hidden',
-      backgroundColor: 'rgba(255, 255, 255, 0.90)',
-      backdropFilter: 'blur(20px) saturate(180%)',
-      WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-      border: `1px solid rgba(255, 255, 255, 0.95)`,
+      backgroundColor: 'rgba(255, 255, 255, 0.94)',
+      border: `1px solid rgba(255, 255, 255, 0.96)`,
       boxShadow: `0 28px 72px ${alpha(color.shadow, 12)}, inset 0 1px 0 rgba(255, 255, 255, 0.98)`,
       ...style,
     }}

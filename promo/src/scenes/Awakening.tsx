@@ -6,7 +6,7 @@ import { Workspace } from '../components/Workspace';
 import { PROMPT } from '../data/commands';
 import { LEGACY_FILES, LEGACY_LINE_COUNT, type LegacyFile } from '../data/legacy';
 import { TOKEN_COLOR, tokenizeRc } from '../lib/highlight';
-import { during, linear, mix, nudgeCurve, pop, ramp, SPRING, zoomSeamOut } from '../lib/motion';
+import { during, linear, mix, nudgeCurve, pop, ramp, SPRING } from '../lib/motion';
 import { cursorOpacity } from '../lib/typing';
 import { alpha, color } from '../theme';
 import { SCENES } from '../timeline';
@@ -61,7 +61,7 @@ const LegacyPanel = ({ file, frame, fps }: { file: LegacyFile; frame: number; fp
 export const Awakening = () => {
   const rawFrame = useCurrentFrame();
   const tempo = 420 / SCENES.awakening.duration;
-  const frame = rawFrame * tempo;
+  const frame = Math.min(420, rawFrame * tempo);
   const fps = useVideoConfig().fps * tempo;
 
   const loneCursor = 1 - linear(frame, [20, 34]);
@@ -71,15 +71,14 @@ export const Awakening = () => {
   const windowIn = pop(frame, fps, WINDOW_AT, SPRING.bouncy);
   // Three-phase Nudge Curve docks the workspace downward cleanly without abrupt braking.
   const settle = nudgeCurve(frame, TITLE_AT, TITLE_AT + 64);
-  // Z-forward push into Scene 2 so the viewer dives directly into the live terminal.
-  const seamOut = zoomSeamOut(rawFrame, SCENES.awakening.duration - 14, 14, 'push', 10);
+  // Crossfade gracefully across the 14-frame overlap with Scene 2 Workflow over the shared Backdrop.
+  const recede = ramp(rawFrame, [SCENES.awakening.duration, SCENES.awakening.duration + 14], [1, 0]);
 
   return (
     <AbsoluteFill
       style={{
-        opacity: seamOut.opacity,
-        transform: seamOut.scale !== 1 ? `scale(${seamOut.scale})` : undefined,
-        filter: seamOut.blur > 0.15 ? `blur(${seamOut.blur.toFixed(2)}px)` : undefined,
+        opacity: recede,
+        transform: recede < 0.999 ? `scale(${mix(1.03, 1, recede)})` : undefined,
       }}
     >
       <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', fontSize: 64, opacity: loneCursor }}>

@@ -104,10 +104,8 @@ export const Workspace = ({
         flexDirection: 'column',
         overflow: 'hidden',
         borderRadius: 18,
-        backgroundColor: 'rgba(255, 255, 255, 0.88)',
-        backdropFilter: 'blur(26px) saturate(185%)',
-        WebkitBackdropFilter: 'blur(26px) saturate(185%)',
-        border: '1px solid rgba(255, 255, 255, 0.94)',
+        backgroundColor: 'rgba(255, 255, 255, 0.94)',
+        border: '1px solid rgba(255, 255, 255, 0.96)',
         boxShadow: 'inset 0 1.5px 1px rgba(255,255,255,0.98), 0 40px 100px rgba(15,23,42,0.14), 0 8px 24px rgba(15,23,42,0.07)',
         ...style,
       }}

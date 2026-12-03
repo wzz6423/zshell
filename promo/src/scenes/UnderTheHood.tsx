@@ -16,7 +16,7 @@ import {
   LIMITS,
 } from '../data/product';
 import { tokenizeJson, tokenizeShell, tokenizeToml } from '../lib/highlight';
-import { cutCurveIn, cutCurveOut, during, linear, mix, pop, SPRING } from '../lib/motion';
+import { linear, mix, pop, ramp, SPRING } from '../lib/motion';
 import { alpha, color } from '../theme';
 import { SCENES } from '../timeline';
 import { WorkflowWindow } from './Workflow';
@@ -108,16 +108,12 @@ const Stack = ({ frame, fps, activeLayer }: { frame: number; fps: number; active
   );
 };
 
-// Cut-the-Curve leftward transitions between architecture chapters (Vector Law: consistent current).
-const Chapter = ({ chapter, frame, children }: { chapter: (typeof CHAPTERS)[number]; frame: number; children: ReactNode }) => {
-  if (frame < chapter.from || frame >= chapter.to) return null;
-  const local = frame - chapter.from;
-  const duration = chapter.to - chapter.from;
-  const enter = cutCurveIn(local, 18, 120, -1);
-  const exit = cutCurveOut(local, duration - 14, 14, 120, -1);
-  const tx = enter.offset + exit.offset;
-  const opacity = Math.min(enter.opacity, exit.opacity);
-  const blur = Math.max(enter.blur, exit.blur);
+// Smooth overlapping directional slide between architecture chapters with zero empty flash.
+const Chapter = ({ chapter, frame, isLast, children }: { chapter: (typeof CHAPTERS)[number]; frame: number; isLast?: boolean; children: ReactNode }) => {
+  if (frame < chapter.from || (!isLast && frame >= chapter.to)) return null;
+  const enter = ramp(frame, [chapter.from, chapter.from + 14]);
+  const exit = isLast ? 1 : ramp(frame, [chapter.to - 10, chapter.to], [1, 0]);
+  const tx = (1 - enter) * 44 - (1 - exit) * 44;
 
   return (
     <div
@@ -126,9 +122,8 @@ const Chapter = ({ chapter, frame, children }: { chapter: (typeof CHAPTERS)[numb
         left: 1010,
         top: 196,
         width: 838,
-        opacity,
+        opacity: Math.min(enter, exit),
         transform: tx !== 0 ? `translateX(${tx}px)` : undefined,
-        filter: blur > 0.2 ? `blur(${blur.toFixed(2)}px)` : undefined,
       }}
     >
       <div className="font-sans" style={{ fontSize: 50, fontWeight: 750, letterSpacing: -1.4, lineHeight: 1.12, color: color.fg }}>{chapter.en}</div>
@@ -151,9 +146,7 @@ const Architecture = ({ frame, fps }: { frame: number; fps: number }) => (
             gap: 22,
             padding: '18px 24px',
             borderRadius: 16,
-            backgroundColor: 'rgba(255, 255, 255, 0.86)',
-            backdropFilter: 'blur(18px) saturate(180%)',
-            WebkitBackdropFilter: 'blur(18px) saturate(180%)',
+            backgroundColor: 'rgba(255, 255, 255, 0.93)',
             border: `1px solid ${alpha(color[layer.tone], 34)}`,
             boxShadow: `inset 4px 0 0 ${color[layer.tone]}, 0 14px 36px ${alpha(color.shadow, 7)}`,
             opacity: Math.min(1, enter * 1.5),
@@ -336,21 +329,15 @@ const Extension = ({ frame, fps }: { frame: number; fps: number }) => (
 export const UnderTheHood = () => {
   const rawFrame = useCurrentFrame();
   const tempo = 840 / SCENES.underTheHood.duration;
-  const frame = rawFrame * tempo;
+  // Clamp logical frame at 840 so Scene 3 holds rock-steady underneath Scene 4's incoming wipe.
+  const frame = Math.min(840, rawFrame * tempo);
   const fps = useVideoConfig().fps * tempo;
-  const active = CHAPTERS.find((chapter) => frame >= chapter.from && frame < chapter.to);
-  const chrome = during(frame, 40, 822, 16);
-  const seamOut = cutCurveOut(rawFrame, SCENES.underTheHood.duration - 14, 14, 220, -1);
+  const active = CHAPTERS.find((chapter) => frame >= chapter.from && frame < chapter.to) ?? CHAPTERS[CHAPTERS.length - 1];
+  const chrome = ramp(frame, [40, 56]);
   const [architecture, backends, security, extension] = CHAPTERS;
 
   return (
-    <AbsoluteFill
-      style={{
-        opacity: seamOut.opacity,
-        transform: seamOut.offset !== 0 ? `translateX(${seamOut.offset}px)` : undefined,
-        filter: seamOut.blur > 0.15 ? `blur(${seamOut.blur.toFixed(2)}px)` : undefined,
-      }}
-    >
+    <AbsoluteFill>
       <Stack frame={frame} fps={fps} activeLayer={active?.layer ?? null} />
 
       <SceneLabel index="03" en="Under the hood" zh="底层架构" opacity={chrome} />
@@ -374,7 +361,7 @@ export const UnderTheHood = () => {
       <Chapter chapter={architecture} frame={frame}><Architecture frame={frame} fps={fps} /></Chapter>
       <Chapter chapter={backends} frame={frame}><Backends frame={frame} fps={fps} /></Chapter>
       <Chapter chapter={security} frame={frame}><Security frame={frame} fps={fps} /></Chapter>
-      <Chapter chapter={extension} frame={frame}><Extension frame={frame} fps={fps} /></Chapter>
+      <Chapter chapter={extension} frame={frame} isLast><Extension frame={frame} fps={fps} /></Chapter>
     </AbsoluteFill>
   );
 };

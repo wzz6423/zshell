@@ -2,8 +2,8 @@ import { AbsoluteFill, Img } from 'remotion';
 import icon from '../../../../web/public/zshell-icon.png';
 import { GlassCard, SilkCanvas } from '../../components/GlassSurface';
 import { FolderIcon, LockIcon, SearchIcon, ShieldIcon, TerminalIcon } from '../../components/Icons';
-import { BorderBeam, LightSweep, OversizedCursor } from '../../components/MotionPrimitives';
-import { cutCurveIn, cutCurveOut, mix, pop, ramp, SPRING, waterfallArrival } from '../../lib/motion';
+import { BorderBeam, LightSweep, OverlapTransition, OversizedCursor } from '../../components/MotionPrimitives';
+import { mix, pop, ramp, SPRING, waterfallArrival } from '../../lib/motion';
 import { cursorOpacity, typedLength } from '../../lib/typing';
 import { alpha } from '../../theme';
 
@@ -17,111 +17,130 @@ const VIOLET = '#6d28d9';
 const GREEN = '#059669';
 const AMBER = '#d97706';
 
-// Beat 1 (0–270f / 4.5s): Crisp stomp opener -> Waterfall bilingual lockup -> Z-forward dive.
+// Beat 1 (0–270f / 4.5s): Smooth overlapping kinetic typography -> Waterfall bilingual lockup.
+// Uses a continuous pearl silk canvas with overlapping phrase crossfades so zero blank frames
+// or abrupt dark-box luminance jumps ever occur.
 export const BeatOpener = ({ frame, fps }: BeatProps) => {
-  const words = [
-    { from: 0, to: 26, text: 'ONE', dark: false, fg: INK },
-    { from: 26, to: 52, text: 'WINDOW.', dark: true, fg: '#ffffff' },
-    { from: 52, to: 80, text: 'ZERO', dark: false, fg: INK },
-    { from: 80, to: 114, text: 'FRICTION.', dark: false, fg: BLUE },
+  const phrases = [
+    { from: 0, to: 30, text: 'ONE', badge: false, fg: INK },
+    { from: 22, to: 56, text: 'WINDOW.', badge: true, fg: BLUE },
+    { from: 48, to: 84, text: 'ZERO', badge: false, fg: INK },
+    { from: 76, to: 118, text: 'FRICTION.', badge: false, fg: BLUE },
   ] as const;
 
-  const activeWord = words.find((w) => frame >= w.from && frame < w.to);
-  if (activeWord) {
-    const local = frame - activeWord.from;
-    const slam = pop(local, fps, 0, { damping: 22, mass: 0.65, stiffness: 280 });
-    return (
-      <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-        <SilkCanvas tone={activeWord.dark ? 'graphite' : 'pearl'} />
-        <div
-          className="font-sans"
-          style={{
-            position: 'relative',
-            fontSize: 208,
-            fontWeight: 850,
-            letterSpacing: -7.5,
-            color: activeWord.fg,
-            transform: `scale(${mix(1.16, 1, slam)})`,
-            opacity: Math.min(1, slam * 2.5),
-          }}
-        >
-          {activeWord.text}
-        </div>
-      </AbsoluteFill>
-    );
-  }
-
-  // 114–270f: Waterfall bilingual lockup with optical sheen before Z-push dive into Split.
-  const local = frame - 114;
-  const line1 = waterfallArrival(local, 0, 0, 'heavy');
-  const line2 = waterfallArrival(local, 6, 1, 'normal');
-  const pill = pop(local, fps, 16, SPRING.snappy);
+  const lockupStart = 108;
+  const lockupLocal = Math.max(0, frame - lockupStart);
+  const lockupReveal = ramp(frame, [lockupStart, lockupStart + 18]);
+  const line1 = waterfallArrival(lockupLocal, 0, 0, 'heavy');
+  const line2 = waterfallArrival(lockupLocal, 6, 1, 'normal');
+  const pill = pop(lockupLocal, fps, 14, SPRING.snappy);
 
   return (
     <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-      <SilkCanvas tone="mist" />
-      <div style={{ position: 'relative', textAlign: 'center', padding: '16px 40px' }}>
-        <div style={{ overflow: 'hidden' }}>
+      <SilkCanvas tone="pearl" />
+      {lockupReveal > 0.005 ? (
+        <AbsoluteFill style={{ opacity: lockupReveal }}>
+          <SilkCanvas tone="mist" />
+        </AbsoluteFill>
+      ) : null}
+
+      {phrases.map((w, idx) => {
+        if (frame < w.from || frame >= w.to) return null;
+        const enter = idx === 0 ? 1 : ramp(frame, [w.from, w.from + 9]);
+        const exit = ramp(frame, [w.to - 10, w.to], [1, 0]);
+        const opacity = Math.min(enter, exit);
+        const yIn = idx === 0 ? 0 : (1 - enter) * 24;
+        const yOut = (1 - exit) * -28;
+        const scale = mix(1.06, 1, enter) * mix(0.96, 1, exit);
+        return (
           <div
+            key={w.text}
             className="font-sans"
             style={{
-              fontSize: 136,
+              position: 'absolute',
+              fontSize: w.badge ? 186 : 206,
               fontWeight: 850,
-              letterSpacing: -4,
-              color: INK,
-              lineHeight: 1.08,
-              opacity: line1.opacity,
-              transform: `translateY(${line1.y}px)`,
+              letterSpacing: -7.5,
+              lineHeight: 1.05,
+              color: w.fg,
+              backgroundColor: w.badge ? alpha(BLUE, 10) : 'transparent',
+              border: w.badge ? `2px solid ${alpha(BLUE, 26)}` : undefined,
+              padding: w.badge ? '14px 62px' : 0,
+              borderRadius: w.badge ? 42 : 0,
+              boxShadow: w.badge ? '0 24px 64px rgba(0, 113, 227, 0.12)' : undefined,
+              opacity,
+              transform: `translateY(${yIn + yOut}px) scale(${scale})`,
             }}
           >
-            终端在中心。
+            {w.text}
           </div>
-        </div>
-        <div style={{ overflow: 'hidden', marginTop: 18 }}>
-          <div
-            className="font-mono"
-            style={{
-              fontSize: 30,
-              letterSpacing: 5,
-              color: BLUE,
-              fontWeight: 700,
-              opacity: line2.opacity,
-              transform: `translateY(${line2.y}px)`,
-            }}
-          >
-            LOCAL · OPENSSH · NATIVE MACOS
-          </div>
-        </div>
-        <div
-          style={{
-            marginTop: 34,
-            display: 'inline-flex',
-            gap: 14,
-            opacity: pill,
-            transform: `translateY(${(1 - pill) * 18}px)`,
-          }}
-        >
-          {['Ghostty + Alacritty', 'Sidebar Search', '60 fps Native AppKit'].map((tag) => (
-            <span
-              key={tag}
-              className="font-mono"
+        );
+      })}
+
+      {frame >= lockupStart ? (
+        <div style={{ position: 'relative', textAlign: 'center', padding: '16px 40px', opacity: lockupReveal }}>
+          <div style={{ overflow: 'hidden' }}>
+            <div
+              className="font-sans"
               style={{
-                padding: '9px 18px',
-                borderRadius: 999,
-                fontSize: 18,
-                fontWeight: 600,
+                fontSize: 136,
+                fontWeight: 850,
+                letterSpacing: -4,
                 color: INK,
-                backgroundColor: 'rgba(255, 255, 255, 0.82)',
-                border: '1px solid rgba(15, 23, 42, 0.08)',
-                boxShadow: '0 10px 26px rgba(15, 23, 42, 0.06)',
+                lineHeight: 1.08,
+                opacity: line1.opacity,
+                transform: `translateY(${line1.y}px)`,
               }}
             >
-              {tag}
-            </span>
-          ))}
+              终端在中心。
+            </div>
+          </div>
+          <div style={{ overflow: 'hidden', marginTop: 18 }}>
+            <div
+              className="font-mono"
+              style={{
+                fontSize: 30,
+                letterSpacing: 5,
+                color: BLUE,
+                fontWeight: 700,
+                opacity: line2.opacity,
+                transform: `translateY(${line2.y}px)`,
+              }}
+            >
+              LOCAL · OPENSSH · NATIVE MACOS
+            </div>
+          </div>
+          <div
+            style={{
+              marginTop: 34,
+              display: 'inline-flex',
+              gap: 14,
+              opacity: pill,
+              transform: `translateY(${(1 - pill) * 18}px)`,
+            }}
+          >
+            {['Ghostty + Alacritty', 'Sidebar Search', '60 fps Native AppKit'].map((tag) => (
+              <span
+                key={tag}
+                className="font-mono"
+                style={{
+                  padding: '9px 18px',
+                  borderRadius: 999,
+                  fontSize: 18,
+                  fontWeight: 600,
+                  color: INK,
+                  backgroundColor: 'rgba(255, 255, 255, 0.82)',
+                  border: '1px solid rgba(15, 23, 42, 0.08)',
+                  boxShadow: '0 10px 26px rgba(15, 23, 42, 0.06)',
+                }}
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+          <LightSweep frame={lockupLocal} from={18} to={76} color="rgba(255, 255, 255, 0.72)" width={220} />
         </div>
-        <LightSweep frame={local} from={18} to={76} color="rgba(255, 255, 255, 0.72)" width={220} />
-      </div>
+      ) : null}
     </AbsoluteFill>
   );
 };
@@ -524,10 +543,8 @@ export const BeatHints = ({ frame, fps }: BeatProps) => {
 };
 
 // Beat 4 (930–1230f / 5s): Space Black Contrast Beat — Causal Spotlight Secret Redaction.
-// Each secret flips to [REDACTED] on the exact frame the spotlight scanner sweeps over its X coordinate.
 export const BeatRedact = ({ frame, fps }: BeatProps) => {
   const sweep = ramp(frame, [46, 134]);
-  // Token 1 sits around 60% width; Token 2 sits around 45% width — causal trigger!
   const redacted2 = sweep >= 0.44;
   const redacted1 = sweep >= 0.62;
   const stamp = pop(frame, fps, 118, SPRING.snappy);
@@ -538,7 +555,6 @@ export const BeatRedact = ({ frame, fps }: BeatProps) => {
 
       <div style={{ width: 1660, position: 'relative' }}>
         <GlassCard dark radius={30} style={{ padding: '54px 62px' }}>
-          {/* Vibe-Motion inspired spotlight beam sweeping cleanly across the glass card */}
           {sweep > 0.01 && sweep < 0.99 ? (
             <>
               <div
@@ -627,163 +643,125 @@ export const BeatRedact = ({ frame, fps }: BeatProps) => {
   );
 };
 
-// Beat 5 (1230–1590f / 6s): 3-Beat Montage stitched with internal Cut-the-Curve (LEFT) wipes
-// plus an OversizedCursor causally selecting the Spotlight match.
-export const BeatFilesMontage = ({ frame, fps }: BeatProps) => {
-  if (frame < 120) {
-    const enter = pop(frame, fps, 0, SPRING.snappy);
-    const out = cutCurveOut(frame, 108, 12, 200, -1);
-    const query = 'src/session.ts'.slice(0, typedLength('src/session.ts', frame, 8, 48));
-    const clicked = frame >= 64;
-    const pick = pop(frame, fps, 64, SPRING.snappy);
-    return (
-      <AbsoluteFill
-        style={{
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          opacity: out.opacity,
-          transform: out.offset !== 0 ? `translateX(${out.offset}px)` : undefined,
-          filter: out.blur > 0.2 ? `blur(${out.blur.toFixed(2)}px)` : undefined,
-        }}
-      >
-        <SilkCanvas tone="lilac" />
-        <GlassCard radius={30} style={{ width: 1380, transform: `scale(${mix(0.94, 1.0, enter)})` }}>
-          <BorderBeam id="spotlight-card" frame={frame} radius={30} colorFrom={BLUE} colorTo={VIOLET} duration={140} opacity={0.75} />
-          <div style={{ padding: '32px 40px', display: 'flex', alignItems: 'center', gap: 22, borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
-            <SearchIcon size={38} color={BLUE} />
-            <span className="font-mono" style={{ fontSize: 42, fontWeight: 600, color: INK }}>
-              {query || 'Find across all projects…'}
+const SubSpotlight = ({ frame, fps }: BeatProps) => {
+  const enter = pop(frame, fps, 0, SPRING.snappy);
+  const query = 'src/session.ts'.slice(0, typedLength('src/session.ts', frame, 8, 48));
+  const clicked = frame >= 64;
+  const pick = pop(frame, fps, 64, SPRING.snappy);
+  return (
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <SilkCanvas tone="lilac" />
+      <GlassCard radius={30} style={{ width: 1380, transform: `scale(${mix(0.94, 1.0, enter)})` }}>
+        <BorderBeam id="spotlight-card" frame={frame} radius={30} colorFrom={BLUE} colorTo={VIOLET} duration={140} opacity={0.75} />
+        <div style={{ padding: '32px 40px', display: 'flex', alignItems: 'center', gap: 22, borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
+          <SearchIcon size={38} color={BLUE} />
+          <span className="font-mono" style={{ fontSize: 42, fontWeight: 600, color: INK }}>
+            {query || 'Find across all projects…'}
+          </span>
+          <span className="font-mono" style={{ marginLeft: 'auto', fontSize: 24, color: MUTED }}>⌘P</span>
+        </div>
+        <div style={{ padding: '20px 28px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div
+            style={{
+              padding: '22px 26px',
+              borderRadius: 18,
+              backgroundColor: alpha(BLUE, clicked ? 14 : 6),
+              border: `1.5px solid ${alpha(BLUE, clicked ? 44 : 14)}`,
+              transform: `scale(${1 - (clicked ? Math.sin(Math.min(1, (frame - 64) / 14) * Math.PI) * 0.015 : 0)})`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <span className="font-mono" style={{ fontSize: 32, color: INK, fontWeight: 700 }}>src/session.ts:43</span>
+            <span className="font-mono" style={{ fontSize: 22, color: BLUE, fontWeight: 700, opacity: 0.65 + pick * 0.35 }}>
+              atlas · jump to line ↵
             </span>
-            <span className="font-mono" style={{ marginLeft: 'auto', fontSize: 24, color: MUTED }}>⌘P</span>
           </div>
-          <div style={{ padding: '20px 28px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div
-              style={{
-                padding: '22px 26px',
-                borderRadius: 18,
-                backgroundColor: alpha(BLUE, clicked ? 14 : 6),
-                border: `1.5px solid ${alpha(BLUE, clicked ? 44 : 14)}`,
-                transform: `scale(${1 - (clicked ? Math.sin(Math.min(1, (frame - 64) / 14) * Math.PI) * 0.015 : 0)})`,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <span className="font-mono" style={{ fontSize: 32, color: INK, fontWeight: 700 }}>src/session.ts:43</span>
-              <span className="font-mono" style={{ fontSize: 22, color: BLUE, fontWeight: 700, opacity: 0.65 + pick * 0.35 }}>
-                atlas · jump to line ↵
-              </span>
+          <div style={{ padding: '16px 26px', display: 'flex', justifyContent: 'space-between', color: MUTED, fontSize: 24 }} className="font-mono">
+            <span>src/config/navigation.ts</span>
+            <span>docs-site</span>
+          </div>
+          <div style={{ padding: '14px 26px', display: 'flex', justifyContent: 'space-between', color: '#94a3b8', fontSize: 22 }} className="font-mono">
+            <span>mac/zshell/Workspace/SearchController.swift</span>
+            <span>zshell</span>
+          </div>
+        </div>
+      </GlassCard>
+
+      <OversizedCursor
+        frame={frame}
+        size={66}
+        waypoints={[
+          { at: 28, x: 1120, y: 1150 },
+          { at: 58, x: 980, y: 540, ease: 'out' },
+          { at: 86, x: 980, y: 540 },
+          { at: 112, x: 1320, y: 1160, ease: 'in' },
+        ]}
+        clicks={[64]}
+      />
+    </AbsoluteFill>
+  );
+};
+
+const SubPreviewFan = ({ frame, fps }: BeatProps) => {
+  const fan = pop(frame, fps, 0, SPRING.snappy);
+  return (
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', perspective: 2200, overflow: 'hidden' }}>
+      <SilkCanvas tone="pearl" />
+      <div className="font-sans" style={{ position: 'absolute', top: 72, fontSize: 64, fontWeight: 850, letterSpacing: -2, color: INK }}>
+        Code. Markdown. Images. <span style={{ color: BLUE }}>Instant.</span>
+      </div>
+
+      <div style={{ display: 'flex', gap: 32, marginTop: 74, alignItems: 'center' }}>
+        <GlassCard dark radius={26} style={{ width: 530, height: 550, display: 'flex', flexDirection: 'column', transform: `rotateY(${mix(22, 9, fan)}deg) translateX(${(1 - fan) * -60}px)` }}>
+          <div style={{ padding: '16px 22px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {['#ff5f57', '#febc2e', '#28c840'].map((c) => <span key={c} style={{ width: 10, height: 10, borderRadius: 999, backgroundColor: c }} />)}
+            <span className="font-mono" style={{ marginLeft: 10, fontSize: 16, color: '#94a3b8' }}>src/session.ts</span>
+          </div>
+          <div className="font-mono" style={{ padding: 30, fontSize: 21, lineHeight: 1.9, color: '#e2e8f0' }}>
+            <div><span style={{ color: '#64748b' }}>41 </span><span style={{ color: '#c4b5fd' }}>export function</span> reconnect() {'{'}</div>
+            <div style={{ backgroundColor: 'rgba(52, 211, 153, 0.14)', borderRadius: 6, padding: '0 6px' }}><span style={{ color: '#64748b' }}>42 </span><span style={{ color: '#34d399' }}>  restoreScrollback();</span></div>
+            <div><span style={{ color: '#64748b' }}>43 </span>  attachTerminal();</div>
+            <div><span style={{ color: '#64748b' }}>44 </span>  emit(<span style={{ color: '#fde68a' }}>&apos;session.ready&apos;</span>);</div>
+            <div><span style={{ color: '#64748b' }}>45 </span>{'}'}</div>
+          </div>
+        </GlassCard>
+
+        <GlassCard radius={28} style={{ width: 550, height: 590, padding: 36, transform: `scale(${mix(0.92, 1.03, fan)})` }}>
+          <div className="font-sans">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+              <Img src={icon} style={{ width: 78, height: 78 }} />
+              <div>
+                <div style={{ fontSize: 34, fontWeight: 800, color: INK }}>README.md</div>
+                <div style={{ fontSize: 20, color: BLUE, fontWeight: 600 }}>Live Markdown Preview</div>
+              </div>
             </div>
-            <div style={{ padding: '16px 26px', display: 'flex', justifyContent: 'space-between', color: MUTED, fontSize: 24 }} className="font-mono">
-              <span>src/config/navigation.ts</span>
-              <span>docs-site</span>
-            </div>
-            <div style={{ padding: '14px 26px', display: 'flex', justifyContent: 'space-between', color: '#94a3b8', fontSize: 22 }} className="font-mono">
-              <span>mac/zshell/Workspace/SearchController.swift</span>
-              <span>zshell</span>
+            <div style={{ marginTop: 28, padding: '20px 22px', borderRadius: 16, backgroundColor: 'rgba(241, 245, 251, 0.9)', fontSize: 22, lineHeight: 1.85, color: '#334155' }}>
+              • Syntax highlight &amp; line wrap<br />
+              • Auto draft recovery<br />
+              • Finder drag-and-drop import<br />
+              • Split preview beside terminal
             </div>
           </div>
         </GlassCard>
 
-        <OversizedCursor
-          frame={frame}
-          size={66}
-          waypoints={[
-            { at: 28, x: 1120, y: 1150 },
-            { at: 58, x: 980, y: 540, ease: 'out' },
-            { at: 86, x: 980, y: 540 },
-            { at: 112, x: 1320, y: 1160, ease: 'in' },
-          ]}
-          clicks={[64]}
-        />
-      </AbsoluteFill>
-    );
-  }
+        <GlassCard radius={26} style={{ width: 500, height: 550, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 24, transform: `rotateY(${mix(-22, -9, fan)}deg) translateX(${(1 - fan) * 60}px)` }}>
+          <Img src={icon} style={{ width: 220, height: 220, filter: 'drop-shadow(0 18px 34px rgba(15,23,42,0.16))' }} />
+          <div style={{ textAlign: 'center' }}>
+            <div className="font-sans" style={{ fontSize: 24, fontWeight: 750, color: INK }}>zshell-icon.png</div>
+            <div className="font-mono" style={{ marginTop: 6, fontSize: 19, color: TEAL, fontWeight: 700 }}>PNG · HEIC · WebP ≤ 64 MiB</div>
+          </div>
+        </GlassCard>
+      </div>
+    </AbsoluteFill>
+  );
+};
 
-  if (frame < 240) {
-    const local = frame - 120;
-    const enter = cutCurveIn(local, 14, 200, -1);
-    const out = cutCurveOut(local, 108, 12, 200, -1);
-    const fan = pop(local, fps, 0, SPRING.snappy);
-    const tx = enter.offset + out.offset;
-    const blur = Math.max(enter.blur, out.blur);
-    return (
-      <AbsoluteFill
-        style={{
-          alignItems: 'center',
-          justifyContent: 'center',
-          perspective: 2200,
-          opacity: Math.min(enter.opacity, out.opacity),
-          transform: tx !== 0 ? `translateX(${tx}px)` : undefined,
-          filter: blur > 0.2 ? `blur(${blur.toFixed(2)}px)` : undefined,
-        }}
-      >
-        <SilkCanvas tone="pearl" />
-        <div className="font-sans" style={{ position: 'absolute', top: 72, fontSize: 64, fontWeight: 850, letterSpacing: -2, color: INK }}>
-          Code. Markdown. Images. <span style={{ color: BLUE }}>Instant.</span>
-        </div>
-
-        <div style={{ display: 'flex', gap: 32, marginTop: 74, alignItems: 'center' }}>
-          <GlassCard dark radius={26} style={{ width: 530, height: 550, display: 'flex', flexDirection: 'column', transform: `rotateY(${mix(22, 9, fan)}deg) translateX(${(1 - fan) * -60}px)` }}>
-            <div style={{ padding: '16px 22px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              {['#ff5f57', '#febc2e', '#28c840'].map((c) => <span key={c} style={{ width: 10, height: 10, borderRadius: 999, backgroundColor: c }} />)}
-              <span className="font-mono" style={{ marginLeft: 10, fontSize: 16, color: '#94a3b8' }}>src/session.ts</span>
-            </div>
-            <div className="font-mono" style={{ padding: 30, fontSize: 21, lineHeight: 1.9, color: '#e2e8f0' }}>
-              <div><span style={{ color: '#64748b' }}>41 </span><span style={{ color: '#c4b5fd' }}>export function</span> reconnect() {'{'}</div>
-              <div style={{ backgroundColor: 'rgba(52, 211, 153, 0.14)', borderRadius: 6, padding: '0 6px' }}><span style={{ color: '#64748b' }}>42 </span><span style={{ color: '#34d399' }}>  restoreScrollback();</span></div>
-              <div><span style={{ color: '#64748b' }}>43 </span>  attachTerminal();</div>
-              <div><span style={{ color: '#64748b' }}>44 </span>  emit(<span style={{ color: '#fde68a' }}>&apos;session.ready&apos;</span>);</div>
-              <div><span style={{ color: '#64748b' }}>45 </span>{'}'}</div>
-            </div>
-          </GlassCard>
-
-          <GlassCard radius={28} style={{ width: 550, height: 590, padding: 36, transform: `scale(${mix(0.92, 1.03, fan)})` }}>
-            <div className="font-sans">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-                <Img src={icon} style={{ width: 78, height: 78 }} />
-                <div>
-                  <div style={{ fontSize: 34, fontWeight: 800, color: INK }}>README.md</div>
-                  <div style={{ fontSize: 20, color: BLUE, fontWeight: 600 }}>Live Markdown Preview</div>
-                </div>
-              </div>
-              <div style={{ marginTop: 28, padding: '20px 22px', borderRadius: 16, backgroundColor: 'rgba(241, 245, 251, 0.9)', fontSize: 22, lineHeight: 1.85, color: '#334155' }}>
-                • Syntax highlight &amp; line wrap<br />
-                • Auto draft recovery<br />
-                • Finder drag-and-drop import<br />
-                • Split preview beside terminal
-              </div>
-            </div>
-          </GlassCard>
-
-          <GlassCard radius={26} style={{ width: 500, height: 550, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 24, transform: `rotateY(${mix(-22, -9, fan)}deg) translateX(${(1 - fan) * 60}px)` }}>
-            <Img src={icon} style={{ width: 220, height: 220, filter: 'drop-shadow(0 18px 34px rgba(15,23,42,0.16))' }} />
-            <div style={{ textAlign: 'center' }}>
-              <div className="font-sans" style={{ fontSize: 24, fontWeight: 750, color: INK }}>zshell-icon.png</div>
-              <div className="font-mono" style={{ marginTop: 6, fontSize: 19, color: TEAL, fontWeight: 700 }}>PNG · HEIC · WebP ≤ 64 MiB</div>
-            </div>
-          </GlassCard>
-        </div>
-      </AbsoluteFill>
-    );
-  }
-
-  const local = frame - 240;
-  const enter = cutCurveIn(local, 14, 200, -1);
-  const restored = pop(local, fps, 48, SPRING.snappy);
-
+const SubRemoteUndo = ({ frame, fps }: BeatProps) => {
+  const restored = pop(frame, fps, 48, SPRING.snappy);
   return (
-    <AbsoluteFill
-      style={{
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        opacity: enter.opacity,
-        transform: enter.offset !== 0 ? `translateX(${enter.offset}px)` : undefined,
-        filter: enter.blur > 0.2 ? `blur(${enter.blur.toFixed(2)}px)` : undefined,
-      }}
-    >
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       <SilkCanvas tone="mint" />
       <div style={{ position: 'relative', textAlign: 'center' }}>
         <GlassCard radius={999} style={{ display: 'inline-flex', alignItems: 'center', gap: 14, padding: '12px 26px' }}>
@@ -812,4 +790,38 @@ export const BeatFilesMontage = ({ frame, fps }: BeatProps) => {
       </div>
     </AbsoluteFill>
   );
+};
+
+// Beat 5 (1230–1590f / 6s): 3-Beat Montage stitched with zero-flash OverlapTransition wipes.
+export const BeatFilesMontage = ({ frame, fps }: BeatProps) => {
+  const OVERLAP = 14;
+  if (frame < 120) {
+    return <SubSpotlight frame={frame} fps={fps} />;
+  }
+  if (frame < 240) {
+    const local = frame - 120;
+    if (local < OVERLAP) {
+      return (
+        <OverlapTransition
+          progress={local / OVERLAP}
+          mode="wipe-left"
+          outgoing={<SubSpotlight frame={119} fps={fps} />}
+          incoming={<SubPreviewFan frame={local} fps={fps} />}
+        />
+      );
+    }
+    return <SubPreviewFan frame={local} fps={fps} />;
+  }
+  const local = frame - 240;
+  if (local < OVERLAP) {
+    return (
+      <OverlapTransition
+        progress={local / OVERLAP}
+        mode="wipe-left"
+        outgoing={<SubPreviewFan frame={119} fps={fps} />}
+        incoming={<SubRemoteUndo frame={local} fps={fps} />}
+      />
+    );
+  }
+  return <SubRemoteUndo frame={local} fps={fps} />;
 };

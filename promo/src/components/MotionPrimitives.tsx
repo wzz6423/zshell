@@ -1,78 +1,71 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { AbsoluteFill } from 'remotion';
-import {
-  cutCurveIn,
-  cutCurveOut,
-  EASE_POWER2_IN,
-  EASE_POWER2_OUT,
-  EASE_POWER3_OUT,
-  linear,
-  mix,
-  zoomSeamIn,
-  zoomSeamOut,
-} from '../lib/motion';
+import { EASE_POWER2_OUT, EASE_POWER3_IN, EASE_POWER3_IN_OUT, EASE_POWER3_OUT, linear, mix } from '../lib/motion';
 
 export type CursorWaypoint = {
   at: number;
   x: number;
   y: number;
-  ease?: 'out' | 'in';
+  ease?: 'inOut' | 'out' | 'in';
 };
 
-// HyperFrames-style oversized macOS cursor: enters physically from off-screen,
-// glides to targets with tip-accurate hot-spot, executes an asymmetric 1:2 click tap
-// that ignites UI changes on the same frame, and leaves physically without fading in place.
+// Video-scale macOS vector arrow cursor (HyperFrames cursor doctrine):
+// physical off-screen entry/exit, tip hot-spot targeting (18.75% 12.5%),
+// asymmetric 1:2 click squash/release, and subtle click ripple.
 export const OversizedCursor = ({
   frame,
   waypoints,
   clicks = [],
-  size = 68,
-  dark = false,
+  size = 64,
   rippleColor = '#0071e3',
 }: {
   frame: number;
   waypoints: readonly CursorWaypoint[];
   clicks?: readonly number[];
   size?: number;
-  dark?: boolean;
   rippleColor?: string;
 }) => {
-  if (waypoints.length === 0 || frame < waypoints[0].at) return null;
+  if (waypoints.length === 0) return null;
+  const first = waypoints[0];
+  const last = waypoints[waypoints.length - 1];
+  if (frame < first.at || frame > last.at) return null;
 
-  let x = waypoints[0].x;
-  let y = waypoints[0].y;
-  for (let i = 1; i < waypoints.length; i++) {
-    const prev = waypoints[i - 1];
-    const curr = waypoints[i];
-    if (frame <= prev.at) break;
-    if (frame >= curr.at) {
-      x = curr.x;
-      y = curr.y;
-      continue;
+  let x = first.x;
+  let y = first.y;
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i];
+    const b = waypoints[i + 1];
+    if (frame >= a.at && frame <= b.at) {
+      const span = Math.max(1, b.at - a.at);
+      const raw = (frame - a.at) / span;
+      const eased =
+        b.ease === 'in'
+          ? EASE_POWER3_IN(raw)
+          : b.ease === 'out'
+            ? EASE_POWER3_OUT(raw)
+            : EASE_POWER3_IN_OUT(raw);
+      x = mix(a.x, b.x, eased);
+      y = mix(a.y, b.y, eased);
+      break;
     }
-    const raw = (frame - prev.at) / Math.max(1, curr.at - prev.at);
-    const t = curr.ease === 'in' ? EASE_POWER2_IN(raw) : EASE_POWER3_OUT(raw);
-    x = mix(prev.x, curr.x, t);
-    y = mix(prev.y, curr.y, t);
-    break;
   }
 
-  // Asymmetric 1:2 press/release tap (5f compress -> 11f release) anchored at arrow tip.
-  let pressScale = 1;
+  let scale = 1;
   let activeRipple = -1;
   for (const clickAt of clicks) {
     const dt = frame - clickAt;
-    if (dt >= 0 && dt < 5) {
-      pressScale = mix(1, 0.84, EASE_POWER2_IN(dt / 5));
-    } else if (dt >= 5 && dt < 16) {
-      pressScale = mix(0.84, 1, EASE_POWER2_OUT((dt - 5) / 11));
+    if (dt >= -5 && dt < 0) {
+      const t = (dt + 5) / 5;
+      scale = Math.min(scale, mix(1, 0.84, EASE_POWER3_IN(t)));
+    } else if (dt >= 0 && dt <= 11) {
+      const t = dt / 11;
+      scale = Math.min(scale, mix(0.84, 1.0, EASE_POWER3_OUT(t)));
     }
     if (dt >= 0 && dt <= 24) {
       activeRipple = dt / 24;
     }
   }
 
-  // Hot-spot of the 24x24 arrow tip sits at (4.5, 3) => (18.75%, 12.5%).
   const tipOffsetX = size * 0.1875;
   const tipOffsetY = size * 0.125;
 
@@ -90,48 +83,48 @@ export const OversizedCursor = ({
             marginTop: -42,
             borderRadius: 999,
             border: `2.5px solid ${rippleColor}`,
-            opacity: (1 - activeRipple) * 0.75,
+            opacity: (1 - EASE_POWER2_OUT(activeRipple)) * 0.72,
             transform: `scale(${0.28 + EASE_POWER3_OUT(activeRipple) * 1.15})`,
           }}
         />
       ) : null}
-
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 24 24"
+      <div
         style={{
           position: 'absolute',
           left: x - tipOffsetX,
           top: y - tipOffsetY,
-          transformOrigin: '18.75% 12.5%',
-          transform: `scale(${pressScale})`,
-          filter: 'drop-shadow(0 8px 14px rgba(15, 23, 42, 0.28))',
+          width: size,
+          height: size,
+          transformOrigin: `${tipOffsetX}px ${tipOffsetY}px`,
+          transform: `scale(${scale})`,
+          filter: 'drop-shadow(0 8px 18px rgba(15, 23, 42, 0.28))',
         }}
       >
-        <path
-          d="M4.5 3L19 13.4L12.6 14.3L15.4 20.4L12.8 21.6L10 15.5L5.4 19.6Z"
-          fill={dark ? '#ffffff' : '#111318'}
-          stroke={dark ? '#111318' : '#ffffff'}
-          strokeWidth={1.6}
-          strokeLinejoin="round"
-        />
-      </svg>
+        <svg viewBox="0 0 32 32" width={size} height={size} fill="none">
+          <path
+            d="M6 4 L6 26 L11.8 20.6 L15.6 28.4 L19.1 26.8 L15.3 19 L22.8 19 Z"
+            fill="#111318"
+            stroke="#ffffff"
+            strokeWidth="2.1"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
     </div>
   );
 };
 
-// Magic UI–inspired deterministic specular border beam driven strictly by frame.
+// Magic UI–inspired BorderBeam re-implemented deterministically in pure frame-driven SVG.
 export const BorderBeam = ({
   id,
   frame,
-  radius = 28,
+  radius = 24,
   colorFrom = '#0071e3',
-  colorTo = '#06b6d4',
-  duration = 180,
+  colorTo = '#6d28d9',
+  duration = 150,
   strokeWidth = 2,
-  opacity = 0.85,
   length = 220,
+  opacity = 0.85,
 }: {
   id: string;
   frame: number;
@@ -140,8 +133,8 @@ export const BorderBeam = ({
   colorTo?: string;
   duration?: number;
   strokeWidth?: number;
-  opacity?: number;
   length?: number;
+  opacity?: number;
 }) => {
   if (opacity <= 0.01) return null;
   const phase = ((frame % duration) + duration) % duration;
@@ -238,21 +231,21 @@ export const AnimatedBeam = ({
   id,
   d,
   progress,
-  baseColor,
-  pulseColor,
+  baseColor = 'rgba(0, 113, 227, 0.22)',
+  pulseColor = '#0071e3',
   strokeWidth = 3.5,
   pulseLength = 180,
 }: {
   id: string;
   d: string;
   progress: number;
-  baseColor: string;
-  pulseColor: string;
+  baseColor?: string;
+  pulseColor?: string;
   strokeWidth?: number;
   pulseLength?: number;
 }) => {
   const clamped = Math.max(0, Math.min(1, progress));
-  const pulseOffset = 1000 - clamped * (1000 + pulseLength) + pulseLength;
+  const pulseOffset = 1000 - clamped * (1000 + pulseLength);
   return (
     <g>
       <defs>
@@ -288,60 +281,74 @@ export const AnimatedBeam = ({
   );
 };
 
-export type SeamMode = 'cut-left' | 'zoom-push' | 'zoom-pull' | 'hard';
+export type SeamMode = 'wipe-left' | 'zoom-push' | 'dissolve';
 
-// Enforces HyperFrames Motion Doctrine across Sizzle Reel beats:
-// consistent leftward current by default, reserved Z-vectors for dive/payoff,
-// mid-motion exit & entry with matched velocity and zero mushy crossfades.
-export const BeatStage = ({
-  frame,
-  duration,
-  enter = 'cut-left',
-  exit = 'cut-left',
-  children,
+// Zero-flash overlapping transition compositor: keeps the outgoing full-bleed
+// beat completely opaque underneath while the incoming beat sweeps or pushes
+// across, guaranteeing 100% pixel coverage with zero exposed white backdrop frames.
+export const OverlapTransition = ({
+  progress,
+  mode = 'wipe-left',
+  outgoing,
+  incoming,
 }: {
-  frame: number;
-  duration: number;
-  enter?: SeamMode;
-  exit?: SeamMode;
-  children: ReactNode;
+  progress: number;
+  mode?: SeamMode;
+  outgoing: ReactNode;
+  incoming: ReactNode;
 }) => {
-  let tx = 0;
-  let scale = 1;
-  let opacity = 1;
-  let blur = 0;
+  const t = Math.max(0, Math.min(1, progress));
+  const p = EASE_POWER3_IN_OUT(t);
 
-  if (enter === 'cut-left' && frame < 18) {
-    const s = cutCurveIn(frame, 18, 220, -1);
-    tx += s.offset;
-    opacity = Math.min(opacity, s.opacity);
-    blur = Math.max(blur, s.blur);
-  } else if ((enter === 'zoom-push' || enter === 'zoom-pull') && frame < 24) {
-    const s = zoomSeamIn(frame, 24, enter === 'zoom-push' ? 'push' : 'pull', 12);
-    scale *= s.scale;
-    opacity = Math.min(opacity, s.opacity);
-    blur = Math.max(blur, s.blur);
+  if (mode === 'zoom-push') {
+    const inOpacity = linear(p, [0.08, 0.92]);
+    return (
+      <AbsoluteFill style={{ overflow: 'hidden' }}>
+        <AbsoluteFill style={{ zIndex: 1, transform: `scale(${1 + 0.14 * p})` }}>
+          {outgoing}
+        </AbsoluteFill>
+        <AbsoluteFill
+          style={{
+            zIndex: 2,
+            opacity: inOpacity,
+            transform: `scale(${0.92 + 0.08 * p})`,
+          }}
+        >
+          {incoming}
+        </AbsoluteFill>
+      </AbsoluteFill>
+    );
   }
 
-  const exitStart = duration - (exit === 'cut-left' ? 14 : 12);
-  if (exit === 'cut-left' && frame > exitStart) {
-    const s = cutCurveOut(frame, exitStart, 14, 220, -1);
-    tx += s.offset;
-    opacity = Math.min(opacity, s.opacity);
-    blur = Math.max(blur, s.blur);
-  } else if ((exit === 'zoom-push' || exit === 'zoom-pull') && frame > exitStart) {
-    const s = zoomSeamOut(frame, exitStart, 12, exit === 'zoom-push' ? 'push' : 'pull', 12);
-    scale *= s.scale;
-    opacity = Math.min(opacity, s.opacity);
-    blur = Math.max(blur, s.blur);
+  if (mode === 'dissolve') {
+    // Cosine ease keeps luminance velocity evenly distributed across light/dark transitions.
+    const smooth = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    return (
+      <AbsoluteFill style={{ overflow: 'hidden' }}>
+        <AbsoluteFill style={{ zIndex: 1 }}>{outgoing}</AbsoluteFill>
+        <AbsoluteFill style={{ zIndex: 2, opacity: smooth }}>{incoming}</AbsoluteFill>
+      </AbsoluteFill>
+    );
   }
 
-  const style: CSSProperties = {
-    opacity,
-    transform: tx !== 0 || scale !== 1 ? `translateX(${tx}px) scale(${scale})` : undefined,
-    filter: blur > 0.15 ? `blur(${blur.toFixed(2)}px)` : undefined,
-    willChange: 'transform, opacity, filter',
+  // Default: 'wipe-left' — incoming sweeps across 1920 -> 0 while outgoing drifts
+  // gently left (0 -> -340px). Because 1920 - 1920p <= 1920 - 340p for every
+  // p in [0, 1], no edge gap or backdrop flash can ever appear.
+  const outStyle: CSSProperties = {
+    zIndex: 1,
+    transform: `translateX(${-340 * p}px)`,
+    filter: p > 0.01 ? `brightness(${(1 - 0.06 * p).toFixed(3)})` : undefined,
+  };
+  const inStyle: CSSProperties = {
+    zIndex: 2,
+    transform: `translateX(${(1 - p) * 1920}px)`,
+    boxShadow: t > 0.01 && t < 0.99 ? '-32px 0 80px rgba(15, 23, 42, 0.16)' : undefined,
   };
 
-  return <AbsoluteFill style={style}>{children}</AbsoluteFill>;
+  return (
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <AbsoluteFill style={outStyle}>{outgoing}</AbsoluteFill>
+      <AbsoluteFill style={inStyle}>{incoming}</AbsoluteFill>
+    </AbsoluteFill>
+  );
 };

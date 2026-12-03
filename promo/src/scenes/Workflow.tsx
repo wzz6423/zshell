@@ -5,7 +5,7 @@ import { BorderBeam } from '../components/MotionPrimitives';
 import { Cursor, JsonLines, PromptLine } from '../components/Terminal';
 import { Workspace } from '../components/Workspace';
 import { AGENT_RUN, AGENT_STATE_AT, DEMO_COMMANDS, HUDS, PROMPT, TEST_RUN, type StreamLine } from '../data/commands';
-import { during, linear, pop, SPRING, track, zoomSeamIn, type Keyframe } from '../lib/motion';
+import { during, linear, mix, pop, ramp, SPRING, track, type Keyframe } from '../lib/motion';
 import { cursorOpacity } from '../lib/typing';
 import { alpha, color } from '../theme';
 import { HEIGHT, SCENES, WIDTH } from '../timeline';
@@ -130,8 +130,8 @@ export const Workflow = () => {
   const frame = rawFrame * tempo;
   const fps = useVideoConfig().fps * tempo;
 
-  // Z-forward entry matches Scene 1's Z-forward exit (Vector Law: same sign on Z).
-  const seamIn = zoomSeamIn(rawFrame, 18, 'push', 10);
+  // Smooth 14-frame crossfade matching Scene 1's overlapping recede over the shared Backdrop.
+  const settleIn = ramp(rawFrame, [0, 14]);
   const zoom = track(frame, fps, 1, ZOOM);
   const focusX = track(frame, fps, WIDTH / 2, FOCUS_X);
   const focusY = track(frame, fps, HEIGHT / 2, FOCUS_Y);
@@ -143,14 +143,12 @@ export const Workflow = () => {
   const activeHud = HUDS.find((hud) => frame >= hud.from && frame <= hud.to);
 
   return (
-    <AbsoluteFill>
+    <AbsoluteFill style={{ opacity: settleIn }}>
       <AbsoluteFill
         style={{
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: seamIn.opacity,
-          transform: `translate(${(WIDTH / 2 - focusX) * zoom}px, ${(HEIGHT / 2 - focusY) * zoom}px) scale(${zoom * seamIn.scale})`,
-          filter: seamIn.blur > 0.15 ? `blur(${seamIn.blur.toFixed(2)}px)` : undefined,
+          transform: `translate(${(WIDTH / 2 - focusX) * zoom}px, ${(HEIGHT / 2 - focusY) * zoom}px) scale(${zoom * mix(0.96, 1, settleIn)})`,
         }}
       >
         <WorkflowWindow frame={frame} fps={fps} cursorFrame={rawFrame} />
@@ -175,9 +173,7 @@ export const Workflow = () => {
               gap: 14,
               padding: '11px 20px',
               borderRadius: 14,
-              backgroundColor: 'rgba(255, 255, 255, 0.90)',
-              backdropFilter: 'blur(20px) saturate(180%)',
-              WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+              backgroundColor: 'rgba(255, 255, 255, 0.95)',
               border: `1px solid ${alpha(tone, 42)}`,
               boxShadow: `0 16px 42px ${alpha(color.shadow, 12)}, inset 0 1px 0 rgba(255, 255, 255, 0.95)`,
               opacity: Math.min(1, progress * 1.4) * chrome,
@@ -204,10 +200,8 @@ export const Workflow = () => {
           padding: '10px 16px',
           borderRadius: 16,
           // The zoomed window slides underneath, so the strip needs its own frosted ground.
-          backgroundColor: 'rgba(255, 255, 255, 0.90)',
-          backdropFilter: 'blur(18px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(18px) saturate(180%)',
-          border: `1px solid rgba(255, 255, 255, 0.95)`,
+          backgroundColor: 'rgba(255, 255, 255, 0.95)',
+          border: `1px solid rgba(255, 255, 255, 0.98)`,
           boxShadow: `0 14px 40px ${alpha(color.shadow, 13)}`,
           opacity: chrome,
         }}

@@ -5,7 +5,7 @@ import { Lockup } from '../components/Lockup';
 import { BorderBeam } from '../components/MotionPrimitives';
 import { PromptLine } from '../components/Terminal';
 import { PRODUCT } from '../data/product';
-import { cutCurveIn, during, mix, nudgeCurve, pop, ramp, SPRING, zoomSeamIn } from '../lib/motion';
+import { during, mix, nudgeCurve, pop, ramp, SPRING, zoomSeamIn } from '../lib/motion';
 import { alpha, color } from '../theme';
 import { SCENES } from '../timeline';
 
@@ -19,8 +19,7 @@ export const Outro = () => {
   const frame = rawFrame * tempo;
   const fps = useVideoConfig().fps * tempo;
 
-  const seamIn = cutCurveIn(rawFrame, 18, 220, -1);
-  const promptIn = ramp(frame, [4, 24]);
+  const promptIn = ramp(frame, [0, 18]);
   const press = during(frame, ENTER_AT - 5, ENTER_AT + 15, 5);
   const wave = ramp(frame, [ENTER_AT, ENTER_AT + 64]);
   const wave2 = ramp(frame, [ENTER_AT + 10, ENTER_AT + 78]);
@@ -31,13 +30,7 @@ export const Outro = () => {
   const details = pop(frame, fps, LOCKUP_AT + 48, SPRING.smooth);
 
   return (
-    <AbsoluteFill
-      style={{
-        opacity: seamIn.opacity,
-        transform: seamIn.offset !== 0 ? `translateX(${seamIn.offset}px)` : undefined,
-        filter: seamIn.blur > 0.15 ? `blur(${seamIn.blur.toFixed(2)}px)` : undefined,
-      }}
-    >
+    <AbsoluteFill>
       {/* Double concentric glass pulse rings triggered causally on Return press */}
       <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
         <div
@@ -115,9 +108,7 @@ export const Outro = () => {
               borderRadius: 24,
               fontSize: 54,
               fontWeight: 550,
-              backgroundColor: 'rgba(255, 255, 255, 0.92)',
-              backdropFilter: 'blur(24px) saturate(185%)',
-              WebkitBackdropFilter: 'blur(24px) saturate(185%)',
+              backgroundColor: 'rgba(255, 255, 255, 0.95)',
               border: `1.5px solid ${alpha(color.blue, mix(20, 68, press))}`,
               boxShadow: `0 40px 100px ${alpha(color.shadow, 15)}, 0 0 ${mix(36, 96, press)}px ${alpha(color.blue, mix(8, 28, press))}`,
             }}

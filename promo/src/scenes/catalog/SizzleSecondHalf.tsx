@@ -1,8 +1,8 @@
 import { AbsoluteFill } from 'remotion';
 import { GlassCard, SilkCanvas } from '../../components/GlassSurface';
 import { BellIcon, BranchIcon, CheckIcon, GlobeIcon, SearchIcon } from '../../components/Icons';
-import { AnimatedBeam, BorderBeam, LightSweep, OversizedCursor } from '../../components/MotionPrimitives';
-import { cutCurveIn, cutCurveOut, during, linear, mix, pop, ramp, SPRING, zoomSeamIn } from '../../lib/motion';
+import { AnimatedBeam, BorderBeam, LightSweep, OverlapTransition, OversizedCursor } from '../../components/MotionPrimitives';
+import { during, linear, mix, pop, ramp, SPRING, zoomSeamIn } from '../../lib/motion';
 import { cursorOpacity, typedLength } from '../../lib/typing';
 import { alpha } from '../../theme';
 
@@ -18,7 +18,7 @@ const AMBER = '#d97706';
 const RED = '#dc2626';
 
 // Beat 6 (1590–2070f / 8s): HERO BREATHE MOMENT — "+browser" telekinesis with causal OversizedCursor,
-// step checkmarks, active CLI BorderBeam, and crisp viewfinder shutter capture.
+// step checkmarks, active CLI BorderBeam, and crisp viewfinder screenshot capture (zero screen whiteout).
 export const BeatBrowserHero = ({ frame, fps }: BeatProps) => {
   const headlineOut = ramp(frame, [58, 80], [1, 0]);
   const stageIn = pop(frame, fps, 64, SPRING.camera);
@@ -27,8 +27,8 @@ export const BeatBrowserHero = ({ frame, fps }: BeatProps) => {
   const query = 'terminal'.slice(0, typedLength('terminal', frame, 168, 224));
   const clicked = frame >= 252;
   const clickPress = during(frame, 250, 266, 4);
-  const shutter = during(frame, 326, 352, 5);
-  const captured = pop(frame, fps, 336, SPRING.snappy);
+  const capturePulse = during(frame, 326, 350, 6);
+  const captured = pop(frame, fps, 332, SPRING.snappy);
 
   const steps = [
     { at: 96, doneAt: 152, cmd: '+browser navigate http://localhost:3000 --wait' },
@@ -206,7 +206,6 @@ export const BeatBrowserHero = ({ frame, fps }: BeatProps) => {
               ))}
             </div>
 
-            {/* OversizedCursor executes +browser fill focus and #submit click causally */}
             <OversizedCursor
               frame={frame}
               size={58}
@@ -222,6 +221,7 @@ export const BeatBrowserHero = ({ frame, fps }: BeatProps) => {
             />
           </div>
 
+          {/* Crisp macOS viewfinder capture frame confined inside the browser card (zero white screen flash) */}
           {captured > 0.02 ? (
             <div
               style={{
@@ -229,7 +229,10 @@ export const BeatBrowserHero = ({ frame, fps }: BeatProps) => {
                 inset: 18,
                 borderRadius: 20,
                 border: `2.5px solid ${BLUE}`,
+                backgroundColor: alpha(BLUE, 9 * capturePulse),
+                boxShadow: `inset 0 0 ${32 * capturePulse}px ${alpha(BLUE, 28 * capturePulse)}`,
                 opacity: captured,
+                transform: `scale(${1 + capturePulse * 0.014})`,
                 pointerEvents: 'none',
               }}
             >
@@ -240,175 +243,190 @@ export const BeatBrowserHero = ({ frame, fps }: BeatProps) => {
           ) : null}
         </GlassCard>
       </AbsoluteFill>
-
-      {shutter > 0.01 ? (
-        <AbsoluteFill style={{ backgroundColor: '#ffffff', opacity: shutter * 0.65, pointerEvents: 'none', zIndex: 20 }} />
-      ) : null}
     </AbsoluteFill>
   );
 };
 
-// Beat 7 (2070–2400f / 5.5s): "YOU DECIDE." — stomp -> composed 3-tier macOS Approval Workspace
-// with OversizedCursor causally clicking Allow -> Approved + Prompt Queue + 0.1.20 Context Draft.
+// Beat 7 (2070–2400f / 5.5s): "YOU DECIDE." — smooth overlapping kinetic phrases
+// dissolving directly into the 3-tier macOS Approval Workspace (zero dark-pill strobe or hard cut).
 export const BeatAiDecide = ({ frame, fps }: BeatProps) => {
   const stomp = [
-    { from: 0, to: 22, text: 'AGENTS', dark: false, fg: INK },
-    { from: 22, to: 44, text: 'RUN', dark: false, fg: INK },
-    { from: 44, to: 72, text: 'PARALLEL.', dark: true, fg: '#ffffff' },
-    { from: 72, to: 118, text: 'YOU DECIDE.', dark: false, fg: INK },
+    { from: 0, to: 26, text: 'AGENTS', badge: false, fg: INK },
+    { from: 20, to: 48, text: 'RUN', badge: false, fg: INK },
+    { from: 42, to: 76, text: 'PARALLEL.', badge: true, fg: VIOLET },
+    { from: 68, to: 124, text: 'YOU DECIDE.', badge: false, fg: BLUE },
   ] as const;
 
-  const active = stomp.find((w) => frame >= w.from && frame < w.to);
-  if (active) {
-    const local = frame - active.from;
-    const slam = pop(local, fps, 0, { damping: 20, mass: 0.65, stiffness: 280 });
-    return (
-      <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-        <SilkCanvas tone={active.dark ? 'graphite' : 'pearl'} />
-        <div
-          className="font-sans"
-          style={{
-            position: 'relative',
-            fontSize: active.text.length > 8 ? 174 : 204,
-            fontWeight: 900,
-            letterSpacing: -6,
-            color: active.fg,
-            transform: `scale(${mix(1.15, 1, slam)})`,
-          }}
-        >
-          {active.text}
-        </div>
-      </AbsoluteFill>
-    );
-  }
-
-  const local = frame - 118;
+  const stageStart = 112;
+  const local = Math.max(0, frame - stageStart);
+  const stageReveal = ramp(frame, [stageStart, stageStart + 16]);
   const enter = pop(local, fps, 0, SPRING.snappy);
-  // Click occurs at local frame 84 (global catalog beat frame 202), flipping Allow -> Approved same-frame!
-  const clickAt = 84;
+  const clickAt = 90;
   const press = during(local, clickAt - 4, clickAt + 12, 4);
   const approved = pop(local, fps, clickAt, SPRING.bouncy);
-  const queueIn = pop(local, fps, 108, SPRING.snappy);
+  const queueIn = pop(local, fps, 114, SPRING.snappy);
 
   return (
     <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       <SilkCanvas tone="pearl" />
 
-      <div style={{ position: 'relative', width: 1460, display: 'flex', flexDirection: 'column', gap: 22, transform: `scale(${mix(0.94, 1, enter)})` }}>
-        {/* Top live multi-agent fleet status bar giving context for why approval matters */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 }}>
-          {[
-            { name: 'codex · tests', status: 'Working', tone: AMBER },
-            { name: 'claude · routes', status: approved > 0.5 ? 'Working' : 'Blocked · Approval', tone: approved > 0.5 ? GREEN : RED },
-            { name: 'gemini · docs', status: 'Done', tone: GREEN },
-          ].map((agent) => (
-            <GlassCard key={agent.name} radius={20} style={{ padding: '18px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span className="font-mono" style={{ fontSize: 20, fontWeight: 650, color: INK }}>{agent.name}</span>
-              <span className="font-mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 12px', borderRadius: 999, fontSize: 15, fontWeight: 700, color: agent.tone, backgroundColor: alpha(agent.tone, 12) }}>
-                <span style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: agent.tone }} />
-                {agent.status}
-              </span>
-            </GlassCard>
-          ))}
-        </div>
-
-        {/* Center Hero Approval Card */}
-        <GlassCard radius={32} style={{ padding: '48px 56px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 36 }}>
-          <BorderBeam
-            id="ai-approve"
-            frame={local}
-            radius={32}
-            colorFrom={approved > 0.5 ? GREEN : BLUE}
-            colorTo={approved > 0.5 ? TEAL : AMBER}
-            duration={130}
-            opacity={0.85}
-          />
-          <div>
-            <div className="font-mono" style={{ fontSize: 21, fontWeight: 700, color: approved > 0.5 ? GREEN : AMBER }}>
-              CLAUDE CODE · ⌘⇧A AGENT ATTENTION
-            </div>
-            <div className="font-sans" style={{ marginTop: 12, fontSize: 48, fontWeight: 850, letterSpacing: -1.5, color: INK }}>
-              Allow edit to <span className="font-mono">src/routes.ts</span>?
-            </div>
-            <div className="font-sans" style={{ marginTop: 10, fontSize: 24, color: MUTED }}>
-              人工把关权限审批 · Agent Context Draft 永不自动提交
-            </div>
+      {stomp.map((w, idx) => {
+        if (frame < w.from || frame >= w.to) return null;
+        const enterIn = idx === 0 ? 1 : ramp(frame, [w.from, w.from + 7]);
+        const exitOut = ramp(frame, [w.to - 10, w.to], [1, 0]);
+        const opacity = Math.min(enterIn, exitOut);
+        const y = (idx === 0 ? 0 : (1 - enterIn) * 20) + (1 - exitOut) * -28;
+        const scale = mix(1.06, 1, enterIn) * mix(0.96, 1, exitOut);
+        return (
+          <div
+            key={w.text}
+            className="font-sans"
+            style={{
+              position: 'absolute',
+              fontSize: w.text.length > 8 ? 168 : 202,
+              fontWeight: 900,
+              letterSpacing: -6,
+              lineHeight: 1.05,
+              color: w.fg,
+              backgroundColor: w.badge ? alpha(VIOLET, 10) : 'transparent',
+              border: w.badge ? `2px solid ${alpha(VIOLET, 28)}` : undefined,
+              padding: w.badge ? '14px 58px' : 0,
+              borderRadius: w.badge ? 40 : 0,
+              boxShadow: w.badge ? '0 24px 64px rgba(109, 40, 217, 0.12)' : undefined,
+              opacity,
+              transform: `translateY(${y}px) scale(${scale})`,
+            }}
+          >
+            {w.text}
           </div>
+        );
+      })}
 
-          {approved > 0.5 ? (
-            <div
-              className="font-sans"
+      {frame >= stageStart ? (
+        <>
+          <div
+            style={{
+              position: 'relative',
+              width: 1460,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 22,
+              opacity: stageReveal,
+              transform: `scale(${mix(0.95, 1, enter)})`,
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 18 }}>
+              {[
+                { name: 'codex · tests', status: 'Working', tone: AMBER },
+                { name: 'claude · routes', status: approved > 0.5 ? 'Working' : 'Blocked · Approval', tone: approved > 0.5 ? GREEN : RED },
+                { name: 'gemini · docs', status: 'Done', tone: GREEN },
+              ].map((agent) => (
+                <GlassCard key={agent.name} radius={20} style={{ padding: '18px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span className="font-mono" style={{ fontSize: 20, fontWeight: 650, color: INK }}>{agent.name}</span>
+                  <span className="font-mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 12px', borderRadius: 999, fontSize: 15, fontWeight: 700, color: agent.tone, backgroundColor: alpha(agent.tone, 12) }}>
+                    <span style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: agent.tone }} />
+                    {agent.status}
+                  </span>
+                </GlassCard>
+              ))}
+            </div>
+
+            <GlassCard radius={32} style={{ padding: '48px 56px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 36 }}>
+              <BorderBeam
+                id="ai-approve"
+                frame={local}
+                radius={32}
+                colorFrom={approved > 0.5 ? GREEN : BLUE}
+                colorTo={approved > 0.5 ? TEAL : AMBER}
+                duration={130}
+                opacity={0.85}
+              />
+              <div>
+                <div className="font-mono" style={{ fontSize: 21, fontWeight: 700, color: approved > 0.5 ? GREEN : AMBER }}>
+                  CLAUDE CODE · ⌘⇧A AGENT ATTENTION
+                </div>
+                <div className="font-sans" style={{ marginTop: 12, fontSize: 48, fontWeight: 850, letterSpacing: -1.5, color: INK }}>
+                  Allow edit to <span className="font-mono">src/routes.ts</span>?
+                </div>
+                <div className="font-sans" style={{ marginTop: 10, fontSize: 24, color: MUTED }}>
+                  人工把关权限审批 · Agent Context Draft 永不自动提交
+                </div>
+              </div>
+
+              {approved > 0.5 ? (
+                <div
+                  className="font-sans"
+                  style={{
+                    padding: '24px 40px',
+                    borderRadius: 22,
+                    backgroundColor: GREEN,
+                    color: '#ffffff',
+                    fontSize: 32,
+                    fontWeight: 800,
+                    whiteSpace: 'nowrap',
+                    transform: `scale(${0.88 + approved * 0.12})`,
+                    boxShadow: '0 18px 40px rgba(5,150,105,0.28)',
+                  }}
+                >
+                  ✓ Approved
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 16 }}>
+                  <div
+                    className="font-sans"
+                    style={{
+                      padding: '24px 48px',
+                      borderRadius: 22,
+                      backgroundColor: BLUE,
+                      color: '#ffffff',
+                      fontSize: 32,
+                      fontWeight: 800,
+                      transform: `scale(${1 - press * 0.08})`,
+                      boxShadow: '0 18px 40px rgba(0,113,227,0.28)',
+                    }}
+                  >
+                    Allow
+                  </div>
+                  <div className="font-sans" style={{ padding: '24px 36px', borderRadius: 22, backgroundColor: 'rgba(15,23,42,0.07)', color: INK, fontSize: 32, fontWeight: 700 }}>
+                    Deny
+                  </div>
+                </div>
+              )}
+            </GlassCard>
+
+            <GlassCard
+              dark
+              radius={22}
               style={{
-                padding: '24px 40px',
-                borderRadius: 22,
-                backgroundColor: GREEN,
-                color: '#ffffff',
-                fontSize: 32,
-                fontWeight: 800,
-                whiteSpace: 'nowrap',
-                transform: `scale(${0.88 + approved * 0.12})`,
-                boxShadow: '0 18px 40px rgba(5,150,105,0.28)',
+                padding: '24px 36px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 22,
+                opacity: queueIn,
+                transform: `translateY(${(1 - queueIn) * 20}px)`,
               }}
             >
-              ✓ Approved
-            </div>
-          ) : (
-            <div style={{ display: 'flex', gap: 16 }}>
-              <div
-                className="font-sans"
-                style={{
-                  padding: '24px 48px',
-                  borderRadius: 22,
-                  backgroundColor: BLUE,
-                  color: '#ffffff',
-                  fontSize: 32,
-                  fontWeight: 800,
-                  transform: `scale(${1 - press * 0.08})`,
-                  boxShadow: '0 18px 40px rgba(0,113,227,0.28)',
-                }}
-              >
-                Allow
-              </div>
-              <div className="font-sans" style={{ padding: '24px 36px', borderRadius: 22, backgroundColor: 'rgba(15,23,42,0.07)', color: INK, fontSize: 32, fontWeight: 700 }}>
-                Deny
-              </div>
-            </div>
-          )}
-        </GlassCard>
+              <span className="font-mono" style={{ fontSize: 22, color: '#38bdf8', fontWeight: 800 }}>PROMPT QUEUE · ⌘⇧M</span>
+              <span style={{ color: '#475569' }}>|</span>
+              <span className="font-mono" style={{ fontSize: 22, color: '#ffffff' }}>pnpm test</span>
+              <span className="font-mono" style={{ fontSize: 20, color: '#34d399', fontWeight: 700, marginLeft: 'auto' }}>→ Dispatched at idle zsh prompt</span>
+            </GlassCard>
+          </div>
 
-        {/* Bottom Dock: Prompt Queue + Agent Context Draft */}
-        <GlassCard
-          dark
-          radius={22}
-          style={{
-            padding: '24px 36px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 22,
-            opacity: queueIn,
-            transform: `translateY(${(1 - queueIn) * 20}px)`,
-          }}
-        >
-          <span className="font-mono" style={{ fontSize: 22, color: '#38bdf8', fontWeight: 800 }}>PROMPT QUEUE · ⌘⇧M</span>
-          <span style={{ color: '#475569' }}>|</span>
-          <span className="font-mono" style={{ fontSize: 22, color: '#ffffff' }}>pnpm test</span>
-          <span className="font-mono" style={{ fontSize: 20, color: '#34d399', fontWeight: 700, marginLeft: 'auto' }}>→ Dispatched at idle zsh prompt</span>
-        </GlassCard>
-      </div>
-
-      {/* OversizedCursor enters physically from below, clicks Allow at local=84, then glides aside */}
-      <OversizedCursor
-        frame={local}
-        size={72}
-        rippleColor={GREEN}
-        waypoints={[
-          { at: 36, x: 1310, y: 1150 },
-          { at: 74, x: 1360, y: 540, ease: 'out' },
-          { at: 102, x: 1360, y: 540 },
-          { at: 150, x: 1740, y: 820, ease: 'out' },
-        ]}
-        clicks={[clickAt]}
-      />
+          <OversizedCursor
+            frame={local}
+            size={72}
+            rippleColor={GREEN}
+            waypoints={[
+              { at: 42, x: 1310, y: 1150 },
+              { at: 80, x: 1360, y: 540, ease: 'out' },
+              { at: 108, x: 1360, y: 540 },
+              { at: 156, x: 1740, y: 820, ease: 'out' },
+            ]}
+            clicks={[clickAt]}
+          />
+        </>
+      ) : null}
     </AbsoluteFill>
   );
 };
@@ -533,8 +551,7 @@ export const BeatFork = ({ frame, fps }: BeatProps) => {
   );
 };
 
-// Beat 9 (2730–3090f / 6s): Rich Live Editable Diff (with 0.1.20 toolbar & fixed strikethrough)
-// -> Whip-Pan -> Inverse Zoom APPROVED. + 0.1.20 GitHub PR Checks panel.
+// Beat 9 (2730–3090f / 6s): Live Editable Diff -> Whip-Pan -> Inverse Zoom APPROVED. + GitHub PR Checks.
 export const BeatDiffApprove = ({ frame, fps }: BeatProps) => {
   const edited = frame >= 60;
   const saved = pop(frame, fps, 114, SPRING.snappy);
@@ -620,7 +637,6 @@ export const BeatDiffApprove = ({ frame, fps }: BeatProps) => {
             在 Diff 旁直接审阅 PR Checks、回复讨论、提交审查 · 安全删分支自动备份
           </div>
 
-          {/* 0.1.20 GitHub PR Checks strip inside the Git panel */}
           <div
             style={{
               marginTop: 36,
@@ -643,100 +659,84 @@ export const BeatDiffApprove = ({ frame, fps }: BeatProps) => {
   );
 };
 
-// Beat 10 (3090–3330f / 4s): "NEVER LOST." — 3 rapid Cut-the-Curve beats covering
-// session persistence, OSC 9;4 + 0.1.20 output-trigger notifications (⌘⇧U), and Auto Profiles.
-export const BeatNeverLost = ({ frame, fps }: BeatProps) => {
-  if (frame < 80) {
-    const slam = pop(frame, fps, 0, SPRING.snappy);
-    const out = cutCurveOut(frame, 68, 12, 180, -1);
-    return (
-      <AbsoluteFill
-        style={{
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          opacity: out.opacity,
-          transform: out.offset !== 0 ? `translateX(${out.offset}px)` : undefined,
-        }}
-      >
-        <SilkCanvas tone="graphite" />
-        <div style={{ position: 'relative', textAlign: 'center', transform: `scale(${mix(1.08, 1, slam)})` }}>
-          <div className="font-sans" style={{ fontSize: 128, fontWeight: 850, letterSpacing: -4, color: '#ffffff', lineHeight: 1.04 }}>
-            Quit. Reopen.<br />
-            <span style={{ color: '#38bdf8' }}>Still alive.</span>
-          </div>
-          <div className="font-mono" style={{ marginTop: 32, fontSize: 28, color: '#34d399', fontWeight: 600 }}>
-            ● PID 3421 RECONNECTED · ZERO INTERRUPTED BUILDS
-          </div>
-        </div>
-      </AbsoluteFill>
-    );
-  }
-
-  if (frame < 160) {
-    const local = frame - 80;
-    const enter = cutCurveIn(local, 12, 180, -1);
-    const out = cutCurveOut(local, 68, 12, 180, -1);
-    const progress = ramp(local, [0, 42]);
-    const toast = pop(local, fps, 40, SPRING.snappy);
-    const tx = enter.offset + out.offset;
-    return (
-      <AbsoluteFill
-        style={{
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: Math.min(enter.opacity, out.opacity),
-          transform: tx !== 0 ? `translateX(${tx}px)` : undefined,
-        }}
-      >
-        <SilkCanvas tone="pearl" />
-        <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 10, backgroundColor: 'rgba(15,23,42,0.06)' }}>
-          <div style={{ width: `${progress * 100}%`, height: '100%', backgroundColor: progress > 0.96 ? GREEN : BLUE }} />
-        </div>
-        <div style={{ position: 'relative', textAlign: 'center' }}>
-          <div className="font-mono" style={{ fontSize: 23, fontWeight: 700, letterSpacing: 2.5, color: GREEN, marginBottom: 14 }}>
-            OSC 9;4 · OUTPUT TRIGGERS · ⌘⇧U JUMP TO UNREAD
-          </div>
-          <div className="font-sans" style={{ fontSize: 156, fontWeight: 900, letterSpacing: -5, color: INK, lineHeight: 1 }}>
-            DONE<span style={{ color: GREEN }}>.</span>
-          </div>
-          <div className="font-sans" style={{ marginTop: 18, fontSize: 30, color: MUTED }}>
-            输出规则触发提醒 · ⌘⇧U 直达最新未读通知分屏
-          </div>
-          <GlassCard
-            radius={24}
-            style={{
-              marginTop: 36,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 18,
-              padding: '22px 38px',
-              opacity: toast,
-              transform: `translateY(${(1 - toast) * 24}px)`,
-            }}
-          >
-            <BellIcon size={30} color={GREEN} />
-            <span className="font-sans" style={{ fontSize: 28, fontWeight: 700, color: INK }}>bun run build finished · 32s · Exit 0</span>
-          </GlassCard>
-        </div>
-      </AbsoluteFill>
-    );
-  }
-
-  const local = frame - 160;
-  const enter = cutCurveIn(local, 12, 180, -1);
-  const flip = pop(local, fps, 24, SPRING.snappy);
+const SubPersist = ({ frame, fps }: BeatProps) => {
+  const slam = pop(frame, fps, 0, SPRING.snappy);
   return (
-    <AbsoluteFill
-      style={{
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        opacity: enter.opacity,
-        transform: enter.offset !== 0 ? `translateX(${enter.offset}px)` : undefined,
-      }}
-    >
-      <SilkCanvas tone={flip > 0.5 ? 'lilac' : 'mist'} />
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      {/* Keep the outer studio light calm so this 1.3s beat never causes a full-screen dark flash. */}
+      <SilkCanvas tone="mist" />
+      <GlassCard
+        dark
+        radius={34}
+        style={{
+          width: 1480,
+          padding: '74px 88px',
+          textAlign: 'center',
+          backgroundColor: 'rgba(15, 20, 30, 0.92)',
+          transform: `scale(${mix(1.04, 1, slam)})`,
+        }}
+      >
+        <BorderBeam id="persist-card" frame={frame} radius={34} colorFrom="#38bdf8" colorTo="#34d399" duration={120} opacity={0.85} />
+        <div className="font-sans" style={{ fontSize: 116, fontWeight: 850, letterSpacing: -4, color: '#ffffff', lineHeight: 1.05 }}>
+          Quit. Reopen.<br />
+          <span style={{ color: '#38bdf8' }}>Still alive.</span>
+        </div>
+        <div className="font-mono" style={{ marginTop: 32, fontSize: 26, color: '#34d399', fontWeight: 600 }}>
+          ● PID 3421 RECONNECTED · ZERO INTERRUPTED BUILDS
+        </div>
+      </GlassCard>
+    </AbsoluteFill>
+  );
+};
+
+const SubDone = ({ frame, fps }: BeatProps) => {
+  const progress = ramp(frame, [0, 42]);
+  const toast = pop(frame, fps, 40, SPRING.snappy);
+  return (
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <SilkCanvas tone="pearl" />
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 10, backgroundColor: 'rgba(15,23,42,0.06)' }}>
+        <div style={{ width: `${progress * 100}%`, height: '100%', backgroundColor: progress > 0.96 ? GREEN : BLUE }} />
+      </div>
+      <div style={{ position: 'relative', textAlign: 'center' }}>
+        <div className="font-mono" style={{ fontSize: 23, fontWeight: 700, letterSpacing: 2.5, color: GREEN, marginBottom: 14 }}>
+          OSC 9;4 · OUTPUT TRIGGERS · ⌘⇧U JUMP TO UNREAD
+        </div>
+        <div className="font-sans" style={{ fontSize: 156, fontWeight: 900, letterSpacing: -5, color: INK, lineHeight: 1 }}>
+          DONE<span style={{ color: GREEN }}>.</span>
+        </div>
+        <div className="font-sans" style={{ marginTop: 18, fontSize: 30, color: MUTED }}>
+          输出规则触发提醒 · ⌘⇧U 直达最新未读通知分屏
+        </div>
+        <GlassCard
+          radius={24}
+          style={{
+            marginTop: 36,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 18,
+            padding: '22px 38px',
+            opacity: toast,
+            transform: `translateY(${(1 - toast) * 24}px)`,
+          }}
+        >
+          <BellIcon size={30} color={GREEN} />
+          <span className="font-sans" style={{ fontSize: 28, fontWeight: 700, color: INK }}>bun run build finished · 32s · Exit 0</span>
+        </GlassCard>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const SubProfiles = ({ frame, fps }: BeatProps) => {
+  const flip = pop(frame, fps, 24, SPRING.snappy);
+  const lilacBlend = ramp(frame, [18, 42]);
+  return (
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <SilkCanvas tone="mist" />
+      <AbsoluteFill style={{ opacity: lilacBlend }}>
+        <SilkCanvas tone="lilac" />
+      </AbsoluteFill>
       <div style={{ position: 'relative', textAlign: 'center' }}>
         <div className="font-mono" style={{ fontSize: 26, color: flip > 0.5 ? VIOLET : BLUE, fontWeight: 700, letterSpacing: 2 }}>
           MATCH: */SRC/ATLAS* · ZSH
@@ -758,46 +758,69 @@ export const BeatNeverLost = ({ frame, fps }: BeatProps) => {
   );
 };
 
-// Beat 11 (3330–3600f / 4.5s): Full macOS Theme Showcase with Rack-Focus Blur-Cut lens breathing
-// across four live palettes before smoothly handing off into BentoGrid.
-export const BeatKaleidoscope = ({ frame, fps }: BeatProps) => {
-  const worlds = [
-    { name: 'Catppuccin Latte', bg: '#e6e9ef', cardBg: '#eff1f5', fg: '#4c4f69', accent: '#8839ef', green: '#40a02b', dark: false, cursor: 'bar' as const },
-    { name: 'PaperColor Light', bg: '#f4f1e6', cardBg: '#fffef8', fg: '#262626', accent: '#0087af', green: '#008700', dark: false, cursor: 'block' as const },
-    { name: 'Catppuccin Mocha', bg: '#11111b', cardBg: '#181825', fg: '#cdd6f4', accent: '#cba6f7', green: '#a6e3a1', dark: true, cursor: 'underline' as const },
-    { name: 'Zshell Pearl Glass', bg: '#edf1f8', cardBg: '#ffffff', fg: '#111318', accent: '#0071e3', green: '#059669', dark: false, cursor: 'bar' as const },
-  ];
+// Beat 10 (3090–3330f / 4s): "NEVER LOST." — 3 rapid beats stitched with zero-flash OverlapTransition wipes.
+export const BeatNeverLost = ({ frame, fps }: BeatProps) => {
+  const OVERLAP = 14;
+  if (frame < 80) {
+    return <SubPersist frame={frame} fps={fps} />;
+  }
+  if (frame < 160) {
+    const local = frame - 80;
+    if (local < OVERLAP) {
+      return (
+        <OverlapTransition
+          progress={local / OVERLAP}
+          mode="wipe-left"
+          outgoing={<SubPersist frame={79} fps={fps} />}
+          incoming={<SubDone frame={local} fps={fps} />}
+        />
+      );
+    }
+    return <SubDone frame={local} fps={fps} />;
+  }
+  const local = frame - 160;
+  if (local < OVERLAP) {
+    return (
+      <OverlapTransition
+        progress={local / OVERLAP}
+        mode="wipe-left"
+        outgoing={<SubDone frame={79} fps={fps} />}
+        incoming={<SubProfiles frame={local} fps={fps} />}
+      />
+    );
+  }
+  return <SubProfiles frame={local} fps={fps} />;
+};
 
-  const slot = 66;
-  const index = Math.min(worlds.length - 1, Math.floor(frame / slot));
-  const world = worlds[index];
-  const local = frame - index * slot;
+const THEME_WORLDS = [
+  { name: 'Catppuccin Latte', cardBg: '#eff1f5', fg: '#4c4f69', accent: '#8839ef', green: '#40a02b', dark: false, cursor: 'bar' as const },
+  { name: 'PaperColor Light', cardBg: '#fffef8', fg: '#262626', accent: '#0087af', green: '#008700', dark: false, cursor: 'block' as const },
+  { name: 'Catppuccin Mocha', cardBg: '#181825', fg: '#cdd6f4', accent: '#cba6f7', green: '#a6e3a1', dark: true, cursor: 'underline' as const },
+  { name: 'Zshell Pearl Glass', cardBg: '#ffffff', fg: '#111318', accent: '#0071e3', green: '#059669', dark: false, cursor: 'bar' as const },
+] as const;
 
-  // Rack-Focus Blur-Cut: subtle lens-breathing blur spike on theme swaps (HyperFrames §5).
-  const rackIn = local < 10 ? 1 - local / 10 : 0;
-  const rackOut = index < worlds.length - 1 && local > slot - 8 ? (local - (slot - 8)) / 8 : 0;
-  const rackBlur = Math.max(rackIn, rackOut) * 8;
-  const lensScale = 1 + Math.max(rackIn, rackOut) * 0.04;
-  const settle = pop(local, fps, 0, { damping: 24, mass: 0.7, stiffness: 240 });
-
+const ThemeWorldSlide = ({ index }: { index: number }) => {
+  const world = THEME_WORLDS[index];
   return (
-    <AbsoluteFill style={{ backgroundColor: world.bg, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-      <div
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      {/* Keep the outer studio backdrop softly luminous across all 4 themes so showcasing
+          Catppuccin Mocha dark mode never strobes the full viewport black-to-white. */}
+      <SilkCanvas tone="pearl" />
+      <AbsoluteFill
         style={{
-          width: 1520,
-          transform: `scale(${mix(0.97, 1, settle) * lensScale})`,
-          filter: rackBlur > 0.2 ? `blur(${rackBlur.toFixed(2)}px)` : undefined,
+          backgroundImage: `radial-gradient(ellipse 74% 64% at 50% 50%, ${alpha(world.accent, world.dark ? 18 : 13)}, transparent 72%)`,
+          pointerEvents: 'none',
         }}
-      >
+      />
+      <div style={{ width: 1520, position: 'relative' }}>
         <GlassCard
           dark={world.dark}
           radius={34}
           style={{
-            backgroundColor: world.dark ? 'rgba(24, 24, 37, 0.92)' : 'rgba(255, 255, 255, 0.90)',
+            backgroundColor: world.dark ? 'rgba(24, 24, 37, 0.94)' : 'rgba(255, 255, 255, 0.92)',
             overflow: 'hidden',
           }}
         >
-          {/* Mini macOS titlebar inside theme showcase */}
           <div style={{ padding: '18px 28px', borderBottom: `1px solid ${world.dark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.08)'}`, display: 'flex', alignItems: 'center', gap: 10 }}>
             {['#ff5f57', '#febc2e', '#28c840'].map((c) => <span key={c} style={{ width: 13, height: 13, borderRadius: 999, backgroundColor: c }} />)}
             <span className="font-mono" style={{ marginLeft: 16, fontSize: 20, fontWeight: 700, letterSpacing: 2, color: world.accent }}>
@@ -840,9 +863,8 @@ export const BeatKaleidoscope = ({ frame, fps }: BeatProps) => {
               实时主题 · 参数化快捷命令 · 17 种语言 · 原生 macOS 权限助手
             </div>
 
-            {/* Theme swatch indicator strip */}
             <div style={{ marginTop: 34, display: 'inline-flex', gap: 14, alignItems: 'center' }}>
-              {worlds.map((w, i) => (
+              {THEME_WORLDS.map((w, i) => (
                 <span
                   key={w.name}
                   style={{
@@ -859,4 +881,26 @@ export const BeatKaleidoscope = ({ frame, fps }: BeatProps) => {
       </div>
     </AbsoluteFill>
   );
+};
+
+// Beat 11 (3330–3600f / 4.5s): Four live macOS themes sweeping smoothly across each other
+// with OverlapTransition wipes — eliminating the abrupt dark-to-light brightness jump.
+export const BeatKaleidoscope = ({ frame }: BeatProps) => {
+  const slot = 66;
+  const OVERLAP = 14;
+  const index = Math.min(THEME_WORLDS.length - 1, Math.floor(frame / slot));
+  const local = frame - index * slot;
+
+  if (index > 0 && local < OVERLAP) {
+    return (
+      <OverlapTransition
+        progress={local / OVERLAP}
+        mode="wipe-left"
+        outgoing={<ThemeWorldSlide index={index - 1} />}
+        incoming={<ThemeWorldSlide index={index} />}
+      />
+    );
+  }
+
+  return <ThemeWorldSlide index={index} />;
 };

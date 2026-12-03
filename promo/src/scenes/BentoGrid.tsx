@@ -3,7 +3,7 @@ import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { SceneLabel } from '../components/Hud';
 import { AgentIcon, BranchIcon, DiffIcon, GlobeIcon, TerminalIcon } from '../components/Icons';
 import { FOOTNOTES } from '../data/product';
-import { cutCurveIn, cutCurveOut, during, linear, pop, SPRING } from '../lib/motion';
+import { during, linear, pop, ramp, SPRING } from '../lib/motion';
 import { color, type Tone } from '../theme';
 import { SCENES } from '../timeline';
 import { AgentsCard, BentoCard, ReviewCard, type CardProps } from './BentoCards';
@@ -36,21 +36,17 @@ const CARDS: CardSpec[] = [
 export const BentoGrid = () => {
   const rawFrame = useCurrentFrame();
   const tempo = 540 / SCENES.bentoGrid.duration;
-  const frame = rawFrame * tempo;
+  const frame = Math.min(540, rawFrame * tempo);
   const fps = useVideoConfig().fps * tempo;
-  const chrome = during(frame, 4, 526, 14);
-  const seamIn = cutCurveIn(rawFrame, 18, 220, -1);
-  const seamOut = cutCurveOut(rawFrame, SCENES.bentoGrid.duration - 14, 14, 220, -1);
-  const tx = seamIn.offset + seamOut.offset;
-  const opacity = Math.min(seamIn.opacity, seamOut.opacity);
-  const blur = Math.max(seamIn.blur, seamOut.blur);
+  // Gently recede over the 14-frame overlap with Scene 6 Outro — zero empty white gap.
+  const recede = ramp(rawFrame, [SCENES.bentoGrid.duration, SCENES.bentoGrid.duration + 14], [1, 0]);
+  const chrome = ramp(frame, [0, 14]) * recede;
 
   return (
     <AbsoluteFill
       style={{
-        opacity,
-        transform: tx !== 0 ? `translateX(${tx}px)` : undefined,
-        filter: blur > 0.15 ? `blur(${blur.toFixed(2)}px)` : undefined,
+        opacity: recede,
+        transform: recede < 0.999 ? `scale(${0.95 + recede * 0.05})` : undefined,
       }}
     >
       <SceneLabel index="05" en="Everything in one window" zh="一个窗口，全部就位" opacity={chrome} />
@@ -74,7 +70,7 @@ export const BentoGrid = () => {
             {...card}
             frame={rawFrame}
             beamStrength={during(frame, focusWindow[0], focusWindow[1], 24)}
-            enter={pop(frame, fps, 8 + index * 8, SPRING.snappy)}
+            enter={pop(frame, fps, index * 5, SPRING.snappy)}
           >
             <Body frame={frame} fps={fps} />
           </BentoCard>

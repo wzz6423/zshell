@@ -42,6 +42,7 @@ export const SilkCanvas = ({ tone = 'pearl' }: { tone?: SilkTone }) => {
 };
 
 // Authentic macOS frosted glass surface with crisp top specular rim and multi-stage elevation shadow.
+// Avoids CSS backdrop-filter, which causes non-deterministic Skia GPU tile drops in headless Chromium renders.
 export const GlassCard = ({
   children,
   dark = false,
@@ -58,10 +59,8 @@ export const GlassCard = ({
       position: 'relative',
       borderRadius: radius,
       overflow: 'hidden',
-      backgroundColor: dark ? 'rgba(20, 24, 34, 0.78)' : 'rgba(255, 255, 255, 0.80)',
-      backdropFilter: 'blur(28px) saturate(185%)',
-      WebkitBackdropFilter: 'blur(28px) saturate(185%)',
-      border: dark ? '1px solid rgba(255, 255, 255, 0.15)' : '1px solid rgba(255, 255, 255, 0.92)',
+      backgroundColor: dark ? 'rgba(20, 24, 34, 0.90)' : 'rgba(255, 255, 255, 0.90)',
+      border: dark ? '1px solid rgba(255, 255, 255, 0.15)' : '1px solid rgba(255, 255, 255, 0.95)',
       boxShadow: dark
         ? 'inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 38px 95px rgba(0, 0, 0, 0.52), 0 8px 24px rgba(0, 0, 0, 0.30)'
         : 'inset 0 1.5px 1px rgba(255, 255, 255, 0.98), inset 0 -1px 1px rgba(15, 23, 42, 0.05), 0 34px 86px rgba(15, 23, 42, 0.12), 0 8px 24px rgba(15, 23, 42, 0.06)',
