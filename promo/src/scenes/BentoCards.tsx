@@ -1,10 +1,21 @@
 import type { ReactNode } from 'react';
 import { CheckIcon } from '../components/Icons';
+import { BorderBeam } from '../components/MotionPrimitives';
 import { AgentBadge, type AgentPhase } from '../components/Workspace';
 import { during, linear, pop, SPRING } from '../lib/motion';
 import { alpha, color, type Tone } from '../theme';
 
 export type CardProps = { frame: number; fps: number };
+
+const TONE_HEX: Record<Tone, string> = {
+  cyan: '#0891b2',
+  blue: '#0071e3',
+  violet: '#6d28d9',
+  pink: '#db2777',
+  red: '#dc2626',
+  amber: '#d97706',
+  green: '#059669',
+};
 
 type BentoCardProps = {
   span: number;
@@ -13,10 +24,12 @@ type BentoCardProps = {
   en: string;
   zh: string;
   enter: number;
+  frame: number;
+  beamStrength: number;
   children: ReactNode;
 };
 
-export const BentoCard = ({ span, tone, icon, en, zh, enter, children }: BentoCardProps) => (
+export const BentoCard = ({ span, tone, icon, en, zh, enter, frame, beamStrength, children }: BentoCardProps) => (
   <div
     style={{
       gridColumn: `span ${span}`,
@@ -26,16 +39,24 @@ export const BentoCard = ({ span, tone, icon, en, zh, enter, children }: BentoCa
       padding: 28,
       overflow: 'hidden',
       borderRadius: 24,
-      backgroundColor: 'rgba(255, 255, 255, 0.74)',
-      backdropFilter: 'blur(26px) saturate(180%)',
-      WebkitBackdropFilter: 'blur(26px) saturate(180%)',
-      backgroundImage: `linear-gradient(155deg, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0) 45%), radial-gradient(ellipse 65% 55% at 100% 0%, ${alpha(color[tone], 10)}, transparent 70%)`,
-      border: '1px solid rgba(255, 255, 255, 0.9)',
-      boxShadow: 'inset 0 1.5px 1px rgba(255,255,255,0.95), 0 28px 70px rgba(15,23,42,0.08), 0 4px 16px rgba(15,23,42,0.04)',
+      backgroundColor: 'rgba(255, 255, 255, 0.90)',
+      backgroundImage: `linear-gradient(155deg, rgba(255,255,255,0.72) 0%, rgba(255,255,255,0) 45%), radial-gradient(ellipse 65% 55% at 100% 0%, ${alpha(color[tone], 11)}, transparent 70%)`,
+      border: '1px solid rgba(255, 255, 255, 0.95)',
+      boxShadow: 'inset 0 1.5px 1px rgba(255,255,255,0.96), 0 28px 72px rgba(15,23,42,0.09), 0 4px 16px rgba(15,23,42,0.05)',
       opacity: Math.min(1, enter * 1.6),
-      transform: `translateY(${(1 - enter) * 46}px) scale(${0.94 + enter * 0.06})`,
+      transform: `translateY(${(1 - enter) * 44}px) scale(${0.94 + enter * 0.06})`,
     }}
   >
+    <BorderBeam
+      id={`bento-${tone}`}
+      frame={frame}
+      radius={24}
+      colorFrom={TONE_HEX[tone]}
+      colorTo="#0071e3"
+      duration={140}
+      strokeWidth={2}
+      opacity={beamStrength * 0.72}
+    />
     <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
       <span
         style={{
@@ -155,10 +176,10 @@ export const ReviewCard = ({ frame, fps }: CardProps) => {
             gap: 7,
             padding: '8px 15px',
             borderRadius: 9,
-            color: kept > 0.5 ? color.ink : color.green,
+            color: kept > 0.5 ? '#ffffff' : color.green,
             backgroundColor: kept > 0.5 ? color.green : alpha(color.green, 12),
             border: `1px solid ${alpha(color.green, 50)}`,
-            boxShadow: `0 0 ${30 * press}px ${alpha(color.green, 70)}`,
+            boxShadow: `0 6px ${22 * press}px ${alpha(color.green, 35)}`,
             transform: `scale(${1 - press * 0.05})`,
           }}
         >

@@ -9,6 +9,15 @@ export const SPRING = {
 
 const EASE = Easing.bezier(0.22, 1, 0.36, 1);
 
+// Deterministic easing primitives matching HyperFrames / GSAP power curves.
+export const EASE_POWER2_OUT = (t: number) => 1 - (1 - t) ** 2;
+export const EASE_POWER3_IN = (t: number) => t * t * t;
+export const EASE_POWER3_OUT = (t: number) => 1 - (1 - t) ** 3;
+export const EASE_POWER3_IN_OUT = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+export const EASE_POWER4_OUT = (t: number) => 1 - (1 - t) ** 4;
+export const EASE_EXPO_OUT = (t: number) => (t >= 1 ? 1 : 1 - 2 ** (-10 * t));
+
 export const ramp = (
   frame: number,
   input: readonly [number, number],
@@ -58,3 +67,57 @@ export const track = (frame: number, fps: number, initial: number, keyframes: Ke
 };
 
 export const mix = (from: number, to: number, progress: number) => from + (to - from) * progress;
+
+// Three-phase Nudge Curve (HyperFrames motion doctrine):
+// 10% travel on power3.in (20% time) -> 65% linear glide (18% time) -> 25% power4.out settle (62% time).
+export const nudgeCurve = (frame: number, from: number, to: number): number => {
+  if (frame <= from) return 0;
+  if (frame >= to) return 1;
+  const p = (frame - from) / (to - from);
+  if (p < 0.2) {
+    return 0.1 * EASE_POWER3_IN(p / 0.2);
+  }
+  if (p < 0.38) {
+    return 0.1 + 0.65 * ((p - 0.2) / 0.18);
+  }
+  return 0.75 + 0.25 * EASE_POWER4_OUT((p - 0.38) / 0.62);
+};
+
+// Waterfall arrival: decaying gap stagger + weight-scaled travel + soft opacity ease.
+export const waterfallArrival = (
+  frame: number,
+  startFrame: number,
+  index: number,
+  weight: 'light' | 'normal' | 'heavy' = 'normal',
+) => {
+  let delay = 0;
+  let gap = 5.5;
+  for (let i = 0; i < index; i++) {
+    delay += gap;
+    gap *= 0.84;
+  }
+  const travel = weight === 'heavy' ? 18 : weight === 'light' ? 32 : 24;
+  const duration = weight === 'heavy' ? 26 : weight === 'light' ? 18 : 22;
+  const local = frame - (startFrame + delay);
+  if (local <= 0) return { opacity: 0, y: travel };
+  const p = Math.min(1, local / duration);
+  return {
+    opacity: EASE_POWER2_OUT(Math.min(1, local / 10)),
+    y: travel * (1 - EASE_EXPO_OUT(p)),
+  };
+};
+
+// Inverse-zoom arrival for hero typography / logo lockups over an already-opaque stage.
+export const zoomSeamIn = (
+  frame: number,
+  duration = 28,
+  mode: 'push' | 'pull' = 'pull',
+  peakBlur = 10,
+) => {
+  const p = Math.max(0, Math.min(1, frame / duration));
+  const eased = EASE_POWER4_OUT(p);
+  const scale = mode === 'push' ? mix(0.84, 1.0, eased) : mix(1.20, 1.0, eased);
+  const opacity = EASE_POWER2_OUT(Math.min(1, p / 0.5));
+  const blur = peakBlur * (1 - EASE_POWER3_OUT(p));
+  return { scale, opacity, blur };
+};

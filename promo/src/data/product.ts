@@ -28,7 +28,7 @@ export type Layer = { index: string; en: string; zh: string; detail: string; ton
 
 export const LAYERS: Layer[] = [
   { index: '01', en: 'AppKit workspace', zh: '原生工作区', detail: 'Projects · panes · files · Git · editor · diff', tone: 'cyan' },
-  { index: '02', en: 'Automation', zh: '自动化接口', detail: 'zshell CLI · private Unix socket', tone: 'green' },
+  { index: '02', en: 'Automation', zh: '自动化接口', detail: 'zshell CLI · +mcp · private Unix socket', tone: 'green' },
   { index: '03', en: 'Terminal backends', zh: '终端后端', detail: 'libghostty · Alacritty', tone: 'amber' },
   { index: '04', en: 'Sessions', zh: '会话层', detail: 'Local shell · zshell-server on remote hosts', tone: 'violet' },
 ];
@@ -52,7 +52,7 @@ export const BACKEND_TRAITS = ['Native', 'GPU-accelerated', 'Image rendering', '
 export const BOUNDARY = {
   chain: [
     { label: 'Agent', sub: 'in a pane' },
-    { label: 'zshell CLI', sub: '+pane · +agent · +events' },
+    { label: 'zshell CLI', sub: '+pane · +agent · +mcp' },
     { label: 'Unix socket', sub: 'private · authenticated' },
     { label: 'This project', sub: 'its panes only' },
   ],
