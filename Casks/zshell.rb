@@ -1,9 +1,9 @@
 cask "zshell" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.1.19"
-  sha256 arm:   "f0a3fb806b482422307551ca0a233128b5636ea8b75e7e87727f5d534125eb29",
-         intel: "323f3d943b81572094bda4655d9a9f2888ea08a1d6065cb90cfb76c55135b7bd"
+  version "0.1.20"
+  sha256 arm:   "60206d9ca5920cfb2e21f4ed19601f47e6ee963dbeedf384fc8bd40bf3be34e4",
+         intel: "c3d5efee5cfb48358fa26b76c0bd3180a052710413611b2cca8ae79a7b3ae4d7"
 
   url "https://github.com/wzz6423/zshell/releases/download/v#{version}/zshell-v#{version}-macOS-#{arch}.zip"
   name "Zshell"
