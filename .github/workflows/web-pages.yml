@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
@@ -79,6 +80,29 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: web/dist/client
+
+      # The upload action can finish before the artifact API exposes the
+      # finalized archive to deploy-pages. Wait for that visibility boundary.
+      - name: Wait for Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          for attempt in {1..12}; do
+            artifact_count="$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+              --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length')"
+            if [ "$artifact_count" -gt 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 12 ]; then
+              sleep 2
+            fi
+          done
+
+          echo "::error::The Pages artifact was not visible after upload." >&2
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment
