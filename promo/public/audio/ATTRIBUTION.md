@@ -38,3 +38,15 @@ ffmpeg -y -i /path/to/sb_electricdreams.mp3 -t 100 \
 
 The music license applies to this audio asset separately from the repository's
 code license. Keep this attribution with redistributed copies.
+
+## Synthesized UI micro-SFX
+
+The six WAV cues under `public/audio/sfx/` (`key-tick.wav`, `whoosh-soft.wav`,
+`impact-sub.wav`, `shutter.wav`, `chime-ok.wav`, and `scan-sweep.wav`) are
+original, deterministically synthesized audio generated inside this repository
+by [`scripts/generate-sfx.py`](../../scripts/generate-sfx.py) using Python's
+standard library. Regenerate them from `promo/` with:
+
+```sh
+python3 scripts/generate-sfx.py
+```

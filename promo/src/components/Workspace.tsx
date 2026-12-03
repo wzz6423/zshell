@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { alpha, color, type Tone } from '../theme';
-import { AgentIcon, BranchIcon, FolderIcon, TerminalIcon } from './Icons';
+import { AgentIcon, BranchIcon, FolderIcon, SearchIcon, TerminalIcon } from './Icons';
 
 export type AgentPhase = 'created' | 'working' | 'blocked' | 'done';
 
@@ -49,8 +49,9 @@ const SidebarRow = ({ icon, label, active, trailing, indent = 0 }: { icon: React
       padding: '0 10px',
       borderRadius: 8,
       fontSize: 15,
+      fontWeight: active ? 600 : 400,
       color: active ? color.fg : color.muted,
-      backgroundColor: active ? alpha(color.fg, 7) : 'transparent',
+      backgroundColor: active ? alpha(color.blue, 9) : 'transparent',
     }}
   >
     {icon}
@@ -69,10 +70,11 @@ export type WorkspaceProps = {
   rightTitle?: string;
   agent?: AgentPhase | null;
   agentPulse?: number;
+  titleRight?: ReactNode;
   style?: CSSProperties;
 };
 
-const SIDEBAR = 224;
+const SIDEBAR = 232;
 const TITLEBAR = 46;
 const RIGHT_SHARE = 0.4;
 
@@ -85,6 +87,7 @@ export const Workspace = ({
   rightTitle = 'zsh',
   agent = null,
   agentPulse = 0,
+  titleRight,
   style,
 }: WorkspaceProps) => {
   const paneArea = width - SIDEBAR;
@@ -94,17 +97,18 @@ export const Workspace = ({
     <div
       className="font-sans"
       style={{
+        position: 'relative',
         width,
         height,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
         borderRadius: 18,
-        backgroundColor: 'rgba(255, 255, 255, 0.78)',
-        backdropFilter: 'blur(26px) saturate(180%)',
-        WebkitBackdropFilter: 'blur(26px) saturate(180%)',
-        border: '1px solid rgba(255, 255, 255, 0.9)',
-        boxShadow: 'inset 0 1.5px 1px rgba(255,255,255,0.96), 0 36px 90px rgba(15,23,42,0.10), 0 6px 22px rgba(15,23,42,0.05)',
+        backgroundColor: 'rgba(255, 255, 255, 0.88)',
+        backdropFilter: 'blur(26px) saturate(185%)',
+        WebkitBackdropFilter: 'blur(26px) saturate(185%)',
+        border: '1px solid rgba(255, 255, 255, 0.94)',
+        boxShadow: 'inset 0 1.5px 1px rgba(255,255,255,0.98), 0 40px 100px rgba(15,23,42,0.14), 0 8px 24px rgba(15,23,42,0.07)',
         ...style,
       }}
     >
@@ -116,7 +120,7 @@ export const Workspace = ({
           alignItems: 'center',
           padding: '0 18px',
           borderBottom: `1px solid ${color.line}`,
-          backgroundColor: color.raised,
+          backgroundColor: 'rgba(241, 245, 251, 0.88)',
         }}
       >
         <div style={{ display: 'flex', gap: 9, width: SIDEBAR - 18 }}>
@@ -129,6 +133,7 @@ export const Workspace = ({
           <span style={{ color: color.faint }}>/</span>
           <BranchIcon size={15} />
           <span className="font-mono" style={{ fontSize: 14 }}>main</span>
+          {titleRight ? <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>{titleRight}</div> : null}
         </div>
       </div>
 
@@ -137,17 +142,35 @@ export const Workspace = ({
           style={{
             width: SIDEBAR,
             flexShrink: 0,
-            padding: '14px 10px',
+            padding: '12px 10px',
             display: 'flex',
             flexDirection: 'column',
             gap: 3,
             borderRight: `1px solid ${color.line}`,
-            backgroundColor: alpha(color.raised, 60),
+            backgroundColor: 'rgba(244, 246, 251, 0.72)',
           }}
         >
-          <div style={{ padding: '2px 10px 8px', fontSize: 12, letterSpacing: 1.2, color: color.faint }}>PROJECTS</div>
-          <SidebarRow icon={<FolderIcon size={17} color={color.cyan} />} label="app" active />
-          <SidebarRow indent={14} icon={<TerminalIcon size={16} />} label="zsh" />
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              height: 30,
+              marginBottom: 8,
+              padding: '0 10px',
+              borderRadius: 8,
+              fontSize: 13,
+              color: color.faint,
+              backgroundColor: 'rgba(255, 255, 255, 0.78)',
+              border: `1px solid ${color.line}`,
+            }}
+          >
+            <SearchIcon size={13} color={color.faint} />
+            <span>Search projects…</span>
+          </div>
+          <div style={{ padding: '2px 10px 6px', fontSize: 11.5, fontWeight: 600, letterSpacing: 1.2, color: color.faint }}>PROJECTS</div>
+          <SidebarRow icon={<FolderIcon size={17} color={color.blue} />} label="app" active />
+          <SidebarRow indent={14} icon={<TerminalIcon size={16} color={color.cyan} />} label="zsh" />
           {agent ? (
             <SidebarRow
               indent={14}
@@ -160,7 +183,7 @@ export const Workspace = ({
           <SidebarRow icon={<FolderIcon size={17} />} label="devbox (SSH)" />
         </div>
 
-        <div style={{ flex: 1, display: 'flex', minWidth: 0 }}>
+        <div style={{ flex: 1, display: 'flex', minWidth: 0, backgroundColor: 'rgba(255, 255, 255, 0.72)' }}>
           <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden' }}>{left}</div>
           {right ? (
             <div
@@ -169,7 +192,7 @@ export const Workspace = ({
                 flexShrink: 0,
                 overflow: 'hidden',
                 borderLeft: `1px solid ${alpha(color.fg, 14 * Math.min(1, split * 3))}`,
-                backgroundColor: alpha(color.raised, 70),
+                backgroundColor: 'rgba(245, 247, 252, 0.85)',
               }}
             >
               {/* Fixed inner width: the pane slides open instead of reflowing its text. */}
@@ -187,7 +210,7 @@ export const Workspace = ({
                     borderBottom: `1px solid ${color.line}`,
                   }}
                 >
-                  <span className="font-mono">{rightTitle}</span>
+                  <span className="font-mono" style={{ fontWeight: 600 }}>{rightTitle}</span>
                   {agent ? <AgentBadge phase={agent} pulse={agentPulse} /> : null}
                 </div>
                 <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>{right}</div>

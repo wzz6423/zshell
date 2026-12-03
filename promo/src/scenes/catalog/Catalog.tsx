@@ -1,44 +1,51 @@
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
-import { ramp } from '../../lib/motion';
+import { BeatStage, type SeamMode } from '../../components/MotionPrimitives';
 import { BeatFilesMontage, BeatHints, BeatOpener, BeatRedact, BeatSplit } from './SizzleFirstHalf';
 import { BeatAiDecide, BeatBrowserHero, BeatDiffApprove, BeatFork, BeatKaleidoscope, BeatNeverLost } from './SizzleSecondHalf';
-import { BEATS, CATALOG_SECONDS } from './timing';
+import { BEATS } from './timing';
 
-const SEQUENCE = [
-  { range: BEATS.opener, Component: BeatOpener },
-  { range: BEATS.split, Component: BeatSplit },
-  { range: BEATS.hints, Component: BeatHints },
-  { range: BEATS.redact, Component: BeatRedact },
-  { range: BEATS.filesMontage, Component: BeatFilesMontage },
-  { range: BEATS.browserHero, Component: BeatBrowserHero },
-  { range: BEATS.aiDecide, Component: BeatAiDecide },
-  { range: BEATS.fork, Component: BeatFork },
-  { range: BEATS.diffApprove, Component: BeatDiffApprove },
-  { range: BEATS.neverLost, Component: BeatNeverLost },
-  { range: BEATS.kaleidoscope, Component: BeatKaleidoscope },
-] as const;
+type BeatEntry = {
+  range: readonly [number, number];
+  enter: SeamMode;
+  exit: SeamMode;
+  Component: ({ frame, fps }: { frame: number; fps: number }) => React.JSX.Element;
+};
 
-// Full-bleed, zero-chrome Apple-style sizzle reel: no chapter headers, no
-// bottom progress bar, and no slide counters — just hard cuts on the beat.
+// Vector Ledger for the 60-second sizzle reel:
+// Default current is LEFT (`cut-left`); Z-push is spent once to dive from the
+// title beat into the split workspace, matching exit and entry signs cleanly.
+const SEQUENCE: readonly BeatEntry[] = [
+  { range: BEATS.opener, enter: 'cut-left', exit: 'zoom-push', Component: BeatOpener },
+  { range: BEATS.split, enter: 'zoom-push', exit: 'cut-left', Component: BeatSplit },
+  { range: BEATS.hints, enter: 'cut-left', exit: 'cut-left', Component: BeatHints },
+  { range: BEATS.redact, enter: 'cut-left', exit: 'cut-left', Component: BeatRedact },
+  { range: BEATS.filesMontage, enter: 'cut-left', exit: 'cut-left', Component: BeatFilesMontage },
+  { range: BEATS.browserHero, enter: 'cut-left', exit: 'cut-left', Component: BeatBrowserHero },
+  { range: BEATS.aiDecide, enter: 'cut-left', exit: 'cut-left', Component: BeatAiDecide },
+  { range: BEATS.fork, enter: 'cut-left', exit: 'cut-left', Component: BeatFork },
+  { range: BEATS.diffApprove, enter: 'cut-left', exit: 'cut-left', Component: BeatDiffApprove },
+  { range: BEATS.neverLost, enter: 'cut-left', exit: 'cut-left', Component: BeatNeverLost },
+  { range: BEATS.kaleidoscope, enter: 'cut-left', exit: 'cut-left', Component: BeatKaleidoscope },
+];
+
+// Full-bleed, zero-chrome keynote sizzle reel: velocity-matched directional seams
+// with zero progress bars or slide counters.
 export const FeatureCatalog = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const totalFrames = Math.round(CATALOG_SECONDS * fps);
 
   const active =
     SEQUENCE.find(({ range: [from, to] }) => frame >= from && frame < to) ??
     SEQUENCE[SEQUENCE.length - 1];
   const Component = active.Component;
   const local = Math.max(0, frame - active.range[0]);
-
-  const edgeOpacity = Math.min(
-    ramp(frame, [0, 12]),
-    ramp(frame, [totalFrames - 12, totalFrames], [1, 0]),
-  );
+  const duration = active.range[1] - active.range[0];
 
   return (
-    <AbsoluteFill style={{ opacity: edgeOpacity }}>
-      <Component frame={local} fps={fps} />
+    <AbsoluteFill>
+      <BeatStage frame={local} duration={duration} enter={active.enter} exit={active.exit}>
+        <Component frame={local} fps={fps} />
+      </BeatStage>
     </AbsoluteFill>
   );
 };
