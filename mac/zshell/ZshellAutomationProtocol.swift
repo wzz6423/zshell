@@ -350,6 +350,14 @@ final class ZshellAutomationSocketServer: @unchecked Sendable {
             let admitted = streams.count < ZshellAutomationEventConnection.maximumSubscriptions
             if admitted { streams[id] = connection }
             clientsLock.unlock()
+            // The reader can close before registration and run its cleanup
+            // before this entry exists. Reclaim it without nesting both locks.
+            guard !connection.isClosed else {
+                clientsLock.lock()
+                streams[id] = nil
+                clientsLock.unlock()
+                return
+            }
             if admitted {
                 streamHandler(request, connection)
             } else {
