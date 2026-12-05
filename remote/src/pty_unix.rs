@@ -32,6 +32,7 @@ impl Pty {
         command: &[String],
         project: &str,
         environment: BTreeMap<String, String>,
+        environment_removals: &[&str],
         columns: u16,
         rows: u16,
     ) -> io::Result<(Arc<Self>, PtyChild)> {
@@ -56,6 +57,9 @@ impl Pty {
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));
         for (key, _) in std::env::vars().filter(|(key, _)| key.starts_with("ZSHELL_")) {
+            launch.env_remove(key);
+        }
+        for key in environment_removals {
             launch.env_remove(key);
         }
         launch

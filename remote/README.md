@@ -213,6 +213,9 @@ and configuration on that host. It never resolves host paths against the Mac
 or chooses the latest conversation. Provider configuration and Pi session files
 must remain available. This persisted conversation history is independent of
 the live terminal and its in-memory scrollback.
+Resumed and forked conversations restore the recorded provider configuration
+without inheriting additional configuration paths from a restarted daemon.
+Ordinary new terminals continue to inherit the daemon's current environment.
 
 ## Run as a service
 

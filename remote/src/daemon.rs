@@ -336,6 +336,7 @@ impl Daemon {
                 create.session_id = Some(session_id.clone());
                 create.command = Some(command);
                 create.environment = Some(environment);
+                create.environment_removals = crate::agent_history::configuration_keys(provider);
                 if fork {
                     create.provider = Some(record.identity.provider.clone());
                     create.conversation_id = Some(record.identity.session_id.clone());
