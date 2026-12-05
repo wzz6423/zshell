@@ -661,6 +661,217 @@ fn project_scoping_and_invalid_launches_are_rejected() {
 }
 
 #[test]
+fn sessions_remain_manageable_after_the_project_directory_disappears() {
+    for rename in [true, false] {
+        let mut fixture = Fixture::new();
+        let id = new_id().unwrap();
+        let created = fixture.create(&id, vec!["/bin/sh", "-i"]);
+        fixture.project = PathBuf::from(created["project"].as_str().unwrap());
+        let project = fixture.project.to_str().unwrap().to_owned();
+        let pid = created["pid"].as_i64().unwrap() as i32;
+        let alias = fixture.root.join("alias");
+        std::os::unix::fs::symlink(&fixture.project, &alias).unwrap();
+        let mut aliased = fixture.request("get", &id);
+        aliased.project = Some(alias.to_str().unwrap().into());
+        assert_eq!(fixture.daemon.request(&aliased).unwrap()["sessionId"], id);
+
+        if rename {
+            fs::rename(&fixture.project, fixture.root.join("renamed project")).unwrap();
+        } else {
+            fs::remove_dir(&fixture.project).unwrap();
+        }
+        assert_eq!(fixture.get(&id)["sessionId"], id);
+        assert_eq!(
+            fixture.daemon.request(&Frame::new("projects")).unwrap(),
+            serde_json::json!([project])
+        );
+        assert_eq!(
+            fixture
+                .daemon
+                .request(&fixture.request("list", &id))
+                .unwrap()[0]["sessionId"],
+            id
+        );
+        assert_eq!(
+            fixture
+                .daemon
+                .request(&fixture.request("agentHistory", &id))
+                .unwrap(),
+            serde_json::json!([])
+        );
+        assert!(fixture
+            .daemon
+            .request(&fixture.request("processes", &id))
+            .unwrap()
+            .is_array());
+        assert!(fixture
+            .daemon
+            .request(&fixture.request("create", &new_id().unwrap()))
+            .is_err());
+        assert!(fixture.daemon.request(&aliased).is_err());
+
+        for other in [
+            fixture.other.to_str().unwrap().to_owned(),
+            format!("{project}-neighbor"),
+            format!(
+                "{project}/../{}",
+                fixture.project.file_name().unwrap().to_str().unwrap()
+            ),
+        ] {
+            for kind in ["get", "processes", "terminate"] {
+                let mut request = fixture.request(kind, &id);
+                request.project = Some(other.clone());
+                assert!(fixture.daemon.request(&request).is_err(), "{kind}: {other}");
+            }
+
+            let (client, server) = UnixStream::pair().unwrap();
+            let daemon = fixture.daemon.clone();
+            thread::spawn(move || {
+                let _ = daemon.handle(Stream::Unix(server));
+            });
+            let mut stream = Stream::Unix(client);
+            stream
+                .deadlines(Duration::from_secs(4), Duration::from_secs(4))
+                .unwrap();
+            client_handshake(&mut stream).unwrap();
+            let mut request = fixture.request("attach", &id);
+            request.project = Some(other.clone());
+            request.client_id = Some(new_id().unwrap());
+            write_frame(&mut stream, &request).unwrap();
+            assert!(read_frame(&mut stream).unwrap().error.is_some(), "{other}");
+            stream.shutdown();
+        }
+
+        std::os::unix::fs::symlink(&fixture.other, &fixture.project).unwrap();
+        for kind in ["get", "processes", "terminate"] {
+            assert!(fixture.daemon.request(&fixture.request(kind, &id)).is_err());
+        }
+        assert_eq!(
+            fixture
+                .daemon
+                .request(&fixture.request("list", &id))
+                .unwrap(),
+            serde_json::json!([])
+        );
+        fs::remove_file(&fixture.project).unwrap();
+
+        let (mut stream, _, _) = fixture.attach(&id, 80, 24);
+        let mut resize = Frame::new("resize");
+        resize.columns = Some(100);
+        resize.rows = Some(30);
+        write_frame(&mut stream, &resize).unwrap();
+        write_frame(&mut stream, &Frame::new("ping")).unwrap();
+        collect_until(&mut stream, |frame, _| frame.kind == "pong");
+        let resized = fixture.get(&id);
+        assert_eq!(resized["columns"], 100);
+        assert_eq!(resized["rows"], 30);
+        input(
+            &mut stream,
+            "printf '\\nMISSING_PROJECT_STILL_RUNNING\\n'\r",
+        );
+        collect_until(&mut stream, |_, output| {
+            String::from_utf8_lossy(output).contains("\r\nMISSING_PROJECT_STILL_RUNNING\r\n")
+        });
+        fixture
+            .daemon
+            .request(&fixture.request("terminate", &id))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            unsafe { libc::kill(pid, 0) },
+            -1,
+            "terminated shell is still alive"
+        );
+        assert!(fixture
+            .daemon
+            .request(&fixture.request("get", &id))
+            .is_err());
+        stream.shutdown();
+    }
+}
+
+#[test]
+fn history_remains_readable_after_the_project_directory_disappears() {
+    for rename in [true, false] {
+        let mut fixture = Fixture::new();
+        fixture.project = fs::canonicalize(&fixture.project).unwrap();
+        let project = fixture.project.to_str().unwrap().to_owned();
+        let state = fixture.root.join("state");
+        let id = new_id().unwrap();
+        let conversation = new_id().unwrap();
+        let history = agent_history::History::open(&state).unwrap();
+        history
+            .note(
+                agent_history::Identity {
+                    provider: "claude".into(),
+                    session_id: conversation.clone(),
+                    working_directory: project.clone(),
+                    config_directory: None,
+                    session_file: None,
+                    alias: None,
+                    configuration_environment: None,
+                },
+                &project,
+                &id,
+            )
+            .unwrap();
+        fixture.daemon = Daemon::new(&state).unwrap();
+        if rename {
+            fs::rename(&fixture.project, fixture.root.join("renamed project")).unwrap();
+        } else {
+            fs::remove_dir(&fixture.project).unwrap();
+        }
+
+        assert_eq!(
+            fixture.daemon.request(&Frame::new("projects")).unwrap(),
+            serde_json::json!([project])
+        );
+        assert_eq!(
+            fixture
+                .daemon
+                .request(&fixture.request("list", &id))
+                .unwrap(),
+            serde_json::json!([])
+        );
+        let records = fixture
+            .daemon
+            .request(&fixture.request("agentHistory", &id))
+            .unwrap();
+        assert_eq!(records.as_array().unwrap().len(), 1);
+        assert_eq!(records[0]["identity"]["sessionID"], conversation);
+        for kind in ["create", "agentResume", "agentFork"] {
+            let mut request = fixture.request(kind, &id);
+            request.provider = Some("claude".into());
+            request.conversation_id = Some(conversation.clone());
+            assert_eq!(
+                fixture.daemon.request(&request).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
+        }
+        for other in [
+            format!("{project}-neighbor"),
+            format!("{project}/../project"),
+        ] {
+            for kind in ["list", "agentHistory"] {
+                let mut request = fixture.request(kind, &id);
+                request.project = Some(other.clone());
+                assert!(fixture.daemon.request(&request).is_err(), "{kind}: {other}");
+            }
+        }
+        std::os::unix::fs::symlink(&fixture.other, &fixture.project).unwrap();
+        for kind in ["list", "agentHistory"] {
+            assert_eq!(
+                fixture.daemon.request(&fixture.request(kind, &id)).unwrap(),
+                serde_json::json!([])
+            );
+        }
+    }
+}
+
+#[test]
 fn processes_lists_only_the_sessions_own_descendants() {
     let fixture = Fixture::new();
     let id = new_id().unwrap();

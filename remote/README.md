@@ -129,6 +129,9 @@ zshell-server --licenses
 including `128 + signal` for a signal exit. CLI clients can add `--tcp devbox:7373`
 to use Tailscale. Every session operation requires its canonical project directory;
 an ID from another project cannot be attached or terminated through that request.
+If that directory is renamed or deleted, use the saved canonical path to list,
+attach to, or end its existing sessions and read its conversation history.
+Creating, resuming, or forking a session still requires an existing directory.
 
 The default daemon state is `~/.local/state/zshell-remote`. `--state /absolute/path`
 or `ZSHELL_REMOTE_STATE` selects another instance. State directories must be

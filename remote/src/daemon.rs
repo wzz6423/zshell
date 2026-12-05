@@ -265,7 +265,7 @@ impl Daemon {
                 Ok(json!(projects))
             }
             "list" => {
-                let project = project_path(
+                let project = self.existing_project_path(
                     request
                         .project
                         .as_deref()
@@ -281,7 +281,7 @@ impl Daemon {
                 Ok(json!(infos))
             }
             "agentHistory" => {
-                let project = project_path(
+                let project = self.existing_project_path(
                     request
                         .project
                         .as_deref()
@@ -505,8 +505,32 @@ impl Daemon {
         }
     }
 
+    fn existing_project_path(&self, path: &str) -> io::Result<String> {
+        project_path(path).or_else(|error| {
+            // Sessions and history outlive a moved or deleted directory. Only
+            // their saved canonical spelling may bypass a missing path.
+            if error.kind() == io::ErrorKind::NotFound
+                && (self
+                    .sessions
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .any(|session| session.info().project == path)
+                    || self
+                        .history
+                        .projects()
+                        .iter()
+                        .any(|project| project == path))
+            {
+                Ok(path.into())
+            } else {
+                Err(error)
+            }
+        })
+    }
+
     fn session(&self, request: &Frame) -> io::Result<Arc<Session>> {
-        let project = project_path(
+        let project = self.existing_project_path(
             request
                 .project
                 .as_deref()
