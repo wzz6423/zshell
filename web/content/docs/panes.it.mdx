@@ -14,7 +14,7 @@ Qualsiasi scheda può essere divisa in pannelli. Un pannello di solito contiene 
 | Dividi a sinistra | — |
 | Dividi in alto | — |
 
-Le divisioni a sinistra e in alto non hanno scorciatoie predefinite; usa il menu **Schede**, la palette (<kbd>Cmd</kbd>+<kbd>P</kbd>) o il menu contestuale del pannello. Il nuovo pannello eredita la directory di lavoro di quello attivo.
+Le divisioni a sinistra e in alto non hanno scorciatoie predefinite; usa il menu **Finestra → Schede**, la palette (<kbd>Cmd</kbd>+<kbd>P</kbd>) o il menu contestuale del pannello. Il nuovo pannello eredita la directory di lavoro di quello attivo.
 
 La divisione riguarda sempre il **pannello attivo**, anche in una disposizione annidata, senza ridimensionare un vicino estraneo. Ogni pannello mostra un piccolo titolo aggiornato e i controlli di divisione nell'intestazione, così il contesto resta visibile.
 
@@ -48,5 +48,5 @@ La **×** compare solo nei riquadri di una scheda divisa, anche quando uno è in
 <kbd>Cmd</kbd>+<kbd>W</kbd> chiude il pannello attivo. Chiudendo l'ultimo pannello si chiude anche la scheda.
 
 <Callout type="warn">
-Chiudere un pannello terminale termina la shell e i programmi che ha avviato. Per una sessione associata a un worktree Git, Zshell propone prima **Mantieni worktree**, **Rimuovi worktree** o **Annulla**. Consulta [sessioni worktree](/docs/git#worktree-sessions) per i requisiti di pulizia.
+Chiudere un riquadro terminale locale termina la shell e i suoi processi. Chiudere un [riquadro remoto condiviso](/it/docs/remote-sessions#sharing) scollega solo questo client; la sessione sull’host continua. Per una sessione associata a un worktree Git, Zshell propone prima **Mantieni worktree**, **Rimuovi worktree** o **Annulla**. Consulta [sessioni worktree](/it/docs/git#worktree-sessions) per i requisiti di pulizia.
 </Callout>

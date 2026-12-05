@@ -72,6 +72,10 @@ Eine neue lokale Sitzung nutzt zuerst ein explizites oder fixiertes Projektverze
 
 Ein Doppelklick auf eine freie Stelle in der Projektseitenleiste erstellt eine Sitzung im ausgewählten Projekt oder ein neues Projekt, wenn keines ausgewählt ist. Unter **Einstellungen → Darstellung → Projektseitenleiste** lässt sich dies ausschalten. Das Kontextmenü der freien Fläche bietet außerdem **Neue Sitzung** und **Seitenleisteneinstellungen…**.
 
+### Geschlossene Sitzung wieder öffnen [#reopen-closed-sessions]
+
+Wählen Sie **Datei → Geschlossene Sitzung wieder öffnen** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>), um ein neues Terminal im Verzeichnis des zuletzt geschlossenen Bereichs zu öffnen. Wiederholen Sie dies für bis zu 10 manuell geschlossene Terminalbereiche dieses Fensters; die Liste bleibt bis zum Beenden erhalten. Zshell nutzt das ursprüngliche Projekt, falls es noch offen ist, sonst das ausgewählte oder ein neues. Dabei startet ein neuer Prozess; alte Aufgaben und die geteilte Anordnung werden nicht wiederhergestellt.
+
 ### Tab-Gruppen [#tab-groups]
 
 Klicken Sie mit der rechten Maustaste auf einen Tab und wählen Sie **In Gruppe verschieben → Neue Tab-Gruppe**. Der Tab gehört dann zur neuen Gruppe, die als farbiger Pfeil ohne Namen erscheint. Neue Sitzungen aus einem gruppierten Tab bleiben in derselben Gruppe. Über **Neue Sitzung in Gruppe** im Kontextmenü des Gruppenpfeils erstellen Sie direkt darin eine Sitzung.
@@ -115,9 +119,13 @@ Zshell speichert während der Arbeit regelmäßig die Anordnung. Nach dem Beende
 - die Bereichsanordnung jedes Tabs;
 - die geöffneten Seitenleisten und das ausgewählte rechte Panel.
 
-Ist das ursprüngliche PTY nicht verfügbar und sind **Agentengespräche fortsetzen** sowie die KI-Unterstützung aktiv, setzt Zshell das bestätigte Gespräch mit Claude Code, Codex, Pi oder OpenCode fort. Andere Bereiche öffnen **neue Shells** im bisherigen Verzeichnis. Das Gespräch behält seine Identität; ein laufender Build wird nicht durch erneutes Ausführen von Befehlen wiederhergestellt.
+Aktivieren Sie [`terminal.preserve-sessions`](/de/docs/configuration#terminalpreserve-sessions), bevor Sie lokale Terminals erstellen, damit deren Shells und Aufgaben nach dem normalen Beenden weiterlaufen. Die Option ist standardmäßig aus. Beim Öffnen werden dieselben laufenden Prozesse wieder verbunden; ein macOS-Neustart beendet sie. Lassen Sie diese Einstellung beim Beenden eingeschaltet; andernfalls werden lokale Sitzungen beim Beenden beendet.
 
-Die bisherige Ausgabe wird bei aktiviertem [`terminal.restore-history`](/de/docs/configuration#terminalrestore-history) wiederhergestellt. Neue Konfigurationen aktivieren dies standardmäßig; der Verlauf wird auf dem Datenträger gespeichert.
+Ist der ursprüngliche Prozess nicht mehr verfügbar, können aktivierte KI-Integration und **Agentengespräche fortsetzen** das verifizierte Claude-Code-, Codex-, Pi- oder OpenCode-Gespräch des Bereichs fortsetzen. Andere Bereiche starten neue Shells im gespeicherten Verzeichnis. [`terminal.restore-history`](/de/docs/configuration#terminalrestore-history) ist bei neuen Konfigurationen aktiv und stellt frühere Ausgaben als Text wieder her, setzt aber keinen Befehl fort.
+
+Das Schließen eines lokalen Terminalbereichs beendet dessen Shell und Aufgaben. **Zshell → Beenden und alle Sitzungen stoppen** beendet auch erhaltene lokale Sitzungen einschließlich eines ausgeblendeten Schnellterminals. Das Schließen oder Beenden des Clients trennt nur [gemeinsame Remotesitzungen](/de/docs/remote-sessions#sharing); ihre Aufgaben laufen weiter, solange die Sitzung auf dem Host lebt.
+
+Das [Schnellterminal](/de/docs/terminal#global-quick-terminal) hat einen eigenen Arbeitsbereich. **Arbeitsbereich wiederverwenden** lässt ihn ausgeblendet weiterlaufen; **Jedes Mal neuer Arbeitsbereich** beendet ihn beim Ausblenden. Die Erhaltung beim Beenden gilt für wiederverwendbare Bereiche, die mit aktivierter Sitzungserhaltung erstellt wurden.
 
 ## Terminalumgebung und Initialisierung [#terminal-environment-and-initialization]
 

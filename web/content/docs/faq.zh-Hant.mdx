@@ -34,9 +34,7 @@ dotfiles。終端機窗格可以選擇 Ghostty 或 Alacritty 作為後端。
 
 <Accordion title="退出之後我的工作階段會怎樣？">
 
-專案、分頁和窗格佈局會在重新啟動後回來，每個終端機會在原目錄裡以全新的 shell 打開。退出之後不會有任何東西繼續在後台跑。
-
-如果你打開 [`terminal.restore-history`](/zh-Hant/docs/configuration#terminalrestore-history)，之前的捲動歷史也會回來——它以靜態文本的形式出現在 `Session Contents Restored` 分隔線上方。
+重新開啟應用程式會恢復工作區配置。建立本機終端機前啟用工作階段保留，並在結束時保持開啟，即可讓工作在一般結束後繼續執行。此選項預設關閉。共用遠端工作階段繼續在主機上執行。重新連線程序、恢復 Agent 對話和快捷終端機的行為請見[工作階段恢復](/zh-Hant/docs/projects#what-survives-a-relaunch)。
 
 </Accordion>
 

@@ -30,11 +30,19 @@ Pilih **Terminal → Riwayat perintah…** untuk mencari perintah yang dijalanka
 
 Riwayat disimpan secara lokal di latar belakang, maksimal 2.000 perintah dan 8 MiB. **Hapus** menghapus catatan terpilih; **Hapus riwayat…** menghapus daftar tersimpan. Keluaran terminal dan riwayat shell sendiri tetap disimpan.
 
+## Perintah yang Ditandai [#command-bookmarks]
+
+Klik kanan blok perintah lalu pilih **Tandai Perintah**. Pilih perintah di **Terminal → Perintah yang Ditandai** untuk menampilkan keluarannya. Bookmark milik sesi saat ini dan hilang saat terminal dibersihkan, sesi ditutup, atau aplikasi dimulai ulang. Keluaran yang hilang dari scrollback tidak dapat ditampilkan. Mendukung kedua mesin, panel hanya-baca, dan Quick Terminal.
+
 ## Simpan keluaran terminal [#save-terminal-output]
 
 Pilih **Terminal → Simpan keluaran terminal…** atau tindakan yang sama di menu konteks terminal untuk menyimpan file `.txt` UTF-8. File berisi layar panel dan riwayat gulir yang masih disimpan saat dialog penyimpanan dibuka, tanpa gaya. Beralih panel setelahnya tetap menyimpan cuplikan asli itu.
 
 Kedua backend dan terminal cepat mendukung tindakan ini. Hanya buffer yang masih disimpan backend yang disertakan; keluaran yang sudah dibuang tidak tersedia. Program layar penuh mengekspor buffer aktifnya.
+
+## Simpan Keluaran yang Disamarkan [#share-with-redaction]
+
+Gunakan **Salin dengan Penyamar Rahasia** pada teks terpilih atau **Salin Keluaran dengan Penyamar Rahasia** pada blok perintah. **Terminal → Simpan Keluaran yang Disamarkan** menampilkan keluaran tersimpan sebelum menyimpan. Dugaan rahasia diganti secara lokal dengan [REDACTED]; edit lalu salin atau simpan pratinjau. Deteksi bisa melewatkan rahasia: periksa seluruh teks sebelum berbagi. Batas 2 MiB, kedua mesin, panel hanya-baca, dan Quick Terminal didukung. Penyalinan dan penyimpanan biasa tidak berubah.
 
 ## Pelengkapan shell [#shell-completion]
 
@@ -86,6 +94,14 @@ Di **Pengaturan → Terminal → Input → Tindakan klik kanan**, pilih **Menu k
 
 Saat integrasi shell mengenali blok yang diklik kanan, menu menawarkan **Salin perintah**, **Salin keluaran**, **Salin blok perintah** (prompt, perintah, dan keluaran yang terlihat), serta **Pilih keluaran perintah**. **Sisipkan pada prompt** memasukkan perintah untuk diedit pada prompt zsh asli yang siap dan kosong; tekan Enter untuk menjalankannya. Keluaran kosong menonaktifkan tindakan keluaran. Kedua backend menggunakan blok yang diklik; menu keyboard tetap menyediakan tindakan terminal umum.
 
+## Mode Salin [#copy-mode]
+
+Pilih **Mode Salin** dari menu Terminal atau konteks untuk membuka cuplikan hanya-baca layar dan scrollback tersimpan. Gunakan panah untuk bergerak, Shift untuk memperluas pilihan, Cmd+C untuk menyalin, dan Esc untuk kembali. Shell tetap berjalan. Kedua mesin dan Quick Terminal mendukung hingga 2 MiB; aplikasi layar penuh memberikan layar saat ini.
+
+## Draf Konteks Agen [#agent-context-draft]
+
+Pilih teks terminal dan **Tambahkan Pilihan ke Draf Agen**, atau **Tambahkan Keluaran ke Draf Agen** pada blok perintah. Baris terpilih dari diff Git lokal juga dapat ditambahkan. **Terminal → Draf Konteks Agen** membuka lagi draf multiline proyek. Edit, gunakan **Salin Draf** dan **Fokus ke Agen**, lalu tempel dan kirim manual; tombol tidak mengetik ke terminal atau menekan Enter. Hanya agen lokal proyek yang sama ditampilkan. Batas 256 KiB dan 64 sumber; draf hilang saat proyek atau Zshell ditutup.
+
 ## Profil terminal [#terminal-profiles]
 
 Buat dan urutkan profil di **Pengaturan → Terminal → Profil terminal → Kelola profil terminal…**. Profil yang aktif dapat mencocokkan host, pengguna, direktori kerja, dan program latar depan. Semua kondisi yang diisi harus cocok; `*` cocok dengan teks apa pun dan `?` dengan satu karakter. Zshell memakai profil pertama yang cocok; jika tidak ada, panel kembali ke tampilan awalnya. **Terapkan profil terminal secara otomatis** aktif secara bawaan (`terminal.auto-profiles = true`). Pilihan manual tetap tersedia saat dinonaktifkan.
@@ -121,6 +137,10 @@ Input suara Zisla memakai tindakan tempel terminal. Dalam Claude Code, input itu
 ## Mode hanya baca [#read-only-mode]
 
 Pilih **Terminal → Hanya baca** atau **Hanya baca** di menu konteks untuk mengunci panel; tombol kunci di dalamnya membuka kunci. Output, pemilihan, penyalinan, pencarian, dan pengguliran tetap tersedia. Input keyboard dan mouse ke program, tempel, seret file, perintah cepat, pengiriman antrean, input melalui akses browser, dan input otomatis diblokir. Draf dan antrean tetap tersimpan; membuka kunci tidak mengirim ulang input yang ditolak. Permintaan input CLI mengembalikan `terminal_read_only`. Kunci tetap saat berpindah tab atau menyembunyikan Quick Terminal. Terminal baru dimulai tanpa kunci; kunci tidak dipulihkan setelah aplikasi dimulai ulang.
+
+## Perintah Cepat [#quick-commands]
+
+Pilih **Kelola Perintah Cepat…** pada menu konteks dan tambahkan parameter teks atau daftar dengan nilai bawaan. Gunakan setiap parameter sebagai argumen terpisah tanpa kutip, misalnya `./deploy --branch {{branch}}`. Isi nilai dan periksa pratinjau pada **Sisipkan ke Terminal** atau **Jalankan Perintah**. Setiap nilai menjadi satu argumen shell; menyisipkan tidak menjalankan, menjalankan mengirim sekali. Perlu prompt kosong zsh lokal asli, tanpa antrean atau tugas perintah. Hanya-baca, shell bersarang, dan program latar depan tidak didukung. Tanpa pipe, pengalihan, atau ekspansi. Batas 16 parameter, 100 pilihan, 4 KiB per nilai, 16 KiB total.
 
 ## Pintasan aplikasi latar depan [#foreground-application-shortcuts]
 

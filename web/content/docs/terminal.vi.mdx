@@ -30,11 +30,19 @@ Chọn **Terminal → Lịch sử lệnh…** để tìm các lệnh đã chạy
 
 Lịch sử được lưu cục bộ ở nền, tối đa 2.000 lệnh và 8 MiB. **Xóa** bỏ bản ghi đã chọn; **Xóa lịch sử…** bỏ danh sách đã lưu. Đầu ra terminal và lịch sử riêng của shell được giữ lại.
 
+## Lệnh đã đánh dấu [#command-bookmarks]
+
+Nhấp phải khối lệnh và chọn **Đánh dấu lệnh**, rồi chọn lệnh trong **Terminal → Lệnh đã đánh dấu** để xem đầu ra. Dấu trang thuộc phiên hiện tại và mất khi xóa terminal, đóng phiên hoặc khởi động lại. Không thể xem đầu ra đã mất khỏi lịch sử cuộn. Hỗ trợ hai bộ máy, ngăn chỉ đọc và Quick Terminal.
+
 ## Lưu đầu ra terminal [#save-terminal-output]
 
 Chọn **Terminal → Lưu đầu ra terminal…** hoặc thao tác tương tự trong menu ngữ cảnh của terminal để lưu tệp `.txt` UTF-8. Tệp chứa màn hình của khung và lịch sử cuộn còn lưu khi bạn mở hộp thoại, không có định dạng. Chuyển khung sau đó vẫn giữ bản chụp ban đầu này.
 
 Cả hai backend và terminal nhanh đều hỗ trợ thao tác này. Chỉ bộ đệm mà backend hiện còn giữ được đưa vào tệp; đầu ra đã bị loại khỏi lịch sử không còn khả dụng. Chương trình toàn màn hình xuất bộ đệm đang hoạt động.
+
+## Lưu đầu ra đã che bí mật [#share-with-redaction]
+
+Dùng **Sao chép và che bí mật** cho văn bản đã chọn hoặc **Sao chép đầu ra và che bí mật** cho khối lệnh. **Terminal → Lưu đầu ra đã che bí mật** xem trước đầu ra còn giữ trước khi lưu. Bí mật nghi ngờ được thay bằng [REDACTED] trên máy; sửa rồi sao chép hoặc lưu bản xem trước. Phát hiện có thể bỏ sót: kiểm tra toàn bộ trước khi chia sẻ. Giới hạn 2 MiB, hỗ trợ hai bộ máy, ngăn chỉ đọc và Quick Terminal. Sao chép và lưu thông thường không đổi.
 
 ## Hoàn thành lệnh shell [#shell-completion]
 
@@ -86,6 +94,14 @@ Trong **Cài đặt → Terminal → Nhập → Thao tác nhấp chuột phải*
 
 Khi tích hợp shell nhận diện khối được nhấp chuột phải, menu cung cấp **Sao chép lệnh**, **Sao chép đầu ra**, **Sao chép khối lệnh** (dấu nhắc, lệnh và đầu ra hiển thị) và **Chọn đầu ra của lệnh**. **Chèn tại dấu nhắc** điền lệnh để chỉnh sửa vào dấu nhắc zsh gốc đã sẵn sàng và trống; nhấn Enter để chạy. Đầu ra trống sẽ vô hiệu hóa các thao tác đầu ra. Cả hai backend dùng khối được nhấp; menu bàn phím giữ các thao tác terminal chung.
 
+## Chế độ sao chép [#copy-mode]
+
+Chọn **Chế độ sao chép** trong menu Terminal hoặc menu ngữ cảnh để mở ảnh chụp văn bản chỉ đọc của màn hình và lịch sử cuộn còn giữ. Dùng phím mũi tên để di chuyển, Shift mở rộng vùng chọn, Cmd+C sao chép, Esc quay lại. Shell vẫn chạy. Hỗ trợ hai bộ máy và Quick Terminal, tối đa 2 MiB; ứng dụng toàn màn hình cung cấp màn hình hiện tại.
+
+## Bản nháp ngữ cảnh tác nhân [#agent-context-draft]
+
+Chọn văn bản terminal và **Thêm vùng chọn vào bản nháp tác nhân**, hoặc **Thêm đầu ra vào bản nháp tác nhân** trên khối lệnh. Có thể thêm dòng được chọn trong Git diff cục bộ. **Terminal → Bản nháp ngữ cảnh tác nhân** mở lại bản nháp nhiều dòng của dự án. Sửa, dùng **Sao chép bản nháp** và **Chuyển đến tác nhân**, rồi dán và gửi thủ công; các nút không nhập vào terminal hoặc nhấn Enter. Chỉ hiện tác nhân cục bộ cùng dự án. Giới hạn 256 KiB và 64 nguồn; bản nháp mất khi đóng dự án hoặc Zshell.
+
 ## Hồ sơ terminal [#terminal-profiles]
 
 Tạo và sắp xếp hồ sơ trong **Cài đặt → Terminal → Hồ sơ terminal → Quản lý hồ sơ terminal…**. Hồ sơ đang bật có thể khớp máy chủ, người dùng, thư mục làm việc và chương trình tiền cảnh. Tất cả điều kiện đã điền phải khớp; `*` khớp mọi văn bản và `?` khớp một ký tự. Zshell dùng hồ sơ khớp đầu tiên; nếu không có, ô trở lại giao diện ban đầu. **Tự động áp dụng hồ sơ terminal** được bật mặc định (`terminal.auto-profiles = true`). Khi tắt, vẫn có thể chọn hồ sơ thủ công.
@@ -121,6 +137,10 @@ Nhập giọng nói Zisla dùng thao tác dán của terminal. Trong Claude Code
 ## Chế độ chỉ đọc [#read-only-mode]
 
 Chọn **Terminal → Chỉ đọc** hoặc **Chỉ đọc** trong menu ngữ cảnh để khóa ngăn; nút khóa trong ngăn dùng để mở khóa. Đầu ra, chọn, sao chép, tìm kiếm và cuộn vẫn dùng được. Đầu vào bàn phím và chuột gửi tới chương trình, dán, thả tệp, lệnh nhanh, gửi hàng đợi, đầu vào qua truy cập trình duyệt và đầu vào tự động bị chặn. Bản nháp và hàng đợi được giữ lại; mở khóa không gửi lại đầu vào đã bị từ chối. Yêu cầu nhập CLI trả về `terminal_read_only`. Khóa vẫn còn khi đổi thẻ hoặc ẩn Quick Terminal. Terminal mới bắt đầu không khóa; khóa không được khôi phục khi khởi động lại ứng dụng.
+
+## Lệnh nhanh [#quick-commands]
+
+Chọn **Quản lý lệnh nhanh…** trong menu ngữ cảnh, thêm tham số văn bản hoặc danh sách cùng giá trị mặc định. Dùng mỗi tham số làm đối số riêng không đặt trong dấu nháy, như `./deploy --branch {{branch}}`. Nhập giá trị và kiểm tra xem trước khi dùng **Chèn vào terminal** hoặc **Chạy lệnh**. Mỗi giá trị là một đối số shell; chèn không chạy, chạy gửi một lần. Cần dòng nhắc trống của zsh cục bộ gốc, không có hàng đợi hoặc tác vụ lệnh. Không hỗ trợ chỉ đọc, shell lồng nhau hay chương trình tiền cảnh. Không pipe, chuyển hướng hoặc mở rộng. Tối đa 16 tham số, 100 lựa chọn, 4 KiB mỗi giá trị, 16 KiB tổng.
 
 ## Phím tắt ứng dụng tiền cảnh [#foreground-application-shortcuts]
 

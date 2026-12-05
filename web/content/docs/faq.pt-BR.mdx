@@ -33,9 +33,7 @@ Não. Backend, fontes, cores e comportamento de entrada vêm dos [ajustes](/pt-B
 
 <Accordion title="O que acontece com minhas sessões quando saio?">
 
-Projetos, abas e layout dos painéis são restaurados ao abrir novamente. Cada terminal inicia um shell novo no diretório anterior. Nada continua rodando em segundo plano após sair.
-
-A saída anterior também retorna se você ativar [`terminal.restore-history`](/pt-BR/docs/configuration#terminalrestore-history), aparecendo como texto estático acima do separador `Session Contents Restored`.
+O layout do espaço de trabalho volta ao reabrir. Para manter tarefas locais após sair normalmente, ative a preservação de sessões antes de criar terminais e mantenha-a ativa ao sair. A opção vem desativada. Sessões remotas compartilhadas continuam no host. Veja a [restauração de sessões](/pt-BR/docs/projects#what-survives-a-relaunch) para reconectar processos, retomar conversas e entender o Quick Terminal.
 
 </Accordion>
 

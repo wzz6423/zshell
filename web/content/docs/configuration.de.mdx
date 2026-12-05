@@ -17,6 +17,8 @@ Unter **Einstellungen → Terminal** stehen Eingabeoptionen in **Eingabe**, Aufz
 
 Abhängige Steuerelemente werden ausgeblendet, wenn ihre Hauptfunktion ausgeschaltet ist; gespeicherte Werte bleiben erhalten. Dies betrifft Schnellterminal, Agentenfortsetzung und -meldungen, Schriftverstärkungsstärke, Fokusrahmen-Deckkraft, Git-Proxyadresse und Browserfilterlisten samt Status. Hintergrundunschärfe erscheint nur bei durchscheinendem Hintergrund und ausgeschalteter macOS-Option Transparenz reduzieren.
 
+Suchen Sie in den Einstellungen nach Optionsname, Beschreibung oder Konfigurationsschlüssel und wählen Sie ein Ergebnis, um das Steuerelement anzuzeigen. <kbd>Cmd</kbd>+<kbd>F</kbd> fokussiert die Suche. Mit <kbd>Cmd</kbd>+<kbd>[</kbd> und <kbd>Cmd</kbd>+<kbd>]</kbd> wechseln Sie durch bereits besuchte Einstellungskategorien.
+
 ## Verhalten der Datei [#how-the-file-behaves]
 
 Vor dem manuellen Bearbeiten sollten Sie Folgendes wissen:
@@ -205,6 +207,20 @@ Zshell löscht abgelaufene Sicherungen beim Start und während des Betriebs jede
 
 ## Terminal [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+Aktivieren Sie `terminal.preserve-sessions`, bevor Sie lokale Terminals erstellen, damit deren Shells und Aufgaben nach dem normalen Beenden weiterlaufen. Die Option ist standardmäßig aus. Beim Öffnen werden dieselben laufenden Prozesse wieder verbunden; ein macOS-Neustart beendet sie. Lassen Sie diese Einstellung beim Beenden eingeschaltet; andernfalls werden lokale Sitzungen beim Beenden beendet.
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+Legen Sie Ausgaberegeln in Ihrer persönlichen `config.toml` an. Sie sind standardmäßig aus; Änderungen gelten auch für offene Terminals. Regeln 1 bis 8 enthalten jeweils einen ICU-Regulärausdruck und einen Mitteilungstext. Pro Befehl benachrichtigt nur der erste Treffer. Beide Backends prüfen erhaltene Ausgaben nach dem Befehlsende in der ursprünglichen integrierten lokalen Shell. Nicht mehr vorhandene Ausgaben, mehr als 8 KiB oder 16.384 Zellen sowie zu lange Suchen werden übersprungen. Muster sind auf 256 UTF-8-Bytes, Texte auf 120 begrenzt. Verdoppeln Sie Backslashes in TOML-Zeichenketten. Projektstummschaltung und macOS-Einstellungen steuern die Zustellung.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "Ausgabe erkannt"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 Zeichenketten – standardmäßig nicht gesetzt
@@ -230,6 +246,10 @@ Geben Sie für Benutzerdefiniert einen absoluten Pfad oder `~/folder` ein, oder 
 ### `terminal.term`
 
 Zshell konfiguriert `xterm-256color` automatisch. Benötigt ein Host einen anderen Terminaltyp, setzen Sie `terminal.term` in `config.toml` auf einen terminfo-Namen, der auf dem Rechner mit der Shell installiert ist. Änderungen gelten für neue lokale und SSH-Sitzungen; offene und beibehaltene PTYs behalten ihren ursprünglichen `TERM`. Ungültige Namen behalten den letzten gültigen Wert bei oder verwenden beim Start `xterm-256color`.
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+Zwei boolesche Werte, standardmäßig true / false, unter Einstellungen → Terminal → Prompt-Warteschlange. Ausschalten blendet alle Warteschlangenleisten einschließlich Schnellterminal aus, verwirft geplante Sendungen und behält Inhalte bis zum Schließen des Terminals. Automatisches Senden wartet auf das nächste Befehlsende, einen leeren Prompt der ursprünglichen zsh und keine aktive Befehlsaufgabe. Aktivieren sendet vorhandene Einträge nicht sofort. Manuelles Senden folgt denselben Bedingungen; verschachtelte Shells, andere Programme und vorhandene Eingaben sind ausgeschlossen.
 
 ### `terminal.backend` [#terminalbackend]
 

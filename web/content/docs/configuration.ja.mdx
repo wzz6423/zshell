@@ -18,6 +18,8 @@ Zshell の永続設定の多くは、次の 1 ファイルに保存されます�
 
 親機能を無効にすると依存する設定項目を隠し、保存済みの値は保持します。対象はクイックターミナル、エージェントの再開と通知、フォントの太さの強度、フォーカスリングの不透明度、Git プロキシのアドレス、ブラウザーのフィルターリストと状態です。背景のぼかしは、背景が半透明で macOS の「透明度を下げる」が無効な場合だけ表示します。
 
+設定では項目名、説明、設定キーで検索し、結果を選ぶと該当するコントロールへ移動できます。<kbd>Cmd</kbd>+<kbd>F</kbd> は設定検索にフォーカスします。<kbd>Cmd</kbd>+<kbd>[</kbd> と <kbd>Cmd</kbd>+<kbd>]</kbd> で訪問済みの設定カテゴリを前後に移動できます。
+
 ## ファイルの動作 [#how-the-file-behaves]
 
 手動編集の前に、次の点を確認してください。
@@ -215,6 +217,20 @@ Zshell は起動時と実行中の1時間ごとに、バックアップがオフ
 
 ## ターミナル [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+ローカルターミナルの作成前に `terminal.preserve-sessions` を有効にすると、通常の終了後もシェルとジョブが動き続けます。既定では無効です。再度開くと同じ実行中のプロセスに再接続します。macOS を再起動すると、これらのプロセスは終了します。終了時もこの設定を有効にしておいてください。無効にすると、アプリ終了時にローカルセッションが終了します。
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+個人用 `config.toml` で出力ルールを設定します。既定では無効で、変更は開いているターミナルにも適用されます。1～8 の順序付きルールに ICU 正規表現と通知ラベルを指定し、コマンドごとに最初の一致だけを通知します。両バックエンドは統合された元のローカルシェルのコマンド完了後に保持中の出力を確認します。8 KiB または 16,384 セルを超える出力、失われた履歴、時間制限を超える検索は省略します。パターンは 256 UTF-8 バイト、ラベルは 120 バイトまで。TOML 文字列のバックスラッシュは二重にします。通知はプロジェクトのミュートと macOS の設定に従います。
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "出力一致の通知"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 文字列 — 標準では未設定
@@ -244,6 +260,10 @@ Finder、CLI、ワークスペーステンプレート、worktree、復元セッ
 ### `terminal.term`
 
 Zshell は `xterm-256color` を自動的に設定します。ホストで別の端末タイプが必要な場合は、`config.toml` の `terminal.term` に shell を実行するホストにインストール済みの terminfo 名を指定します。変更は新しいローカルおよび SSH セッションに適用され、開いている PTY と保持された PTY は元の `TERM` を維持します。無効な名前では直前の有効な値を保持し、起動時は `xterm-256color` を使用します。
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+真偽値で、既定は true / false。設定 → ターミナル → プロンプトキューで管理します。キューを無効にすると全ワークスペースと Quick Terminal のバーを隠し、送信待ちを取り消しますが、内容はターミナルを閉じるまで保持します。自動送信は次のコマンド完了後、元の zsh が空のプロンプトに戻り、コマンドタスクがないときに次の項目を送ります。有効化だけでは既存項目を送りません。手動送信も同じ条件に従い、入れ子のシェル、他のプログラム、入力済みプロンプトには送りません。
 
 ### `terminal.backend` [#terminalbackend]
 

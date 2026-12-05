@@ -118,6 +118,14 @@ struct GitStatusModel {
     var topLevel: String
     var fileDecorations: [String: FileDecoration]
     var ignoredPaths: Set<String> = []
+    private var directoryDecorations: [String: FileDecoration]
+
+    init(topLevel: String, fileDecorations: [String: FileDecoration], ignoredPaths: Set<String> = []) {
+        self.topLevel = topLevel
+        self.fileDecorations = fileDecorations
+        self.ignoredPaths = ignoredPaths
+        self.directoryDecorations = Self.directoryDecorations(for: fileDecorations)
+    }
 ''' + decoration + method + "}\n" + r'''
 let model = GitStatusModel(topLevel: "/repo",
     fileDecorations: [#"literal\file.txt"#: .modified, "sub/file.txt": .added])
@@ -125,12 +133,116 @@ precondition(model.fileDecoration(for: #"/repo/literal\file.txt"#, isDirectory: 
 precondition(model.fileDecoration(for: "/repo/literal/file.txt", isDirectory: false) == nil)
 precondition(model.fileDecoration(for: "/repo/sub", isDirectory: true) == .added)
 precondition(model.fileDecoration(for: #"/repo-other/literal\file.txt"#, isDirectory: false) == nil)
+// POSIX separators remain slashes when adjacent scalars form one grapheme.
+for prepend in ["", "\u{0600}", "\u{0605}", "\u{06DD}", "\u{070F}", "\u{110BD}"] {
+    let directory = "dir" + prepend
+    for child in ["child.txt", "\u{0301}child.txt", "\u{0301}/nested.txt"] {
+        let path = directory + "/" + child
+        let changed = GitStatusModel(topLevel: "/repo", fileDecorations: [path: .modified])
+        precondition(changed.fileDecoration(for: "/repo/" + directory, isDirectory: true) == .modified,
+            "Directory status missed a scalar slash: \(path.debugDescription)")
+        precondition(changed.fileDecoration(for: "/repo/" + path, isDirectory: false) == .modified)
+        let ignored = GitStatusModel(topLevel: "/repo", fileDecorations: [:], ignoredPaths: [directory + "/"])
+        precondition(ignored.fileDecoration(for: "/repo/" + directory, isDirectory: true) == .ignored)
+        precondition(ignored.fileDecoration(for: "/repo/" + path, isDirectory: false) == .ignored,
+            "Ignored ancestor missed a scalar slash: \(path.debugDescription)")
+        precondition(ignored.fileDecoration(for: "/repo/" + directory + "-other/" + child, isDirectory: false) == nil)
+    }
+}
 print("Git path decorations: 4 passed, 0 failed")
+print("Unicode scalar separators: 18 path cases passed")
 ''')
             binary = Path(temporary) / "git-path-decorations"
             subprocess.run(["swiftc", str(script), "-o", str(binary)], check=True)
             result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
             self.assertIn("4 passed, 0 failed", result.stdout)
+            self.assertIn("18 path cases passed", result.stdout)
+
+    def test_directory_index_matches_scan_and_reports_query_cost(self):
+        source = SOURCE.read_text()
+        decoration = source[source.index("    nonisolated enum FileDecoration:"):
+                            source.index("    nonisolated struct RecentCommit:")]
+        method = source[source.index("    func fileDecoration(for absolutePath:"):
+                        source.index("    // MARK: - Remote projects")]
+        with tempfile.TemporaryDirectory(prefix="zshell-git-decoration-index-") as temporary:
+            script = Path(temporary) / "main.swift"
+            script.write_text("import Foundation\n" + r'''
+struct GitStatusModel {
+    var isRepo = true
+    var topLevel = "/repo"
+    var fileDecorations: [String: FileDecoration]
+    var ignoredPaths: Set<String>
+    private var directoryDecorations: [String: FileDecoration]
+
+    init(_ files: [String: FileDecoration], ignored: Set<String>) {
+        fileDecorations = files
+        ignoredPaths = ignored
+        directoryDecorations = Self.directoryDecorations(for: files)
+    }
+
+    // Keep the previous scan as an independent oracle and a comparable workload.
+    func scannedDecoration(for relative: String, isDirectory: Bool) -> FileDecoration? {
+        if let value = fileDecorations[relative] { return value }
+        if ignoredPaths.contains(where: { ignored in
+            if ignored.hasSuffix("/") {
+                let path = String(ignored.dropLast())
+                return relative == path || relative.hasPrefix(path + "/")
+            }
+            return relative == ignored
+        }) { return .ignored }
+        guard isDirectory, !relative.isEmpty else { return nil }
+        return fileDecorations.filter { $0.key.hasPrefix(relative + "/") }.map(\.value)
+            .max { $0.directoryPriority < $1.directoryPriority }
+    }
+''' + decoration + method + "}\n" + r'''
+var files: [String: GitStatusModel.FileDecoration] = [:]
+let states: [GitStatusModel.FileDecoration] = [.modified, .added, .untracked, .deleted, .renamed, .copied, .conflict]
+for folder in 0 ..< 400 {
+    for file in 0 ..< 25 { files["dir\(folder)/nested/file\(file)"] = states[(folder + file) % states.count] }
+}
+files["literal\\name/leaf"] = .added
+files["direct"] = .renamed
+files["direct/child"] = .conflict
+files["ignored/changed"] = .modified
+files["ignored/changed/deep"] = .conflict
+let ignored: Set<String> = ["ignored/", "single.txt", "literal\\ignored/", "dir1/nested/file0"]
+let buildStart = Date()
+let model = GitStatusModel(files, ignored: ignored)
+let buildElapsed = Date().timeIntervalSince(buildStart)
+let edgePaths = ["", "direct", "direct/child", "ignored", "ignored/changed", "ignored/missing",
+    "single.txt", "single.txt/child", "literal\\name", "literal/name", "literal\\ignored/child",
+    "dir1", "dir1/nested", "dir1/nested/file0", "dir10", "absent"]
+for path in edgePaths + Array(files.keys) {
+    for isDirectory in [false, true] {
+        precondition(model.fileDecoration(for: "/repo/" + path, isDirectory: isDirectory)
+            == model.scannedDecoration(for: path, isDirectory: isDirectory), "Decoration mismatch: \(path)")
+    }
+}
+precondition(model.fileDecoration(for: "/repo-other/dir1", isDirectory: true) == nil)
+var outsideRepository = model
+outsideRepository.isRepo = false
+precondition(outsideRepository.fileDecoration(for: "/repo/dir1", isDirectory: true) == nil)
+let empty = GitStatusModel([:], ignored: [])
+precondition(empty.fileDecoration(for: "/repo/dir1", isDirectory: true) == nil)
+var checksum = 0
+let scanStart = Date()
+for _ in 0 ..< 4 {
+    for folder in 0 ..< 400 { checksum += model.scannedDecoration(for: "dir\(folder)", isDirectory: true)!.directoryPriority }
+}
+let scanElapsed = Date().timeIntervalSince(scanStart)
+let indexStart = Date()
+for _ in 0 ..< 4 {
+    for folder in 0 ..< 400 { checksum += model.fileDecoration(for: "/repo/dir\(folder)", isDirectory: true)!.directoryPriority }
+}
+let indexElapsed = Date().timeIntervalSince(indexStart)
+precondition(checksum == 25_600)
+print("Directory index: \(files.count) paths, 1600 queries; scan \(scanElapsed)s, indexed \(indexElapsed)s, build \(buildElapsed)s; parity passed")
+''')
+            binary = Path(temporary) / "git-decoration-index"
+            subprocess.run(["swiftc", "-O", str(script), "-o", str(binary)], check=True)
+            result = subprocess.run([str(binary)], capture_output=True, text=True, check=True, timeout=30)
+            self.assertIn("parity passed", result.stdout)
+            print(result.stdout.strip())
 
 
 if __name__ == "__main__":

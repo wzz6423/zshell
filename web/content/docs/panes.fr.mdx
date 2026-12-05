@@ -14,7 +14,7 @@ Tout onglet peut être divisé en volets. Un volet contient généralement un te
 | Diviser vers la gauche | — |
 | Diviser vers le haut | — |
 
-Les divisions vers la gauche et vers le haut n'ont pas de raccourci par défaut. Utilisez le menu **Onglets**, la palette de commandes (<kbd>Cmd</kbd>+<kbd>P</kbd>) ou le menu contextuel du volet. Le nouveau volet reprend le répertoire de travail du volet actif.
+Les divisions vers la gauche et vers le haut n'ont pas de raccourci par défaut. Utilisez le menu **Fenêtre → Onglets**, la palette de commandes (<kbd>Cmd</kbd>+<kbd>P</kbd>) ou le menu contextuel du volet. Le nouveau volet reprend le répertoire de travail du volet actif.
 
 La division s'applique toujours au **volet actif**, même dans une disposition imbriquée, sans redimensionner un volet voisin sans rapport. Chaque volet affiche un petit titre actualisé et des commandes de division dans son en-tête, afin que son contexte reste visible.
 
@@ -48,5 +48,5 @@ Le **×** apparaît uniquement dans les volets d’un onglet divisé, y compris 
 <kbd>Cmd</kbd>+<kbd>W</kbd> ferme le volet actif. Fermer le dernier volet d'un onglet ferme également l'onglet.
 
 <Callout type="warn">
-Fermer un volet de terminal arrête son shell et les programmes qu’il a lancés. Pour une session associée à un worktree Git, Zshell propose d’abord **Conserver le worktree**, **Supprimer le worktree** ou **Annuler**. Consultez les [sessions de worktree](/docs/git#worktree-sessions) pour les conditions de nettoyage.
+Fermer un volet de terminal local arrête son shell et ses tâches. Fermer un [volet distant partagé](/fr/docs/remote-sessions#sharing) détache seulement ce client ; la session de l’hôte continue. Pour une session associée à un worktree Git, Zshell propose d’abord **Conserver le worktree**, **Supprimer le worktree** ou **Annuler**. Consultez les [sessions de worktree](/fr/docs/git#worktree-sessions) pour les conditions de nettoyage.
 </Callout>

@@ -33,9 +33,7 @@ Non. Le moteur, les polices, les couleurs et le comportement de saisie provienne
 
 <Accordion title="Que deviennent mes sessions lorsque je quitte l'application ?">
 
-Les projets, onglets et dispositions de volets sont restaurés au prochain lancement. Chaque terminal ouvre un nouveau shell dans son ancien répertoire. Aucun processus ne continue de s'exécuter en arrière-plan après la fermeture.
-
-L'ancien historique de défilement revient également si vous activez [`terminal.restore-history`](/fr/docs/configuration#terminalrestore-history). Il s'affiche sous forme de texte statique au-dessus du séparateur `Session Contents Restored`.
+La disposition de l’espace de travail revient à la réouverture. Pour conserver les tâches locales après une fermeture normale, activez la conservation des sessions avant de créer les terminaux et gardez-la active à la fermeture. Elle est désactivée par défaut. Les sessions distantes partagées continuent sur leur hôte. Consultez la [restauration des sessions](/fr/docs/projects#what-survives-a-relaunch) pour la reconnexion des processus, la reprise des conversations et Quick Terminal.
 
 </Accordion>
 

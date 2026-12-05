@@ -171,6 +171,31 @@ Repository skills live in [`skills/`](skills/). Use
 and [release](skills/zshell-release/SKILL.md) for release preparation or publishing.
 The app-bundled `zshell-automation` skill remains in `mac/zshell/Skills/`.
 
+### Workspace performance checks
+
+Run these focused checks with macOS and Xcode before comparing app-wide CPU or
+memory samples:
+
+```sh
+python3 -B mac/tests/test_git_refresh_lifecycle.py
+python3 -B mac/tests/test_git_command_runner.py
+python3 -B mac/tests/test_git_status.py
+python3 -B mac/tests/test_terminal_text_shaper.py --benchmark
+```
+
+The Git checks exercise cancellation during repository switches and mutations,
+process cleanup, and directory-decoration lookup against a full-scan reference.
+The lifecycle fixture uses real local Git processes and a remote transport test
+double. The text-shaper check compares cached glyphs with fresh CoreText output
+and reports the median of five cache-hit runs. Add `--source-ref <commit>` to
+that check to run the same fixture against an earlier implementation. Each
+fixture removes its temporary binaries and inputs.
+
+Compare timings on the same machine with the same workload. These are local
+hot-path measurements, not whole-app CPU or memory reductions. Follow them with
+a Debug build and the relevant production-surface checks; use the memory soak
+procedure above for sustained memory behavior.
+
 ## Website and docs
 
 The site is in [`web/`](web/README.md); user documentation is MDX under

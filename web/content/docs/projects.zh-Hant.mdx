@@ -81,6 +81,10 @@ Directory** 則交還自動判斷。
 
 按兩下專案側欄的空白處，可在目前專案中新增工作階段；未選擇專案時會新增專案。可在 **設定 → 外觀 → 專案側欄** 中關閉此操作，也可在空白處按右鍵選擇 **新增工作階段** 或 **側欄設定…**。
 
+### 重新開啟已關閉的工作階段 [#reopen-closed-sessions]
+
+選擇 **檔案 → 重新開啟已關閉的工作階段**（<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>），會在最近關閉的窗格目錄中建立新終端機。重複操作可依序重開目前視窗中最多 10 個手動關閉的終端機窗格；結束應用程式後清除此記錄。Zshell 優先使用仍開啟的原專案，否則使用目前專案或建立新專案。重開會啟動新程序，不會恢復原來的工作或分割配置。
+
 ### 分頁分組 [#tab-groups]
 
 右鍵分頁選擇 **移動到分組 → 新建分頁分組**。該標籤會加入新組，分組在標籤欄中僅顯示彩色箭頭，不顯示名稱。選中組內標籤後新建的工作階段會留在該組；右鍵分組箭頭選擇 **在分組中新建工作階段**，也可以直接在組內創建工作階段。
@@ -128,10 +132,13 @@ Zshell 會隨著你的操作持續快照佈局，所以退出再打開會拿回�
 - 每個分頁裡的窗格佈局
 - 哪些側邊欄是打開的、右側選中的是哪個面板
 
-原終端 PTY 不可用時，若啟用了 **恢復 Agent 對話** 和 AI 支援，Zshell 會繼續已驗證的 Claude Code、Codex、Pi 或 OpenCode 原對話。其他窗格在原目錄開啟**新 shell**。對話依原身分恢復；Zshell 不會重播命令來恢復執行中的建置。
+在建立本機終端機前啟用 [`terminal.preserve-sessions`](/zh-Hant/docs/configuration#terminalpreserve-sessions)，一般結束應用程式後，它們的 shell 和工作就會繼續執行。此選項預設關閉。再次開啟會重新連線至原來的程序；重新啟動 macOS 會結束這些程序。結束應用程式時也需要保持此設定開啟；事先關閉它會在結束時終止本機工作階段。
 
-開啟 [`terminal.restore-history`](/zh-Hant/docs/configuration#terminalrestore-history) 時會恢復之前的捲動歷史。
-新配置預設開啟；恢復的捲動歷史會儲存在磁碟上。
+如果原來的程序已無法使用，啟用 AI 整合和**恢復 Agent 對話**後，可以恢復該窗格已驗證的 Claude Code、Codex、Pi 或 OpenCode 對話。其他窗格會在儲存的目錄中啟動新的 shell。新設定預設啟用 [`terminal.restore-history`](/zh-Hant/docs/configuration#terminalrestore-history)，它會將舊輸出還原為文字，不會恢復執行中的命令。
+
+關閉本機終端機窗格會結束其中的 shell 和工作。**Zshell → 結束 App 並結束所有工作階段**也會結束已保留的本機工作階段，包括隱藏的快捷終端機。關閉或結束用戶端只會中斷[共用遠端工作階段](/zh-Hant/docs/remote-sessions#sharing)的連線；只要主機上的工作階段仍存活，工作就會繼續。
+
+[快捷終端機](/zh-Hant/docs/terminal#global-quick-terminal)有獨立的工作區。**重用工作區**模式在隱藏時繼續執行，**每次建立新工作區**模式在隱藏時結束該工作區。結束應用程式時保留工作階段，適用於啟用保留設定後建立的重用模式窗格。
 
 ## 終端機環境與初始化指令 [#terminal-environment-and-initialization]
 

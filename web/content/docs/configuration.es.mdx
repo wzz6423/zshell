@@ -17,6 +17,8 @@ En **Ajustes → Terminal**, las opciones de entrada están en **Entrada**, el r
 
 Los controles dependientes se ocultan al desactivar su función principal; los valores guardados se conservan. Esto incluye el terminal rápido, la reanudación y notificaciones de agentes, la intensidad del trazo de fuente, la opacidad del marco de foco, la dirección del proxy de Git y las listas y estado de filtros del navegador. El desenfoque solo aparece con un fondo translúcido y Reducir transparencia de macOS desactivado.
 
+En Ajustes, busca por nombre, descripción o clave de configuración y selecciona un resultado para mostrar su control. <kbd>Cmd</kbd>+<kbd>F</kbd> enfoca la búsqueda. <kbd>Cmd</kbd>+<kbd>[</kbd> y <kbd>Cmd</kbd>+<kbd>]</kbd> recorren las categorías de ajustes visitadas.
+
 ## Cómo se comporta el archivo [#how-the-file-behaves]
 
 Antes de editarlo a mano, ten en cuenta lo siguiente:
@@ -205,6 +207,20 @@ Zshell elimina las copias caducadas al iniciar y cada hora mientras se ejecuta, 
 
 ## Terminal [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+Activa `terminal.preserve-sessions` antes de crear terminales locales para mantener sus shells y tareas después de salir normalmente. Está desactivado por defecto. Al volver a abrir, se reconectan los mismos procesos; reiniciar macOS los termina. Mantén este ajuste activado al salir; desactivarlo termina las sesiones locales cuando sales.
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+Configura reglas de salida en tu `config.toml` personal. Están desactivadas por defecto y los cambios se aplican a terminales abiertos. Las reglas 1–8 contienen una expresión regular ICU y una etiqueta; solo la primera coincidencia notifica por comando. Ambos motores examinan la salida conservada al terminar un comando del shell local original integrado. Se omiten las salidas perdidas, de más de 8 KiB o 16.384 celdas, y las búsquedas que exceden el tiempo. Límites: 256 bytes UTF-8 por patrón y 120 por etiqueta. Duplica las barras inversas en cadenas TOML. El silencio del proyecto y los ajustes de macOS controlan la entrega.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "Salida coincidente"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 cadenas — sin valor predeterminado
@@ -230,6 +246,10 @@ Con la opción personalizada, introduce una ruta absoluta o `~/folder`, o elige 
 ### `terminal.term`
 
 Zshell configura `xterm-256color` automáticamente. Si un equipo necesita otro tipo de terminal, define `terminal.term` en `config.toml` con un nombre terminfo instalado en el equipo que ejecuta el shell. Los cambios se aplican a las nuevas sesiones locales y SSH; los PTY abiertos y conservados mantienen su `TERM` original. Los nombres no válidos conservan el último valor válido o usan `xterm-256color` al iniciar.
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+Dos booleanos, true / false por defecto, en Ajustes → Terminal → Cola de prompts. Desactivar la cola oculta las barras de todos los espacios y Quick Terminal, cancela envíos pendientes y conserva el contenido hasta cerrar el terminal. El envío automático espera a que termine el siguiente comando, con una línea vacía del zsh original y ninguna tarea de comando activa. Activarlo no envía inmediatamente los elementos existentes. El envío manual exige lo mismo; se excluyen shells anidados, otros programas y entradas con texto.
 
 ### `terminal.backend` [#terminalbackend]
 

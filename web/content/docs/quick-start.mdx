@@ -80,19 +80,7 @@ each command lists its own shortcut next to it.
 
 ## What comes back after you quit
 
-Quit and reopen, and your projects, tabs, and pane layout are where you left
-them. Each terminal starts a **fresh shell** in its old directory — nothing is
-secretly kept running in the background.
-
-Scrollback restoration is on by default for new configurations. With
-[`terminal.restore-history`](/en/docs/configuration#terminalrestore-history) enabled,
-reopened terminals show their previous output above a
-`Session Contents Restored` divider, with the new shell running below it.
-
-<Callout type="info">
-The restored text is exactly that — text. It's the record of what happened, not
-a live session, so scrolling back through it won't re-run anything.
-</Callout>
+Workspace layouts return on relaunch. To keep local jobs running after a normal Quit, enable session preservation before creating terminals and leave it enabled at Quit. It is off by default. Shared remote sessions continue on their host. See [session restoration](/en/docs/projects#what-survives-a-relaunch) for reconnecting live processes, resuming agent conversations, and Quick Terminal.
 
 ## Next
 

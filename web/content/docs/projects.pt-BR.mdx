@@ -72,6 +72,10 @@ Uma nova sessão local usa primeiro o diretório explícito ou fixado do projeto
 
 Clique duas vezes em um espaço vazio da barra lateral para criar uma sessão no projeto selecionado, ou um projeto se nenhum estiver selecionado. Desative a ação em **Ajustes → Aparência → Barra lateral de projetos**. O menu de contexto desse espaço também oferece **Nova sessão** e **Ajustes da barra lateral…**.
 
+### Reabrir sessão fechada [#reopen-closed-sessions]
+
+Escolha **Arquivo → Reabrir sessão fechada** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) para abrir um novo terminal no diretório do último painel fechado. Repita para percorrer até 10 painéis de terminal fechados manualmente nesta janela, mantidos até sair do aplicativo. O Zshell usa o projeto original se ainda estiver aberto; caso contrário, usa o selecionado ou um novo. Um novo processo é iniciado; tarefas antigas e o layout dividido não são recuperados.
+
 ### Grupos de abas [#tab-groups]
 
 Clique com o botão direito em uma aba e escolha **Mover para Grupo → Novo Grupo de Abas**. A aba entra no novo grupo, mostrado por uma seta colorida sem nome. Novas sessões abertas a partir de uma aba agrupada permanecem no grupo; clique com o botão direito na seta e escolha **Nova Sessão no Grupo** para criar diretamente dentro dele.
@@ -115,9 +119,13 @@ O Zshell salva snapshots do layout durante o trabalho. Ao sair e reabrir, voltam
 - o layout de painéis de cada aba;
 - quais barras estavam abertas e qual painel direito estava selecionado.
 
-Se o PTY original estiver indisponível e **Retomar conversas de agentes** e o suporte a IA estiverem ativos, o Zshell retoma a conversa verificada de Claude Code, Codex, Pi ou OpenCode. Outros painéis abrem **novos shells** nos diretórios anteriores. A conversa mantém sua identidade; o Zshell não recupera uma compilação repetindo comandos.
+Ative [`terminal.preserve-sessions`](/pt-BR/docs/configuration#terminalpreserve-sessions) antes de criar terminais locais para manter seus shells e tarefas após sair normalmente. A opção vem desativada. Ao reabrir, os mesmos processos em execução são reconectados; reiniciar o macOS os encerra. Mantenha a opção ativa ao sair; desativá-la encerra as sessões locais quando você sai.
 
-A saída anterior é restaurada quando [`terminal.restore-history`](/pt-BR/docs/configuration#terminalrestore-history) está ativado. A opção vem ativada em novas configurações; o conteúdo restaurado é armazenado no disco.
+Se o processo original não estiver disponível, a integração de IA e **Retomar conversas de agentes**, quando ativadas, podem retomar a conversa verificada de Claude Code, Codex, Pi ou OpenCode do painel. Os demais painéis iniciam novos shells nos diretórios salvos. [`terminal.restore-history`](/pt-BR/docs/configuration#terminalrestore-history), ativo em novas configurações, restaura a saída anterior como texto, sem retomar comandos.
+
+Fechar um painel de terminal local encerra seu shell e suas tarefas. **Zshell → Sair e encerrar todas as sessões** também encerra sessões locais preservadas, incluindo o Quick Terminal oculto. Fechar ou sair do cliente apenas desconecta [sessões remotas compartilhadas](/pt-BR/docs/remote-sessions#sharing); as tarefas continuam enquanto a sessão do host estiver ativa.
+
+O [Quick Terminal](/pt-BR/docs/terminal#global-quick-terminal) tem seu próprio espaço de trabalho. **Reutilizar espaço de trabalho** o mantém em execução quando oculto; **Novo espaço a cada vez** o encerra ao ocultar. A preservação ao sair vale para painéis reutilizáveis criados com essa opção ativada.
 
 ## Ambiente do terminal e inicialização [#terminal-environment-and-initialization]
 

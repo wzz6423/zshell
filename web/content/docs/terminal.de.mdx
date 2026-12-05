@@ -30,11 +30,19 @@ Unter **Terminal → Befehlsverlauf…** suchen Sie ausgeführte Zshell-Befehle 
 
 Der Verlauf wird im Hintergrund lokal gespeichert, begrenzt auf 2.000 Befehle und 8 MiB. **Löschen** entfernt den gewählten Eintrag; **Verlauf löschen…** entfernt die gespeicherte Liste. Terminalausgabe und Shell-Verlauf bleiben erhalten.
 
+## Befehlslesezeichen [#command-bookmarks]
+
+Klicken Sie einen Befehlsblock rechts an und wählen Sie **Befehl als Lesezeichen speichern**. Unter **Terminal → Befehlslesezeichen** wählen Sie einen Befehl und zeigen seine Ausgabe. Lesezeichen gelten nur für die aktuelle Terminalsitzung und verschwinden beim Leeren, Schließen oder Neustart. Aus dem Scrollback entfernte Ausgabe ist nicht mehr erreichbar. Beide Backends, schreibgeschützte Bereiche und Schnellterminal werden unterstützt.
+
 ## Terminalausgabe sichern [#save-terminal-output]
 
 Wählen Sie **Terminal → Terminalausgabe sichern…** oder denselben Eintrag im Kontextmenü des Terminals, um eine UTF-8-Datei mit der Endung `.txt` zu speichern. Sie enthält den Bildschirm und den behaltenen Scrollback des Bereichs zum Zeitpunkt, an dem Sie den Speicherdialog geöffnet haben, ohne Formatierung. Ein späterer Bereichswechsel behält diese ursprüngliche Momentaufnahme bei.
 
 Beide Backends und das Quick Terminal unterstützen diese Aktion. Enthalten ist nur der aktuell vom Backend gehaltene Puffer; bereits verworfene Ausgabe ist nicht mehr verfügbar. Vollbildprogramme exportieren ihren aktiven Puffer.
+
+## Ausgabe mit geschwärzten Geheimnissen speichern [#share-with-redaction]
+
+Verwenden Sie **Mit geschwärzten Geheimnissen kopieren** für ausgewählten Text oder **Ausgabe mit geschwärzten Geheimnissen kopieren** für einen Befehlsblock. **Terminal → Ausgabe mit geschwärzten Geheimnissen speichern** zeigt erhaltene Ausgabe vor dem Speichern. Vermutete Geheimnisse werden lokal durch [REDACTED] ersetzt; bearbeiten und kopieren oder speichern Sie die Vorschau. Die Erkennung kann Geheimnisse übersehen: prüfen Sie alles vor dem Teilen. Grenze 2 MiB, mit beiden Backends, schreibgeschützten Bereichen und Schnellterminal. Normales Kopieren und Speichern bleibt unverändert.
 
 ## Shell-Vervollständigung [#shell-completion]
 
@@ -86,6 +94,14 @@ Unter **Einstellungen → Terminal → Eingabe → Rechtsklick-Aktion** wählen 
 
 Erkennt die Shell-Integration den angeklickten Block, bietet das Menü **Befehl kopieren**, **Ausgabe kopieren**, **Befehlsblock kopieren** (sichtbare Eingabeaufforderung, Befehl und Ausgabe) und **Befehlsausgabe auswählen**. **An Eingabeaufforderung einfügen** setzt den Befehl zum Bearbeiten in eine bereite, leere native zsh-Eingabeaufforderung ein. Zum Ausführen drücken Sie Enter. Bei leerer Ausgabe sind Ausgabeaktionen deaktiviert. Beide Backends verwenden den angeklickten Block; das Tastaturmenü behält die allgemeinen Terminalaktionen.
 
+## Kopiermodus [#copy-mode]
+
+Wählen Sie **Kopiermodus** im Terminal- oder Kontextmenü für einen schreibgeschützten Schnappschuss des Bildschirms und erhaltenen Scrollbacks. Mit Pfeilen bewegen, mit Shift die Auswahl erweitern, mit Cmd+C kopieren und mit Esc zurückkehren. Die Shell läuft weiter. Beide Backends und Schnellterminal unterstützen bis zu 2 MiB; Vollbildprogramme liefern ihren aktuellen Bildschirm.
+
+## Agent-Kontextentwurf [#agent-context-draft]
+
+Wählen Sie Terminaltext und **Auswahl zum Agent-Entwurf hinzufügen** oder **Ausgabe zum Agent-Entwurf hinzufügen** bei einem Befehlsblock. Ausgewählte Zeilen eines lokalen Git-Diffs lassen sich ebenfalls hinzufügen. **Terminal → Agent-Kontextentwurf** öffnet den mehrzeiligen Projektentwurf erneut. Bearbeiten Sie ihn, nutzen Sie **Entwurf kopieren** und **Agent fokussieren** und fügen und senden Sie manuell. Die Schaltflächen schreiben nicht ins Terminal und senden kein Enter. Nur lokale Agenten desselben Projekts werden angeboten. Grenzen: 256 KiB und 64 Quellen; Projekt- oder App-Schließen verwirft den Entwurf.
+
 ## Terminalprofile [#terminal-profiles]
 
 Erstellen und sortieren Sie Profile unter **Einstellungen → Terminal → Terminalprofile → Terminalprofile verwalten…**. Sie können Host, Benutzer, Arbeitsverzeichnis und Vordergrundprogramm abgleichen. Alle ausgefüllten Bedingungen müssen passen; `*` steht für beliebigen Text, `?` für ein Zeichen. Das erste passende Profil gilt; ohne Treffer erhält der Bereich seine ursprüngliche Darstellung. **Terminalprofile automatisch anwenden** ist standardmäßig eingeschaltet (`terminal.auto-profiles = true`). Manuelle Auswahl bleibt auch nach dem Ausschalten verfügbar.
@@ -121,6 +137,10 @@ Spracheingaben aus Zisla verwenden die Einfügeaktion des Terminals. In Claude C
 ## Schreibgeschützter Modus [#read-only-mode]
 
 Wählen Sie **Terminal → Schreibgeschützt** oder **Schreibgeschützt** im Kontextmenü, um den Bereich zu sperren; seine Schloss-Schaltfläche entsperrt ihn. Ausgabe, Auswahl, Kopieren, Suche und Scrollen bleiben verfügbar. Tastatur- und Mauseingaben an Programme, Einfügen, abgelegte Dateien, Schnellbefehle, Warteschlangenversand, Eingaben über den Browserzugriff und automatisierte Eingaben werden blockiert. Entwürfe und Warteschlange bleiben erhalten; Entsperren sendet abgelehnte Eingaben nicht erneut. CLI-Eingabeanfragen geben `terminal_read_only` zurück. Die Sperre bleibt beim Tabwechsel oder Ausblenden von Quick Terminal erhalten. Neue Terminals beginnen entsperrt; beim App-Neustart werden Sperren nicht wiederhergestellt.
+
+## Schnellbefehle [#quick-commands]
+
+Wählen Sie **Schnellbefehle verwalten…** im Terminal-Kontextmenü und ergänzen Sie Text- oder Auswahlparameter mit Vorgaben. Jeder Platzhalter ist ein eigenes, nicht zitiertes Argument, etwa `./deploy --branch {{branch}}`. Bei **Ins Terminal einfügen** oder **Befehl ausführen** füllen Sie Werte aus und prüfen die Vorschau. Jeder Wert wird ein Shellargument; Einfügen führt nicht aus, Ausführen sendet einmal. Nötig ist ein leerer Prompt der ursprünglichen lokalen zsh, ohne Warteschlange oder Befehlsaufgabe. Schreibschutz, verschachtelte Shells und Vordergrundprogramme sind ausgeschlossen. Keine Pipes, Umleitungen oder Expansionen. Grenzen: 16 Parameter, 100 Auswahlwerte, 4 KiB pro Wert, insgesamt 16 KiB.
 
 ## Tastenkürzel des Vordergrundprogramms [#foreground-application-shortcuts]
 

@@ -66,15 +66,7 @@ description: 從空視窗到可以開始工作的專案——最值得先學的�
 
 ## 退出之後還剩下什麼 [#what-comes-back-after-you-quit]
 
-退出再打開，專案、分頁和窗格佈局都還在原處。每個終端機會在原來的目錄裡啟動一個
-**全新的 shell**——不會有東西被偷偷留在後台繼續跑。
-
-新配置預設恢復捲動歷史。開啟
-[`terminal.restore-history`](/zh-Hant/docs/configuration#terminalrestore-history) 時，重開的終端機會在 `Session Contents Restored` 分隔線上方顯示之前的輸出，新 shell 在下方執行。
-
-<Callout type="info">
-恢復出來的就是文本本身。它是「當時發生過什麼」的記錄，不是一個還活著的工作階段，往回翻不會重新執行任何東西。
-</Callout>
+重新開啟應用程式會恢復工作區配置。建立本機終端機前啟用工作階段保留，並在結束時保持開啟，即可讓工作在一般結束後繼續執行。此選項預設關閉。共用遠端工作階段繼續在主機上執行。重新連線程序、恢復 Agent 對話和快捷終端機的行為請見[工作階段恢復](/zh-Hant/docs/projects#what-survives-a-relaunch)。
 
 ## 下一步 [#next]
 

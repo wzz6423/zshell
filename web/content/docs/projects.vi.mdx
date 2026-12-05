@@ -72,6 +72,10 @@ Phiên cục bộ mới ưu tiên thư mục dự án chỉ định hoặc ghim,
 
 Nhấp đúp vào khoảng trống ở thanh bên để tạo phiên trong dự án đã chọn, hoặc tạo dự án mới nếu chưa chọn dự án nào. Tắt thao tác này tại **Cài đặt → Giao diện → Thanh bên dự án**. Menu chuột phải tại khoảng trống cũng có **Phiên mới** và **Cài đặt thanh bên…**.
 
+### Mở lại phiên đã đóng [#reopen-closed-sessions]
+
+Chọn **Tệp → Mở lại phiên đã đóng** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) để mở terminal mới trong thư mục của ngăn vừa đóng. Lặp lại để lần lượt mở tối đa 10 ngăn terminal đã đóng thủ công trong cửa sổ hiện tại; danh sách được giữ đến khi thoát. Zshell dùng dự án gốc nếu còn mở, nếu không thì dùng dự án đang chọn hoặc tạo mới. Đây là tiến trình mới, không khôi phục tác vụ cũ hay bố cục chia ngăn.
+
 ### Nhóm tab [#tab-groups]
 
 Nhấp phải tab, chọn **Chuyển tới nhóm → Nhóm tab mới**. Tab vào nhóm mới biểu diễn bằng mũi tên màu không có tên. Phiên mới mở từ tab thuộc nhóm vẫn ở nhóm đó; nhấp phải mũi tên nhóm và chọn **Phiên mới trong nhóm** để tạo trực tiếp.
@@ -115,9 +119,13 @@ Zshell lưu ảnh chụp bố cục khi làm việc; thoát rồi mở lại s�
 - bố cục ô trong mỗi tab
 - thanh bên đang mở và bảng bên phải đã chọn
 
-Nếu PTY gốc không còn khả dụng và bật **Tiếp tục cuộc trò chuyện của tác nhân** cùng hỗ trợ AI, Zshell tiếp tục cuộc trò chuyện được xác minh của Claude Code, Codex, Pi hoặc OpenCode. Các ngăn khác mở **shell mới** trong thư mục trước đó. Cuộc trò chuyện giữ danh tính gốc; Zshell không khôi phục bản build bằng cách chạy lại lệnh.
+Bật [`terminal.preserve-sessions`](/vi/docs/configuration#terminalpreserve-sessions) trước khi tạo terminal cục bộ để shell và tác vụ của chúng tiếp tục chạy sau khi thoát bình thường. Tùy chọn này mặc định tắt. Mở lại sẽ kết nối với chính các tiến trình đang chạy; khởi động lại macOS sẽ kết thúc chúng. Giữ tùy chọn này bật khi thoát; tắt nó sẽ kết thúc các phiên cục bộ lúc thoát.
 
-Đầu ra cũ được khôi phục khi [`terminal.restore-history`](/vi/docs/configuration#terminalrestore-history) bật. Cấu hình mới mặc định bật tính năng này; lịch sử khôi phục được lưu trên đĩa.
+Nếu tiến trình ban đầu không còn khả dụng, khi tích hợp AI và **Tiếp tục hội thoại tác nhân** được bật, ngăn có thể tiếp tục hội thoại Claude Code, Codex, Pi hoặc OpenCode đã được xác minh. Các ngăn khác mở shell mới trong thư mục đã lưu. [`terminal.restore-history`](/vi/docs/configuration#terminalrestore-history), được bật trong cấu hình mới, khôi phục đầu ra cũ dưới dạng văn bản, không tiếp tục chạy lệnh.
+
+Đóng ngăn terminal cục bộ sẽ kết thúc shell và tác vụ của nó. **Zshell → Thoát và kết thúc mọi phiên** cũng kết thúc các phiên cục bộ được giữ lại, gồm cả Quick Terminal đang ẩn. Đóng hoặc thoát ứng dụng khách chỉ ngắt kết nối [phiên từ xa dùng chung](/vi/docs/remote-sessions#sharing); tác vụ tiếp tục khi phiên trên máy chủ vẫn còn sống.
+
+[Quick Terminal](/vi/docs/terminal#global-quick-terminal) có không gian làm việc riêng. **Dùng lại không gian làm việc** tiếp tục chạy khi ẩn; **Tạo không gian mới mỗi lần** kết thúc không gian đó khi ẩn. Việc giữ phiên khi thoát áp dụng cho ngăn dùng lại được tạo sau khi bật tùy chọn giữ phiên.
 
 ## Môi trường và khởi tạo terminal [#terminal-environment-and-initialization]
 

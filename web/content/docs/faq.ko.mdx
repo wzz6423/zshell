@@ -33,9 +33,7 @@ description: 비용, 개인정보와 Zshell이 셸과 함께 동작하는 방식
 
 <Accordion title="앱을 종료하면 세션은 어떻게 되나요?">
 
-다시 실행하면 프로젝트, 탭과 분할 창 배치를 복원하고 각 터미널은 이전 디렉터리에서 새 셸로 열립니다. 종료 후 백그라운드에 계속 실행되는 작업은 없습니다.
-
-[`terminal.restore-history`](/ko/docs/configuration#terminalrestore-history)를 켜면 이전 스크롤 기록도 복원됩니다. `Session Contents Restored`(세션 내용 복원됨) 구분선 위에 정적인 텍스트로 표시됩니다.
+앱을 다시 열면 작업 공간 배치가 복원됩니다. 세션 보존을 켠 상태에서 로컬 터미널을 만들고 종료할 때도 켜 두면 일반 종료 후에도 작업이 계속됩니다. 기본값은 꺼짐입니다. 공유 원격 세션은 호스트에서 계속됩니다. 실행 중인 프로세스 재연결, 에이전트 대화 재개, Quick Terminal은 [세션 복원](/ko/docs/projects#what-survives-a-relaunch)을 참고하세요.
 
 </Accordion>
 

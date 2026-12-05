@@ -33,9 +33,7 @@ Nein. Backend, Schriftarten, Farben und Eingabeverhalten stammen aus Zshells eig
 
 <Accordion title="Was geschieht beim Beenden mit meinen Sitzungen?">
 
-Projekte, Tabs und die Anordnung der Bereiche werden beim nächsten Start wiederhergestellt. Jedes Terminal öffnet eine neue Shell in seinem bisherigen Verzeichnis. Nach dem Beenden läuft nichts im Hintergrund weiter.
-
-Mit aktiviertem [`terminal.restore-history`](/de/docs/configuration#terminalrestore-history) erscheint auch die bisherige Terminalausgabe wieder: als statischer Text oberhalb einer Trennlinie mit dem Hinweis `Session Contents Restored`.
+Beim erneuten Öffnen kehrt die Arbeitsbereichsanordnung zurück. Aktivieren Sie die Sitzungserhaltung vor dem Erstellen lokaler Terminals und lassen Sie sie beim Beenden aktiv, damit Aufgaben nach normalem Beenden weiterlaufen. Standardmäßig ist sie aus. Gemeinsame Remotesitzungen laufen auf ihrem Host weiter. Informationen zur Prozessverbindung, Gesprächsfortsetzung und zum Schnellterminal stehen unter [Sitzungswiederherstellung](/de/docs/projects#what-survives-a-relaunch).
 
 </Accordion>
 

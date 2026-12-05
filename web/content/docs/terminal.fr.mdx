@@ -30,11 +30,19 @@ Choisissez **Terminal → Historique des commandes…** pour rechercher les comm
 
 L’historique est enregistré localement en arrière-plan, dans la limite de 2 000 commandes et 8 MiB. **Supprimer** retire la ligne sélectionnée ; **Effacer l’historique…** retire la liste enregistrée. La sortie du terminal et l’historique propre au shell sont conservés.
 
+## Commandes favorites [#command-bookmarks]
+
+Faites un clic droit sur un bloc de commande puis **Ajouter la commande aux favoris**. Dans **Terminal → Commandes favorites**, sélectionnez une commande pour afficher sa sortie. Les signets appartiennent à la session actuelle et disparaissent en effaçant le terminal, en fermant la session ou en redémarrant. Une sortie supprimée du défilement ne peut plus être affichée. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge.
+
 ## Enregistrer la sortie du terminal [#save-terminal-output]
 
 Choisissez **Terminal → Enregistrer la sortie du terminal…** ou la même action dans le menu contextuel du terminal pour créer un fichier `.txt` UTF-8. Il contient l’écran du volet et l’historique de défilement conservé au moment où vous avez ouvert le panneau d’enregistrement, sans styles. Changer ensuite de volet conserve cet instantané d’origine.
 
 Les deux moteurs et le terminal rapide prennent en charge cette action. Seul le tampon actuellement conservé par le moteur est inclus ; les lignes déjà supprimées de l’historique ne sont plus disponibles. Un programme plein écran exporte son tampon actif.
+
+## Enregistrer la sortie masquée [#share-with-redaction]
+
+Utilisez **Copier en masquant les secrets** sur du texte sélectionné ou **Copier la sortie en masquant les secrets** sur un bloc de commande. **Terminal → Enregistrer la sortie masquée** prévisualise la sortie conservée avant sauvegarde. Les secrets présumés sont remplacés localement par [REDACTED] ; modifiez puis copiez ou enregistrez l’aperçu. La détection peut manquer des secrets : vérifiez tout avant de partager. Limite de 2 MiB, avec les deux moteurs, les volets en lecture seule et Quick Terminal. La copie et la sauvegarde ordinaires restent inchangées.
 
 ## Complétion du shell [#shell-completion]
 
@@ -86,6 +94,14 @@ Dans **Réglages → Terminal → Saisie → Action du clic droit**, choisissez 
 
 Si l’intégration shell identifie le bloc cliqué, le menu propose **Copier la commande**, **Copier la sortie**, **Copier le bloc de commande** (invite, commande et sortie visibles) et **Sélectionner la sortie de la commande**. **Insérer à l’invite** remplit une invite zsh native, prête et vide, pour modifier la commande ; appuyez sur Entrée pour l’exécuter. Une sortie vide désactive les actions de sortie. Les deux moteurs utilisent le bloc cliqué ; le menu au clavier conserve les actions générales du terminal.
 
+## Mode copie [#copy-mode]
+
+Choisissez **Mode copie** dans le menu Terminal ou le menu contextuel pour ouvrir un instantané en lecture seule de l’écran et du défilement conservé. Déplacez-vous avec les flèches, étendez la sélection avec Shift, copiez avec Cmd+C et revenez avec Esc. Le shell continue. Les deux moteurs et Quick Terminal sont pris en charge, jusqu’à 2 MiB ; une application plein écran fournit son écran actuel.
+
+## Brouillon de contexte de l’agent [#agent-context-draft]
+
+Sélectionnez du texte terminal puis **Ajouter la sélection au brouillon de l’agent**, ou **Ajouter la sortie au brouillon de l’agent** sur un bloc de commande. Les lignes sélectionnées d’un diff Git local peuvent aussi être ajoutées. **Terminal → Brouillon de contexte de l’agent** rouvre le brouillon multiligne du projet. Après modification, utilisez **Copier le brouillon** et **Afficher l’agent**, puis collez et envoyez manuellement ; ces boutons n’écrivent pas dans le terminal et n’envoient pas Entrée. Seuls les agents locaux du même projet sont proposés. Limites : 256 KiB et 64 sources ; le brouillon disparaît à la fermeture du projet ou de Zshell.
+
 ## Profils de terminal [#terminal-profiles]
 
 Créez et ordonnez les profils dans **Réglages → Terminal → Profils de terminal → Gérer les profils de terminal…**. Ils peuvent correspondre à l’hôte, l’utilisateur, le répertoire de travail et le programme au premier plan. Toutes les conditions renseignées doivent correspondre ; `*` accepte tout texte et `?` un caractère. Le premier profil correspondant est utilisé, sinon le volet retrouve son apparence initiale. **Appliquer automatiquement les profils de terminal** est activé par défaut (`terminal.auto-profiles = true`) ; la sélection manuelle reste disponible si vous le désactivez.
@@ -121,6 +137,10 @@ La saisie vocale de Zisla utilise le collage du terminal. Dans Claude Code, elle
 ## Mode lecture seule [#read-only-mode]
 
 Choisissez **Terminal → Lecture seule** ou **Lecture seule** dans le menu contextuel du terminal pour verrouiller le volet ; son bouton de verrouillage le déverrouille. Sortie, sélection, copie, recherche et défilement restent disponibles. Les entrées clavier et souris aux programmes, collage, dépôt de fichiers, commandes rapides, envois de la file, entrées via l’accès navigateur et entrées automatisées sont bloqués. Brouillons et file sont conservés ; le déverrouillage ne renvoie aucune entrée refusée. Les requêtes de saisie CLI renvoient `terminal_read_only`. Le verrouillage reste lors du changement d’onglet ou du masquage de Quick Terminal. Les nouveaux terminaux sont déverrouillés et les verrouillages ne sont pas restaurés au redémarrage de l’application.
+
+## Commandes rapides [#quick-commands]
+
+Dans le menu contextuel du terminal, choisissez **Gérer les commandes rapides…** et ajoutez des paramètres texte ou liste avec valeurs par défaut. Utilisez chaque paramètre comme argument séparé non cité, par exemple `./deploy --branch {{branch}}`. Avec **Insérer dans le terminal** ou **Exécuter la commande**, remplissez les valeurs et vérifiez l’aperçu. Chaque valeur devient un argument shell ; l’insertion n’exécute rien et l’exécution envoie une fois. Une invite vide du zsh local d’origine est requise, sans file ni tâche de commande. Lecture seule, shells imbriqués et programmes au premier plan sont exclus. Pas de tubes, redirections ni expansions. Limites : 16 paramètres, 100 choix, 4 KiB par valeur et 16 KiB au total.
 
 ## Raccourcis de l'application au premier plan [#foreground-application-shortcuts]
 

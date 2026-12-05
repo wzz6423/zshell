@@ -268,11 +268,14 @@ private nonisolated func errorsAndExitCodes(_ root: URL) throws {
     print("Exit code, signal exit, invalid cwd/argv: passed")
 }
 
-private nonisolated func cancellation(_ root: URL, index: Int) async throws {
-    let fixture = try Fixture(root, name: "cancel-\(index)", body: sleepingHelper)
+private nonisolated func cancellation(_ root: URL, index: Int, synchronous: Bool = false) async throws {
+    let fixture = try Fixture(root, name: "cancel-\(index)-\(synchronous)", body: sleepingHelper)
     let arguments = fixture.arguments
     let directory = root.path
-    let task = Task.detached { await GitCommandRunner().run(arguments, in: directory) }
+    let task = Task.detached {
+        if synchronous { return GitCommandRunner.runData(arguments, in: directory, timeout: 10).status }
+        return await GitCommandRunner().run(arguments, in: directory).status
+    }
     let launchStart = DispatchTime.now()
     while fixture.ownedPIDs().isEmpty, elapsed(since: launchStart) < 1 {
         try await Task.sleep(for: .milliseconds(10))
@@ -282,9 +285,9 @@ private nonisolated func cancellation(_ root: URL, index: Int) async throws {
     task.cancel()
     let result = await task.value
     let duration = elapsed(since: start)
-    require(result.status == -3 && duration < 0.8, "Cancellation left the Git worker blocked")
+    require(result == -3 && duration < 0.8, "Cancellation left the Git worker blocked")
     fixture.requireStopped()
-    print("Running cancellation \(index): \(String(format: "%.3f", duration))s, status \(result.status)")
+    print("Running \(synchronous ? "synchronous" : "async") cancellation \(index): \(String(format: "%.3f", duration))s, status \(result)")
 }
 
 private nonisolated func cancellationAfterParentExit(_ root: URL) async throws {
@@ -318,19 +321,20 @@ private nonisolated func cancellationAfterParentExit(_ root: URL) async throws {
     print("Cancellation after parent exit: \(String(format: "%.3f", duration))s, status \(result.status)")
 }
 
-private nonisolated func cancelledBeforeLaunch(_ root: URL) async throws {
-    let fixture = try Fixture(root, name: "cancel-before-launch", body: "printf launched > $PID_FILE")
+private nonisolated func cancelledBeforeLaunch(_ root: URL, synchronous: Bool = false) async throws {
+    let fixture = try Fixture(root, name: "cancel-before-launch-\(synchronous)", body: "printf launched > $PID_FILE")
     let arguments = fixture.arguments
     let directory = root.path
     let task = Task.detached {
         withUnsafeCurrentTask { $0?.cancel() }
-        return await GitCommandRunner().run(arguments, in: directory)
+        if synchronous { return GitCommandRunner.runData(arguments, in: directory).status }
+        return await GitCommandRunner().run(arguments, in: directory).status
     }
     let result = await task.value
     require(
-        result.status == -3 && !FileManager.default.fileExists(atPath: fixture.pids.path),
+        result == -3 && !FileManager.default.fileExists(atPath: fixture.pids.path),
         "Already-cancelled task launched Git")
-    print("Cancellation before launch: status \(result.status), no helper launched")
+    print("Cancellation before \(synchronous ? "synchronous" : "async") launch: status \(result), no helper launched")
 }
 
 private nonisolated func threadCount() -> Int32 {
@@ -363,12 +367,14 @@ struct GitCommandRunnerTests {
         try inputAndEnvironment(root)
         try errorsAndExitCodes(root)
         try await cancelledBeforeLaunch(root)
+        try await cancelledBeforeLaunch(root, synchronous: true)
         try await cancellationAfterParentExit(root)
         try await cancellation(root, index: 0)
+        try await cancellation(root, index: 0, synchronous: true)
         try await Task.sleep(for: .milliseconds(100))
         let baselineThreads = threadCount()
         let baselineDescriptors = descriptorCount()
-        for index in 1 ... 6 { try await cancellation(root, index: index) }
+        for index in 1 ... 6 { try await cancellation(root, index: index, synchronous: index.isMultiple(of: 2)) }
         try await Task.sleep(for: .milliseconds(100))
         let finalThreads = threadCount()
         let finalDescriptors = descriptorCount()

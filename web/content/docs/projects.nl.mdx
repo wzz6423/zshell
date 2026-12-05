@@ -72,6 +72,10 @@ Een nieuwe lokale sessie gebruikt eerst de expliciete of vastgezette projectmap,
 
 Dubbelklik op lege ruimte in de projectzijbalk om een sessie in het geselecteerde project te maken, of een project als er geen is geselecteerd. Schakel dit uit via **Instellingen → Weergave → Projectzijbalk**. Het contextmenu van de lege ruimte bevat ook **Nieuwe sessie** en **Zijbalkinstellingen…**.
 
+### Gesloten sessie heropenen [#reopen-closed-sessions]
+
+Kies **Bestand → Gesloten sessie heropenen** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) om een nieuwe terminal te openen in de map van het laatst gesloten paneel. Herhaal dit voor maximaal 10 handmatig gesloten terminalpanelen in dit venster, onthouden tot je afsluit. Zshell gebruikt het oorspronkelijke project als dat nog open is, anders het geselecteerde of een nieuw project. Er start een nieuw proces; oude taken en de gesplitste indeling worden niet hersteld.
+
 ### Tabbladgroepen [#tab-groups]
 
 Klik met de rechtermuisknop op een tabblad en kies **Verplaatsen naar groep → Nieuwe tabbladgroep**. Het tabblad wordt lid van de nieuwe groep, weergegeven als een gekleurde pijl zonder naam. Nieuwe sessies die vanuit een gegroepeerd tabblad worden geopend, blijven in dezelfde groep; klik met de rechtermuisknop op de groepspijl en kies **Nieuwe sessie in groep** om er rechtstreeks een sessie in te maken.
@@ -115,9 +119,13 @@ Zshell bewaart tijdens het werken momentopnamen van de indeling. Na afsluiten en
 - de deelvensterindeling in elk tabblad
 - welke zijbalken open waren en welk rechterpaneel was geselecteerd
 
-Als het oorspronkelijke PTY niet beschikbaar is en **Agentgesprekken hervatten** en AI-ondersteuning zijn ingeschakeld, hervat Zshell het geverifieerde gesprek van Claude Code, Codex, Pi of OpenCode. Andere panelen openen **nieuwe shells** in hun vorige mappen. Het gesprek behoudt zijn identiteit; Zshell herstelt geen build door opdrachten opnieuw uit te voeren.
+Schakel [`terminal.preserve-sessions`](/nl/docs/configuration#terminalpreserve-sessions) in voordat je lokale terminals maakt om hun shells en taken na normaal afsluiten te laten doorlopen. De optie staat standaard uit. Bij heropenen worden dezelfde actieve processen opnieuw verbonden; een herstart van macOS beëindigt ze. Laat deze instelling aan bij afsluiten; uitschakelen beëindigt lokale sessies wanneer je afsluit.
 
-Eerdere uitvoergeschiedenis wordt hersteld als [`terminal.restore-history`](/nl/docs/configuration#terminalrestore-history) is ingeschakeld. Dit staat in nieuwe configuraties standaard aan; de herstelde geschiedenis wordt op schijf opgeslagen.
+Als het oorspronkelijke proces niet beschikbaar is, kunnen ingeschakelde AI-integratie en **Agentgesprekken hervatten** het geverifieerde Claude Code-, Codex-, Pi- of OpenCode-gesprek van het paneel hervatten. Andere panelen starten nieuwe shells in hun opgeslagen map. [`terminal.restore-history`](/nl/docs/configuration#terminalrestore-history), standaard aan in nieuwe configuraties, herstelt eerdere uitvoer als tekst en hervat geen opdracht.
+
+Het sluiten van een lokaal terminalpaneel beëindigt de shell en taken ervan. **Zshell → Afsluiten en alle sessies beëindigen** beëindigt ook bewaarde lokale sessies, inclusief een verborgen Quick Terminal. Sluiten of afsluiten van de client koppelt [gedeelde externe sessies](/nl/docs/remote-sessions#sharing) alleen los; hun taken gaan door zolang de hostsessie actief blijft.
+
+[Quick Terminal](/nl/docs/terminal#global-quick-terminal) heeft een eigen werkruimte. **Werkruimte hergebruiken** laat die verborgen doorlopen; **Elke keer een nieuwe werkruimte** beëindigt die bij verbergen. Sessiebehoud bij afsluiten geldt voor herbruikbare panelen die met deze optie ingeschakeld zijn gemaakt.
 
 ## Terminalomgeving en initialisatie [#terminal-environment-and-initialization]
 

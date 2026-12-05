@@ -66,6 +66,16 @@ Program melaporkan progres dengan `zshell +agent report` dan menghapus laporanny
 Saat integrasi melaporkan penyelesaian atau kebutuhan input, Zshell juga dapat mengirim notifikasi.
 Tekan <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> untuk menuju agen berikutnya yang dilaporkan memerlukan perhatian.
 
+## Laporan program [#program-reports]
+
+Program dalam terminal Zshell dapat melaporkan status dengan perintah ini. Status: working, blocked, done, idle, unknown; progress berupa bilangan bulat 0–100. Laporan terikat ke proses pemanggil dan kedaluwarsa setelah 120 detik tanpa pembaruan atau saat proses berakhir. clear hanya menghapus laporan sendiri. done adalah pernyataan, bukan hasil terverifikasi atau persetujuan. Peristiwa native lebih diutamakan; inferensi layar lebih rendah. `--tasks` menerima hingga 32 subtugas dengan ID unik; setiap laporan menggantikan laporan dan subtugas sebelumnya.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Alur kerja umum [#a-typical-workflow]
 
 1. Mulai agen pemrograman biasa Anda di terminal Zshell.
@@ -130,6 +140,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Membaca metadata proyek dengan MCP [#project-mcp]
+
+Jalankan klien MCP dari terminal Zshell proyek yang dituju. Atur server stdio dengan perintah zshell dan satu argumen `+mcp`; untuk jalur absolut, gunakan hasil `command -v zshell` di terminal itu. Warisi lingkungan otomatisasinya. `zshell_current_pane`, `zshell_list_panes`, dan `zshell_list_agents` menerima argumen kosong dan membaca metadata panel asal, panel proyek, dan agen. Daftar dibatasi 64 entri masing-masing, dengan truncated saat dipotong. Isi terminal atau berkas, jalur, judul, dan kredensial tidak dibagikan. Mengganti proyek terpilih tidak mengubah cakupan; mulai ulang klien setelah memindahkan panel asal.
+
+Jika klien menyaring lingkungan, warisi variabel berikut berdasarkan nama. Teruskan hanya nilai yang ada dan jangan simpan rahasia dalam konfigurasi.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Mencabangkan percakapan [#fork-a-conversation]
 

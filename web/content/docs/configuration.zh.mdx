@@ -19,6 +19,8 @@ Zshell 大多数持久化设置都在一个文件里：
 
 关闭上级功能后，依赖控件会隐藏，已保存的值会保留：包括快捷终端附属控件、Agent 会话恢复与通知、字体加粗强度、焦点环透明度、Git 代理地址，以及浏览器过滤列表和状态。背景模糊只在背景半透明且 macOS 未开启“降低透明度”时显示。
 
+在设置中，可以按选项名称、说明或配置键搜索，再选择结果跳到对应控件。<kbd>Cmd</kbd>+<kbd>F</kbd> 聚焦设置搜索；<kbd>Cmd</kbd>+<kbd>[</kbd> 和 <kbd>Cmd</kbd>+<kbd>]</kbd> 在访问过的设置分类间后退和前进。
+
 <span id="这个文件的行为" data-canonical-heading="how-the-file-behaves" />
 
 ## 这个文件的行为 [#how-the-file-behaves]
@@ -232,7 +234,7 @@ Zshell 在启动时和运行期间每小时清理过期备份，关闭备份开�
 
 让之后新建终端中的 Shell、编程 Agent 和开发服务器在退出 Zshell 后继续运行。重开后会
 连接同一个存活进程，并恢复终端屏幕和输入模式，两个后端都支持。守护进程只在内存里保留
-有界的屏幕历史；macOS 重启后不会继续运行。原 PTY 已结束时，窗格会打开新的 Shell。
+有界的屏幕历史；macOS 重启后不会继续运行。原 PTY 已结束时，启用 AI 集成和 `ai.resume-conversations` 可以恢复已验证的 Agent 对话；否则打开新的 Shell。
 恢复的 Shell 提示符会立即使用设置的光标样式，后台守护进程在应用更新后继续运行时也一样。
 
 关闭窗格、项目或窗口仍会结束其中的任务。选择 **Zshell → 退出并结束所有会话**，或在
@@ -294,6 +296,12 @@ Finder、CLI、工作区模板、worktree、恢复会话、项目固定目录或
 ### `terminal.term`
 
 Zshell 自动使用 `xterm-256color`。如果某台主机需要其他终端类型，可在 `config.toml` 中设置 `terminal.term`，使用运行 shell 的主机上已安装的 terminfo 名称。修改仅影响新建的本地和 SSH 会话；已打开和保留的 PTY 维持原来的 `TERM`。无效名称保留上一个有效值，启动时则使用 `xterm-256color`。
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+布尔值——默认 `true` / `false`
+
+**设置 → 终端 → 提示词队列** 控制所有工作区和快速终端。关闭总开关隐藏队列栏并取消待发送任务，保留队列和输入直到终端关闭。自动发送默认关闭；开启后从下一次命令结束起，原来的 zsh 回到空提示符且没有命令任务占用时按顺序发送。开启不会立即执行已有队列。手动发送遵守相同检查；其他 Shell、嵌套 Shell、前台程序和提示符草稿均不能接收队列内容。
 
 ### `terminal.backend` [#terminalbackend]
 
@@ -388,7 +396,6 @@ Zshell 自动使用 `xterm-256color`。如果某台主机需要其他终端类�
 | `terminal.theme-only` | `false` | 布尔值 | 只将所选配色应用于终端 |
 | `terminal.command-history` | `true` | 布尔值 | 记录新命令，关闭后仍可查看已有历史 |
 | `terminal.text-hints` | `true` | 布尔值 | 启用可见终端文本的键盘提示 |
-| `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` | `true` / `false` | 布尔值 | **设置 → 终端 → 提示词队列** 控制所有工作区和快速终端。关闭总开关隐藏队列栏并取消待发送任务，保留队列和输入直到终端关闭。自动发送默认关闭；开启后从下一次命令结束起，原来的 zsh 回到空提示符且没有命令任务占用时按顺序发送。开启不会立即执行已有队列。手动发送遵守相同检查；其他 Shell、嵌套 Shell、前台程序和提示符草稿均不能接收队列内容。 |
 | `terminal.auto-profiles` | `true` | 布尔值 | 自动匹配终端配置方案，仍可手动选择 |
 | `terminal.cursor-shape` | `"bar"` | `"bar"` / `"block"` / `"underline"` | 终端光标形状 |
 | `terminal.cursor-blinking` | `true` | 布尔值 | 光标闪烁 |

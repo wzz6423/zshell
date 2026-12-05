@@ -72,6 +72,10 @@ Una nuova sessione locale usa prima la cartella esplicita o fissata del progetto
 
 Un doppio clic nello spazio vuoto della barra laterale crea una sessione nel progetto selezionato, oppure un progetto se nessuno è selezionato. Disattiva l’azione in **Impostazioni → Aspetto → Barra laterale dei progetti**. Il menu contestuale dello spazio vuoto offre anche **Nuova sessione** e **Impostazioni della barra laterale…**.
 
+### Riapri sessione chiusa [#reopen-closed-sessions]
+
+Scegli **File → Riapri sessione chiusa** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) per aprire un nuovo terminale nella directory dell’ultimo riquadro chiuso. Ripeti per riaprire fino a 10 riquadri terminale chiusi manualmente nella finestra corrente, memorizzati fino all’uscita. Zshell usa il progetto originale se aperto, altrimenti quello selezionato o uno nuovo. Avvia un nuovo processo; non recupera i vecchi processi o la disposizione divisa.
+
 ### Gruppi di schede [#tab-groups]
 
 Fai clic destro su una scheda e scegli **Sposta nel gruppo → Nuovo gruppo di schede**. La scheda entra nel gruppo, mostrato come una freccia colorata senza nome. Nuove sessioni da una scheda raggruppata restano nel gruppo; fai clic destro sulla freccia e scegli **Nuova sessione nel gruppo** per crearne una direttamente al suo interno.
@@ -115,9 +119,13 @@ Zshell salva snapshot della disposizione mentre lavori. Uscendo e riaprendo ritr
 - disposizione dei pannelli in ogni scheda;
 - barre laterali aperte e pannello destro selezionato.
 
-Se il PTY originale non è disponibile e sono attivi **Riprendi le conversazioni degli agenti** e il supporto IA, Zshell riprende la conversazione verificata di Claude Code, Codex, Pi o OpenCode. Gli altri pannelli aprono **nuove shell** nelle cartelle precedenti. La conversazione mantiene la sua identità; Zshell non recupera una compilazione ripetendo comandi.
+Attiva [`terminal.preserve-sessions`](/it/docs/configuration#terminalpreserve-sessions) prima di creare terminali locali per mantenere shell e processi dopo la normale uscita. L’opzione è disattivata per impostazione predefinita. La riapertura riconnette gli stessi processi; un riavvio di macOS li termina. Mantieni questa opzione attiva all’uscita; disattivarla termina le sessioni locali quando esci.
 
-L’output precedente viene ripristinato quando [`terminal.restore-history`](/it/docs/configuration#terminalrestore-history) è attivo. Nelle nuove configurazioni è attivo per impostazione predefinita; l’output da ripristinare viene conservato su disco.
+Se il processo originale non è più disponibile, con l’integrazione IA e **Riprendi conversazioni degli agenti** attive è possibile riprendere la conversazione verificata Claude Code, Codex, Pi o OpenCode del riquadro. Gli altri riquadri avviano nuove shell nelle directory salvate. [`terminal.restore-history`](/it/docs/configuration#terminalrestore-history), attivo nelle nuove configurazioni, ripristina l’output precedente come testo senza riprendere comandi.
+
+Chiudere un riquadro di terminale locale termina la sua shell e i suoi processi. **Zshell → Esci e termina tutte le sessioni** termina anche le sessioni locali conservate, incluso Quick Terminal nascosto. Chiudere o uscire dal client scollega soltanto le [sessioni remote condivise](/it/docs/remote-sessions#sharing); i processi continuano finché la sessione sull’host resta attiva.
+
+[Quick Terminal](/it/docs/terminal#global-quick-terminal) ha uno spazio di lavoro indipendente. **Riutilizza spazio di lavoro** lo mantiene attivo quando nascosto; **Nuovo spazio ogni volta** lo termina quando viene nascosto. La conservazione all’uscita riguarda i riquadri riutilizzabili creati con questa opzione attiva.
 
 ## Ambiente del terminale e inizializzazione [#terminal-environment-and-initialization]
 

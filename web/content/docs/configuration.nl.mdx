@@ -17,6 +17,8 @@ Onder **Instellingen → Terminal** staan invoeropties in **Invoer**, registrati
 
 Afhankelijke regelaars zijn verborgen als de hoofdfunctie uitstaat; opgeslagen waarden blijven behouden. Dit geldt voor de snelle terminal, hervatten en meldingen van agents, lettertypestreepdikte, dekking van de focusrand, het Git-proxyadres en browserfilterlijsten en hun status. Achtergrondvervaging verschijnt alleen bij een doorschijnende achtergrond als Verminder transparantie in macOS uitstaat.
 
+Zoek in Instellingen op de naam, beschrijving of configuratiesleutel van een optie en selecteer een resultaat om de bediening te tonen. <kbd>Cmd</kbd>+<kbd>F</kbd> focust de zoekfunctie. <kbd>Cmd</kbd>+<kbd>[</kbd> en <kbd>Cmd</kbd>+<kbd>]</kbd> gaan door eerder bezochte instellingencategorieën.
+
 ## Hoe het bestand werkt [#how-the-file-behaves]
 
 Handig om te weten voordat je handmatig bewerkt:
@@ -205,6 +207,20 @@ Zshell verwijdert verlopen back-ups bij het starten en elk uur terwijl het actie
 
 ## Terminal [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+Schakel `terminal.preserve-sessions` in voordat je lokale terminals maakt om hun shells en taken na normaal afsluiten te laten doorlopen. De optie staat standaard uit. Bij heropenen worden dezelfde actieve processen opnieuw verbonden; een herstart van macOS beëindigt ze. Laat deze instelling aan bij afsluiten; uitschakelen beëindigt lokale sessies wanneer je afsluit.
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+Stel uitvoerregels in je persoonlijke `config.toml` in. Ze staan standaard uit; wijzigingen gelden ook voor open terminals. Regels 1–8 bevatten een ICU-reguliere expressie en een label; alleen de eerste match geeft per opdracht een melding. Beide engines onderzoeken bewaarde uitvoer na voltooiing van een opdracht in de oorspronkelijke geïntegreerde lokale shell. Verloren uitvoer, meer dan 8 KiB of 16.384 cellen en te lange zoekacties worden overgeslagen. Maximaal 256 UTF-8-bytes per patroon en 120 per label. Verdubbel backslashes in TOML-strings. Projectdemping en macOS-instellingen bepalen de bezorging.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "Uitvoer gevonden"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 Tekenreeksen — standaard niet ingesteld
@@ -230,6 +246,10 @@ Voer voor Aangepast een absoluut pad of `~/folder` in, of kies een map in Instel
 ### `terminal.term`
 
 Zshell stelt `xterm-256color` automatisch in. Als een host een ander terminaltype nodig heeft, stel dan `terminal.term` in `config.toml` in op een terminfo-naam die is geïnstalleerd op de machine waarop de shell draait. Wijzigingen gelden voor nieuwe lokale en SSH-sessies; open en bewaarde PTY’s behouden hun oorspronkelijke `TERM`. Ongeldige namen behouden de laatste geldige waarde of gebruiken bij het starten `xterm-256color`.
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+Twee booleans, standaard true / false, onder Instellingen → Terminal → Promptwachtrij. Uitschakelen verbergt alle wachtrijbalken, inclusief Quick Terminal, annuleert geplande verzendingen en bewaart inhoud tot de terminal sluit. Automatisch verzenden wacht op de volgende voltooide opdracht, een lege prompt in de oorspronkelijke zsh en geen actieve opdrachttaak. Inschakelen verzendt bestaande items niet meteen. Handmatig verzenden volgt dezelfde voorwaarden; geneste shells, andere programma’s en prompts met invoer zijn uitgesloten.
 
 ### `terminal.backend` [#terminalbackend]
 

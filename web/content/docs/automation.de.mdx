@@ -61,6 +61,16 @@ Programme melden Fortschritt mit `zshell +agent report` und löschen ihre eigene
 
 Meldet eine Integration den Abschluss oder benötigte Eingaben, kann Zshell zusätzlich eine Mitteilung senden. <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> springt zum nächsten gemeldeten Agenten, der Ihre Aufmerksamkeit braucht.
 
+## Programmberichte [#program-reports]
+
+Ein Programm im Zshell-Terminal kann seinen Zustand mit diesen Befehlen melden. Zustände: working, blocked, done, idle, unknown; progress ist eine ganze Zahl von 0 bis 100. Der Bericht gehört zum aufrufenden Prozess und verfällt nach 120 Sekunden ohne Aktualisierung oder bei dessen Ende. clear löscht nur den eigenen Programmbericht. done ist eine Meldung, kein geprüfter Befehlsausgang oder eine Genehmigung. Native Ereignisse haben Vorrang; Bildschirminferenz steht darunter. `--tasks` erlaubt bis zu 32 Unteraufgaben mit eindeutigen IDs; jeder Bericht ersetzt den vorherigen samt Unteraufgaben.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Ein typischer Ablauf [#a-typical-workflow]
 
 1. Starten Sie Ihren üblichen Programmieragenten in einem Zshell-Terminal.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Projektmetadaten mit MCP lesen [#project-mcp]
+
+Starten Sie den MCP-Client aus dem Zshell-Terminal des gewünschten Projekts. Konfigurieren Sie einen stdio-Server mit dem Befehl zshell und nur dem Argument `+mcp`. Für einen absoluten Pfad verwenden Sie das Ergebnis von `command -v zshell` dort. Vererben Sie die Automatisierungsumgebung des Terminals. `zshell_current_pane`, `zshell_list_panes` und `zshell_list_agents` nehmen leere Argumente und lesen Metadaten des Ursprungsbereichs sowie der Projektbereiche und Agenten. Listen umfassen jeweils bis zu 64 Einträge, mit truncated bei Kürzung. Terminal- oder Dateiinhalte, Pfade, Titel und Zugangsdaten werden nicht offengelegt. Ein Projektwechsel ändert den Bereich nicht; nach Verschieben des Ursprungsterminals starten Sie den Client neu.
+
+Filtert der Client die Umgebung, vererben Sie folgende Variablen nach Namen. Übergeben Sie nur vorhandene Werte und speichern Sie Geheimnisse nicht in der Konfiguration.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Eine Unterhaltung verzweigen [#fork-a-conversation]
 

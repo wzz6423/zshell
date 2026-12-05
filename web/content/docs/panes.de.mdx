@@ -14,7 +14,7 @@ Jeder Tab lässt sich in Bereiche teilen. Ein Bereich enthält meist ein Termina
 | Nach links teilen | — |
 | Nach oben teilen | — |
 
-Für das Teilen nach links und oben gibt es keine Standardkürzel. Nutzen Sie das Menü **Tabs**, die Befehlspalette (<kbd>Cmd</kbd>+<kbd>P</kbd>) oder das Kontextmenü des Bereichs. Ein neuer Bereich übernimmt das Arbeitsverzeichnis des fokussierten Bereichs.
+Für das Teilen nach links und oben gibt es keine Standardkürzel. Nutzen Sie das Menü **Fenster → Tabs**, die Befehlspalette (<kbd>Cmd</kbd>+<kbd>P</kbd>) oder das Kontextmenü des Bereichs. Ein neuer Bereich übernimmt das Arbeitsverzeichnis des fokussierten Bereichs.
 
 Geteilt wird immer nur der **fokussierte Bereich**, auch in verschachtelten Anordnungen. Die Größe eines unbeteiligten Nachbarn bleibt erhalten. Jeder Bereich besitzt in seiner Kopfzeile einen kleinen aktuellen Titel und eigene Teilungsschaltflächen, damit sein Kontext sichtbar bleibt.
 
@@ -48,5 +48,5 @@ Das **×** erscheint nur in geteilten Bereichen, auch wenn einer davon vergröß
 <kbd>Cmd</kbd>+<kbd>W</kbd> schließt den fokussierten Bereich. Beim Schließen des letzten Bereichs wird auch der Tab geschlossen.
 
 <Callout type="warn">
-Das Schließen eines Terminalbereichs beendet seine Shell und die von ihr gestarteten Programme. Für Sitzungen mit Git-Worktree bietet Zshell zuerst **Worktree behalten**, **Worktree entfernen** oder **Abbrechen** an. Die Voraussetzungen stehen unter [Worktree-Sitzungen](/docs/git#worktree-sessions).
+Das Schließen eines lokalen Terminalbereichs beendet dessen Shell und Aufgaben. Das Schließen eines [gemeinsamen Remotebereichs](/de/docs/remote-sessions#sharing) trennt nur diesen Client; die Hostsitzung läuft weiter. Für Sitzungen mit Git-Worktree bietet Zshell zuerst **Worktree behalten**, **Worktree entfernen** oder **Abbrechen** an. Die Voraussetzungen stehen unter [Worktree-Sitzungen](/de/docs/git#worktree-sessions).
 </Callout>

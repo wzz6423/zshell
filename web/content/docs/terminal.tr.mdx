@@ -30,11 +30,19 @@ Zshell’de çalıştırılan komutları metin veya dizine göre aramak için **
 
 Geçmiş arka planda yerel olarak, en fazla 2.000 komut ve 8 MiB sınırıyla kaydedilir. **Sil** seçili kaydı, **Geçmişi temizle…** kayıtlı listeyi kaldırır. Terminal çıktısı ve kabuğun kendi geçmişi korunur.
 
+## Yer İmlerindeki Komutlar [#command-bookmarks]
+
+Komut bloğuna sağ tıklayıp **Komutu Yer İmlerine Ekle** seçin; ardından **Terminal → Yer İmlerindeki Komutlar** içinden komutu seçerek çıktıyı gösterin. Yer imleri geçerli oturuma aittir; terminal temizlenince, oturum kapanınca veya yeniden başlatılınca silinir. Kaydırma geçmişinden çıkan çıktı gösterilemez. İki motor, salt okunur bölmeler ve Quick Terminal desteklenir.
+
 ## Terminal çıktısını kaydet [#save-terminal-output]
 
 UTF-8 `.txt` dosyası kaydetmek için **Terminal → Terminal çıktısını kaydet…** seçeneğini veya terminalin bağlam menüsündeki aynı işlemi seçin. Dosya, kaydetme penceresini açtığınız andaki bölme ekranını ve tutulan kaydırma geçmişini biçimlendirme olmadan içerir. Daha sonra bölme değiştirmeniz bu ilk anlık görüntüyü değiştirmez.
 
 İşlem her iki arka uçta ve Hızlı Terminal’de desteklenir. Yalnızca arka ucun şu anda tuttuğu tampon dahil edilir; önceden atılmış çıktı kullanılamaz. Tam ekran programları etkin tamponlarını dışa aktarır.
+
+## Gizli Bilgileri Kaldırılmış Çıktıyı Kaydet [#share-with-redaction]
+
+Seçili metin için **Gizli Bilgileri Kaldırarak Kopyala**, komut bloğu için **Çıktıyı Gizli Bilgileri Kaldırarak Kopyala** kullanın. **Terminal → Gizli Bilgileri Kaldırılmış Çıktıyı Kaydet**, korunan çıktıyı kaydetmeden gösterir. Olası sırlar yerel olarak [REDACTED] ile değiştirilir; önizlemeyi düzenleyip kopyalayın veya kaydedin. Algılama sırları kaçırabilir: paylaşmadan tümünü inceleyin. Sınır 2 MiB; iki motor, salt okunur bölmeler ve Quick Terminal desteklenir. Normal kopyalama ve kaydetme değişmez.
 
 ## Kabuk tamamlama [#shell-completion]
 
@@ -86,6 +94,14 @@ Erişimi **Sistem Ayarları → Gizlilik ve Güvenlik → Kamera, Mikrofon veya 
 
 Kabuk entegrasyonu sağ tıklanan bloğu tanıdığında menüde **Komutu kopyala**, **Çıktıyı kopyala**, **Komut bloğunu kopyala** (görünen istem, komut ve çıktı) ve **Komut çıktısını seç** bulunur. **Komut istemine ekle**, komutu düzenlemeniz için hazır ve boş bir yerel zsh istemine yerleştirir; çalıştırmak için Enter’a basın. Boş çıktıda çıktı işlemleri devre dışıdır. Her iki arka uç da tıklanan bloğu kullanır; klavye menüsü genel terminal işlemlerini korur.
 
+## Kopyalama Modu [#copy-mode]
+
+Terminal veya bağlam menüsünden **Kopyalama Modu** seçerek ekran ve korunan kaydırma geçmişinin salt okunur anlık görüntüsünü açın. Oklarla hareket edin, Shift ile seçimi genişletin, Cmd+C ile kopyalayın, Esc ile dönün. Kabuk çalışmayı sürdürür. İki motor ve Quick Terminal, 2 MiB’a kadar desteklenir; tam ekran uygulamalar geçerli ekranı verir.
+
+## Aracı Bağlam Taslağı [#agent-context-draft]
+
+Terminal metnini seçip **Seçimi Aracı Taslağına Ekle** veya komut bloğunda **Çıktıyı Aracı Taslağına Ekle** kullanın. Yerel Git farkından seçili satırlar da eklenebilir. **Terminal → Aracı Bağlam Taslağı**, projenin çok satırlı taslağını yeniden açar. Düzenleyin, **Taslağı Kopyala** ve **Aracıya Odaklan** kullanın, sonra elle yapıştırıp gönderin; düğmeler terminale yazmaz veya Enter’a basmaz. Yalnızca aynı projedeki yerel ajanlar gösterilir. Sınır 256 KiB ve 64 kaynak; proje veya Zshell kapanınca taslak silinir.
+
 ## Terminal profilleri [#terminal-profiles]
 
 Profilleri **Ayarlar → Terminal → Terminal profilleri → Terminal profillerini yönet…** üzerinden oluşturup sıralayın. Etkin bir profil ana makineyi, kullanıcıyı, çalışma dizinini ve ön plan programını eşleştirebilir. Doldurulan koşulların tümü eşleşmelidir; `*` herhangi bir metinle, `?` tek bir karakterle eşleşir. İlk eşleşen profil kullanılır; eşleşme yoksa bölme özgün görünümüne döner. **Terminal profillerini otomatik uygula** varsayılan olarak açıktır (`terminal.auto-profiles = true`). Kapatıldığında elle profil seçimi kullanılabilir.
@@ -121,6 +137,10 @@ Zisla sesli girişi terminalin yapıştırma eylemini kullanır. Claude Code’d
 ## Salt okunur mod [#read-only-mode]
 
 Bölmeyi kilitlemek için **Terminal → Salt okunur** veya bağlam menüsündeki **Salt okunur** seçeneğini seçin; bölmedeki kilit düğmesi kilidi açar. Çıktı, seçme, kopyalama, arama ve kaydırma kullanılabilir. Programlara gönderilen klavye ve fare girdisi, yapıştırma, dosya bırakma, hızlı komutlar, kuyruk gönderimleri, tarayıcı erişimi girdisi ve otomatik girdiler engellenir. Taslaklar ve kuyruk korunur; kilidi açmak reddedilen girdileri yeniden göndermez. CLI girdi istekleri `terminal_read_only` döndürür. Sekme değiştirirken veya Quick Terminal’i gizlerken kilit korunur. Yeni terminaller kilitsiz başlar; uygulama yeniden başlatıldığında kilitler geri yüklenmez.
+
+## Hızlı Komutlar [#quick-commands]
+
+Bağlam menüsünden **Hızlı Komutları Yönet…** seçip varsayılanları olan metin veya liste parametreleri ekleyin. Her parametreyi `./deploy --branch {{branch}}` gibi ayrı ve tırnaksız argüman yapın. **Terminale Ekle** veya **Komutu Çalıştır** için değerleri doldurup önizlemeyi inceleyin. Her değer bir kabuk argümanıdır; ekleme çalıştırmaz, çalıştırma bir kez gönderir. Özgün yerel zsh istemi boş olmalı; kuyruk veya komut görevi olmamalıdır. Salt okunur, iç içe kabuklar ve ön plan programları desteklenmez. Boru, yönlendirme veya genişletme yoktur. Sınırlar: 16 parametre, 100 seçenek, değer başına 4 KiB, toplam 16 KiB.
 
 ## Öndeki uygulamanın kısayolları [#foreground-application-shortcuts]
 

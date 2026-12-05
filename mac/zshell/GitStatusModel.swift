@@ -174,6 +174,7 @@ final class GitStatusModel: nonisolated ObservableObject {
     @Published private(set) var repositoryIdentity = ""
     @Published private(set) var isRepo = false
     @Published private(set) var fileDecorations: [String: FileDecoration] = [:]
+    private var directoryDecorations: [String: FileDecoration] = [:]
     /// Relative porcelain paths. Directory records retain their trailing slash
     /// so expanded descendants can inherit the ignored state.
     @Published private(set) var ignoredPaths: Set<String> = []
@@ -230,6 +231,8 @@ final class GitStatusModel: nonisolated ObservableObject {
     /// Invalidates an in-flight status refresh when a mutation begins, so its
     /// pre-operation snapshot cannot overwrite the post-operation state.
     private var statusRequestID: UInt = 0
+    private var statusTask: Task<StatusLoadResult, Never>?
+    private var statusWatchdog: Task<Void, Never>?
     /// Coalesces an event that arrives while another refresh or mutation is
     /// running. Without polling, dropping that event could leave the snapshot
     /// stale indefinitely.
@@ -243,6 +246,9 @@ final class GitStatusModel: nonisolated ObservableObject {
     /// Keeps a mutation globally exclusive even if the terminal changes cwd
     /// while its Git process is still running.
     private var runningOperationID: UUID?
+
+    deinit { statusTask?.cancel(); statusWatchdog?.cancel() }
+
     var totalChangeCount: Int {
         mergeEntries.count + stagedEntries.count + changedEntries.count
     }
@@ -286,23 +292,37 @@ final class GitStatusModel: nonisolated ObservableObject {
         if let decoration = fileDecorations[relativePath] {
             return decoration
         }
-        if ignoredPaths.contains(where: { ignoredPath in
-            if ignoredPath.hasSuffix("/") {
-                let directory = String(ignoredPath.dropLast())
-                return relativePath == directory || relativePath.hasPrefix(directory + "/")
-            }
-            return relativePath == ignoredPath
-        }) {
-            return .ignored
+        if ignoredPaths.contains(relativePath) { return .ignored }
+        var ancestor = relativePath
+        while !ancestor.isEmpty {
+            if ignoredPaths.contains(ancestor + "/") { return .ignored }
+            guard let separator = ancestor.unicodeScalars.lastIndex(of: "/") else { break }
+            ancestor.unicodeScalars.removeSubrange(separator...)
         }
         guard isDirectory, !relativePath.isEmpty else { return nil }
+        return directoryDecorations[relativePath]
+    }
 
-        let descendantPrefix = relativePath + "/"
-        return
-            fileDecorations
-            .filter { $0.key.hasPrefix(descendantPrefix) }
-            .map(\.value)
-            .max { $0.directoryPriority < $1.directoryPriority }
+    private nonisolated static func directoryDecorations(
+        for files: [String: FileDecoration]
+    ) -> [String: FileDecoration] {
+        // Each snapshot shares one ancestor index across all visible rows;
+        // scrolling must not scan every changed file for each directory.
+        var directories: [String: FileDecoration] = [:]
+        for (path, decoration) in files {
+            var ancestor = path
+            // POSIX separators are scalars even when adjacent Unicode text
+            // combines with the slash into one Swift Character.
+            while let separator = ancestor.unicodeScalars.lastIndex(of: "/") {
+                ancestor.unicodeScalars.removeSubrange(separator...)
+                if let current = directories[ancestor], current.directoryPriority >= decoration.directoryPriority {
+                    // This stronger child already contributed to its ancestors.
+                    break
+                }
+                directories[ancestor] = decoration
+            }
+        }
+        return directories
     }
 
     // MARK: - Remote projects
@@ -318,7 +338,6 @@ final class GitStatusModel: nonisolated ObservableObject {
         guard endpoint != remoteEndpoint else { return }
         remoteEndpoint = endpoint
         contextGeneration &+= 1
-        invalidateStatusRefresh()
         cachedStatusByRoot.removeAll()
         clearRepositoryState()
     }
@@ -361,37 +380,39 @@ final class GitStatusModel: nonisolated ObservableObject {
         // remote probe runs up to three sequential SSH commands, so its
         // budget is correspondingly wider.
         let watchdogSeconds: UInt64 = remoteEndpoint == nil ? 12 : 30
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(watchdogSeconds))
+        statusWatchdog = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(watchdogSeconds)) } catch { return }
             guard let self,
                 self.isRefreshing,
                 self.contextGeneration == generation,
                 self.statusRequestID == requestID,
                 self.rootPath == root
             else { return }
-            self.statusRequestID &+= 1
-            self.isRefreshing = false
-            self.isLoadingMoreCommits = false
-            self.refreshPending = false
+            self.invalidateStatusRefresh()
             self.apply(.failed(String(localized: "Git did not respond in time.")))
             self.hasResolvedStatus = true
         }
 
+        let endpoint = remoteEndpoint
+        let worker = Task.detached(priority: .utility) {
+            if let endpoint {
+                Self.runRemoteGitStatus(
+                    endpoint: endpoint, in: root, recentCommitLimit: commitLimit
+                )
+            } else {
+                Self.runGitStatus(in: root, recentCommitLimit: commitLimit)
+            }
+        }
+        statusTask = worker
         Task { [weak self] in
-            let endpoint = self?.remoteEndpoint
-            let result = await Task.detached(priority: .utility) {
-                if let endpoint {
-                    Self.runRemoteGitStatus(
-                        endpoint: endpoint, in: root, recentCommitLimit: commitLimit
-                    )
-                } else {
-                    Self.runGitStatus(in: root, recentCommitLimit: commitLimit)
-                }
-            }.value
+            let result = await worker.value
             guard let self, self.contextGeneration == generation,
                 self.statusRequestID == requestID,
                 self.rootPath == root
             else { return }
+            self.statusTask = nil
+            self.statusWatchdog?.cancel()
+            self.statusWatchdog = nil
             self.isRefreshing = false
             // A pagination request may have arrived while this older snapshot
             // was already running. Keep its loading state latched until the
@@ -410,12 +431,11 @@ final class GitStatusModel: nonisolated ObservableObject {
             case .failed:
                 break
             }
+            let refreshAgain = self.refreshPending
+            self.refreshPending = false
             self.apply(result)
             self.hasResolvedStatus = true
-            if self.refreshPending {
-                self.refreshPending = false
-                self.refresh()
-            }
+            if refreshAgain { self.refresh() }
         }
     }
 
@@ -1185,6 +1205,12 @@ final class GitStatusModel: nonisolated ObservableObject {
 
     private func invalidateStatusRefresh() {
         statusRequestID &+= 1
+        // Rejecting a stale result alone still leaves every remaining Git
+        // command running after a project switch or mutation starts.
+        statusTask?.cancel()
+        statusTask = nil
+        statusWatchdog?.cancel()
+        statusWatchdog = nil
         isRefreshing = false
         isLoadingMoreCommits = false
         refreshPending = false
@@ -1224,6 +1250,7 @@ final class GitStatusModel: nonisolated ObservableObject {
         mergeEntries = []
         stagedEntries = []
         changedEntries = []
+        directoryDecorations = [:]
         fileDecorations = [:]
         ignoredPaths = []
         branches = []
@@ -1235,13 +1262,12 @@ final class GitStatusModel: nonisolated ObservableObject {
         isLoadingMoreCommits = false
         repositoryOperation = nil
         stashCount = 0
-        isRefreshing = false
+        invalidateStatusRefresh()
         isBusy = runningOperationID != nil
         operation = failedOperation
         lastError = failedError
         statusError = nil
         detailError = nil
-        statusRequestID &+= 1
         if !preserveIdentity { repositoryIdentity = "" }
     }
 
@@ -1317,10 +1343,12 @@ final class GitStatusModel: nonisolated ObservableObject {
         // parseStatus already guarantees entries are unique per path, but a
         // stray duplicate must degrade to a deterministic decoration instead of
         // trapping the whole app on duplicate keys.
-        fileDecorations = Dictionary(
+        let decorations = Dictionary(
             entries.map { ($0.path, Self.fileDecoration(for: $0)) },
             uniquingKeysWith: { first, _ in first }
         )
+        directoryDecorations = Self.directoryDecorations(for: decorations)
+        fileDecorations = decorations
         ignoredPaths = result.ignoredPaths
         mergeEntries = entries.filter(\.isConflict)
         stagedEntries = entries.filter {
@@ -1494,11 +1522,15 @@ final class GitStatusModel: nonisolated ObservableObject {
         func statusGit(
             _ args: [String], in directory: String
         ) -> (status: Int32, stdout: String, stderr: String) {
+            guard !Task.isCancelled else { return (-3, "", "") }
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else { return (-2, "", timeoutMessage) }
             return commandRunner(args, directory, remaining)
         }
         func reviewGit(_ args: [String], _ directory: String) -> GitCommandDataResult {
+            guard !Task.isCancelled else {
+                return GitCommandDataResult(status: -3, stdout: Data(), stderr: "", truncated: false)
+            }
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else {
                 return GitCommandDataResult(status: -2, stdout: Data(), stderr: timeoutMessage, truncated: false)
@@ -1709,7 +1741,7 @@ final class GitStatusModel: nonisolated ObservableObject {
                 for: paths, layer: layer, hasHead: hasHead, in: root, runGit: runGit
             )
             for entry in entries {
-                guard Date() < deadline else { break }
+                guard !Task.isCancelled, Date() < deadline else { break }
                 let digest: String?
                 if layer == .worktree && entry.isUntracked {
                     digest = DiffReviewFingerprint.load(
@@ -1903,7 +1935,7 @@ final class GitStatusModel: nonisolated ObservableObject {
         var visitedFiles = 0
         var total = 0
         for entry in entries where entry.staged == "?" {
-            guard visitedFiles < maximumFiles, remainingBytes > 0 else { break }
+            guard !Task.isCancelled, visitedFiles < maximumFiles, remainingBytes > 0 else { break }
             visitedFiles += 1
             let fileURL = rootURL.appendingPathComponent(entry.path).standardizedFileURL
             guard fileURL.path.hasPrefix(rootPrefix) else { continue }
@@ -1949,6 +1981,7 @@ final class GitStatusModel: nonisolated ObservableObject {
         var lastByte = probe.last
 
         while let chunk = try? handle.read(upToCount: 64 * 1_024), !chunk.isEmpty {
+            guard !Task.isCancelled else { return (0, byteCount) }
             byteCount += chunk.count
             newlineCount += chunk.reduce(into: 0) { count, byte in
                 if byte == 0x0A { count += 1 }

@@ -30,11 +30,19 @@ Apri **Terminale → Cronologia comandi…** per cercare i comandi eseguiti in Z
 
 La cronologia viene salvata localmente in background, fino a 2.000 comandi e 8 MiB. **Elimina** rimuove il record selezionato; **Cancella cronologia…** rimuove la lista salvata. L’output del terminale e la cronologia della shell restano disponibili.
 
+## Comandi nei segnalibri [#command-bookmarks]
+
+Fai clic destro su un blocco di comando e scegli **Aggiungi comando ai segnalibri**. In **Terminale → Comandi nei segnalibri**, scegli un comando e mostrane l’output. I segnalibri appartengono alla sessione attuale e spariscono cancellando il terminale, chiudendo la sessione o riavviando. L’output rimosso dallo scorrimento non è più visibile. Supporta entrambi i motori, riquadri in sola lettura e Quick Terminal.
+
 ## Salva output del terminale [#save-terminal-output]
 
 Scegli **Terminale → Salva output del terminale…** o la stessa azione nel menu contestuale del terminale per salvare un file `.txt` UTF-8. Il file contiene la schermata del riquadro e la cronologia di scorrimento conservata quando hai aperto il pannello di salvataggio, senza stili. Cambiare riquadro in seguito mantiene quella copia originale.
 
 L’azione è disponibile con entrambi i motori e con il terminale rapido. È incluso solo il buffer attualmente conservato dal motore; l’output già scartato non è disponibile. Un programma a schermo intero esporta il proprio buffer attivo.
+
+## Salva output con segreti oscurati [#share-with-redaction]
+
+Usa **Copia oscurando i segreti** sul testo selezionato o **Copia l’output oscurando i segreti** su un blocco di comando. **Terminale → Salva output con segreti oscurati** mostra l’output conservato prima del salvataggio. I possibili segreti vengono sostituiti localmente con [REDACTED]; modifica e copia o salva l’anteprima. Il rilevamento può omettere segreti: controlla tutto prima di condividere. Limite 2 MiB, con entrambi i motori, riquadri in sola lettura e Quick Terminal. Copia e salvataggio ordinari restano invariati.
 
 ## Completamento della shell [#shell-completion]
 
@@ -86,6 +94,14 @@ In **Impostazioni → Terminale → Input → Azione del clic destro**, scegli *
 
 Quando l’integrazione shell identifica il blocco cliccato, il menu offre **Copia comando**, **Copia output**, **Copia blocco di comando** (prompt, comando e output visibili) e **Seleziona output del comando**. **Inserisci nel prompt** inserisce il comando da modificare in un prompt zsh nativo, pronto e vuoto; premi Invio per eseguirlo. Se l’output è vuoto, le relative azioni sono disabilitate. Entrambi i backend usano il blocco cliccato; il menu da tastiera mantiene le azioni generali del terminale.
 
+## Modalità copia [#copy-mode]
+
+Scegli **Modalità copia** dal menu Terminale o contestuale per aprire un’istantanea in sola lettura della schermata e dello scorrimento conservato. Usa le frecce per muoverti, Shift per estendere la selezione, Cmd+C per copiare ed Esc per tornare. La shell continua. Entrambi i motori e Quick Terminal supportano fino a 2 MiB; le app a schermo intero forniscono la schermata attuale.
+
+## Bozza di contesto dell’agente [#agent-context-draft]
+
+Seleziona testo del terminale e **Aggiungi selezione alla bozza dell’agente**, oppure **Aggiungi output alla bozza dell’agente** su un blocco di comando. Puoi aggiungere anche righe selezionate da un diff Git locale. **Terminale → Bozza di contesto dell’agente** riapre la bozza multilinea del progetto. Modifica, usa **Copia bozza** e **Vai all’agente**, poi incolla e invia manualmente: i pulsanti non scrivono nel terminale né premono Invio. Sono proposti solo agenti locali dello stesso progetto. Limiti: 256 KiB e 64 fonti; la bozza scompare chiudendo il progetto o Zshell.
+
 ## Profili terminale [#terminal-profiles]
 
 Crea e ordina i profili in **Impostazioni → Terminale → Profili terminale → Gestisci profili terminale…**. Possono corrispondere a host, utente, directory di lavoro e programma in primo piano. Tutte le condizioni compilate devono corrispondere; `*` accetta qualsiasi testo e `?` un carattere. Si usa il primo profilo corrispondente; senza corrispondenza, il pannello torna all’aspetto originale. **Applica automaticamente i profili terminale** è attivo per impostazione predefinita (`terminal.auto-profiles = true`); disattivandolo resta disponibile la scelta manuale.
@@ -121,6 +137,10 @@ L'input vocale da Zisla usa l'azione Incolla del terminale. In Claude Code sosti
 ## Modalità sola lettura [#read-only-mode]
 
 Scegli **Terminale → Sola lettura** o **Sola lettura** nel menu contestuale per bloccare il riquadro; il suo pulsante di blocco lo sblocca. Output, selezione, copia, ricerca e scorrimento restano disponibili. Tastiera e mouse inviati ai programmi, incolla, rilascio di file, comandi rapidi, invii della coda, input tramite accesso browser e input automatizzati sono bloccati. Bozze e coda restano intatte; lo sblocco non reinvia gli input rifiutati. Le richieste di input CLI restituiscono `terminal_read_only`. Il blocco resta cambiando scheda o nascondendo Quick Terminal. I nuovi terminali iniziano sbloccati; i blocchi non vengono ripristinati al riavvio dell’app.
+
+## Comandi rapidi [#quick-commands]
+
+Scegli **Gestisci comandi rapidi…** dal menu contestuale e aggiungi parametri di testo o elenco con valori predefiniti. Usa ogni parametro come argomento separato senza virgolette, ad esempio `./deploy --branch {{branch}}`. Con **Inserisci nel terminale** o **Esegui comando**, inserisci i valori e controlla l’anteprima. Ogni valore diventa un argomento shell; inserire non esegue, eseguire invia una volta. Serve un prompt vuoto della zsh locale originale, senza coda o attività di comando. Esclusi sola lettura, shell annidate e programmi in primo piano. Niente pipe, redirezioni o espansioni. Limiti: 16 parametri, 100 scelte, 4 KiB per valore, 16 KiB totali.
 
 ## Scorciatoie dell'applicazione in primo piano [#foreground-application-shortcuts]
 

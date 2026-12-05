@@ -42,6 +42,10 @@ Sekme veya proje değiştirmek sayfanın geçmişini, kaydırma konumunu, formla
 
 Tarayıcı bölmeleri çerezleri, girişleri ve diğer site verilerini sekmeler ve uygulama açılışları arasında saklar. Bu, özel gezinme modu değildir.
 
+## Tarayıcı verilerini içe aktar [#import-browser-data]
+
+**Görünüm → Tarayıcı → Tarayıcı verilerini içe aktar…**, ardından Chrome veya Firefox profili ve veri kategorilerini seçin. **Önizleme** ile sayıları ve örnekleri inceleyin, sonra **İçe Aktar** kullanın. Çerez değerleri gösterilmez; şifreli Chrome çerezleri Anahtar Zinciri izni gerektirebilir. Sonuç içe aktarılan, atlanan öğeleri ve hataları gösterir; eşleşen çerezler değiştirilebilir. En fazla 50.000 geçmiş kaydı tutulur ve projede 100 sekme açılır. Bölümlenmiş çerezler ile Firefox kapsayıcı çerezleri veya sekmeleri atlanır. localStorage aktarılmaz; bazı sitelerde yeniden giriş gerekir. Sekmeler yalnızca geçerli HTTP/HTTPS adresini geri yükler.
+
 **Görünüm → Tarayıcı → Tarayıcı verilerini içe aktar…** ile çerezler, **Import** seçildiğinde etkin olan projenin tarayıcı deposuna aktarılır. Uzak projelerin depoları ayrıdır; yerel projeler varsayılan depoyu paylaşır. Proje değiştirmek aktarım hedefini değiştirmez. Hedef projeyi kapatmak kalan aktarımı durdurur ve başka bir projeye yazılmaz. Açık proje yoksa Zshell, çerez veya sekme aktarımının başında yerel bir proje oluşturur.
 
 Tarayıcı verisi izinleri **Ayarlar → Tarayıcı → Tarayıcı Verilerine Erişim** bölümündedir. İçe aktarma penceresinde **Erişime İzin Ver**, **Sistem Ayarları…** ve **Yenile** de bulunur. İletişim kutusunda gösterilen tarayıcı veri klasörünü seçin. macOS erişimi hâlâ engelliyorsa çalışan uygulamaya, **zshell** veya **zshell Debug**, **Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi** bölümünde izin verin ve **Yenile**’ye tıklayın. macOS isterse uygulamayı yeniden başlatın. Arama bittiğinde profil listesi güncellenir; boş listede önizleme veya içe aktarma yapılamaz.

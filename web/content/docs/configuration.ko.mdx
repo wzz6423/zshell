@@ -17,6 +17,8 @@ description: Zshell의 모든 영구 설정, 각 설정의 동작과 저장 위�
 
 상위 기능을 끄면 종속 설정이 숨겨지고 저장한 값은 유지됩니다. 빠른 터미널 설정, 에이전트 재개와 알림, 글꼴 굵기 강도, 포커스 링 불투명도, Git 프록시 주소, 브라우저 필터 목록과 상태가 이에 해당합니다. 배경 흐림은 배경이 반투명하고 macOS의 투명도 감소가 꺼져 있을 때만 표시됩니다.
 
+설정에서 옵션 이름, 설명 또는 설정 키로 검색하고 결과를 선택하면 해당 컨트롤로 이동합니다. <kbd>Cmd</kbd>+<kbd>F</kbd>는 설정 검색에 포커스를 줍니다. <kbd>Cmd</kbd>+<kbd>[</kbd>와 <kbd>Cmd</kbd>+<kbd>]</kbd>로 방문한 설정 범주 사이를 앞뒤로 이동할 수 있습니다.
+
 ## 설정 파일의 동작 [#how-the-file-behaves]
 
 직접 편집하기 전에 다음을 알아두세요.
@@ -205,6 +207,20 @@ Zshell은 시작 시와 실행 중 매시간 만료된 백업을 삭제하며, �
 
 ## 터미널 [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+로컬 터미널을 만들기 전에 `terminal.preserve-sessions`를 켜면 일반 종료 후에도 셸과 작업이 계속 실행됩니다. 기본값은 꺼짐입니다. 다시 열면 같은 실행 중인 프로세스에 연결하며, macOS를 재시작하면 해당 프로세스는 종료됩니다. 종료할 때도 이 설정을 켜 두세요. 끄면 앱 종료 시 로컬 세션이 종료됩니다.
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+개인 `config.toml`에서 출력 규칙을 설정합니다. 기본은 꺼짐이며 변경 사항은 열린 터미널에도 적용됩니다. 1–8번 규칙에 ICU 정규식과 알림 문구를 지정하면 명령마다 처음 일치한 규칙 하나만 알립니다. 두 백엔드는 통합된 원래 로컬 셸의 명령 완료 후 보존된 출력을 확인합니다. 8 KiB 또는 16,384셀을 넘는 출력, 사라진 기록, 시간 제한을 넘긴 검색은 건너뜁니다. 패턴은 UTF-8 256바이트, 문구는 120바이트까지입니다. TOML 문자열의 역슬래시는 두 번 쓰세요. 프로젝트 음소거와 macOS 알림 설정을 따릅니다.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "출력 일치 알림"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 문자열 — 기본적으로 설정하지 않음
@@ -230,6 +246,10 @@ Finder, CLI, 작업 공간 템플릿, worktree, 복원된 세션, 프로젝트 �
 ### `terminal.term`
 
 Zshell은 `xterm-256color`를 자동으로 설정합니다. 호스트에 다른 터미널 유형이 필요한 경우 `config.toml`의 `terminal.term`을 shell을 실행하는 호스트에 설치된 terminfo 이름으로 설정하세요. 변경은 새 로컬 및 SSH 세션에 적용되며 열린 PTY와 유지된 PTY는 기존 `TERM`을 유지합니다. 잘못된 이름은 마지막 유효한 값을 유지하며 시작 시에는 `xterm-256color`를 사용합니다.
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+불리언 두 개이며 기본값은 true / false입니다. 설정 → 터미널 → 프롬프트 대기열에서 관리합니다. 대기열을 끄면 모든 작업 공간과 Quick Terminal의 막대를 숨기고 전송 대기를 취소하지만 내용은 터미널을 닫을 때까지 보존합니다. 자동 전송은 다음 명령 완료 후 원래 zsh가 빈 프롬프트로 돌아오고 명령 작업이 없을 때 다음 항목을 보냅니다. 켜는 즉시 기존 항목을 보내지 않습니다. 수동 전송도 같은 조건을 따르며 중첩 셸, 다른 프로그램, 입력 중인 프롬프트에는 전송하지 않습니다.
 
 ### `terminal.backend` [#terminalbackend]
 

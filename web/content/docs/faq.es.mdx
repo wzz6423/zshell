@@ -33,9 +33,7 @@ No. El motor, las fuentes, los colores y el comportamiento de entrada proceden d
 
 <Accordion title="¿Qué pasa con mis sesiones al salir?">
 
-Los proyectos, las pestañas y la distribución de paneles vuelven al iniciar de nuevo, y cada terminal abre un shell nuevo en su directorio anterior. Nada sigue ejecutándose en segundo plano después de salir.
-
-El historial de salida también vuelve si activas [`terminal.restore-history`](/es/docs/configuration#terminalrestore-history): aparece como texto estático sobre un separador `Session Contents Restored`.
+La distribución del espacio de trabajo vuelve al reabrir. Para conservar tareas locales al salir normalmente, activa la conservación de sesiones antes de crear terminales y mantenla activa al salir. Está desactivada por defecto. Las sesiones remotas compartidas continúan en su host. Consulta la [restauración de sesiones](/es/docs/projects#what-survives-a-relaunch) para reconectar procesos, reanudar conversaciones y conocer Quick Terminal.
 
 </Accordion>
 

@@ -17,6 +17,8 @@ Yeni yapılandırmalar Vim komut ipuçlarını, oturum geçmişini geri yükleme
 
 Ana özellik kapalıyken ona bağlı denetimler gizlenir; kaydedilmiş değerler korunur. Bu, Hızlı Terminal denetimleri, ajan konuşmalarını sürdürme ve bildirimler, yazı kalınlaştırma gücü, odak çerçevesi opaklığı, Git proxy adresi ve tarayıcı filtre listeleriyle durumunu kapsar. Arka plan bulanıklığı yalnızca arka plan yarı saydamken ve macOS Saydamlığı azalt seçeneği kapalıyken görünür.
 
+Ayarlarda seçeneğin adı, açıklaması veya yapılandırma anahtarıyla arayın ve denetime gitmek için sonucu seçin. <kbd>Cmd</kbd>+<kbd>F</kbd> aramaya odaklanır. <kbd>Cmd</kbd>+<kbd>[</kbd> ve <kbd>Cmd</kbd>+<kbd>]</kbd> ziyaret edilen ayar kategorileri arasında geri ve ileri gider.
+
 ## Dosyanın davranışı [#how-the-file-behaves]
 
 Elle düzenlemeden önce bilin:
@@ -205,6 +207,20 @@ Zshell başlangıçta ve çalışırken her saat, yedekleme kapalı olsa bile s�
 
 ## Terminal [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+Normal çıkıştan sonra kabukların ve işlerin çalışmasını sürdürmek için yerel terminalleri oluşturmadan önce `terminal.preserve-sessions` seçeneğini açın. Varsayılan olarak kapalıdır. Yeniden açmak aynı çalışan süreçlere bağlanır; macOS’u yeniden başlatmak onları sonlandırır. Çıkarken bu ayarı açık tutun; kapatmak yerel oturumları çıkışta sonlandırır.
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+Çıktı kurallarını kişisel `config.toml` dosyanızda ayarlayın. Varsayılan olarak kapalıdır; değişiklikler açık terminallere de uygulanır. 1–8 arasındaki kurallar ICU regex ve etiket içerir; her komutta yalnızca ilk eşleşme bildirim verir. İki motor da bütünleşik özgün yerel kabuk komutu bitince korunmuş çıktıyı inceler. Kaybolan, 8 KiB veya 16.384 hücreyi aşan çıktılar ve süreyi aşan aramalar atlanır. Desen 256 UTF-8 bayt, etiket 120 baytla sınırlıdır. TOML dizelerinde ters eğik çizgiyi iki kez yazın. Teslim proje sessizliği ve macOS ayarlarını izler.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "Çıktı eşleşti"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 metinler — varsayılan olarak ayarlanmamış
@@ -230,6 +246,10 @@ metin — varsayılan `""`
 ### `terminal.term`
 
 Zshell, `xterm-256color` değerini otomatik olarak ayarlar. Bir ana bilgisayar başka bir terminal türü gerektiriyorsa `config.toml` içindeki `terminal.term` değerini shell’i çalıştıran makinede yüklü bir terminfo adına ayarlayın. Değişiklikler yeni yerel ve SSH oturumlarına uygulanır; açık ve korunan PTY’ler özgün `TERM` değerini korur. Geçersiz adlar son geçerli değeri korur veya başlangıçta `xterm-256color` kullanır.
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+İki boolean, varsayılan true / false; Ayarlar → Terminal → İstem Kuyruğu altında yönetilir. Kapatmak tüm çalışma alanları ve Quick Terminal’de çubukları gizler, bekleyen gönderimleri iptal eder ve terminal kapanana kadar içeriği korur. Otomatik gönderim sonraki komutun bitmesini, özgün zsh isteminin boş olmasını ve etkin komut görevi bulunmamasını bekler. Açmak mevcut öğeleri hemen göndermez. Elle gönderim de aynı koşulları izler; iç içe kabuklar, diğer programlar ve yazılı istemler hariçtir.
 
 ### `terminal.backend` [#terminalbackend]
 

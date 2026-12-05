@@ -43,13 +43,7 @@ config file.
 
 <Accordion title="What happens to my sessions when I quit?">
 
-Projects, tabs, and pane layout come back on relaunch, and each terminal reopens
-as a fresh shell in its old directory. Nothing keeps running in the background
-after you quit.
-
-Previous scrollback comes back too if you enable
-[`terminal.restore-history`](/en/docs/configuration#terminalrestore-history) — it
-appears above a `Session Contents Restored` divider as static text.
+Workspace layouts return on relaunch. To keep local jobs running after a normal Quit, enable session preservation before creating terminals and leave it enabled at Quit. It is off by default. Shared remote sessions continue on their host. See [session restoration](/en/docs/projects#what-survives-a-relaunch) for reconnecting live processes, resuming agent conversations, and Quick Terminal.
 
 </Accordion>
 

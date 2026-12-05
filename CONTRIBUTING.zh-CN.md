@@ -107,6 +107,27 @@ Sparkle 偏好都存在这个独立 bundle id 下。
 Alacritty；该选项不能与 `--source-ref` 合用。
 fixture 会清理服务器、密钥、binary 和模块缓存。
 
+### 工作区性能检查
+
+在 macOS 和 Xcode 环境中运行以下检查，再比较整应用的 CPU 或内存采样：
+
+```sh
+python3 -B mac/tests/test_git_refresh_lifecycle.py
+python3 -B mac/tests/test_git_command_runner.py
+python3 -B mac/tests/test_git_status.py
+python3 -B mac/tests/test_terminal_text_shaper.py --benchmark
+```
+
+Git 检查覆盖仓库切换和修改操作中的取消、进程清理，以及目录状态查询与完整扫描的
+结果对照。生命周期测试使用真实本地 Git 进程，远端传输使用测试替身。字形缓存检查
+将缓存结果与重新执行 CoreText 的结果比较，并报告五轮缓存命中测试的耗时中位数。
+为该检查添加 `--source-ref <commit>`，可以用同一测试比较旧实现。每个测试都会清理
+临时 binary 和输入文件。
+
+比较耗时时，使用同一台机器和相同负载。这些数据只表示局部执行路径的耗时，不代表
+整应用的 CPU 或内存降幅。随后构建 Debug，并运行相关的实际界面检查。持续内存检查
+见[英文贡献指南的内存采样流程](CONTRIBUTING.md#memory-soak-checks)。
+
 仓库级 skill 位于 [`skills/`](skills/)。实现和验证用
 [应用开发](skills/zshell-app-development/SKILL.md)，发布准备或发布用
 [release](skills/zshell-release/SKILL.md)。随应用打包的 `zshell-automation` skill 仍在
