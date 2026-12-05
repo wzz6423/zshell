@@ -1330,7 +1330,7 @@ private final class GlobalTerminalAdjustmentsViewController: NSViewController {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 9
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 230))
+        let root = NSView()
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -1339,6 +1339,7 @@ private final class GlobalTerminalAdjustmentsViewController: NSViewController {
             stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
         ])
+        root.setFrameSize(root.fittingSize)
         view = root
         updateValues()
     }
