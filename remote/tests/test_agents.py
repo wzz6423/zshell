@@ -343,3 +343,5 @@ if __name__ == "__main__":
     main(str(options.binary.resolve()))
     from test_agent_fork import main as fork_checks
     fork_checks(str(options.binary.resolve()))
+    from test_agent_environment import main as environment_checks
+    environment_checks(str(options.binary.resolve()))

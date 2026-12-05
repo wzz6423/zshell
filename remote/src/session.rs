@@ -290,8 +290,14 @@ impl Session {
             environment.insert(key.into(), value);
         }
         let terminal = Terminal::new(columns, rows)?;
-        let (pty, mut child) =
-            Pty::spawn(&command, &working_directory, environment, columns, rows)?;
+        let (pty, mut child) = Pty::spawn(
+            &command,
+            &working_directory,
+            environment,
+            request.environment_removals,
+            columns,
+            rows,
+        )?;
         let info = SessionInfo {
             session_id: id.to_ascii_lowercase(),
             project,

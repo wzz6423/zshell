@@ -35,6 +35,8 @@ pub struct Frame {
     pub command: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(skip)]
+    pub environment_removals: &'static [&'static str],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initialization_command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,6 +83,7 @@ impl Frame {
             client_id: None,
             command: None,
             environment: None,
+            environment_removals: &[],
             initialization_command: None,
             shell_completions: None,
             columns: None,
@@ -226,5 +229,16 @@ mod tests {
         assert_eq!(decoded.data, frame.data);
         assert_eq!(decoded.project, frame.project);
         assert!(is_uuid(&new_id().unwrap()));
+    }
+
+    #[test]
+    fn environment_removals_remain_internal_to_the_daemon() {
+        let mut frame = Frame::new("create");
+        frame.environment_removals = &["OPENCODE_CONFIG"];
+        let mut value = serde_json::to_value(frame).unwrap();
+        assert!(value.get("environmentRemovals").is_none());
+        value["environmentRemovals"] = serde_json::json!(["PATH", "OPENCODE_CONFIG"]);
+        let decoded: Frame = serde_json::from_value(value).unwrap();
+        assert!(decoded.environment_removals.is_empty());
     }
 }
