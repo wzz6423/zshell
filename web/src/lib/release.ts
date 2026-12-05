@@ -54,6 +54,7 @@ function parseLatestRelease(xml: string): Release | null {
     const build = Number(
       item.match(/<sparkle:version>([^<]+)<\/sparkle:version>/)?.[1]?.trim() ?? '0',
     )
+    if (!Number.isFinite(build)) continue
     const minSystem = item
       .match(/<sparkle:minimumSystemVersion>([^<]+)<\/sparkle:minimumSystemVersion>/)?.[1]
       ?.trim()

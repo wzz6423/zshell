@@ -523,6 +523,7 @@ final class SessionTabsNSView: NSView {
     private func refresh() {
         guard let project else { contentWidth = 0; return }
         let tabs = project.tabsInStripOrder
+        let tabsByID = Dictionary(tabs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var items = tabs.filter { $0.tabGroupID == nil }.map { Item.tab($0.id) }
         for group in project.tabGroups {
             items.append(.group(group.id))
@@ -540,7 +541,7 @@ final class SessionTabsNSView: NSView {
             if rows[item] == nil { rows[item] = row; document.addSubview(row) }
             switch item {
             case .tab(let id):
-                guard let tab = project.tabs.first(where: { $0.id == id }) else { continue }
+                guard let tab = tabsByID[id] else { continue }
                 configure(row, tab: tab, project: project)
             case .group(let id):
                 guard let group = project.tabGroup(id: id) else { continue }
