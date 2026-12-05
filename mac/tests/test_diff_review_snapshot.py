@@ -59,7 +59,18 @@ def main():
             "        DiffReviewWriteBarrier.afterFingerprint.pauseAfterRead()\n        let oldPath = originalPath ?? path\n")
     definitions += between(review, "@MainActor\nfinal class DiffReviewStore:", "@MainActor\nfinal class DiffReviewButton:")
     definitions += "\nnonisolated enum GitStatusModel {\n" + between(
-        model, "    nonisolated static func runGit(", "    /// Runs Git over SSH") + "}\n"
+        model, "    nonisolated static func runGit(", "    /// Runs Git over SSH")
+    definitions += between(model, "    nonisolated struct Entry:", "    /// Compact Explorer-style decoration")
+    definitions += """
+    struct StatusResult {
+        var entries: [Entry] = []
+        var ignoredPaths: Set<String> = []
+        var hasHead = false
+        var headOID: String?, branch: String?, upstream: String?
+        var ahead = 0, behind = 0
+    }
+"""
+    definitions += between(model, "    /// Parses NUL-delimited porcelain v2.", "    nonisolated static func parseWorktrees(") + "}\n"
     definitions += between(diff, "private nonisolated final class DiffPipeData:", "/// Lightweight UI state")
     scaffold = """
 @MainActor final class DiffWebHostingView: NSView {
