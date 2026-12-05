@@ -40,6 +40,14 @@ struct DiffReviewSnapshot: Hashable, Sendable {
 enum DiffReviewFingerprint {
     typealias GitRunner = (_ args: [String], _ directory: String) -> GitCommandDataResult
 
+    private struct TrackedChange {
+        let patch: Data
+        let before: String
+        let after: String
+        let beforeMode: String
+        let afterMode: String
+    }
+
     nonisolated static func load(
         path: String,
         originalPath: String? = nil,
@@ -62,12 +70,72 @@ enum DiffReviewFingerprint {
         return fingerprint(path: path, originalPath: originalPath, patches: patches)
     }
 
+    /// Compare the displayed bytes with the object IDs in the same Git output
+    /// that supplies the review identity. Re-reading mutable refs cannot bind them.
+    nonisolated static func matchingContents(
+        path: String, originalPath: String?, layer: DiffReviewLayer, hasHead: Bool, untracked: Bool,
+        before: Data?, after: Data?, in root: String
+    ) -> String? {
+        if layer == .worktree && untracked {
+            guard before == nil, let after else { return nil }
+            return untrackedFingerprint(path: path, in: root, matching: after)
+        }
+        guard
+            let changes = trackedChanges(
+                for: [originalPath, path].compactMap { $0 }, layer: layer, hasHead: hasHead,
+                in: root, runGit: { GitCommandRunner.runData($0, in: $1, limit: .max) })
+        else { return nil }
+        let oldPath = originalPath ?? path
+        guard let old = changes[oldPath], let new = changes[path] else { return nil }
+        if oldPath != path {
+            // --no-renames emits the destination as an addition for both moves and copies.
+            guard new.beforeMode == "000000" else { return nil }
+        }
+        func matches(_ data: Data?, object: String, mode: String, filterPath: String? = nil) -> Bool {
+            if mode == "000000" { return data == nil }
+            guard let data, ["100644", "100755", "120000"].contains(mode), !object.allSatisfy({ $0 == "0" }) else { return false }
+            if let filterPath, mode != "120000" {
+                // Only worktree bytes need Git's path-specific clean filters.
+                let result = GitCommandRunner.runData(["hash-object", "--stdin", "--path=\(filterPath)"], in: root, input: data)
+                return result.status == 0 && !result.truncated
+                    && String(data: result.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) == object
+            }
+            let header = Data("blob \(data.count)\u{0}".utf8)
+            let digest: Data
+            switch object.count {
+            case 40:
+                var hash = Insecure.SHA1()
+                hash.update(data: header)
+                hash.update(data: data)
+                digest = Data(hash.finalize())
+            case 64:
+                var hash = SHA256()
+                hash.update(data: header)
+                hash.update(data: data)
+                digest = Data(hash.finalize())
+            default: return false
+            }
+            return digest.map { String(format: "%02x", $0) }.joined() == object
+        }
+        guard matches(before, object: old.before, mode: old.beforeMode),
+            matches(after, object: new.after, mode: new.afterMode, filterPath: layer == .worktree ? path : nil)
+        else { return nil }
+        return fingerprint(path: path, originalPath: originalPath, patches: changes.mapValues(\.patch))
+    }
+
     /// Raw NUL-delimited paths identify the following patches without decoding
     /// Git's quoted headers. Batches also keep large path lists below ARG_MAX.
     nonisolated static func trackedPatches(
         for paths: [String], layer: DiffReviewLayer, hasHead: Bool,
         in repositoryRoot: String, runGit: GitRunner
     ) -> [String: Data]? {
+        trackedChanges(for: paths, layer: layer, hasHead: hasHead, in: repositoryRoot, runGit: runGit)?.mapValues(\.patch)
+    }
+
+    private nonisolated static func trackedChanges(
+        for paths: [String], layer: DiffReviewLayer, hasHead: Bool,
+        in repositoryRoot: String, runGit: GitRunner
+    ) -> [String: TrackedChange]? {
         var args = [
             "--literal-pathspecs", "diff", "--raw", "-z", "--patch", "--binary",
             "--full-index", "--no-abbrev", "--no-renames", "--no-color",
@@ -79,7 +147,7 @@ enum DiffReviewFingerprint {
         }
         args.append("--")
 
-        var patches: [String: Data] = [:]
+        var patches: [String: TrackedChange] = [:]
         var batch: [String] = []
         var bytes = 0
         func flush() -> Bool {
@@ -115,7 +183,7 @@ enum DiffReviewFingerprint {
         return DiffReviewSnapshot.fingerprint(path: path, payload: payload)
     }
 
-    private nonisolated static func parsePatches(_ output: Data) -> [String: Data]? {
+    private nonisolated static func parsePatches(_ output: Data) -> [String: TrackedChange]? {
         guard !output.isEmpty else { return [:] }
         guard let separator = output.range(of: Data([0, 0])),
             let raw = String(data: output[..<separator.lowerBound], encoding: .utf8)
@@ -123,12 +191,14 @@ enum DiffReviewFingerprint {
         let records = raw.split(separator: "\u{0}", omittingEmptySubsequences: false)
         guard records.count.isMultiple(of: 2) else { return nil }
         var paths: [String] = []
+        var identities: [(before: String, after: String, beforeMode: String, afterMode: String)] = []
         for index in stride(from: 0, to: records.count, by: 2) {
             let fields = records[index].split(separator: " ")
             guard fields.count == 5, fields[0].first == ":", !fields[0].hasPrefix("::"),
                 !["R", "C", "U"].contains(fields[4]), !records[index + 1].isEmpty
             else { return nil }
             paths.append(String(records[index + 1]))
+            identities.append((String(fields[2]), String(fields[3]), String(fields[0].dropFirst()), String(fields[1])))
         }
         // Git can emit non-UTF-8 text patches. Decode only the raw path table
         // so one file's encoding cannot discard the other files in its batch.
@@ -146,13 +216,40 @@ enum DiffReviewFingerprint {
         return Dictionary(
             uniqueKeysWithValues: paths.enumerated().map { index, path in
                 let end = index + 1 < starts.count ? starts[index + 1] : patch.endIndex
-                return (path, Data(patch[starts[index] ..< end]))
+                let data = Data(patch[starts[index] ..< end])
+                let identity = identities[index]
+                var after = identity.after
+                if after.allSatisfy({ $0 == "0" }), identity.afterMode != "000000" {
+                    // Worktree raw records omit the new OID. The patch header has
+                    // it, except for mode-only changes whose blob stays unchanged.
+                    after = identity.before
+                    var cursor = data.startIndex
+                    while cursor < data.endIndex {
+                        let end = data[cursor...].firstIndex(of: 10) ?? data.endIndex
+                        let line = data[cursor ..< end]
+                        cursor = end < data.endIndex ? data.index(after: end) : end
+                        if line.starts(with: "@@".utf8) || line.starts(with: "GIT binary patch".utf8) { break }
+                        guard line.starts(with: "index ".utf8),
+                            let header = String(data: line, encoding: .utf8),
+                            let objects = header.dropFirst(6).split(separator: " ").first
+                        else { continue }
+                        let pair = objects.components(separatedBy: "..")
+                        if pair.count == 2 { after = pair[1] }
+                        break
+                    }
+                }
+                return (
+                    path,
+                    TrackedChange(
+                        patch: data, before: identity.before, after: after,
+                        beforeMode: identity.beforeMode, afterMode: identity.afterMode)
+                )
             })
     }
 
     /// Untracked files have no index blob. Hash their bytes and Git mode
     /// directly instead of launching a no-index Git process for every file.
-    private nonisolated static func untrackedFingerprint(path: String, in root: String) -> String? {
+    private nonisolated static func untrackedFingerprint(path: String, in root: String, matching expected: Data? = nil) -> String? {
         let components = path.split(separator: "/", omittingEmptySubsequences: false)
         guard !path.hasPrefix("/"), components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return nil }
         let rootURL = URL(fileURLWithPath: root, isDirectory: true).resolvingSymlinksInPath()
@@ -184,6 +281,7 @@ enum DiffReviewFingerprint {
             initial.st_ctimespec.tv_sec == final.st_ctimespec.tv_sec,
             initial.st_ctimespec.tv_nsec == final.st_ctimespec.tv_nsec
         else { return nil }
+        guard expected == nil || data == expected else { return nil }
         var input = Data("untracked\u{0}\(path)\u{0}\(mode)\u{0}".utf8)
         input.append(data)
         return SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
