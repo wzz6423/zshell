@@ -30,6 +30,14 @@ Unter **Terminal → Befehlsverlauf…** suchen Sie ausgeführte Zshell-Befehle 
 
 Der Verlauf wird im Hintergrund lokal gespeichert, begrenzt auf 2.000 Befehle und 8 MiB. **Löschen** entfernt den gewählten Eintrag; **Verlauf löschen…** entfernt die gespeicherte Liste. Terminalausgabe und Shell-Verlauf bleiben erhalten.
 
+## Befehlsausgaben durchlaufen [#command-output-navigation]
+
+Wähle **Terminal → Vorherige Befehlsausgabe** oder **Nächste Befehlsausgabe**, um die Befehlsblöcke des fokussierten Terminals zu durchlaufen. Die Tastenkürzel sind <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> bzw. <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>.
+
+An der aktuellen Eingabeaufforderung beginnt die Rückwärtsnavigation beim neuesten Befehl. Beim Lesen älterer Ausgaben dient der obere Rand des sichtbaren Bereichs als Ausgangspunkt. Wiederholte Aktionen führen zu benachbarten Befehlen, auch zu kurzen Befehlen auf demselben Bildschirm. Nach manuellem Scrollen, Suchen, einem anderen Ausgabesprung oder einer Größenänderung beginnt die Navigation erneut am aktuellen sichtbaren Bereich.
+
+Die Navigation scrollt nur die Ausgabe; sie füllt die Eingabeaufforderung nicht und führt keine Befehle aus. Beide Backends, schreibgeschützte Bereiche und Quick Terminal werden unterstützt. Die Shell-Integration muss die Ausgabe erfasst haben und das Terminal muss sie noch vorhalten. Gelöschte oder abgelaufene Ausgaben sind nicht verfügbar. **Zshell-Befehle blockieren** deaktiviert diese Tastenkürzel für die Ausgabenavigation der App.
+
 ## Befehlslesezeichen [#command-bookmarks]
 
 Klicken Sie einen Befehlsblock rechts an und wählen Sie **Befehl als Lesezeichen speichern**. Unter **Terminal → Befehlslesezeichen** wählen Sie einen Befehl und zeigen seine Ausgabe. Lesezeichen gelten nur für die aktuelle Terminalsitzung und verschwinden beim Leeren, Schließen oder Neustart. Aus dem Scrollback entfernte Ausgabe ist nicht mehr erreichbar. Beide Backends, schreibgeschützte Bereiche und Schnellterminal werden unterstützt.

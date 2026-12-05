@@ -30,6 +30,14 @@ Choisissez **Terminal → Historique des commandes…** pour rechercher les comm
 
 L’historique est enregistré localement en arrière-plan, dans la limite de 2 000 commandes et 8 MiB. **Supprimer** retire la ligne sélectionnée ; **Effacer l’historique…** retire la liste enregistrée. La sortie du terminal et l’historique propre au shell sont conservés.
 
+## Navigation dans les sorties de commandes [#command-output-navigation]
+
+Choisissez **Terminal → Sortie de la commande précédente** ou **Sortie de la commande suivante** pour parcourir les blocs du terminal ciblé. Les raccourcis sont respectivement <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> et <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>.
+
+Depuis l’invite active, la navigation précédente commence par la commande la plus récente. En consultant une sortie plus ancienne, elle part du haut de la zone visible. Les actions répétées passent aux commandes voisines, y compris les commandes courtes partageant un écran. Un défilement manuel, une recherche, un autre saut de sortie ou un redimensionnement reprend la navigation depuis la zone visible actuelle.
+
+La navigation fait uniquement défiler la sortie ; elle ne remplit pas l’invite et n’exécute aucune commande. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge. L’intégration shell doit avoir enregistré une sortie encore conservée dans le terminal ; les sorties effacées ou expirées sont indisponibles. **Bloquer les commandes Zshell** désactive ces raccourcis de navigation de l’application.
+
 ## Commandes favorites [#command-bookmarks]
 
 Faites un clic droit sur un bloc de commande puis **Ajouter la commande aux favoris**. Dans **Terminal → Commandes favorites**, sélectionnez une commande pour afficher sa sortie. Les signets appartiennent à la session actuelle et disparaissent en effaçant le terminal, en fermant la session ou en redémarrant. Une sortie supprimée du défilement ne peut plus être affichée. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge.

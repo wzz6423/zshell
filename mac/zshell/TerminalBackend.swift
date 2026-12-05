@@ -422,6 +422,8 @@ protocol TerminalBackendEvents: AnyObject {
     func terminalDidRequestOpenURL(_ url: String)
     func terminalLinkTarget(for value: String) -> TerminalLinkTarget?
     func terminalDidScroll(_ position: TerminalScrollPosition)
+    /// Explicit scrolling, find, and reveal actions supersede sequential command navigation.
+    func terminalWillChangeViewport()
     func terminalDidRequestClipboardConfirmation(_ request: TerminalClipboardRequest)
     /// User-initiated paste only; programmatic clipboard reads must never
     /// upload files. The callback keeps the backend's prompt editing behavior.
@@ -441,6 +443,7 @@ protocol TerminalBackendEvents: AnyObject {
 }
 
 extension TerminalBackendEvents {
+    func terminalWillChangeViewport() {}
     func terminalDidReceiveInput() {}
     func terminalDidUpdateCommandRecords(_ records: [TerminalCommandRecord]) {}
     func terminalDidResignFocus() {}

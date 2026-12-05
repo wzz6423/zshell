@@ -268,6 +268,7 @@ extension ZshellTerminalView: TerminalSurfacePwdDelegate {
 
 extension ZshellTerminalView: TerminalSurfaceGridResizeDelegate {
     func terminalDidResize(_ size: TerminalGridMetrics) {
+        events?.terminalWillChangeViewport()
         invalidateLogContents()
         invalidatePaddingGeometry()
         inputContext?.invalidateCharacterCoordinates()
@@ -447,12 +448,14 @@ extension ZshellTerminalView: TerminalSurfaceCommandRecordsDelegate {
 
     @discardableResult
     func revealCommand(at location: TerminalCommandOutputLocation) -> Bool {
-        commandRecordState.owns(location) && revealSemanticCommand(id: location.blockID, select: false)
+        events?.terminalWillChangeViewport()
+        return commandRecordState.owns(location) && revealSemanticCommand(id: location.blockID, select: false)
     }
 
     @discardableResult
     func selectCommand(at location: TerminalCommandOutputLocation) -> Bool {
-        commandRecordState.owns(location) && revealSemanticCommand(id: location.blockID, select: true)
+        events?.terminalWillChangeViewport()
+        return commandRecordState.owns(location) && revealSemanticCommand(id: location.blockID, select: true)
     }
 
     func commandLocation(for event: NSEvent?) -> TerminalCommandOutputLocation? {

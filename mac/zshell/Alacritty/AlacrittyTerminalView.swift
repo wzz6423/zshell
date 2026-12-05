@@ -626,6 +626,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         guard let handle else { return }
         let geometry = gridGeometry(for: bounds.size)
         guard geometry != gridGeometry else { return }
+        events?.terminalWillChangeViewport()
         gridGeometry = geometry
         logContentRevision &+= 1
         zshell_alacritty_resize(
@@ -1142,6 +1143,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     @discardableResult
     func revealCommand(at location: TerminalCommandOutputLocation) -> Bool {
+        events?.terminalWillChangeViewport()
         guard commandRecordState.owns(location), let handle,
             zshell_alacritty_command_reveal(handle, location.blockID, false)
         else { return false }
@@ -1152,6 +1154,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     @discardableResult
     func selectCommand(at location: TerminalCommandOutputLocation) -> Bool {
+        events?.terminalWillChangeViewport()
         guard commandRecordState.owns(location), let handle,
             zshell_alacritty_command_reveal(handle, location.blockID, true)
         else { return false }
@@ -1429,6 +1432,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     func scroll(toFraction fraction: Double) {
+        events?.terminalWillChangeViewport()
         guard let handle else { return }
         var snapshot = ZshellSnapshot()
         zshell_alacritty_snapshot(handle, &snapshot)
@@ -1454,6 +1458,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     // MARK: - Find
 
     func beginFind(_ needle: String) {
+        events?.terminalWillChangeViewport()
         findState.begin(needle: needle, handle: handle, events: events)
         scheduleRender(force: true)
     }
@@ -1464,8 +1469,10 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     func stepFind(forward: Bool) {
+        events?.terminalWillChangeViewport()
         findState.step(forward: forward, handle: handle, events: events)
         scheduleRender(force: true)
+        reportScroll()
     }
 
     func findSelection() {
@@ -1483,6 +1490,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     func revealLogMatch(needle: String, occurrence: Int, total: Int) -> Bool? {
+        events?.terminalWillChangeViewport()
         guard let handle else { return false }
         let revealed = needle.withCString {
             zshell_alacritty_reveal_log_match(handle, $0, occurrence, total)
@@ -1762,6 +1770,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     override func keyDown(with event: NSEvent) {
+        events?.terminalWillChangeViewport()
         if hintMode.consumesKeyDown(event) { return }
         if !isReadOnly {
             events?.terminalDidCancelAgentInterrupt()
@@ -2093,6 +2102,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     override func scrollWheel(with event: NSEvent) {
+        events?.terminalWillChangeViewport()
         guard let handle else { return }
         let mode = terminalMode
         let applicationScroll =
@@ -2184,6 +2194,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             return
         }
         zshell_alacritty_scroll(handle, delta)
+        events?.terminalWillChangeViewport()
         updateSelection(at: location, handle: handle)
         scheduleRender(force: true)
         reportScroll()

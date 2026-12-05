@@ -30,6 +30,14 @@ Zshell’de çalıştırılan komutları metin veya dizine göre aramak için **
 
 Geçmiş arka planda yerel olarak, en fazla 2.000 komut ve 8 MiB sınırıyla kaydedilir. **Sil** seçili kaydı, **Geçmişi temizle…** kayıtlı listeyi kaldırır. Terminal çıktısı ve kabuğun kendi geçmişi korunur.
 
+## Komut çıktıları arasında gezinme [#command-output-navigation]
+
+Odaktaki terminalin komut blokları arasında gezinmek için **Terminal → Önceki Komut Çıktısı** veya **Sonraki Komut Çıktısı** seçeneğini kullanın. Kısayollar sırasıyla <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> ve <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd> şeklindedir.
+
+Etkin istemde önceki çıktıya geçiş en son komuttan başlar. Eski çıktıları okurken görünür alanın üst kenarı başlangıç alınır. Tekrarlanan işlemler, aynı ekranı paylaşan kısa komutlar dahil komşu komutlara geçer. Elle kaydırma, arama, başka bir çıktıya atlama veya yeniden boyutlandırma sonrasında gezinme mevcut görünür alandan yeniden başlar.
+
+Gezinme yalnızca çıktıyı kaydırır; istemi doldurmaz veya komut çalıştırmaz. Her iki arka uç, salt okunur bölmeler ve Quick Terminal desteklenir. Çıktının shell entegrasyonu tarafından kaydedilmiş ve terminalde hâlâ tutuluyor olması gerekir; temizlenen veya süresi dolan çıktılar kullanılamaz. **Zshell Komutlarını Engelle**, bu uygulama düzeyindeki gezinme kısayollarını devre dışı bırakır.
+
 ## Yer İmlerindeki Komutlar [#command-bookmarks]
 
 Komut bloğuna sağ tıklayıp **Komutu Yer İmlerine Ekle** seçin; ardından **Terminal → Yer İmlerindeki Komutlar** içinden komutu seçerek çıktıyı gösterin. Yer imleri geçerli oturuma aittir; terminal temizlenince, oturum kapanınca veya yeniden başlatılınca silinir. Kaydırma geçmişinden çıkan çıktı gösterilemez. İki motor, salt okunur bölmeler ve Quick Terminal desteklenir.
