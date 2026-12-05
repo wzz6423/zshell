@@ -92,8 +92,25 @@ class CiLayoutTest < Minitest::Test
     assert_includes server_commands, '--require-other-uid'
     assert_includes server_commands, 'remote/tests/test_agents.py'
     assert_includes server_commands, 'remote/tests/test_shared_codex.py'
+    assert_includes server_commands, 'remote/tests/test_tailscale_lookup.py'
     refute_includes protocol_commands, 'cargo build --locked --release'
     refute_includes server_commands, 'cargo test'
+  end
+
+  def test_website_ci_runs_tests_after_build_artifact_verification
+    steps = workflow_jobs('web-ci.yml').fetch('build').fetch('steps')
+    verification = steps.index { |step| step['name'] == 'Verify build artifacts' }
+    tests = steps.index { |step| step['name'] == 'Run website tests' }
+    upload = steps.index { |step| step['name'] == 'Upload the prerendered site' }
+
+    refute_nil verification
+    refute_nil tests
+    refute_nil upload
+    assert_operator tests, :>, verification
+    assert_operator upload, :>, tests
+    test_step = steps.fetch(tests)
+    assert_equal 'web', test_step.fetch('working-directory')
+    assert_equal 'bun test', test_step.fetch('run')
   end
 
   def test_swift_analysis_preserves_the_query_suite_and_arm_app_build

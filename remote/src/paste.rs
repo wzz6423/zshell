@@ -370,6 +370,15 @@ mod tests {
             store.begin(&file).unwrap();
         }
         churn.join().unwrap();
+        let entries = fs::read_dir(&store.root)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(entries.len(), 300);
+        assert!(entries.iter().all(|entry| {
+            let name = entry.file_name();
+            is_uuid(&name.to_string_lossy()) && entry.path().join(".complete").is_file()
+        }));
     }
 }
 

@@ -121,6 +121,10 @@ jobs:
           test -n "$(ls -A dist/client/assets)"
           echo "Prerendered $(find dist/client -name '*.html' | wc -l | tr -d ' ') page(s)"
 
+      - name: Run website tests
+        working-directory: web
+        run: bun test
+
       # Lets a reviewer open the built site without running the build. Hidden
       # files are excluded by default, which would drop .nojekyll.
       - name: Upload the prerendered site
