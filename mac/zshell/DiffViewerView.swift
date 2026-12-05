@@ -297,7 +297,9 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                     if status.status == 0 {
                         let entry = GitStatusModel.parseStatus(status.stdout).entries.first { $0.path == path }
                         oldPath = entry.flatMap { $0.isWorktreeRename || $0.isWorktreeCopy ? $0.origPath : nil } ?? path
-                        untracked = entry?.isUntracked ?? false
+                        // A staged deletion has no index blob even when the
+                        // parser deduplicates its accompanying untracked record.
+                        untracked = entry.map { $0.isUntracked || ($0.staged == "D" && !$0.isConflict) } ?? false
                     } else {
                         failureVar = String(localized: "Could not read file")
                     }

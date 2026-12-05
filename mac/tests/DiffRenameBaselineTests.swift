@@ -153,6 +153,8 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         _ = try git(["--literal-pathspecs", "add", "--", original], in: directory)
         try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-reused-source")
         check(tab.origPath == original, "\(name): retained metadata still permits a later worktree rename")
+        _ = try git(["--literal-pathspecs", "rm", "--cached", "-q", "--", path], in: directory)
+        try await expect(tab, old: "", new: edited, original: nil, name: "\(name)-removed-from-index")
     }
 
     @MainActor private static func otherLayers(root: URL) async throws {
