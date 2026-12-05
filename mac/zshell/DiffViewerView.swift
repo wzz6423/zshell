@@ -323,19 +323,14 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                     layer: staged ? .staged : .worktree
                 )
                 let fingerprint: String?
-                if commitHash == nil && treeComparison == nil {
-                    let head = GitStatusModel.runGit(
-                        ["rev-parse", "--verify", "HEAD"], in: root
-                    )
-                    fingerprint = DiffReviewFingerprint.load(
-                        path: path,
-                        originalPath: oldPath,
-                        layer: staged ? .staged : .worktree,
-                        hasHead: head.status == 0,
-                        untracked: untracked,
-                        in: root,
-                        runGit: { GitCommandRunner.runData($0, in: $1, limit: .max) }
-                    )
+                if commitHash == nil && treeComparison == nil && failureVar == nil,
+                    let before = old.reviewBytes, let after = new.reviewBytes
+                {
+                    let head = GitStatusModel.runGit(["rev-parse", "--verify", "HEAD"], in: root)
+                    fingerprint = DiffReviewFingerprint.matchingContents(
+                        path: path, originalPath: oldPath, layer: staged ? .staged : .worktree,
+                        hasHead: head.status == 0, untracked: untracked,
+                        before: before, after: after, in: root)
                 } else {
                     fingerprint = nil
                 }
@@ -700,9 +695,18 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
 
     private nonisolated enum GitContent {
         case missing
-        case content(String)
+        case content(String, Data)
         case binary(Data)
         case tooLarge
+
+        var reviewBytes: Data?? {
+            switch self {
+            case .missing: .some(nil)
+            case .content(_, let data): .some(data)
+            case .binary(let data): .some(data)
+            case .tooLarge: nil
+            }
+        }
     }
 
     /// Image decoding belongs on the main actor with the AppKit views that use
@@ -754,7 +758,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         switch content {
         case .missing:
             return ""
-        case .content(let content):
+        case .content(let content, _):
             return content
         case .binary:
             if error == nil {
@@ -793,7 +797,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         else {
             return .binary(run.stdout)
         }
-        return .content(content)
+        return .content(content, run.stdout)
     }
 
     /// GitStatusModel's general runner intentionally exposes decoded text.
@@ -894,7 +898,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             guard destination.utf8.count <= maxBytes else {
                 return .tooLarge
             }
-            return .content(destination)
+            return .content(destination, Data(destination.utf8))
         }
         do {
             let snapshot = try FileSaveCoordinator.read(path: url.path)
@@ -909,7 +913,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             else {
                 return .binary(data)
             }
-            return .content(text)
+            return .content(text, data)
         } catch let readError as CocoaError
             where readError.code == .fileNoSuchFile || readError.code == .fileReadNoSuchFile
         {
