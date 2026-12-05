@@ -72,6 +72,10 @@ Yeni yerel oturum önce açıkça belirtilen veya sabitlenmiş proje dizinini, s
 
 Proje kenar çubuğundaki boş alana çift tıklamak seçili projede bir oturum, proje seçili değilse yeni bir proje oluşturur. **Ayarlar → Görünüm → Proje Kenar Çubuğu** bölümünden kapatabilirsiniz. Boş alanın sağ tık menüsünde **Yeni Oturum** ve **Kenar Çubuğu Ayarları…** da bulunur.
 
+### Kapatılan Oturumu Yeniden Aç [#reopen-closed-sessions]
+
+Son kapatılan bölmenin dizininde yeni terminal açmak için **Dosya → Kapatılan Oturumu Yeniden Aç** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) seçeneğini kullanın. Geçerli pencerede elle kapatılan en fazla 10 terminal bölmesini sırayla açmak için tekrarlayın; liste çıkışa kadar tutulur. Zshell özgün proje açıksa onu, değilse seçili veya yeni bir projeyi kullanır. Yeni süreç başlatılır; eski işler ve bölünmüş düzen geri yüklenmez.
+
 ### Sekme grupları [#tab-groups]
 
 Sekmeye sağ tıklayıp **Gruba Taşı → Yeni Sekme Grubu**’nu seçin. Sekme, adsız renkli okla gösterilen yeni gruba katılır. Gruplanmış sekmeden açılan yeni oturumlar aynı grupta kalır; grubun okuna sağ tıklayıp **Grupta Yeni Oturum** ile doğrudan içinde oturum oluşturun.
@@ -115,9 +119,13 @@ Zshell çalışırken düzenin anlık görüntüsünü alır. Çıkıp açınca 
 - her sekmedeki bölme düzeni
 - açık kenar çubukları ve seçili sağ panel
 
-Özgün PTY kullanılamıyorsa ve **Ajan konuşmalarını sürdür** ile AI desteği açıksa Zshell doğrulanmış Claude Code, Codex, Pi veya OpenCode konuşmasını sürdürür. Diğer bölmeler önceki dizinlerinde **yeni kabuklar** açar. Konuşma kimliğini korur; Zshell derlemeyi komutları yineleyerek kurtarmaz.
+Normal çıkıştan sonra kabukların ve işlerin çalışmasını sürdürmek için yerel terminalleri oluşturmadan önce [`terminal.preserve-sessions`](/tr/docs/configuration#terminalpreserve-sessions) seçeneğini açın. Varsayılan olarak kapalıdır. Yeniden açmak aynı çalışan süreçlere bağlanır; macOS’u yeniden başlatmak onları sonlandırır. Çıkarken bu ayarı açık tutun; kapatmak yerel oturumları çıkışta sonlandırır.
 
-Eski çıktı geçmişi [`terminal.restore-history`](/tr/docs/configuration#terminalrestore-history) açıkken geri yüklenir. Yeni yapılandırmalarda varsayılan açıktır; geçmiş diske kaydedilir.
+Özgün süreç kullanılamıyorsa, etkin AI entegrasyonu ve **Ajan konuşmalarını sürdür** seçeneği bölmenin doğrulanmış Claude Code, Codex, Pi veya OpenCode konuşmasını sürdürebilir. Diğer bölmeler kayıtlı dizinlerinde yeni kabuklar başlatır. Yeni yapılandırmalarda açık olan [`terminal.restore-history`](/tr/docs/configuration#terminalrestore-history), eski çıktıyı metin olarak geri getirir; komutu sürdürmez.
+
+Yerel terminal bölmesini kapatmak kabuğunu ve işlerini sonlandırır. **Zshell → Çık ve tüm oturumları sonlandır**, gizli Quick Terminal dâhil korunan yerel oturumları da sonlandırır. İstemciyi kapatmak veya istemciden çıkmak yalnızca [paylaşılan uzak oturumların](/tr/docs/remote-sessions#sharing) bağlantısını keser; sunucudaki oturum canlı olduğu sürece işler devam eder.
+
+[Quick Terminal](/tr/docs/terminal#global-quick-terminal) kendi çalışma alanına sahiptir. **Çalışma alanını yeniden kullan** gizliyken çalışmayı sürdürür; **Her seferinde yeni çalışma alanı** gizlendiğinde o alanı sonlandırır. Çıkışta oturum koruma, koruma açıkken oluşturulan yeniden kullanılabilir bölmeler için geçerlidir.
 
 ## Terminal ortamı ve başlatma [#terminal-environment-and-initialization]
 

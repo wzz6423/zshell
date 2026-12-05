@@ -61,6 +61,16 @@ I programmi usano `zshell +agent report` per segnalare l’avanzamento e `zshell
 
 Quando l'integrazione segnala la conclusione o la necessità di input, Zshell può anche inviare una notifica. Premi <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> per raggiungere il prossimo agente che ha segnalato di richiedere attenzione.
 
+## Rapporti dei programmi [#program-reports]
+
+Un programma nel terminale Zshell può pubblicare il proprio stato con questi comandi. Stati: working, blocked, done, idle, unknown; progress è un intero da 0 a 100. Il rapporto è legato al processo chiamante e scade dopo 120 secondi senza aggiornamenti o quando termina. clear elimina solo il proprio rapporto. done è una dichiarazione, non un risultato verificato o un’approvazione. Gli eventi nativi hanno priorità; l’inferenza dallo schermo è inferiore. `--tasks` accetta fino a 32 sottoattività con ID unici; ogni rapporto sostituisce quello precedente e le sue sottoattività.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Un flusso tipico [#a-typical-workflow]
 
 1. Avvia l'agente abituale in un terminale Zshell.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Leggere metadati del progetto con MCP [#project-mcp]
+
+Avvia il client MCP dal terminale Zshell del progetto da esaminare. Configura un server stdio con comando zshell e solo argomento `+mcp`; per un percorso assoluto usa `command -v zshell` in quel terminale. Eredita il suo ambiente di automazione. `zshell_current_pane`, `zshell_list_panes` e `zshell_list_agents` ricevono argomenti vuoti e leggono metadati del riquadro d’origine, dei riquadri e degli agenti del progetto. Le liste hanno fino a 64 elementi ciascuna e truncated segnala il taglio. Non espongono contenuti di terminale o file, percorsi, titoli o credenziali. Cambiare progetto selezionato non modifica l’ambito; dopo aver spostato il riquadro d’origine, riavvia il client.
+
+Se il client filtra l’ambiente, eredita queste variabili per nome. Passa solo i valori presenti e non salvare segreti nella configurazione.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Diramare una conversazione [#fork-a-conversation]
 

@@ -61,6 +61,16 @@ Zshell ให้ความสำคัญกับเหตุการณ์�
 
 เมื่อการผสานรายงานว่าเสร็จหรือต้องการข้อมูล Zshell ส่งการแจ้งเตือนได้ กด <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> เพื่อไปเอเจนต์ถัดไปที่รายงานว่าต้องการความสนใจ
 
+## รายงานสถานะจากโปรแกรม [#program-reports]
+
+โปรแกรมในเทอร์มินัล Zshell รายงานสถานะได้ด้วยคำสั่งต่อไปนี้ สถานะคือ working, blocked, done, idle, unknown และ progress เป็นจำนวนเต็ม 0–100 รายงานผูกกับโปรเซสผู้เรียก หมดอายุเมื่อไม่อัปเดต 120 วินาทีหรือโปรเซสจบ clear ลบเฉพาะรายงานของโปรแกรมนั้น done เป็นคำประกาศ ไม่ใช่ผลคำสั่งที่ตรวจแล้วหรือการอนุมัติ เหตุการณ์โดยตรงมีลำดับสูงกว่า ส่วนการอนุมานหน้าจอต่ำกว่า `--tasks` รับงานย่อยสูงสุด 32 รายการที่ ID ไม่ซ้ำ แต่ละรายงานแทนรายงานเดิมและงานย่อย
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## ขั้นตอนทำงานทั่วไป [#a-typical-workflow]
 
 1. เริ่มเอเจนต์เขียนโค้ดที่ใช้ตามปกติในเทอร์มินัล Zshell
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## อ่านข้อมูลโปรเจกต์ผ่าน MCP [#project-mcp]
+
+เริ่มไคลเอนต์ MCP จากเทอร์มินัล Zshell ของโปรเจกต์ที่ต้องการ ตั้งเซิร์ฟเวอร์ stdio เป็นคำสั่ง zshell และอาร์กิวเมนต์เดียว `+mcp` หากต้องใช้พาธเต็ม ให้ใช้ผลจาก `command -v zshell` ในเทอร์มินัลนั้น ต้องสืบทอดสภาพแวดล้อมอัตโนมัติของเทอร์มินัล `zshell_current_pane`, `zshell_list_panes` และ `zshell_list_agents` รับอาร์กิวเมนต์ว่างและอ่านเมทาดาทาของบานหน้าต่างต้นทาง บานหน้าต่างและ Agent ในโปรเจกต์ รายการละไม่เกิน 64 และมี truncated หากตัดรายการ ไม่ส่งเนื้อหาเทอร์มินัลหรือไฟล์ พาธ ชื่อ หรือข้อมูลรับรอง การเลือกโปรเจกต์อื่นไม่เปลี่ยนขอบเขต หากย้ายบานหน้าต่างต้นทางให้เริ่มไคลเอนต์ใหม่
+
+หากไคลเอนต์กรองสภาพแวดล้อม ให้สืบทอดตัวแปรต่อไปนี้ตามชื่อ ส่งเฉพาะค่าที่มีอยู่ และไม่บันทึกค่าลับลงการตั้งค่า
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## แยกการสนทนา [#fork-a-conversation]
 

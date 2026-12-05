@@ -65,6 +65,16 @@ Zshell は Codex、Claude Code、Pi、OpenCode、Grok のネイティブなラ�
 連携機能がエージェントの完了や入力要求を報告したとき、Zshell は通知を送ることもできます。
 <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> で、対応が必要と報告された次のエージェントへ移動します。
 
+## プログラムによる状態報告 [#program-reports]
+
+Zshell ターミナル内のプログラムは次のコマンドで自身の状態を報告できます。状態は working、blocked、done、idle、unknown、progress は 0～100 の整数です。報告は呼び出し元のプロセスに結び付き、120 秒更新がないかプロセス終了で失効します。clear は自身のプログラム報告だけを消します。done は完了の申告であり、検証済みのコマンド結果や承認ではありません。ネイティブイベントが優先され、画面推定はさらに低い優先度です。`--tasks` は一意な ID の子タスクを最大 32 件受け取り、各報告は以前の報告と子タスクを置き換えます。
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## 基本的な流れ [#a-typical-workflow]
 
 1. Zshell ターミナルで普段のコーディングエージェントを起動します。
@@ -129,6 +139,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## MCP でプロジェクト情報を読む [#project-mcp]
+
+対象プロジェクトの Zshell ターミナルから MCP クライアントを起動し、stdio サーバーのコマンドを zshell、唯一の引数を `+mcp` にします。絶対パスにはその端末での `command -v zshell` の結果を使います。現在のターミナルの自動化環境を継承してください。`zshell_current_pane`、`zshell_list_panes`、`zshell_list_agents` は空の引数を受け取り、起動元ペイン、同じプロジェクトのペインとエージェントのメタデータを読み取ります。リストは各 64 件までで、切り詰めは truncated で示します。端末・ファイル内容、パス、タイトル、認証情報は含みません。プロジェクトの選択変更は範囲を変えず、起動元ペインを移動した場合はクライアントを再起動します。
+
+クライアントが環境を制限する場合、次の変数を名前で継承します。現在存在する値だけを渡し、秘密の値を設定ファイルに保存しないでください。
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## 会話を分岐する [#fork-a-conversation]
 

@@ -33,9 +33,7 @@ No. Backend, font, colori e input provengono dalle [impostazioni](/it/docs/confi
 
 <Accordion title="Cosa succede alle sessioni quando esco?">
 
-Progetti, schede e disposizione dei pannelli tornano al riavvio; ogni terminale si riapre con una nuova shell nella vecchia directory. Dopo l'uscita non resta nulla in esecuzione in background.
-
-Anche l'output precedente torna se attivi [`terminal.restore-history`](/it/docs/configuration#terminalrestore-history): compare come testo statico sopra il separatore `Session Contents Restored`.
+La disposizione dello spazio di lavoro torna alla riapertura. Per mantenere i processi locali dopo la normale uscita, attiva la conservazione delle sessioni prima di creare terminali e lasciala attiva all’uscita. È disattivata per impostazione predefinita. Le sessioni remote condivise continuano sull’host. Vedi il [ripristino delle sessioni](/it/docs/projects#what-survives-a-relaunch) per riconnessione dei processi, ripresa delle conversazioni e Quick Terminal.
 
 </Accordion>
 

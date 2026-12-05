@@ -61,6 +61,16 @@ Programma’s melden voortgang met `zshell +agent report` en wissen hun eigen me
 
 Wanneer een integratie meldt dat een agent klaar is of invoer nodig heeft, kan Zshell ook een melding sturen. Druk op <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> om naar de volgende gemelde agent te gaan die je aandacht nodig heeft.
 
+## Programmarapporten [#program-reports]
+
+Een programma in een Zshell-terminal kan zijn status met deze opdrachten melden. Statussen: working, blocked, done, idle, unknown; progress is een geheel getal van 0 tot 100. Het rapport hoort bij het aanroepende proces en vervalt na 120 seconden zonder update of bij het einde daarvan. clear wist alleen het eigen rapport. done is een melding, geen geverifieerd resultaat of toestemming. Native gebeurtenissen hebben voorrang; scherminferentie staat lager. `--tasks` accepteert maximaal 32 subtaken met unieke ID’s; elk rapport vervangt het vorige met de subtaken.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Een gebruikelijke werkwijze [#a-typical-workflow]
 
 1. Start je gebruikelijke programmeeragent in een Zshell-terminal.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Projectmetadata lezen met MCP [#project-mcp]
+
+Start de MCP-client vanuit de Zshell-terminal van het gewenste project. Stel een stdio-server in met opdracht zshell en alleen argument `+mcp`; gebruik voor een absoluut pad `command -v zshell` in die terminal. Laat de automatiseringsomgeving overerven. `zshell_current_pane`, `zshell_list_panes` en `zshell_list_agents` nemen lege argumenten en lezen metadata van het bronpaneel, projectpanelen en agenten. Lijsten bevatten elk maximaal 64 items met truncated bij afkappen. Terminal- of bestandsinhoud, paden, titels en inloggegevens worden niet gedeeld. Van geselecteerd project wisselen verandert het bereik niet; herstart de client na verplaatsen van het bronpaneel.
+
+Als de client de omgeving filtert, laat deze variabelen op naam overerven. Geef alleen bestaande waarden door en sla geheimen niet op in de configuratie.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Een gesprek vertakken [#fork-a-conversation]
 

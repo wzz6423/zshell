@@ -61,6 +61,16 @@ Programlar `zshell +agent report` ile ilerleme bildirir, `zshell +agent clear` i
 
 Entegrasyon bitiş veya girdi gereksinimi bildirince Zshell bildirim de gönderebilir. Dikkatinizi gerektirdiği raporlanan sonraki ajana geçmek için <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> kullanın.
 
+## Program raporları [#program-reports]
+
+Zshell terminalindeki bir program aşağıdaki komutlarla durumunu bildirebilir. Durumlar working, blocked, done, idle, unknown; progress 0–100 arası tam sayıdır. Rapor çağıran sürece bağlıdır; 120 saniye güncellenmezse veya süreç biterse geçersiz olur. clear yalnızca kendi raporunu siler. done bir bildirimdir, doğrulanmış komut sonucu veya onay değildir. Yerel sağlayıcı olayları önceliklidir; ekran çıkarımı daha düşüktür. `--tasks` benzersiz ID’li en fazla 32 alt görev alır; her rapor önceki raporu ve alt görevleri değiştirir.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Tipik iş akışı [#a-typical-workflow]
 
 1. Her zamanki kodlama ajanınızı Zshell terminalinde başlatın.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## MCP ile proje metadatasını okuma [#project-mcp]
+
+MCP istemcisini hedef projenin Zshell terminalinden başlatın. stdio sunucusunu zshell komutu ve tek `+mcp` argümanıyla ayarlayın; mutlak yol için o terminalde `command -v zshell` sonucunu kullanın. Terminalin otomasyon ortamını devralın. `zshell_current_pane`, `zshell_list_panes` ve `zshell_list_agents` boş argüman alır; kaynak bölme, proje bölmeleri ve ajanların metadatasını okur. Listeler ayrı ayrı 64 öğeyle sınırlıdır; kesilme truncated ile belirtilir. Terminal veya dosya içerikleri, yollar, başlıklar ve kimlik bilgileri paylaşılmaz. Seçili projeyi değiştirmek kapsamı değiştirmez; kaynak bölmeyi taşıdıktan sonra istemciyi yeniden başlatın.
+
+İstemci ortamı filtreliyorsa aşağıdaki değişkenleri adlarıyla devralın. Yalnızca mevcut değerleri iletin ve sırları yapılandırmaya kaydetmeyin.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Konuşmayı çatallama [#fork-a-conversation]
 

@@ -98,6 +98,10 @@ Directory** 则交还自动判断。
 
 双击项目侧栏的空白处，可在当前项目中新建会话；未选择项目时会新建项目。可在 **设置 → 外观 → 项目侧栏** 中关闭此操作，也可右键空白处选择 **新建会话** 或 **侧栏设置…**。
 
+### 重新打开已关闭的会话 [#reopen-closed-sessions]
+
+选择 **文件 → 重新打开已关闭的会话**（<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>），会在最近关闭的窗格目录中新建终端。重复操作可依次重开当前窗口中最多 10 个手动关闭的终端窗格；退出应用后清空此记录。Zshell 优先使用仍然打开的原项目，否则使用当前项目或新建项目。重开会启动新进程，不会恢复原来的任务或分屏布局。
+
 <span id="标签页分组" data-canonical-heading="tab-groups" />
 
 ### 标签页分组 [#tab-groups]
@@ -153,10 +157,13 @@ Zshell 会随着你的操作持续快照布局，所以退出再打开会拿回�
 - 每个标签页里的窗格布局
 - 哪些侧边栏是打开的、右侧选中的是哪个面板
 
-原终端 PTY 不可用时，若启用了 **恢复 Agent 对话** 和 AI 支持，Zshell 会继续已验证的 Claude Code、Codex、Pi 或 OpenCode 原对话。其他窗格在原目录打开**新 shell**。对话按原身份恢复；Zshell 不会重放命令来恢复运行中的构建。
+在创建本地终端前启用 [`terminal.preserve-sessions`](/docs/configuration#terminalpreserve-sessions)，普通退出后它们的 shell 和任务就会继续运行。此选项默认关闭。再次打开应用会重新连接到原来的进程；重启 macOS 会结束这些进程。退出时也需要保持该设置开启；退出前关闭它会结束本地会话。
 
-开启 [`terminal.restore-history`](/docs/configuration#terminalrestore-history) 时会恢复之前的滚动历史。
-新配置默认开启；恢复的滚动历史会保存在磁盘上。
+如果原来的进程已不可用，启用 AI 集成和**恢复 Agent 对话**后，可以恢复该窗格已验证的 Claude Code、Codex、Pi 或 OpenCode 对话。其他窗格会在保存的目录中启动新 shell。新配置默认启用 [`terminal.restore-history`](/docs/configuration#terminalrestore-history)，它会把旧输出恢复为文本，不会恢复执行中的命令。
+
+关闭本地终端窗格会结束其中的 shell 和任务。**Zshell → 退出并结束所有会话**也会结束已保留的本地会话，包括隐藏的快捷终端。关闭或退出客户端只会断开[共享远程会话](/docs/remote-sessions#sharing)的连接；只要主机上的会话仍然存活，任务就会继续。
+
+[快捷终端](/docs/terminal#global-quick-terminal)有独立的工作区。**复用工作区**模式在隐藏时继续运行，**每次新建工作区**模式在隐藏时结束该工作区。退出应用时保留会话，适用于启用保留设置后创建的复用模式窗格。
 
 <span id="终端环境与初始化命令" data-canonical-heading="terminal-environment-and-initialization" />
 

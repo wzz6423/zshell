@@ -61,6 +61,16 @@ Les programmes utilisent `zshell +agent report` pour signaler leur progression e
 
 Lorsqu'une intégration signale la fin d'un agent ou une demande d'intervention, Zshell peut aussi envoyer une notification. <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> rejoint le prochain agent signalé comme nécessitant votre attention.
 
+## Rapports de programme [#program-reports]
+
+Dans un terminal Zshell, un programme peut publier son état avec les commandes suivantes. États : working, blocked, done, idle, unknown ; progress est un entier de 0 à 100. Le rapport est lié au processus appelant et expire après 120 secondes sans mise à jour ou à sa fin. clear retire uniquement son propre rapport. done est une déclaration, pas un résultat de commande vérifié ni une autorisation. Les événements natifs priment ; la déduction d’écran est moins prioritaire. `--tasks` accepte jusqu’à 32 sous-tâches aux ID uniques ; chaque rapport remplace le précédent et ses sous-tâches.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Déroulement habituel [#a-typical-workflow]
 
 1. Démarrez votre agent de programmation habituel dans un terminal Zshell.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Lire les métadonnées du projet avec MCP [#project-mcp]
+
+Lancez le client MCP depuis le terminal Zshell du projet visé. Configurez un serveur stdio avec la commande zshell et le seul argument `+mcp` ; pour un chemin absolu, utilisez le résultat de `command -v zshell` dans ce terminal. Héritez de son environnement d’automatisation. `zshell_current_pane`, `zshell_list_panes` et `zshell_list_agents` prennent des arguments vides et lisent les métadonnées du volet d’origine, des volets et des agents du projet. Chaque liste est limitée à 64 éléments, avec truncated si nécessaire. Aucun contenu de terminal ou fichier, chemin, titre ou identifiant secret n’est exposé. Changer de projet actif ne modifie pas la portée ; après avoir déplacé le volet d’origine, redémarrez le client.
+
+Si le client filtre l’environnement, héritez des variables suivantes par leur nom. Transmettez seulement les valeurs présentes ; ne copiez pas les secrets dans la configuration.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Dériver une conversation [#fork-a-conversation]
 

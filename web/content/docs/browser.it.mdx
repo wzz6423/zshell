@@ -42,6 +42,10 @@ Passare tra schede o progetti conserva la pagina, inclusi cronologia, posizione 
 
 I pannelli browser conservano cookie, accessi e altri dati dei siti tra schede e avvii. Non si tratta di navigazione privata.
 
+## Importa dati del browser [#import-browser-data]
+
+Scegli **Vista → Browser → Importa dati del browser…**, un profilo Chrome o Firefox e le categorie. Controlla quantità ed esempi con **Anteprima**, poi usa **Importa**. I valori dei cookie sono nascosti; i cookie cifrati di Chrome possono richiedere accesso al Portachiavi. Il risultato elenca elementi importati, ignorati ed errori; cookie corrispondenti possono essere sostituiti. Si conservano fino a 50.000 voci di cronologia e si aprono 100 schede nel progetto. Cookie partizionati e cookie o schede dei contenitori Firefox vengono ignorati. localStorage non si trasferisce; alcuni siti richiedono un nuovo accesso. Le schede ripristinano soltanto l’URL HTTP/HTTPS attuale.
+
 Da **Vista → Browser → Importa dati del browser…**, i cookie vengono importati nello spazio di archiviazione del browser del progetto selezionato quando si preme **Import**. I progetti remoti hanno spazi separati; quelli locali condividono lo spazio predefinito. Cambiare progetto non modifica la destinazione. Chiudere il progetto di destinazione interrompe il resto dell’importazione senza scrivere in un altro progetto. Se non ci sono progetti aperti, Zshell ne crea uno locale all’avvio dell’importazione di cookie o schede.
 
 I permessi per i dati del browser sono in **Impostazioni → Browser → Accesso ai dati del browser**. La finestra di importazione offre anche **Consenti accesso**, **Impostazioni di Sistema…** e **Aggiorna**. Scegli la cartella dei dati del browser indicata nel dialogo. Se macOS blocca ancora l’accesso, consenti l’app in esecuzione, **zshell** o **zshell Debug**, in **Impostazioni di Sistema → Privacy e sicurezza → Accesso completo al disco**, poi fai clic su **Aggiorna**. Riavvia l’app se macOS lo richiede. L’elenco dei profili si aggiorna dopo la ricerca; un elenco vuoto non consente anteprima né importazione.

@@ -70,6 +70,12 @@ private nonisolated final class GitProcessState: @unchecked Sendable {
         lock.withLock { isCancelled = true }
     }
 
+    private var cancellationRequested: Bool {
+        // Synchronous snapshot workers keep their task context; async callers
+        // reach the same process cleanup through the cancellation handler.
+        Task.isCancelled || lock.withLock { isCancelled }
+    }
+
     func run(_ args: [String], in directory: String) -> GitCommandResult {
         let result = runData(args, in: directory)
         return GitCommandResult(
@@ -84,7 +90,7 @@ private nonisolated final class GitProcessState: @unchecked Sendable {
         environment additionalEnvironment: [String: String] = [:],
         input: Data? = nil, limit: Int = .max, timeout: TimeInterval? = nil
     ) -> GitCommandDataResult {
-        guard !lock.withLock({ isCancelled }) else {
+        guard !cancellationRequested else {
             return GitCommandDataResult(status: -3, stdout: Data(), stderr: "", truncated: false)
         }
         let deadline = timeout.map { DispatchTime.now() + max(0, $0) }
@@ -101,7 +107,7 @@ private nonisolated final class GitProcessState: @unchecked Sendable {
                 try stdin.makeNonblocking(stdin.writeDescriptor)
                 try Self.check(fcntl(stdin.writeDescriptor, F_SETNOSIGPIPE, 1), errnoBased: true)
             }
-            guard !lock.withLock({ isCancelled }) else {
+            guard !cancellationRequested else {
                 return GitCommandDataResult(status: -3, stdout: Data(), stderr: "", truncated: false)
             }
             let pid = try Self.spawn(
@@ -145,7 +151,7 @@ private nonisolated final class GitProcessState: @unchecked Sendable {
                 if (exitStatus != nil || !ownsChild), pipesClosed, killDeadline == nil { break }
 
                 if interruption == nil {
-                    if lock.withLock({ isCancelled }) {
+                    if cancellationRequested {
                         interruption = -3
                     } else if let deadline, now >= deadline {
                         interruption = -2
@@ -231,7 +237,7 @@ private nonisolated final class GitProcessState: @unchecked Sendable {
                 if result == 0 { GitProcessReaper.reapOnExit(pid) }
             }
             return GitCommandDataResult(
-                status: lock.withLock { isCancelled } ? -3 : (interruption ?? exitStatus ?? -1),
+                status: cancellationRequested ? -3 : (interruption ?? exitStatus ?? -1),
                 stdout: output,
                 stderr: failure ?? (String(data: errorOutput, encoding: .utf8) ?? ""),
                 truncated: truncated

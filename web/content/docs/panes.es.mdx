@@ -14,7 +14,7 @@ Cualquier pestaña puede dividirse en paneles. Normalmente un panel contiene un 
 | Dividir hacia la izquierda | — |
 | Dividir hacia arriba | — |
 
-Las divisiones hacia la izquierda y hacia arriba no tienen atajo predeterminado. Ejecútalas desde el menú **Pestañas**, la paleta de comandos (<kbd>Cmd</kbd>+<kbd>P</kbd>) o el menú contextual del propio panel. El panel nuevo hereda el directorio de trabajo del panel enfocado.
+Las divisiones hacia la izquierda y hacia arriba no tienen atajo predeterminado. Ejecútalas desde el menú **Ventana → Pestañas**, la paleta de comandos (<kbd>Cmd</kbd>+<kbd>P</kbd>) o el menú contextual del propio panel. El panel nuevo hereda el directorio de trabajo del panel enfocado.
 
 La división siempre afecta al **panel enfocado**, incluso en una disposición anidada. No cambia el tamaño de un vecino ajeno a la operación. Cada panel muestra en su cabecera un pequeño título actualizado y controles de división para mantener visible su contexto local.
 
@@ -48,5 +48,5 @@ La **×** solo aparece en los paneles de una pestaña dividida, incluso cuando u
 <kbd>Cmd</kbd>+<kbd>W</kbd> cierra el panel enfocado. Cerrar el último panel de una pestaña también cierra la pestaña.
 
 <Callout type="warn">
-Cerrar un panel de terminal termina su shell y los programas que inició. En una sesión asociada con un worktree Git, Zshell ofrece primero **Conservar worktree**, **Eliminar worktree** o **Cancelar**. Consulta los requisitos en [sesiones de worktree](/docs/git#worktree-sessions).
+Cerrar un panel de terminal local termina su shell y sus tareas. Cerrar un [panel remoto compartido](/es/docs/remote-sessions#sharing) solo desconecta este cliente; la sesión del host continúa. En una sesión asociada con un worktree Git, Zshell ofrece primero **Conservar worktree**, **Eliminar worktree** o **Cancelar**. Consulta los requisitos en [sesiones de worktree](/es/docs/git#worktree-sessions).
 </Callout>

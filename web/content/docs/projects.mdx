@@ -120,6 +120,10 @@ A new local session uses an explicit or pinned project directory first, then its
 
 Double-click empty space in the project sidebar to create a session in the selected project, or a new project if none is selected. Turn this action off in **Settings → Appearance → Project Sidebar**, or right-click empty sidebar space for **New Session** and **Sidebar Settings…**.
 
+### Reopen Closed Session [#reopen-closed-sessions]
+
+Choose **File → Reopen Closed Session** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) to open a new terminal in the last closed pane’s directory. Repeat to step back through up to 10 manually closed terminal panes in the current window, kept until you quit. Zshell uses the original project if it is still open, otherwise the selected project or a new one. This starts a new process; it does not recover the old jobs or split layout.
+
 ### Tab groups
 
 Right-click a tab and choose **Move to Group → New Tab Group**. That tab joins
@@ -216,10 +220,13 @@ Zshell snapshots your layout as you work, so quitting and reopening gives you ba
 - the pane layout inside each tab
 - which sidebars were open and which right panel was selected
 
-If a terminal’s original PTY is unavailable, Zshell resumes its verified Claude Code, Codex, Pi, or OpenCode conversation when **Resume agent conversations** and AI support are enabled. Other panes open **fresh shells** in their previous directories. The resumed conversation keeps its own identity; Zshell does not recover a running build by replaying commands.
+Enable [`terminal.preserve-sessions`](/en/docs/configuration#terminalpreserve-sessions) before creating local terminals to keep their shells and jobs running after a normal Quit. It is off by default. Reopening reconnects to the same live processes; a macOS restart ends them. Keep this setting enabled when you quit; turning it off ends local sessions at Quit.
 
-Previous scrollback is restored while [`terminal.restore-history`](/en/docs/configuration#terminalrestore-history) is enabled.
-New configurations enable it by default; the restored scrollback is stored on disk.
+If the original process is unavailable, enabled AI integration and **Resume agent conversations** can resume the pane’s verified Claude Code, Codex, Pi, or OpenCode conversation. Other panes start fresh shells in their saved directories. [`terminal.restore-history`](/en/docs/configuration#terminalrestore-history), enabled for new configurations, restores previous output as text; it does not resume a command.
+
+Closing a local terminal pane ends its shell and jobs. **Zshell → Quit and End All Sessions** also ends preserved local sessions, including a hidden Quick Terminal. Closing or quitting a client only detaches [shared remote sessions](/en/docs/remote-sessions#sharing); their jobs continue while the host session remains alive.
+
+[Quick Terminal](/en/docs/terminal#global-quick-terminal) has its own workspace. **Reuse workspace** keeps it running while hidden; **New workspace each time** ends that workspace when hidden. Session preservation on Quit applies to reusable panes created with preservation enabled.
 
 ## Terminal environment and initialization
 

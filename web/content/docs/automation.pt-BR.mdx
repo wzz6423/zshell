@@ -61,6 +61,16 @@ Programas informam progresso com `zshell +agent report` e removem seu próprio r
 
 Quando uma integração informa conclusão ou necessidade de entrada, o Zshell também pode notificar. Pressione <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> para ir ao próximo agente que informou precisar da sua atenção.
 
+## Relatórios de programas [#program-reports]
+
+Um programa em um terminal Zshell pode publicar seu estado com estes comandos. Estados: working, blocked, done, idle, unknown; progress é inteiro de 0 a 100. O relatório pertence ao processo chamador e expira após 120 segundos sem atualização ou quando ele termina. clear remove apenas seu próprio relatório. done é uma declaração, não resultado verificado nem aprovação. Eventos nativos têm prioridade; inferência de tela vem abaixo. `--tasks` aceita até 32 subtarefas com IDs únicos; cada relatório substitui o anterior e suas subtarefas.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Um fluxo comum [#a-typical-workflow]
 
 1. Inicie seu agente habitual em um terminal Zshell.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Ler metadados do projeto com MCP [#project-mcp]
+
+Inicie o cliente MCP no terminal Zshell do projeto desejado. Configure um servidor stdio com comando zshell e apenas o argumento `+mcp`; para caminho absoluto, use `command -v zshell` nesse terminal. Herde seu ambiente de automação. `zshell_current_pane`, `zshell_list_panes` e `zshell_list_agents` aceitam argumentos vazios e leem metadados do painel de origem, painéis e agentes do projeto. Cada lista tem até 64 itens, com truncated se houver corte. Não expõe conteúdo de terminal ou arquivos, caminhos, títulos ou credenciais. Mudar o projeto selecionado não altera o escopo; se mover o painel de origem, reinicie o cliente.
+
+Se o cliente filtrar o ambiente, herde estas variáveis por nome. Passe somente valores existentes e não grave segredos na configuração.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Bifurcar uma conversa [#fork-a-conversation]
 

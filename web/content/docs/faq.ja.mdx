@@ -35,9 +35,7 @@ description: 料金、プライバシー、Zshell とシェルの関係につい
 
 <Accordion title="終了するとセッションはどうなりますか？">
 
-再起動時にプロジェクト、タブ、ペイン配置が戻り、各ターミナルは以前のディレクトリで新しいシェルを起動します。終了後にバックグラウンドで動き続ける処理はありません。
-
-[`terminal.restore-history`](/ja/docs/configuration#terminalrestore-history) を有効にすると、過去のスクロールバックも戻ります。`Session Contents Restored` の区切りより上に静的なテキストとして表示されます。
+再起動するとワークスペースの配置が戻ります。セッション保持を有効にしてローカルターミナルを作成し、終了時も有効にしておくと、通常の終了後もジョブを続けられます。既定では無効です。共有リモートセッションはホスト上で続きます。実行中プロセスへの再接続、エージェント会話の再開、Quick Terminal については[セッションの復元](/ja/docs/projects#what-survives-a-relaunch)を参照してください。
 
 </Accordion>
 

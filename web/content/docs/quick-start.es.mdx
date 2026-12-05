@@ -63,13 +63,7 @@ La paleta de comandos busca en todos los proyectos, todas las sesiones abiertas 
 
 ## Qué se recupera al volver a abrir la app [#what-comes-back-after-you-quit]
 
-Sal y vuelve a abrir Zshell: tus proyectos, pestañas y disposición de paneles estarán donde los dejaste. Cada terminal inicia un **shell nuevo** en su directorio anterior. No se mantiene ningún proceso oculto en segundo plano.
-
-Las nuevas configuraciones activan la restauración del historial de salida de forma predeterminada. Con [`terminal.restore-history`](/es/docs/configuration#terminalrestore-history) activado, los terminales reabiertos muestran la salida anterior sobre un separador `Session Contents Restored`, con el shell nuevo ejecutándose debajo.
-
-<Callout type="info">
-El contenido restaurado es solo texto: un registro de lo ocurrido, no una sesión activa. Desplazarte por ese historial no vuelve a ejecutar nada.
-</Callout>
+La distribución del espacio de trabajo vuelve al reabrir. Para conservar tareas locales al salir normalmente, activa la conservación de sesiones antes de crear terminales y mantenla activa al salir. Está desactivada por defecto. Las sesiones remotas compartidas continúan en su host. Consulta la [restauración de sesiones](/es/docs/projects#what-survives-a-relaunch) para reconectar procesos, reanudar conversaciones y conocer Quick Terminal.
 
 ## Siguientes pasos [#next]
 

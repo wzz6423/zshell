@@ -61,6 +61,16 @@ Zshell 優先採用 Codex、Claude Code、Pi、OpenCode 和 Grok 的原生生命
 
 當集成報告 agent 已完成或需要輸入時，Zshell 還可以發送通知。按 <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>，會跳到下一個已報告且需要你處理的 agent。
 
+## 程式狀態回報 [#program-reports]
+
+在 Zshell 終端機內，程式可用下列命令回報自己的狀態。狀態包含 working、blocked、done、idle、unknown；progress 是 0–100 的整數。回報綁定呼叫程式的程序，120 秒未更新或該程序結束後失效；clear 只清除程式自己的回報。done 是完成聲明，不等於已驗證的命令結果，也不會批准任何要求。原生 Agent 事件優先於程式回報；畫面推斷優先級更低。`--tasks` 可提供最多 32 個 ID 不重複的子工作；每次回報都替換先前的回報與子工作。
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## 一次典型的使用過程 [#a-typical-workflow]
 
 1. 在 Zshell 終端機裡啟動你平時使用的編碼 agent。
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## 使用 MCP 讀取專案資訊 [#project-mcp]
+
+從要查看的 Zshell 專案終端機啟動 MCP 用戶端，將 stdio 伺服器設為命令 zshell、唯一引數 `+mcp`；需要完整路徑時使用該終端機的 `command -v zshell` 結果。用戶端需繼承目前終端機的自動化環境。`zshell_current_pane`、`zshell_list_panes` 和 `zshell_list_agents` 接受空參數，唯讀傳回啟動窗格、同專案窗格及 Agent 中繼資料；清單上限各 64 項並以 truncated 標記截斷。不提供終端機或檔案內容、路徑、標題或憑證。切換專案不改變範圍；移動啟動窗格後要重新啟動用戶端。
+
+若用戶端過濾環境，請按名稱繼承以下變數；僅傳遞當前環境已有的值，勿把私密值寫入設定檔：
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## 分叉對話 [#fork-a-conversation]
 

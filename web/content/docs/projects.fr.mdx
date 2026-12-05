@@ -72,6 +72,10 @@ Une nouvelle session locale utilise d’abord le répertoire explicite ou éping
 
 Un double-clic dans un espace vide de la barre latérale crée une session dans le projet sélectionné, ou un projet si aucun n’est sélectionné. Désactivez cette action dans **Réglages → Apparence → Barre latérale des projets**. Le menu contextuel de cet espace propose aussi **Nouvelle session** et **Réglages de la barre latérale…**.
 
+### Rouvrir la session fermée [#reopen-closed-sessions]
+
+Choisissez **Fichier → Rouvrir la session fermée** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) pour ouvrir un nouveau terminal dans le dossier du dernier volet fermé. Répétez l’action pour parcourir jusqu’à 10 volets de terminal fermés manuellement dans cette fenêtre, mémorisés jusqu’à la fermeture de l’application. Zshell utilise le projet d’origine s’il est ouvert, sinon le projet sélectionné ou un nouveau. Le processus est nouveau ; les anciennes tâches et la disposition des divisions ne sont pas récupérées.
+
 ### Groupes d'onglets [#tab-groups]
 
 Faites un clic droit sur un onglet et choisissez **Déplacer vers un groupe → Nouveau groupe d'onglets**. L'onglet rejoint le nouveau groupe, représenté par une flèche colorée sans nom. Les sessions créées depuis un onglet groupé restent dans ce groupe. Le menu de sa flèche propose aussi **Nouvelle session dans le groupe**.
@@ -115,9 +119,13 @@ Zshell enregistre des instantanés de votre disposition pendant le travail. À l
 - La disposition des volets de chaque onglet.
 - Les barres latérales ouvertes et le panneau droit sélectionné.
 
-Si le PTY d’origine est indisponible, Zshell reprend la conversation vérifiée de Claude Code, Codex, Pi ou OpenCode lorsque **Reprendre les conversations des agents** et l’IA sont activés. Les autres volets ouvrent de **nouveaux shells** dans leurs répertoires précédents. La conversation conserve son identité ; Zshell ne rétablit pas une compilation en rejouant des commandes.
+Activez [`terminal.preserve-sessions`](/fr/docs/configuration#terminalpreserve-sessions) avant de créer des terminaux locaux pour conserver leurs shells et tâches après une fermeture normale de Zshell. Cette option est désactivée par défaut. La réouverture reconnecte les mêmes processus ; un redémarrage de macOS les arrête. Gardez ce réglage activé à la fermeture ; le désactiver termine les sessions locales lorsque vous quittez.
 
-L’ancien historique est restauré lorsque [`terminal.restore-history`](/fr/docs/configuration#terminalrestore-history) est activé. Cette option est activée par défaut dans les nouvelles configurations et l’historique est enregistré sur disque.
+Si le processus initial n’est plus disponible, l’intégration IA et **Reprendre les conversations des agents**, lorsqu’elles sont activées, permettent de reprendre la conversation vérifiée Claude Code, Codex, Pi ou OpenCode du volet. Les autres volets démarrent un nouveau shell dans leur dossier enregistré. [`terminal.restore-history`](/fr/docs/configuration#terminalrestore-history), actif dans les nouvelles configurations, restaure les anciennes sorties sous forme de texte sans relancer une commande.
+
+Fermer un volet de terminal local arrête son shell et ses tâches. **Zshell → Quitter et terminer toutes les sessions** arrête aussi les sessions locales conservées, y compris un Quick Terminal masqué. Fermer ou quitter le client détache seulement les [sessions distantes partagées](/fr/docs/remote-sessions#sharing) ; les tâches continuent tant que la session de l’hôte reste active.
+
+[Quick Terminal](/fr/docs/terminal#global-quick-terminal) possède son propre espace de travail. **Réutiliser l’espace de travail** le conserve quand il est masqué ; **Nouvel espace à chaque ouverture** le termine à ce moment. La conservation après fermeture de l’application concerne les volets réutilisables créés avec cette option activée.
 
 ## Environnement du terminal et initialisation [#terminal-environment-and-initialization]
 

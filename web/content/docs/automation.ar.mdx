@@ -61,6 +61,16 @@ description: دع وكلاء البرمجة يفوضون المهام وينسق
 
 عندما يبلغ التكامل عن انتهاء الوكيل أو حاجته إلى إدخال، يمكن لـ Zshell أيضًا إرسال إشعار. اضغط <span dir="ltr"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></span> للانتقال إلى الوكيل التالي الذي أبلغ عن حاجته إلى انتباهك.
 
+## تقارير البرامج [#program-reports]
+
+يمكن لبرنامج داخل طرفية Zshell نشر حالته بهذه الأوامر. الحالات working وblocked وdone وidle وunknown؛ وprogress عدد صحيح من 0 إلى 100. يرتبط التقرير بالعملية المستدعية وينتهي بعد 120 ثانية دون تحديث أو عند انتهاء العملية. يمسح clear تقرير البرنامج نفسه فقط. done إعلان وليس نتيجة أمر متحققًا منها أو موافقة. تتقدم الأحداث الأصلية على التقرير، واستنتاج الشاشة أقل أولوية. يقبل `--tasks` حتى 32 مهمة فرعية بمعرّفات فريدة؛ وكل تقرير يستبدل السابق ومهامه.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## سير عمل معتاد [#a-typical-workflow]
 
 1. شغّل وكيل البرمجة المعتاد في طرفية Zshell.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## قراءة بيانات المشروع عبر MCP [#project-mcp]
+
+ابدأ عميل MCP من طرفية Zshell للمشروع المطلوب. اضبط خادم stdio بالأمر zshell والوسيطة الوحيدة `+mcp`؛ وللمسار المطلق استخدم ناتج `command -v zshell` هناك. اجعل العميل يرث بيئة أتمتة الطرفية. تقبل `zshell_current_pane` و`zshell_list_panes` و`zshell_list_agents` وسائط فارغة وتقرأ بيانات جزء المصدر وأجزاء المشروع والوكلاء فقط. الحد 64 عنصرًا لكل قائمة مع truncated عند الاقتطاع. لا تُكشف محتويات الطرفية أو الملفات أو المسارات أو العناوين أو بيانات الدخول. تغيير المشروع المحدد لا يغير النطاق؛ أعد تشغيل العميل بعد نقل جزء المصدر.
+
+إذا رشّح العميل البيئة، فاجعله يرث المتغيرات التالية بأسمائها. مرّر القيم الموجودة فقط ولا تحفظ الأسرار في الإعدادات.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## إنشاء فرع للمحادثة [#fork-a-conversation]
 

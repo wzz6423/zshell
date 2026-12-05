@@ -63,13 +63,7 @@ description: 빈 창에서 작업 가능한 프로젝트까지, 먼저 알아두
 
 ## 앱을 종료한 뒤 복원되는 항목 [#what-comes-back-after-you-quit]
 
-앱을 종료했다 다시 열면 프로젝트, 탭과 분할 창 배치가 그대로 돌아옵니다. 각 터미널은 이전 디렉터리에서 **새 셸**을 시작합니다. 백그라운드에 몰래 실행 중인 프로세스를 남겨 두지 않습니다.
-
-새 설정에서는 스크롤 기록 복원이 기본적으로 켜집니다. [`terminal.restore-history`](/ko/docs/configuration#terminalrestore-history)가 켜져 있으면 다시 연 터미널에서 이전 출력이 `Session Contents Restored`(세션 내용 복원됨) 구분선 위에 표시되고, 그 아래에서 새 셸이 실행됩니다.
-
-<Callout type="info">
-복원된 텍스트는 이전 작업의 기록일 뿐 실행 중인 세션이 아닙니다. 과거 출력으로 스크롤해도 명령이 다시 실행되지는 않습니다.
-</Callout>
+앱을 다시 열면 작업 공간 배치가 복원됩니다. 세션 보존을 켠 상태에서 로컬 터미널을 만들고 종료할 때도 켜 두면 일반 종료 후에도 작업이 계속됩니다. 기본값은 꺼짐입니다. 공유 원격 세션은 호스트에서 계속됩니다. 실행 중인 프로세스 재연결, 에이전트 대화 재개, Quick Terminal은 [세션 복원](/ko/docs/projects#what-survives-a-relaunch)을 참고하세요.
 
 ## 다음 단계 [#next]
 

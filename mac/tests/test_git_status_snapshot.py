@@ -44,6 +44,7 @@ class GitStatusSnapshotTests(unittest.TestCase):
         result = slice_between(model, "    nonisolated enum StatusLoadResult:", "    /// Runs Git while draining stdout")
         pipeline = model[model.index("    /// Resolves the active repository and distinguishes"):model.index("\nextension GitStatusModel {")]
         apply = slice_between(model, "    private func applyRepository(", "    nonisolated enum StatusLoadResult:")
+        apply += slice_between(model, "    private nonisolated static func directoryDecorations(", "    // MARK: - Remote projects")
         helper = temporary / "Support.swift"
         helper.write_text(
             "import Foundation\nimport Combine\nimport CryptoKit\nimport Darwin\n"

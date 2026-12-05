@@ -14,7 +14,7 @@ Tab mana pun dapat dibagi menjadi panel. Biasanya panel berisi terminal, tetapi 
 | Bagi ke kiri | — |
 | Bagi ke atas | — |
 
-Pembagian ke kiri dan atas tidak memiliki pintasan bawaan. Gunakan menu **Tab (Tabs)**, palet perintah (<kbd>Cmd</kbd>+<kbd>P</kbd>), atau menu konteks panel. Panel baru mewarisi direktori kerja panel yang sedang difokuskan.
+Pembagian ke kiri dan atas tidak memiliki pintasan bawaan. Gunakan menu **Jendela → Tab**, palet perintah (<kbd>Cmd</kbd>+<kbd>P</kbd>), atau menu konteks panel. Panel baru mewarisi direktori kerja panel yang sedang difokuskan.
 
 Pembagian selalu mengenai **panel yang difokuskan**, termasuk dalam tata letak bertingkat. Panel tetangga yang tidak terkait tidak diubah ukurannya.
 Setiap panel memiliki judul kecil yang diperbarui langsung dan kontrol pembagian di header agar konteks lokalnya tetap terlihat.
@@ -49,5 +49,5 @@ Pemisah antarpanel juga dapat diseret.
 <kbd>Cmd</kbd>+<kbd>W</kbd> menutup panel yang difokuskan. Menutup panel terakhir dalam tab juga menutup tab itu.
 
 <Callout type="warn">
-Menutup panel terminal menghentikan shell beserta program yang dimulainya. Untuk sesi yang terkait dengan worktree Git, Zshell terlebih dahulu menawarkan **Pertahankan Worktree**, **Hapus Worktree**, atau **Batal**. Lihat [sesi worktree](/docs/git#worktree-sessions) untuk syarat pembersihan.
+Menutup panel terminal lokal mengakhiri shell dan tugasnya. Menutup [panel jarak jauh bersama](/id/docs/remote-sessions#sharing) hanya melepas klien ini; sesi host tetap berjalan. Untuk sesi yang terkait dengan worktree Git, Zshell terlebih dahulu menawarkan **Pertahankan Worktree**, **Hapus Worktree**, atau **Batal**. Lihat [sesi worktree](/id/docs/git#worktree-sessions) untuk syarat pembersihan.
 </Callout>

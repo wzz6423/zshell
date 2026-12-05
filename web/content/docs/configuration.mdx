@@ -23,6 +23,8 @@ The Settings sidebar groups **Permissions** under **Permissions**, followed by *
 
 Dependent controls are hidden while their parent feature is off; saved values are kept. This applies to Quick Terminal controls, agent resume and notifications, font stroke strength, focus-ring opacity, Git proxy address, and browser filter lists and status. Background blur appears only with a translucent background while macOS Reduce Transparency is off.
 
+In Settings, search by an option’s name, description, or configuration key, then select a result to reveal its control. <kbd>Cmd</kbd>+<kbd>F</kbd> focuses settings search. <kbd>Cmd</kbd>+<kbd>[</kbd> and <kbd>Cmd</kbd>+<kbd>]</kbd> go back and forward through visited settings categories.
+
 ## How the file behaves
 
 Worth knowing before you hand-edit:
@@ -255,7 +257,8 @@ restores its terminal screen and input modes with either backend. Restored shell
 prompts use the configured cursor immediately, including when the background
 daemon has remained running through an app update. The daemon keeps bounded
 screen history in memory; it does not survive a macOS restart. If
-the PTY is no longer alive, the pane opens a fresh shell instead.
+the PTY is no longer alive, the pane can resume a verified agent conversation when
+AI integration and `ai.resume-conversations` are enabled; otherwise it opens a fresh shell.
 When a persistent terminal's main process exits, Zshell also ends the remaining
 jobs in that terminal, including jobs that ignore hangup signals.
 
@@ -333,7 +336,7 @@ For the custom policy, enter an absolute path or `~/folder`, or choose a folder 
 
 Zshell configures `xterm-256color` automatically. If a host requires another terminal type, set `terminal.term` in `config.toml` to a terminfo name installed on the machine running the shell. Changes apply to new local and SSH sessions; open and preserved PTYs keep their original `TERM`. Invalid names retain the previous valid value, or use `xterm-256color` at startup.
 
-### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch`
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
 
 booleans — defaults `true` / `false`
 

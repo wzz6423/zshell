@@ -17,6 +17,8 @@ Zshell 大多數持久化設定都在一個檔案裡：
 
 關閉上層功能後，相依控制項會隱藏，已儲存的值會保留：包括快速終端機附屬控制項、Agent 工作階段恢復與通知、字型加粗強度、焦點環不透明度、Git 代理位址，以及瀏覽器過濾清單和狀態。背景模糊只在背景半透明且 macOS 未開啟「降低透明度」時顯示。
 
+在設定中，可以依選項名稱、說明或設定鍵搜尋，再選擇結果跳到對應控制項。<kbd>Cmd</kbd>+<kbd>F</kbd> 聚焦設定搜尋；<kbd>Cmd</kbd>+<kbd>[</kbd> 和 <kbd>Cmd</kbd>+<kbd>]</kbd> 在瀏覽過的設定分類間返回和前進。
+
 ## 這個檔案的行為 [#how-the-file-behaves]
 
 手動改之前值得先知道：
@@ -214,6 +216,20 @@ Zshell 在啟動時及執行期間每小時清理過期備份，關閉備份開�
 
 ## 終端機 [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+在建立本機終端機前啟用 `terminal.preserve-sessions`，一般結束應用程式後，它們的 shell 和工作就會繼續執行。此選項預設關閉。再次開啟會重新連線至原來的程序；重新啟動 macOS 會結束這些程序。結束應用程式時也需要保持此設定開啟；事先關閉它會在結束時終止本機工作階段。
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+在個人 `config.toml` 中設定輸出規則，預設關閉，修改後立即套用。使用 1–8 個依序匹配的規則，每條包含 ICU 正則和通知文案；每個命令只通知第一條匹配。兩個後端會在原本整合的本機 shell 完成命令後檢查其保留輸出，超過 8 KiB 或 16,384 個終端單元格、已移出歷史或逾時的輸出會略過。正則最多 256 個 UTF-8 位元組，文案最多 120 個；TOML 字串中的反斜線須寫兩次。通知遵循專案靜音和 macOS 設定。
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "輸出符合時通知"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 字串——預設未設定
@@ -243,6 +259,10 @@ Finder、CLI、工作區範本、worktree、還原工作階段、專案固定目
 ### `terminal.term`
 
 Zshell 自動使用 `xterm-256color`。如果某台主機需要其他終端機類型，可在 `config.toml` 中設定 `terminal.term`，使用執行 shell 的主機上已安裝的 terminfo 名稱。變更僅影響新建的本機和 SSH 階段作業；已開啟和保留的 PTY 維持原本的 `TERM`。無效名稱保留上一個有效值，啟動時則使用 `xterm-256color`。
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+兩個布林值，預設 true / false。在設定 → 終端機 → 提示詞佇列控制。停用佇列會隱藏所有工作區與快捷終端機的佇列列，取消待傳送操作，但保留內容直到終端機關閉。自動傳送只在下一次命令結束後，原始 zsh 回到空白提示字元且沒有命令工作時傳送下一項；開啟不會立即傳送已有內容。手動傳送也遵守相同條件，巢狀 shell、其他程式及已有輸入不會接收。
 
 ### `terminal.backend` [#terminalbackend]
 

@@ -61,6 +61,16 @@ Chương trình báo tiến độ bằng `zshell +agent report` và xóa báo c�
 
 Khi tích hợp báo hoàn tất hoặc cần nhập liệu, Zshell cũng có thể gửi thông báo. <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> chuyển tới tác nhân tiếp theo được báo cần bạn chú ý.
 
+## Báo cáo từ chương trình [#program-reports]
+
+Chương trình trong terminal Zshell có thể báo trạng thái bằng các lệnh sau. Trạng thái gồm working, blocked, done, idle, unknown; progress là số nguyên 0–100. Báo cáo gắn với tiến trình gọi và hết hạn sau 120 giây không cập nhật hoặc khi tiến trình kết thúc. clear chỉ xóa báo cáo riêng. done là tuyên bố, không phải kết quả đã xác minh hay sự chấp thuận. Sự kiện gốc có ưu tiên cao hơn; suy luận màn hình thấp hơn. `--tasks` nhận tối đa 32 tác vụ con có ID duy nhất; mỗi báo cáo thay báo cáo cũ và tác vụ con.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Quy trình điển hình [#a-typical-workflow]
 
 1. Chạy tác nhân lập trình quen dùng trong terminal Zshell.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Đọc siêu dữ liệu dự án bằng MCP [#project-mcp]
+
+Khởi chạy ứng dụng khách MCP từ terminal Zshell của dự án cần xem. Đặt máy chủ stdio với lệnh zshell và đối số duy nhất `+mcp`; lấy đường dẫn tuyệt đối bằng `command -v zshell` trong terminal đó. Kế thừa môi trường tự động hóa của terminal. `zshell_current_pane`, `zshell_list_panes` và `zshell_list_agents` nhận đối số trống và đọc siêu dữ liệu ngăn gốc, ngăn cùng dự án và tác nhân. Mỗi danh sách tối đa 64 mục, có truncated khi cắt bớt. Không chia sẻ nội dung terminal hay tệp, đường dẫn, tiêu đề hoặc thông tin xác thực. Chọn dự án khác không đổi phạm vi; khởi động lại ứng dụng khách sau khi di chuyển ngăn gốc.
+
+Nếu ứng dụng khách lọc môi trường, kế thừa các biến sau theo tên. Chỉ truyền giá trị đang có, không lưu bí mật vào cấu hình.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Phân nhánh hội thoại [#fork-a-conversation]
 

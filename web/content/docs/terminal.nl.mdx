@@ -30,11 +30,19 @@ Kies **Terminal → Opdrachtgeschiedenis…** om in Zshell uitgevoerde opdrachte
 
 De geschiedenis wordt lokaal op de achtergrond opgeslagen, tot 2.000 opdrachten en 8 MiB. **Verwijderen** verwijdert de gekozen regel; **Geschiedenis wissen…** verwijdert de opgeslagen lijst. Terminaluitvoer en de eigen shellgeschiedenis blijven bewaard.
 
+## Opdrachten met bladwijzer [#command-bookmarks]
+
+Klik rechts op een opdrachtblok en kies **Opdracht als bladwijzer opslaan**. Selecteer onder **Terminal → Opdrachten met bladwijzer** een opdracht om de uitvoer te tonen. Bladwijzers horen bij de huidige sessie en verdwijnen bij wissen van de terminal, sluiten van de sessie of herstarten. Uit scrollback verwijderde uitvoer is niet meer beschikbaar. Beide engines, alleen-lezen panelen en Quick Terminal worden ondersteund.
+
 ## Terminaluitvoer bewaren [#save-terminal-output]
 
 Kies **Terminal → Terminaluitvoer bewaren…** of dezelfde actie in het contextmenu van de terminal om een UTF-8-bestand met de extensie `.txt` te bewaren. Het bevat het scherm van het deelvenster en de bewaarde scrollgeschiedenis op het moment dat u het bewaarvenster opende, zonder opmaak. Later van deelvenster wisselen behoudt die oorspronkelijke momentopname.
 
 Beide backends en Quick Terminal ondersteunen deze actie. Alleen de buffer die de backend momenteel bewaart, wordt opgenomen; eerder verwijderde uitvoer is niet meer beschikbaar. Een programma op volledig scherm exporteert zijn actieve buffer.
+
+## Uitvoer met verborgen geheimen opslaan [#share-with-redaction]
+
+Gebruik **Kopiëren met verborgen geheimen** voor geselecteerde tekst of **Uitvoer met verborgen geheimen kopiëren** voor een opdrachtblok. **Terminal → Uitvoer met verborgen geheimen opslaan** toont bewaarde uitvoer vóór opslaan. Vermoedelijke geheimen worden lokaal vervangen door [REDACTED]; bewerk het voorbeeld en kopieer of sla het op. De detectie kan geheimen missen: controleer alles vóór delen. Maximaal 2 MiB, met beide engines, alleen-lezen panelen en Quick Terminal. Gewoon kopiëren en opslaan verandert niet.
 
 ## Shell-aanvulling [#shell-completion]
 
@@ -86,6 +94,14 @@ Kies bij **Instellingen → Terminal → Invoer → Rechtsklikactie** voor **Con
 
 Als shellintegratie het aangeklikte blok herkent, biedt het menu **Opdracht kopiëren**, **Uitvoer kopiëren**, **Opdrachtblok kopiëren** (zichtbare prompt, opdracht en uitvoer) en **Opdrachtuitvoer selecteren**. **Bij de prompt invoegen** zet de opdracht ter bewerking in een gereedstaande, lege native zsh-prompt; druk op Enter om deze uit te voeren. Bij lege uitvoer zijn de uitvoeracties uitgeschakeld. Beide backends gebruiken het aangeklikte blok; het toetsenbordmenu behoudt de algemene terminalacties.
 
+## Kopieermodus [#copy-mode]
+
+Kies **Kopieermodus** in het Terminal- of contextmenu voor een alleen-lezen momentopname van het scherm en bewaarde scrollback. Navigeer met pijlen, vergroot de selectie met Shift, kopieer met Cmd+C en ga terug met Esc. De shell blijft draaien. Beide engines en Quick Terminal ondersteunen maximaal 2 MiB; schermvullende apps leveren hun huidige scherm.
+
+## Contextconcept voor agent [#agent-context-draft]
+
+Selecteer terminaltekst en **Selectie aan agentconcept toevoegen**, of **Uitvoer aan agentconcept toevoegen** bij een opdrachtblok. Ook geselecteerde regels uit een lokale Git-diff kunnen worden toegevoegd. **Terminal → Contextconcept voor agent** heropent het meerregelige projectconcept. Bewerk het, gebruik **Concept kopiëren** en **Agent focussen**, en plak en verstuur handmatig; deze knoppen schrijven niet in de terminal en drukken geen Enter. Alleen lokale agenten van hetzelfde project worden getoond. Grenzen: 256 KiB en 64 bronnen; sluiten van project of Zshell wist het concept.
+
 ## Terminalprofielen [#terminal-profiles]
 
 Maak en orden profielen onder **Instellingen → Terminal → Terminalprofielen → Terminalprofielen beheren…**. Ze kunnen host, gebruiker, werkmap en voorgrondprogramma vergelijken. Alle ingevulde voorwaarden moeten passen; `*` past bij elke tekst en `?` bij één teken. Het eerste passende profiel wordt gebruikt; zonder match keert het paneel terug naar zijn oorspronkelijke uiterlijk. **Terminalprofielen automatisch toepassen** staat standaard aan (`terminal.auto-profiles = true`); handmatig kiezen blijft mogelijk na uitschakelen.
@@ -121,6 +137,10 @@ Spraakinvoer van Zisla gebruikt de plakactie van de terminal. In Claude Code ver
 ## Alleen-lezenmodus [#read-only-mode]
 
 Kies **Terminal → Alleen-lezen** of **Alleen-lezen** in het contextmenu om het paneel te vergrendelen; de vergrendelknop ontgrendelt het. Uitvoer, selectie, kopiëren, zoeken en scrollen blijven beschikbaar. Toetsenbord- en muisinvoer naar programma’s, plakken, bestanden slepen, snelle opdrachten, wachtrijverzendingen, invoer via browsertoegang en geautomatiseerde invoer worden geblokkeerd. Concepten en wachtrij blijven behouden; ontgrendelen verstuurt geweigerde invoer niet opnieuw. CLI-invoerverzoeken retourneren `terminal_read_only`. De vergrendeling blijft bij tabwissels of het verbergen van Quick Terminal. Nieuwe terminals beginnen ontgrendeld; vergrendelingen worden niet hersteld wanneer de app opnieuw start.
+
+## Snelle opdrachten [#quick-commands]
+
+Kies **Snelle opdrachten beheren…** in het contextmenu en voeg tekst- of keuzelijstparameters met standaardwaarden toe. Gebruik elke parameter als los argument zonder aanhalingstekens, zoals `./deploy --branch {{branch}}`. Vul waarden in bij **In terminal invoegen** of **Opdracht uitvoeren** en bekijk het voorbeeld. Elke waarde wordt één shellargument; invoegen voert niet uit, uitvoeren verstuurt eenmaal. Een lege prompt in de oorspronkelijke lokale zsh is vereist, zonder wachtrij of opdrachttaak. Alleen-lezen, geneste shells en voorgrondprogramma’s zijn uitgesloten. Geen pipes, omleidingen of expansies. Grenzen: 16 parameters, 100 keuzes, 4 KiB per waarde en 16 KiB totaal.
 
 ## Sneltoetsen voor de voorgrondapplicatie [#foreground-application-shortcuts]
 

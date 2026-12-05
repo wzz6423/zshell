@@ -17,6 +17,8 @@ Trong **Cài đặt → Terminal**, điều khiển nhập liệu nằm ở **Nh
 
 Các điều khiển phụ thuộc sẽ ẩn khi tắt tính năng chính; giá trị đã lưu được giữ lại. Điều này áp dụng cho terminal nhanh, tiếp tục hội thoại và thông báo của tác nhân, độ đậm nét phông chữ, độ mờ viền tiêu điểm, địa chỉ proxy Git, danh sách bộ lọc và trạng thái của trình duyệt. Tùy chọn làm mờ nền chỉ xuất hiện khi nền trong mờ và tùy chọn Giảm độ trong suốt của macOS bị tắt.
 
+Trong Cài đặt, tìm bằng tên, mô tả hoặc khóa cấu hình của tùy chọn, rồi chọn kết quả để đến điều khiển tương ứng. <kbd>Cmd</kbd>+<kbd>F</kbd> đặt tiêu điểm vào tìm kiếm. <kbd>Cmd</kbd>+<kbd>[</kbd> và <kbd>Cmd</kbd>+<kbd>]</kbd> quay lại và tiến tới các mục cài đặt đã xem.
+
 ## Hành vi của tệp [#how-the-file-behaves]
 
 Nên biết trước khi sửa tay:
@@ -205,6 +207,20 @@ Zshell xóa bản sao lưu hết hạn khi khởi động và mỗi giờ trong 
 
 ## Terminal [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+Bật `terminal.preserve-sessions` trước khi tạo terminal cục bộ để shell và tác vụ của chúng tiếp tục chạy sau khi thoát bình thường. Tùy chọn này mặc định tắt. Mở lại sẽ kết nối với chính các tiến trình đang chạy; khởi động lại macOS sẽ kết thúc chúng. Giữ tùy chọn này bật khi thoát; tắt nó sẽ kết thúc các phiên cục bộ lúc thoát.
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+Đặt quy tắc đầu ra trong `config.toml` cá nhân. Mặc định tắt; thay đổi áp dụng cho terminal đang mở. Quy tắc 1–8 gồm regex ICU và nhãn; chỉ quy tắc khớp đầu tiên thông báo cho mỗi lệnh. Cả hai bộ máy kiểm tra đầu ra còn giữ sau khi lệnh trong shell cục bộ gốc có tích hợp kết thúc. Bỏ qua đầu ra đã mất, quá 8 KiB hoặc 16.384 ô và tìm kiếm quá thời gian. Giới hạn 256 byte UTF-8 cho mẫu, 120 cho nhãn. Viết hai dấu gạch chéo ngược trong chuỗi TOML. Việc gửi tuân theo tắt tiếng dự án và cài đặt macOS.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "Đầu ra khớp"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 chuỗi — mặc định chưa đặt
@@ -230,6 +246,10 @@ Với tùy chỉnh, nhập đường dẫn tuyệt đối hoặc `~/folder`, ho�
 ### `terminal.term`
 
 Zshell tự động cấu hình `xterm-256color`. Nếu máy chủ cần loại terminal khác, đặt `terminal.term` trong `config.toml` thành tên terminfo đã cài trên máy chạy shell. Thay đổi áp dụng cho các phiên cục bộ và SSH mới; PTY đang mở và được giữ lại vẫn giữ `TERM` ban đầu. Tên không hợp lệ giữ lại giá trị hợp lệ gần nhất hoặc dùng `xterm-256color` khi khởi động.
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+Hai giá trị boolean, mặc định true / false, trong Cài đặt → Terminal → Hàng đợi lời nhắc. Tắt hàng đợi sẽ ẩn thanh ở mọi không gian và Quick Terminal, hủy lần gửi đang chờ, giữ nội dung đến khi đóng terminal. Gửi tự động chờ lệnh tiếp theo kết thúc, zsh gốc trở về dòng nhắc trống và không có tác vụ lệnh hoạt động. Bật không gửi ngay nội dung cũ. Gửi thủ công cũng yêu cầu như vậy; không gửi vào shell lồng nhau, chương trình khác hoặc dòng nhắc có nội dung.
 
 ### `terminal.backend` [#terminalbackend]
 

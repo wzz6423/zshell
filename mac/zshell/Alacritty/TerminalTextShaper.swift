@@ -10,7 +10,7 @@ final class TerminalTextShaper {
         let columns: Range<Int>
     }
 
-    private struct Cell: Equatable {
+    private struct Cell {
         let scalar: UInt32
         let text: Data?
         let flags: UInt16
@@ -47,21 +47,25 @@ final class TerminalTextShaper {
         let shapeFlags = UInt16(
             ZSHELL_CELL_BOLD | ZSHELL_CELL_ITALIC | ZSHELL_CELL_HIDDEN
                 | ZSHELL_CELL_WIDE | ZSHELL_CELL_WIDE_SPACER)
+        // Color and cursor changes reuse glyphs without copying the row or its clusters.
+        if let cached = rows[row], cached.cells.count == snapshot.columns,
+            cached.cells.enumerated().allSatisfy({ column, cached in
+                let cell = source[row * snapshot.columns + column]
+                guard cached.scalar == cell.ch, cached.flags == cell.flags & shapeFlags else { return false }
+                guard let bytes = textBytes(for: cell, in: snapshot) else { return cached.text == nil }
+                return cached.text?.withUnsafeBytes { cachedBytes in
+                    cachedBytes.count == bytes.count
+                        && memcmp(cachedBytes.baseAddress!, bytes.baseAddress!, bytes.count) == 0
+                } == true
+            })
+        {
+            return cached.glyphs
+        }
         let cells = (0 ..< snapshot.columns).map { column in
             let cell = source[row * snapshot.columns + column]
-            let offset = Int(cell.text_offset)
-            let length = Int(cell.text_len)
-            let text: Data?
-            if length > 0, let buffer = snapshot.text,
-                offset <= snapshot.text_len, length <= snapshot.text_len - offset
-            {
-                text = Data(bytes: buffer.advanced(by: offset), count: length)
-            } else {
-                text = nil
-            }
+            let text = textBytes(for: cell, in: snapshot).map { Data($0) }
             return Cell(scalar: cell.ch, text: text, flags: cell.flags & shapeFlags)
         }
-        if let cached = rows[row], cached.cells == cells { return cached.glyphs }
 
         var result: [Glyph] = []
         var text = ""
@@ -103,6 +107,15 @@ final class TerminalTextShaper {
         finishRun(at: snapshot.columns)
         rows[row] = Row(cells: cells, glyphs: result)
         return result
+    }
+
+    private func textBytes(for cell: ZshellCell, in snapshot: ZshellSnapshot) -> UnsafeBufferPointer<UInt8>? {
+        let offset = Int(cell.text_offset)
+        let length = Int(cell.text_len)
+        guard length > 0, let buffer = snapshot.text,
+            offset <= snapshot.text_len, length <= snapshot.text_len - offset
+        else { return nil }
+        return UnsafeBufferPointer(start: buffer.advanced(by: offset), count: length)
     }
 
     func glyphs(text: String, font: NSFont, cellWidth: CGFloat, naturalCellWidth: CGFloat) -> [Glyph] {

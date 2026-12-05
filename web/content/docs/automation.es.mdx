@@ -61,6 +61,16 @@ Los programas informan con `zshell +agent report` y borran su propio informe con
 
 Cuando una integración informa de que un agente ha terminado o necesita información, Zshell también puede enviar una notificación. Pulsa <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> para ir al siguiente agente que haya indicado que necesita tu atención.
 
+## Informes de programas [#program-reports]
+
+Un programa en un terminal Zshell puede publicar su estado con estos comandos. Estados: working, blocked, done, idle, unknown; progress es un entero de 0 a 100. El informe pertenece al proceso que llama y caduca tras 120 segundos sin actualización o al terminar este. clear borra solo su informe. done es una declaración, no un resultado verificado ni una aprobación. Los eventos nativos tienen prioridad; la inferencia de pantalla tiene menos. `--tasks` admite hasta 32 subtareas con ID únicos; cada informe sustituye al anterior y sus subtareas.
+
+```sh
+zshell +agent report working --name Build --progress 25
+zshell +agent report blocked --name Build --attention approval
+zshell +agent clear
+```
+
 ## Un flujo de trabajo habitual [#a-typical-workflow]
 
 1. Inicia tu agente de programación habitual en un terminal de Zshell.
@@ -125,6 +135,14 @@ zshell +events --event command.task.finished --once --timeout 30000
 ```
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
+
+## Leer metadatos del proyecto con MCP [#project-mcp]
+
+Inicia el cliente MCP desde el terminal Zshell del proyecto deseado. Configura un servidor stdio con el comando zshell y el único argumento `+mcp`; para la ruta absoluta, usa `command -v zshell` en ese terminal. Hereda su entorno de automatización. `zshell_current_pane`, `zshell_list_panes` y `zshell_list_agents` aceptan argumentos vacíos y leen metadatos del panel de origen, paneles y agentes del proyecto. Cada lista tiene hasta 64 elementos y usa truncated si se recorta. No expone contenido de terminal o archivos, rutas, títulos ni credenciales. Cambiar de proyecto seleccionado no altera el alcance; si mueves el panel de origen, reinicia el cliente.
+
+Si el cliente filtra el entorno, hereda estas variables por nombre. Pasa solo los valores existentes y no guardes secretos en la configuración.
+
+`ZSHELL_CLI_STATE`, `ZSHELL_CLI_TOKEN`, `ZSHELL_AUTOMATION_SOCKET`, `ZSHELL_AUTOMATION_TOKEN`, `ZSHELL_TERMINAL_ID`, `ZSHELL_PERSISTENT_CONNECTION`, `ZSHELL_PERSISTENT_TOKEN`, `ZSHELL_PTY_MUX_DIRECTORY`.
 
 ## Bifurcar una conversación [#fork-a-conversation]
 

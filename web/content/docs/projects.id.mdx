@@ -72,6 +72,10 @@ Sesi lokal baru memakai folder proyek yang eksplisit atau disematkan, kemudian f
 
 Klik dua kali ruang kosong di bilah samping untuk membuat sesi di proyek terpilih, atau proyek baru jika tidak ada yang terpilih. Nonaktifkan tindakan ini di **Pengaturan → Tampilan → Bilah Samping Proyek**. Menu klik kanan ruang kosong juga menyediakan **Sesi Baru** dan **Pengaturan Bilah Samping…**.
 
+### Buka Kembali Sesi Tertutup [#reopen-closed-sessions]
+
+Pilih **File → Buka Kembali Sesi Tertutup** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>) untuk membuka terminal baru di direktori panel yang terakhir ditutup. Ulangi untuk menelusuri hingga 10 panel terminal yang ditutup manual di jendela ini; daftar disimpan hingga keluar. Zshell memakai proyek asal jika masih terbuka, atau proyek terpilih maupun yang baru. Proses baru dimulai; tugas lama dan tata letak pembagian tidak dipulihkan.
+
 ### Grup tab [#tab-groups]
 
 Klik kanan tab dan pilih **Pindahkan ke Grup → Grup Tab Baru**. Tab masuk ke grup baru yang ditandai panah berwarna tanpa nama. Sesi baru yang dibuka dari tab bergrup tetap berada dalam grup itu; klik kanan panah grup dan pilih **Sesi Baru dalam Grup** untuk membuat sesi langsung di dalamnya.
@@ -115,9 +119,13 @@ Zshell menyimpan cuplikan tata letak selama Anda bekerja. Saat keluar lalu membu
 - tata letak panel dalam setiap tab;
 - bilah samping yang terbuka dan panel kanan yang dipilih.
 
-Jika PTY asal tidak tersedia dan **Lanjutkan percakapan agen** serta dukungan AI aktif, Zshell melanjutkan percakapan terverifikasi dari Claude Code, Codex, Pi, atau OpenCode. Panel lain membuka **shell baru** di direktori sebelumnya. Percakapan mempertahankan identitasnya; Zshell tidak memulihkan build dengan mengulang perintah.
+Aktifkan [`terminal.preserve-sessions`](/id/docs/configuration#terminalpreserve-sessions) sebelum membuat terminal lokal agar shell dan tugasnya tetap berjalan setelah keluar secara normal. Opsi ini nonaktif secara bawaan. Membuka kembali menyambungkan proses yang sama; memulai ulang macOS mengakhirinya. Biarkan pengaturan ini aktif saat keluar; menonaktifkannya mengakhiri sesi lokal saat keluar.
 
-Riwayat keluaran lama dipulihkan saat [`terminal.restore-history`](/id/docs/configuration#terminalrestore-history) aktif. Fitur ini aktif secara bawaan pada konfigurasi baru; riwayat yang dipulihkan disimpan di disk.
+Jika proses asli tidak tersedia, integrasi AI dan **Lanjutkan percakapan agen** yang aktif dapat melanjutkan percakapan Claude Code, Codex, Pi, atau OpenCode yang telah diverifikasi untuk panel itu. Panel lain memulai shell baru di direktori tersimpan. [`terminal.restore-history`](/id/docs/configuration#terminalrestore-history), aktif pada konfigurasi baru, memulihkan keluaran sebelumnya sebagai teks, bukan melanjutkan perintah.
+
+Menutup panel terminal lokal mengakhiri shell dan tugasnya. **Zshell → Keluar dan akhiri semua sesi** juga mengakhiri sesi lokal yang dipertahankan, termasuk Quick Terminal tersembunyi. Menutup atau keluar dari klien hanya melepas [sesi jarak jauh bersama](/id/docs/remote-sessions#sharing); tugasnya berlanjut selama sesi host masih hidup.
+
+[Quick Terminal](/id/docs/terminal#global-quick-terminal) memiliki ruang kerja sendiri. **Gunakan kembali ruang kerja** tetap berjalan saat disembunyikan; **Ruang kerja baru setiap kali** mengakhirinya saat disembunyikan. Penyimpanan sesi saat keluar berlaku untuk panel yang dapat digunakan kembali dan dibuat dengan opsi penyimpanan aktif.
 
 ## Lingkungan terminal dan inisialisasi [#terminal-environment-and-initialization]
 

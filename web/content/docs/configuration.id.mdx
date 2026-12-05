@@ -17,6 +17,8 @@ Di **Pengaturan → Terminal**, kontrol input ada di **Input**, pencatatan dan a
 
 Kontrol yang bergantung pada fitur utama disembunyikan saat fitur itu nonaktif; nilai tersimpan tetap dipertahankan. Ini mencakup kontrol Terminal Cepat, pelanjutan dan notifikasi agen, kekuatan penebalan font, opasitas bingkai fokus, alamat proxy Git, serta daftar dan status filter browser. Pemburaman latar hanya muncul dengan latar tembus pandang dan opsi Kurangi Transparansi macOS nonaktif.
 
+Di Pengaturan, cari nama, deskripsi, atau kunci konfigurasi opsi, lalu pilih hasil untuk menampilkan kontrolnya. <kbd>Cmd</kbd>+<kbd>F</kbd> memfokuskan pencarian. <kbd>Cmd</kbd>+<kbd>[</kbd> dan <kbd>Cmd</kbd>+<kbd>]</kbd> menavigasi kategori pengaturan yang pernah dikunjungi.
+
 ## Perilaku berkas [#how-the-file-behaves]
 
 Sebelum menyunting secara manual, perhatikan:
@@ -205,6 +207,20 @@ Zshell menghapus cadangan kedaluwarsa saat memulai dan setiap jam selama berjala
 
 ## Terminal [#terminal]
 
+### `terminal.preserve-sessions` [#terminalpreserve-sessions]
+
+Aktifkan `terminal.preserve-sessions` sebelum membuat terminal lokal agar shell dan tugasnya tetap berjalan setelah keluar secara normal. Opsi ini nonaktif secara bawaan. Membuka kembali menyambungkan proses yang sama; memulai ulang macOS mengakhirinya. Biarkan pengaturan ini aktif saat keluar; menonaktifkannya mengakhiri sesi lokal saat keluar.
+
+### `terminal.output-triggers` [#terminal-output-triggers]
+
+Atur aturan keluaran di `config.toml` pribadi. Secara bawaan nonaktif dan perubahan berlaku pada terminal terbuka. Aturan 1–8 memuat regex ICU dan label; hanya kecocokan pertama yang memberi notifikasi per perintah. Kedua mesin memeriksa keluaran tersimpan setelah perintah di shell lokal asli terintegrasi selesai. Keluaran hilang, melebihi 8 KiB atau 16.384 sel, dan pencarian terlalu lama dilewati. Batasnya 256 byte UTF-8 per pola dan 120 per label. Gandakan garis miring terbalik dalam string TOML. Pembisuan proyek dan pengaturan macOS mengatur pengiriman.
+
+```toml
+terminal.output-triggers.enabled = true
+terminal.output-triggers.1.pattern = "Build failed"
+terminal.output-triggers.1.label = "Keluaran cocok"
+```
+
 ### `terminal.startup-program` / `terminal.startup-arguments` [#terminalstartup-program--terminalstartup-arguments]
 
 String — bawaan tidak diatur
@@ -230,6 +246,10 @@ Untuk khusus, masukkan jalur absolut atau `~/folder`, atau pilih folder di Penga
 ### `terminal.term`
 
 Zshell mengatur `xterm-256color` secara otomatis. Jika host memerlukan jenis terminal lain, atur `terminal.term` di `config.toml` ke nama terminfo yang terpasang pada mesin yang menjalankan shell. Perubahan berlaku untuk sesi lokal dan SSH baru; PTY terbuka dan tersimpan mempertahankan `TERM` aslinya. Nama yang tidak valid mempertahankan nilai valid terakhir, atau menggunakan `xterm-256color` saat startup.
+
+### `terminal.prompt-queue-enabled` / `terminal.prompt-queue-auto-dispatch` [#terminalprompt-queue-enabled--terminalprompt-queue-auto-dispatch]
+
+Dua boolean, bawaan true / false, di Pengaturan → Terminal → Antrean Prompt. Menonaktifkan antrean menyembunyikan bilah di semua ruang dan Quick Terminal, membatalkan pengiriman tertunda, dan menyimpan isi hingga terminal ditutup. Pengiriman otomatis menunggu perintah berikutnya selesai, prompt zsh asli kosong, dan tidak ada tugas perintah aktif. Mengaktifkan tidak langsung mengirim isi lama. Pengiriman manual memakai syarat yang sama; shell bersarang, program lain, dan prompt berisi teks dikecualikan.
 
 ### `terminal.backend` [#terminalbackend]
 
