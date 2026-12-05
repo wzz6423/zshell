@@ -573,6 +573,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         let accepted = super.becomeFirstResponder()
         if accepted {
             recordPromptInputStart()
+            SecureKeyboardEntryController.shared.terminalDidBecomeFocused()
             onBecomeFirstResponder?()
             GlobalTerminalOverlay.shared.scheduleHotkeyRegistrationRefresh()
         }
@@ -594,7 +595,10 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         aiInputPointerActive = false
         GlobalTerminalOverlay.shared.scheduleHotkeyRegistrationRefresh()
         let resigned = super.resignFirstResponder()
-        if resigned { events?.terminalDidResignFocus() }
+        if resigned {
+            SecureKeyboardEntryController.shared.terminalDidResignFocus(self)
+            events?.terminalDidResignFocus()
+        }
         return resigned
     }
 

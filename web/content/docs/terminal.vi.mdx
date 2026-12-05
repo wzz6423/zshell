@@ -72,6 +72,12 @@ Zshell không đọc `~/.config/ghostty` hay cấu hình Alacritty. Phông, màu
 
 Khi mở từ Dock hay Finder, Zshell đọc `SSH_AUTH_SOCK` từ shell đăng nhập tương tác để dùng agent được dotfile chọn. Mở từ terminal giữ agent kế thừa hợp lệ.
 
+## Nhập bàn phím an toàn [#secure-keyboard-entry]
+
+Chọn **Zshell → Nhập bàn phím an toàn** để ngăn các ứng dụng khác theo dõi thao tác gõ khi terminal đang có tiêu điểm. Tính năng hỗ trợ Ghostty, Alacritty và Quick Terminal. Dấu chọn trong menu cho biết tính năng bảo vệ đang hoạt động; dấu gạch ngang cho biết yêu cầu đang tạm dừng vì một điều khiển ngoài terminal hoặc ứng dụng khác có tiêu điểm. Khi quay lại terminal, tính năng bảo vệ sẽ tiếp tục. Chọn lại cùng mục menu để tắt.
+
+Lựa chọn được giữ cho đến khi bạn thoát Zshell; lần mở tiếp theo, tính năng bắt đầu ở trạng thái tắt. Tính năng macOS này có thể ảnh hưởng đến tiện ích bàn phím và phần mềm trợ năng. Zshell không tự động phát hiện lời nhắc mật khẩu.
+
 ## Quyền hệ thống [#system-permissions]
 
 Chương trình cục bộ trong terminal Zshell có thể yêu cầu truy cập camera hoặc micrô, hay điều khiển ứng dụng khác qua Apple Events.

@@ -72,6 +72,12 @@ Zshell tidak membaca `~/.config/ghostty` atau konfigurasi Alacritty. Font, warna
 
 Saat dibuka dari Dock atau Finder, Zshell membaca `SSH_AUTH_SOCK` dari login shell interaktif untuk memakai agent pilihan dotfiles. Peluncuran dari terminal mempertahankan agent warisan yang valid.
 
+## Input Papan Ketik Aman [#secure-keyboard-entry]
+
+Pilih **Zshell → Input Papan Ketik Aman** agar aplikasi lain tidak dapat mengamati input papan ketik saat terminal memiliki fokus. Fitur ini mendukung Ghostty, Alacritty, dan Quick Terminal. Tanda centang berarti perlindungan aktif; tanda hubung berarti permintaan dijeda karena kontrol nonterminal atau aplikasi lain memiliki fokus. Perlindungan dilanjutkan saat Anda kembali ke terminal. Pilih item menu yang sama untuk menonaktifkannya.
+
+Pilihan ini berlaku sampai Anda keluar dari Zshell dan dimulai dalam keadaan nonaktif saat aplikasi dibuka lagi. Fitur macOS ini dapat memengaruhi utilitas papan ketik dan perangkat lunak aksesibilitas. Zshell tidak mendeteksi permintaan kata sandi secara otomatis.
+
 ## Izin sistem [#system-permissions]
 
 Program lokal di terminal Zshell dapat meminta akses kamera atau mikrofon, atau mengontrol app lain melalui Apple Events.

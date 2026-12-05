@@ -23,6 +23,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
         WindowScreenConstraint.shared.start()
         AppMenuController.shared.install()
         KeepAwakeController.shared.start()
+        SecureKeyboardEntryController.shared.start()
         BrowserAccessController.shared.start()
         EditorDraftStore.shared.archive.startExpiryCleanup()
         let open: () -> Void = { [weak self] in self?.openWorkspaceWindow() }
@@ -121,6 +122,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
             }
             ApplicationPresenceController.shared.prepareForTermination()
             KeepAwakeController.shared.stop()
+            SecureKeyboardEntryController.shared.stop()
             BrowserAccessController.shared.stop()
             TerminalManager.prepareForApplicationQuit()
             SSHAgentEnvironment.shared.cleanup()
@@ -183,6 +185,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
 
     func applicationWillTerminate(_ notification: Notification) {
         KeepAwakeController.shared.stop()
+        SecureKeyboardEntryController.shared.stop()
         WindowScreenConstraint.shared.stop()
         ApplicationPresenceController.shared.stop()
         GlobalTerminalOverlay.shared.stop()
