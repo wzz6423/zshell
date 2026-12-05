@@ -286,6 +286,22 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             let result = await Task.detached(priority: .userInitiated) {
                 var failureVar: String?
                 var baseline: FileSaveSnapshot?
+                var oldPath = oldPath
+                var untracked = untracked
+                if commitHash == nil, treeComparison == nil, !staged, oldPath != path {
+                    // Retained tabs outlive staging. Only a current worktree
+                    // rename/copy still reads its before-side at the old path.
+                    let status = GitStatusModel.runGit(
+                        ["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--", path, oldPath],
+                        in: root)
+                    if status.status == 0 {
+                        let entry = GitStatusModel.parseStatus(status.stdout).entries.first { $0.path == path }
+                        oldPath = entry.flatMap { $0.isWorktreeRename || $0.isWorktreeCopy ? $0.origPath : nil } ?? path
+                        untracked = entry?.isUntracked ?? false
+                    } else {
+                        failureVar = String(localized: "Could not read file")
+                    }
+                }
                 let unmerged =
                     commitHash == nil && treeComparison == nil && !staged
                     && Self.isUnmerged(path: path, in: root)
@@ -337,6 +353,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 return (
                     old: old,
                     new: new,
+                    oldPath: oldPath,
                     reviewKey: reviewKey,
                     fingerprint: fingerprint,
                     failure: failureVar,
@@ -348,7 +365,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             guard let self, self.reloadGeneration == generation else { return }
             let comparison = Self.imageComparison(
                 from: result.old,
-                beforePath: oldPath,
+                beforePath: result.oldPath,
                 and: result.new,
                 afterPath: path
             )
@@ -384,7 +401,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             self.imageComparison = failure == nil ? comparison : nil
             self.isEditable = result.editable && failure == nil && comparison == nil
             self.web.canEdit = self.isEditable
-            self.web.oldFileName = oldPath == path ? nil : oldPath
+            self.web.oldFileName = result.oldPath == path ? nil : result.oldPath
             self.web.oldContent = old
             self.web.newContent = new
             self.savedNewContent = new

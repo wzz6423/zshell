@@ -1,0 +1,226 @@
+import AppKit
+import Darwin
+import Foundation
+
+#if ZSHELL_DIFF_RENAME_BUILT_APP
+    @testable import zshell
+#endif
+
+nonisolated final class DiffGitCommands: @unchecked Sendable {
+    static let shared = DiffGitCommands()
+    private let lock = NSLock()
+    private var commands: [[String]] = []
+    private var statusFailureRequested = false
+
+    func record(_ arguments: [String]) {
+        lock.lock()
+        commands.append(arguments)
+        lock.unlock()
+    }
+
+    func take() -> [[String]] {
+        lock.lock()
+        defer { lock.unlock() }
+        defer { commands.removeAll() }
+        return commands
+    }
+
+    func failNextStatus() {
+        lock.lock()
+        statusFailureRequested = true
+        lock.unlock()
+    }
+
+    func failStatusIfRequested() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        defer { statusFailureRequested = false }
+        return statusFailureRequested
+    }
+}
+
+@main struct DiffRenameBaselineTests {
+    @MainActor private static var failures = 0
+    @MainActor private static var checks = 0
+    private nonisolated static let base = (0 ..< 40).map { "base line \($0)\n" }.joined()
+    private nonisolated static let edited = base + "worktree edit\n"
+
+    @MainActor private static func check(_ passed: Bool, _ name: String) {
+        checks += 1
+        if !passed {
+            failures += 1
+            print("FAIL \(name)")
+        }
+    }
+
+    @MainActor private static func tab(
+        root: String, path: String, original: String? = nil, staged: Bool = false,
+        commitHash: String? = nil, treeComparison: DiffTab.TreeComparison? = nil
+    ) -> DiffTab {
+        #if ZSHELL_DIFF_RENAME_BUILT_APP
+            return DiffTab(
+                repoRoot: root, path: path, staged: staged, untracked: false, origPath: original,
+                commitHash: commitHash, treeComparison: treeComparison)
+        #else
+            return DiffTab(
+                root: root, path: path, original: original, staged: staged,
+                commitHash: commitHash, treeComparison: treeComparison)
+        #endif
+    }
+
+    private nonisolated static func git(_ arguments: [String], in root: URL) throws -> String {
+        let result = GitCommandRunner.runData(arguments, in: root.path)
+        guard result.status == 0 else {
+            throw NSError(
+                domain: "DiffRenameBaselineTests", code: Int(result.status),
+                userInfo: [NSLocalizedDescriptionKey: result.stderr])
+        }
+        return String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .newlines)
+    }
+
+    private nonisolated static func repository(_ root: URL, name: String, original: String, content: Data) throws -> URL {
+        let directory = root.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        _ = try git(["init", "-q", "--initial-branch=main"], in: directory)
+        _ = try git(["config", "user.name", "Fixture"], in: directory)
+        _ = try git(["config", "user.email", "fixture@example.invalid"], in: directory)
+        _ = try git(["config", "core.autocrlf", "false"], in: directory)
+        try content.write(to: directory.appendingPathComponent(original))
+        _ = try git(["--literal-pathspecs", "add", "--", original], in: directory)
+        _ = try git(["commit", "-qm", "base"], in: directory)
+        return directory
+    }
+
+    @MainActor private static func load(_ tab: DiffTab) async throws -> [[String]] {
+        _ = DiffGitCommands.shared.take()
+        tab.reload()
+        for _ in 0 ..< 1000 {
+            if !tab.isLoading { return DiffGitCommands.shared.take() }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw NSError(
+            domain: "DiffRenameBaselineTests", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Diff load did not finish"])
+    }
+
+    @MainActor private static func expect(
+        _ tab: DiffTab, old: String, new: String, original: String?, name: String,
+        statusProcesses: Int? = nil
+    ) async throws {
+        #if ZSHELL_DIFF_RENAME_BUILT_APP
+            _ = try await load(tab)
+        #else
+            let commands = try await load(tab)
+        #endif
+        check(tab.error == nil, "\(name): no read error")
+        check(tab.web.oldContent == old, "\(name): current before content")
+        check(tab.web.newContent == new, "\(name): current after content")
+        check(tab.web.oldFileName == original, "\(name): current before filename")
+        #if !ZSHELL_DIFF_RENAME_BUILT_APP
+            if let statusProcesses {
+                check(commands.filter { $0.contains("status") }.count == statusProcesses, "\(name): bounded status processes")
+            }
+        #endif
+    }
+
+    @MainActor private static func retainedRename(root: URL, name: String, original: String, path: String) async throws {
+        let directory = try repository(root, name: name, original: original, content: Data(base.utf8))
+        try FileManager.default.moveItem(at: directory.appendingPathComponent(original), to: directory.appendingPathComponent(path))
+        let renamed = base + "rename edit\n"
+        try Data(renamed.utf8).write(to: directory.appendingPathComponent(path))
+        _ = try git(["--literal-pathspecs", "add", "-N", "--", path], in: directory)
+        let status = try git(["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--", path, original], in: directory)
+        check(status.hasPrefix("2 .R "), "\(name): fixture starts with a worktree rename")
+        let tab = tab(root: directory.path, path: path, original: original)
+        try await expect(tab, old: base, new: renamed, original: original, name: "\(name)-worktree", statusProcesses: 1)
+
+        _ = try git(["--literal-pathspecs", "add", "--", path, original], in: directory)
+        try await expect(tab, old: renamed, new: renamed, original: nil, name: "\(name)-staged")
+        try Data(edited.utf8).write(to: directory.appendingPathComponent(path))
+        try await expect(tab, old: renamed, new: edited, original: nil, name: "\(name)-edited")
+
+        _ = try git(["--literal-pathspecs", "reset", "-q", "HEAD", "--", path, original], in: directory)
+        try await expect(tab, old: "", new: edited, original: nil, name: "\(name)-untracked")
+
+        _ = try git(["--literal-pathspecs", "add", "-N", "--", path], in: directory)
+        try await expect(tab, old: base, new: edited, original: original, name: "\(name)-renamed-again")
+        _ = try git(["--literal-pathspecs", "add", "--", path, original], in: directory)
+        try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-restaged")
+        _ = try git(["commit", "-qm", "rename"], in: directory)
+        try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-committed")
+
+        try Data("unrelated replacement\n".utf8).write(to: directory.appendingPathComponent(original))
+        _ = try git(["--literal-pathspecs", "add", "--", original], in: directory)
+        try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-reused-source")
+        check(tab.origPath == original, "\(name): retained metadata still permits a later worktree rename")
+    }
+
+    @MainActor private static func otherLayers(root: URL) async throws {
+        let original = "before.txt", path = "after.txt"
+        let directory = try repository(root, name: "layers", original: original, content: Data(base.utf8))
+        let parent = try git(["rev-parse", "HEAD"], in: directory)
+        try FileManager.default.moveItem(at: directory.appendingPathComponent(original), to: directory.appendingPathComponent(path))
+        try Data(edited.utf8).write(to: directory.appendingPathComponent(path))
+        _ = try git(["add", "--", original, path], in: directory)
+        let staged = tab(root: directory.path, path: path, original: original, staged: true)
+        try await expect(staged, old: base, new: edited, original: original, name: "staged-rename", statusProcesses: 0)
+        _ = try git(["commit", "-qm", "rename"], in: directory)
+        let commit = try git(["rev-parse", "HEAD"], in: directory)
+        let historical = tab(root: directory.path, path: path, original: original, commitHash: commit)
+        try await expect(historical, old: base, new: edited, original: original, name: "historical-rename", statusProcesses: 0)
+        let comparison = tab(root: directory.path, path: path, original: original, treeComparison: .init(before: parent, after: commit))
+        try await expect(comparison, old: base, new: edited, original: original, name: "tree-rename", statusProcesses: 0)
+        let ordinary = tab(root: directory.path, path: path)
+        try Data((edited + "later\n").utf8).write(to: directory.appendingPathComponent(path))
+        try await expect(ordinary, old: edited, new: edited + "later\n", original: nil, name: "ordinary", statusProcesses: 0)
+    }
+
+    @MainActor private static func imageRename(root: URL) async throws {
+        let image = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        image.setColor(.red, atX: 0, y: 0)
+        let data = image.representation(using: .png, properties: [:])!
+        let directory = try repository(root, name: "image", original: "old.png", content: data)
+        try FileManager.default.moveItem(at: directory.appendingPathComponent("old.png"), to: directory.appendingPathComponent("new.png"))
+        _ = try git(["add", "--", "old.png", "new.png"], in: directory)
+        let tab = tab(root: directory.path, path: "new.png", original: "old.png")
+        _ = try await load(tab)
+        check(tab.error == nil && tab.imageComparison?.beforeData == data, "image: staged rename keeps current index bytes")
+        check(tab.imageComparison?.afterData == data, "image: worktree bytes remain intact")
+        check(tab.web.oldFileName == nil, "image: staged rename clears the old filename")
+    }
+
+    #if !ZSHELL_DIFF_RENAME_BUILT_APP
+        @MainActor private static func failedStatus(root: URL) async throws {
+            let directory = try repository(root, name: "failed-status", original: "old.txt", content: Data(base.utf8))
+            try FileManager.default.moveItem(
+                at: directory.appendingPathComponent("old.txt"), to: directory.appendingPathComponent("new.txt"))
+            _ = try git(["add", "-N", "--", "new.txt"], in: directory)
+            let tab = tab(root: directory.path, path: "new.txt", original: "old.txt")
+            _ = try await load(tab)
+            check(tab.web.canEdit, "failed status: fixture starts editable")
+            try Data(edited.utf8).write(to: directory.appendingPathComponent("new.txt"))
+            _ = try git(["add", "--", "old.txt", "new.txt"], in: directory)
+            DiffGitCommands.shared.failNextStatus()
+            _ = try await load(tab)
+            check(tab.error != nil, "failed status: stale rename metadata reports an error")
+            check(!tab.web.canEdit, "failed status: stale before content cannot be edited")
+            check(tab.reviewSnapshot == nil, "failed status: stale before content cannot be reviewed")
+            try await expect(tab, old: edited, new: edited, original: nil, name: "status-recovered")
+        }
+    #endif
+
+    @MainActor static func main() async throws {
+        let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try await retainedRename(root: root, name: "plain", original: "before.txt", path: "after.txt")
+        try await retainedRename(root: root, name: "literal", original: "old [*]\t\\name\n.txt", path: ":new [?]\n\\name.txt")
+        try await otherLayers(root: root)
+        try await imageRename(root: root)
+        #if !ZSHELL_DIFF_RENAME_BUILT_APP
+            try await failedStatus(root: root)
+        #endif
+        print("Diff rename baselines: \(checks - failures) passed, \(failures) failed")
+        exit(failures == 0 ? 0 : 1)
+    }
+}
