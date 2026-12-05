@@ -110,6 +110,8 @@ zshell-server --licenses
 `attach` 用 **Ctrl-]** 分离连接，并保留远程程序的退出状态；由信号退出时状态为
 `128 + signal`。CLI 客户端可添加 `--tcp devbox:7373` 使用 Tailscale。每项会话操作
 都要求提供规范化的项目目录，其他项目的会话 ID 无法通过该请求连接或终止。
+项目目录重命名或删除后，使用保存的规范化路径仍可列出、连接或结束既有会话，并读取对话历史。
+新建、恢复或分叉会话仍要求目录存在。
 
 默认守护进程状态目录为 `~/.local/state/zshell-remote`。使用 `--state /absolute/path`
 或 `ZSHELL_REMOTE_STATE` 选择其他实例。状态目录必须属于当前账户、权限为 0700，且
