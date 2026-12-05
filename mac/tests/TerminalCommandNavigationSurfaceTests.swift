@@ -6,8 +6,19 @@ private enum NavigationSurfaceFailure: Error { case failed(String) }
 
 @MainActor
 private final class NavigationApplication: NSApplication {
+    static let fixtureKeyMarker: Int64 = 0x5A53_4845_4C4C
     weak var fixtureWindow: NSWindow?
     override var keyWindow: NSWindow? { fixtureWindow ?? super.keyWindow }
+
+    override func sendEvent(_ event: NSEvent) {
+        // Unrelated keyboard input must not contaminate the disposable shell.
+        if [.keyDown, .keyUp, .flagsChanged].contains(event.type),
+            event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.fixtureKeyMarker
+        {
+            return
+        }
+        super.sendEvent(event)
+    }
 }
 
 @main
@@ -94,7 +105,7 @@ struct TerminalCommandNavigationSurfaceTests {
             window.close()
             app.fixtureWindow = nil
         }
-        try wait("native fixture has terminal focus") { NSApp.keyWindow === window && window.firstResponder === surface }
+        try focus(surface, in: window)
         guard let mainMenu = NSApp.mainMenu, let terminal = AppMenuController.submenu(.terminal, in: mainMenu),
             let previous = terminal.items.first(where: { $0.identifier?.rawValue == "terminal-previous-command-output" }),
             let next = terminal.items.first(where: { $0.identifier?.rawValue == "terminal-next-command-output" })
@@ -106,20 +117,20 @@ struct TerminalCommandNavigationSurfaceTests {
         let second = try run("printf 'NAV_SECOND_START\\n'; for n in {1..70}; do printf 'NAV_SECOND_%s\\n' \"$n\"; done", in: session)
         for n in 1 ... 3 { _ = try run("printf 'NAV_SHORT_\(n)\\n'", in: session) }
         try check(validate(previous) && !validate(next), "live bottom initially offers previous only")
-        try invoke(previous)
+        try invoke(previous, in: surface)
         try check(!validate(next), "first previous selects the newest short command despite bottom clamping")
-        try invoke(previous)
+        try invoke(previous, in: surface)
         try check(validate(next), "a second previous advances through short commands sharing the viewport")
-        try invoke(previous)
-        try invoke(previous)
+        try invoke(previous, in: surface)
+        try invoke(previous, in: surface)
         try wait("four previous actions reach the second command's real output") { topLine(surface).contains("NAV_SECOND_START") }
-        try invoke(previous)
+        try invoke(previous, in: surface)
         try wait("consecutive navigation reaches the oldest command") { topLine(surface).contains("NAV_FIRST_START") }
         try check(!validate(previous), "oldest native command disables previous")
-        try invoke(next)
+        try invoke(next, in: surface)
         try wait("next reverses to the adjacent command output") { topLine(surface).contains("NAV_SECOND_START") }
         surface.isReadOnly = true
-        try invoke(previous)
+        try invoke(previous, in: surface)
         try wait("read-only navigation scrolls without unlocking") { topLine(surface).contains("NAV_FIRST_START") }
         try check(surface.isReadOnly, "navigation preserves the input lock")
         surface.isReadOnly = false
@@ -128,8 +139,8 @@ struct TerminalCommandNavigationSurfaceTests {
         pump(0.25)
         surface.scroll(toFraction: 1)
         pump(0.15)
-        try invoke(previous)
-        try invoke(previous)
+        try invoke(previous, in: surface)
+        try invoke(previous, in: surface)
         try check(validate(next), "short-command navigation has an anchor before width-only resize")
         let beforeWidthResize = session.commandScrollPosition
         let beforeColumns = surface.commandOutputColumns
@@ -148,26 +159,26 @@ struct TerminalCommandNavigationSurfaceTests {
             pump(0.25)
             surface.scroll(toFraction: 1)
             pump(0.15)
-            for _ in 0 ..< 5 { try invoke(previous) }
+            for _ in 0 ..< 5 { try invoke(previous, in: surface) }
             try wait("navigation resolves live command tokens after resize") { topLine(surface).contains("NAV_FIRST_START") }
         }
-        try invoke(next)
+        try invoke(next, in: surface)
         try check(surface.revealCommand(at: first.outputLocation!), "history or bookmark reveal targets the first command")
         pump(0.15)
         try check(!validate(previous), "external command reveal discards the old sequential anchor")
         surface.scroll(toFraction: 1)
         pump(0.15)
-        try invoke(previous)
+        try invoke(previous, in: surface)
         surface.beginFind("NAV_FIRST_START")
         surface.stepFind(forward: false)
         pump(0.25)
         surface.endFind()
-        window.makeFirstResponder(surface)
+        try focus(surface, in: window)
         try check(NSApp.keyWindow === window && window.firstResponder === surface, "find leaves the native terminal focused")
         try check(!validate(previous), "find navigation resets the old anchor to the actual viewport")
         surface.scroll(toFraction: 1)
         pump(0.15)
-        try invoke(previous)
+        try invoke(previous, in: surface)
         guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 2_000, wheel2: 0, wheel3: 0),
             let wheelEvent = NSEvent(cgEvent: wheel)
         else { throw NavigationSurfaceFailure.failed("wheel event missing") }
@@ -180,7 +191,7 @@ struct TerminalCommandNavigationSurfaceTests {
         try check(!validate(previous), "wheel scrolling resets navigation at the oldest viewport")
         surface.scroll(toFraction: 1)
         pump(0.15)
-        try invoke(previous)
+        try invoke(previous, in: surface)
         let homeKey = key(code: 115, character: "\u{f729}", flags: .command, in: window)
         surface.keyDown(with: homeKey)
         pump(0.2)
@@ -193,9 +204,11 @@ struct TerminalCommandNavigationSurfaceTests {
         pump(0.15)
         let count = session.commandRecords.count
         let up = key(code: 126, character: "\u{f700}", flags: [.command, .shift], in: window)
+        try focus(surface, in: window)
         try check(mainMenu.performKeyEquivalent(with: up), "the actual AppKit menu dispatches Command-Shift-Up")
         try wait("Command-Shift-Up reveals the previous command's output") { topLine(surface).contains("NAV_FIRST_START") }
         let down = key(code: 125, character: "\u{f701}", flags: [.command, .shift], in: window)
+        try focus(surface, in: window)
         try check(mainMenu.performKeyEquivalent(with: down), "the actual AppKit menu dispatches Command-Shift-Down")
         try wait("Command-Shift-Down reveals the next command's output") { topLine(surface).contains("NAV_SECOND_START") }
         try check(
@@ -207,7 +220,7 @@ struct TerminalCommandNavigationSurfaceTests {
         try findFieldChordCheck(session: session, window: window, previous: previous, next: next)
         try check(surface.revealCommand(at: second.outputLocation!), "returning to the terminal starts at the second command")
         pump(0.15)
-        dispatch(key(code: 126, character: "\u{f700}", flags: [.command, .shift], in: window), in: window)
+        try dispatch(key(code: 126, character: "\u{f700}", flags: [.command, .shift], in: window), to: surface, in: window)
         try wait("the first shortcut after restoring terminal focus navigates without opening a menu") {
             topLine(surface).contains("NAV_FIRST_START")
         }
@@ -222,7 +235,7 @@ struct TerminalCommandNavigationSurfaceTests {
         if !gui { app.fixtureWindow = panel }
         panel.makeFirstResponder(quick.surface)
         _ = try run("for n in {1..80}; do printf 'NAV_QUICK_%s\\n' \"$n\"; done", in: quick)
-        try invoke(previous)
+        try invoke(previous, in: quick.surface)
         try wait("Quick Terminal navigation reveals its own output") { topLine(quick.surface).contains("NAV_QUICK_1") }
         try check(
             surface.commandRegion(at: second.outputLocation!) != nil, "Quick Terminal navigation preserves the main terminal's records")
@@ -300,7 +313,20 @@ struct TerminalCommandNavigationSurfaceTests {
             method_setImplementation(method, implementation)
             imp_removeBlock(observedImplementation)
         }
-        func capture(routed: Bool) throws -> Data {
+        guard let menu = previous.menu, next.menu === menu else { throw NavigationSurfaceFailure.failed("navigation menu missing") }
+        let previousIndex = menu.index(of: previous)
+        let nextIndex = menu.index(of: next)
+        func capture(withNavigation: Bool) throws -> Data {
+            if !withNavigation {
+                menu.removeItem(next)
+                menu.removeItem(previous)
+            }
+            defer {
+                if !withNavigation {
+                    menu.insertItem(previous, at: previousIndex)
+                    menu.insertItem(next, at: nextIndex)
+                }
+            }
             try? FileManager.default.removeItem(at: ready)
             try? FileManager.default.removeItem(at: captured)
             let command = "/usr/bin/python3 '\(script.path)' '\(captured.path)' '\(ready.path)'"
@@ -308,15 +334,13 @@ struct TerminalCommandNavigationSurfaceTests {
                 throw NavigationSurfaceFailure.failed("capture fixture command rejected")
             }
             try wait("foreground raw TUI fixture starts") { FileManager.default.fileExists(atPath: ready.path) }
+            try focus(session.surface, in: window)
             let position = session.commandScrollPosition
             received.removeAll()
             for (code, character) in [(UInt16(126), "\u{f700}"), (UInt16(125), "\u{f701}")] {
                 let event = key(code: code, character: character, flags: [.command, .shift], in: window)
-                if routed {
-                    NSApp.postEvent(event, atStart: false)
-                } else {
-                    session.surface.keyDown(with: event)
-                }
+                // Both captures use AppKit's current event and the existing command blocker.
+                NSApp.postEvent(event, atStart: false)
             }
             pump(0.1)
             try check(received == [126, 125], "each blocked shortcut reaches the native surface exactly once")
@@ -326,9 +350,12 @@ struct TerminalCommandNavigationSurfaceTests {
             try wait("raw TUI fixture exits without executing another command") { session.terminalPromptQueueIsReady }
             return try Data(contentsOf: captured)
         }
-        let native = try capture(routed: false)
-        let routed = try capture(routed: true)
-        try check(routed == native, "blocked shortcuts preserve the real foreground TUI's native backend key behavior")
+        let native = try capture(withNavigation: false)
+        let routed = try capture(withNavigation: true)
+        try check(
+            routed == native,
+            "blocked shortcuts preserve the real foreground TUI's native backend key behavior (native=\(native as NSData), navigation=\(routed as NSData))"
+        )
     }
 
     private static func editorChordCheck(
@@ -411,7 +438,7 @@ struct TerminalCommandNavigationSurfaceTests {
                     }
                 }
                 editor.selectedRange = NSRange(location: location, length: 0)
-                dispatch(key(code: code, character: character, flags: [.command, .shift], in: window), in: window)
+                try dispatch(key(code: code, character: character, flags: [.command, .shift], in: window), to: editor, in: window)
                 try wait("the native text system completes the selection command") { editor.selectedRange.length > 0 }
                 return editor.selectedRange
             }
@@ -444,7 +471,9 @@ struct TerminalCommandNavigationSurfaceTests {
         (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? false
     }
 
-    private static func invoke(_ item: NSMenuItem) throws {
+    private static func invoke(_ item: NSMenuItem, in surface: any TerminalBackendSurface) throws {
+        guard let window = surface.window else { throw NavigationSurfaceFailure.failed("navigation surface window missing") }
+        try focus(surface, in: window)
         if !validate(item) {
             let responder = NSApp.keyWindow?.firstResponder
             let session = (responder as? any TerminalBackendSurface)?.events as? TerminalSession
@@ -462,13 +491,30 @@ struct TerminalCommandNavigationSurfaceTests {
     }
 
     private static func key(code: UInt16, character: String, flags: NSEvent.ModifierFlags, in window: NSWindow) -> NSEvent {
-        NSEvent.keyEvent(
+        let event = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: character,
             charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)!
+        let native = event.cgEvent!
+        native.setIntegerValueField(.eventSourceUserData, value: NavigationApplication.fixtureKeyMarker)
+        return NSEvent(cgEvent: native)!
     }
 
-    private static func dispatch(_ event: NSEvent, in window: NSWindow) {
+    private static func focus(_ responder: NSResponder, in window: NSWindow) throws {
+        let gui = ProcessInfo.processInfo.environment["ZSHELL_TEST_COMMAND_BLOCK_GUI"] == "1"
+        if gui {
+            window.makeKeyAndOrderFront(nil)
+            if !window.styleMask.contains(.nonactivatingPanel) { NSApp.activate(ignoringOtherApps: true) }
+        }
+        window.makeFirstResponder(responder)
+        try wait("native fixture has the expected keyboard focus") {
+            NSApp.keyWindow === window && window.firstResponder === responder
+                && (!gui || window.isKeyWindow && (NSApp.isActive || window.styleMask.contains(.nonactivatingPanel)))
+        }
+    }
+
+    private static func dispatch(_ event: NSEvent, to responder: NSResponder, in window: NSWindow) throws {
+        try focus(responder, in: window)
         if ProcessInfo.processInfo.environment["ZSHELL_TEST_COMMAND_BLOCK_GUI"] == "1" {
             NSApp.postEvent(event, atStart: false)
         } else {
