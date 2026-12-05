@@ -30,6 +30,14 @@ Chọn **Terminal → Lịch sử lệnh…** để tìm các lệnh đã chạy
 
 Lịch sử được lưu cục bộ ở nền, tối đa 2.000 lệnh và 8 MiB. **Xóa** bỏ bản ghi đã chọn; **Xóa lịch sử…** bỏ danh sách đã lưu. Đầu ra terminal và lịch sử riêng của shell được giữ lại.
 
+## Điều hướng đầu ra lệnh [#command-output-navigation]
+
+Chọn **Terminal → Đầu ra lệnh trước** hoặc **Đầu ra lệnh tiếp theo** để di chuyển giữa các khối lệnh của terminal đang có tiêu điểm. Phím tắt lần lượt là <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> và <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>.
+
+Từ dấu nhắc hiện tại, thao tác lùi bắt đầu ở lệnh mới nhất. Khi đọc đầu ra cũ, điều hướng bắt đầu gần đầu vùng đang hiển thị. Các thao tác lặp lại chuyển sang lệnh liền kề, kể cả lệnh ngắn cùng nằm trên một màn hình. Sau khi cuộn thủ công, tìm kiếm, nhảy tới đầu ra khác hoặc đổi kích thước, điều hướng bắt đầu lại từ vùng đang hiển thị hiện tại.
+
+Điều hướng chỉ cuộn đầu ra; không điền dấu nhắc hoặc chạy lệnh. Tính năng hỗ trợ cả hai backend, bảng chỉ đọc và Quick Terminal. Đầu ra phải được tích hợp shell ghi nhận và vẫn được terminal giữ lại; đầu ra đã xóa hoặc hết hạn không khả dụng. **Chặn lệnh Zshell** tắt các phím tắt điều hướng này ở cấp ứng dụng.
+
 ## Lệnh đã đánh dấu [#command-bookmarks]
 
 Nhấp phải khối lệnh và chọn **Đánh dấu lệnh**, rồi chọn lệnh trong **Terminal → Lệnh đã đánh dấu** để xem đầu ra. Dấu trang thuộc phiên hiện tại và mất khi xóa terminal, đóng phiên hoặc khởi động lại. Không thể xem đầu ra đã mất khỏi lịch sử cuộn. Hỗ trợ hai bộ máy, ngăn chỉ đọc và Quick Terminal.

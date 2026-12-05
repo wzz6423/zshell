@@ -20,6 +20,8 @@ the original feature bullet instead of adding separate entries for them.
 
 - Protect terminal keyboard input from other apps with optional Secure Keyboard
   Entry, including Quick Terminal, while releasing it when terminal focus ends.
+- Jump to the previous or next command output from the Terminal menu or with
+  Command-Shift-Up and Command-Shift-Down on either backend and Quick Terminal.
 - Search sidebar projects and tabs by name, then switch directly to the result.
 - Navigate terminal output and scrollback, select text, and copy it with the
   keyboard in Copy Mode on Ghostty, Alacritty, and Quick Terminal.

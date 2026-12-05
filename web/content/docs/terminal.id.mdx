@@ -30,6 +30,14 @@ Pilih **Terminal → Riwayat perintah…** untuk mencari perintah yang dijalanka
 
 Riwayat disimpan secara lokal di latar belakang, maksimal 2.000 perintah dan 8 MiB. **Hapus** menghapus catatan terpilih; **Hapus riwayat…** menghapus daftar tersimpan. Keluaran terminal dan riwayat shell sendiri tetap disimpan.
 
+## Navigasi keluaran perintah [#command-output-navigation]
+
+Pilih **Terminal → Keluaran Perintah Sebelumnya** atau **Keluaran Perintah Berikutnya** untuk berpindah antarblok perintah pada terminal yang memiliki fokus. Pintasannya adalah <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> dan <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>.
+
+Dari prompt aktif, navigasi sebelumnya dimulai dari perintah terbaru. Saat membaca keluaran lama, navigasi dimulai di dekat bagian atas area yang terlihat. Tindakan berulang berpindah ke perintah di sebelahnya, termasuk perintah singkat yang berbagi satu layar. Setelah menggulir secara manual, mencari, berpindah ke keluaran lain, atau mengubah ukuran, navigasi dimulai kembali dari area yang terlihat saat ini.
+
+Navigasi hanya menggulir keluaran; tidak mengisi prompt atau menjalankan perintah. Kedua backend, panel hanya baca, dan Quick Terminal didukung. Integrasi shell harus telah mencatat keluaran yang masih tersimpan di terminal; keluaran yang dihapus atau kedaluwarsa tidak tersedia. **Blokir Perintah Zshell** menonaktifkan pintasan navigasi tingkat aplikasi ini.
+
 ## Perintah yang Ditandai [#command-bookmarks]
 
 Klik kanan blok perintah lalu pilih **Tandai Perintah**. Pilih perintah di **Terminal → Perintah yang Ditandai** untuk menampilkan keluarannya. Bookmark milik sesi saat ini dan hilang saat terminal dibersihkan, sesi ditutup, atau aplikasi dimulai ulang. Keluaran yang hilang dari scrollback tidak dapat ditampilkan. Mendukung kedua mesin, panel hanya-baca, dan Quick Terminal.

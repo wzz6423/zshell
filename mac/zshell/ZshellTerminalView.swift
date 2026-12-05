@@ -269,17 +269,27 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     }
 
     func scroll(toFraction fraction: Double) {
+        events?.terminalWillChangeViewport()
         guard let lastScroll else { return }
         scrollToRow(UInt(clamping: lastScroll.row(atDragFraction: fraction)))
     }
 
-    func beginFind(_ needle: String) { search(needle) }
+    func beginFind(_ needle: String) {
+        events?.terminalWillChangeViewport()
+        search(needle)
+    }
 
     func endFind() { endSearch() }
 
-    func stepFind(forward: Bool) { navigateSearch(forward: forward) }
+    func stepFind(forward: Bool) {
+        events?.terminalWillChangeViewport()
+        navigateSearch(forward: forward)
+    }
 
-    func findSelection() { searchSelection() }
+    func findSelection() {
+        events?.terminalWillChangeViewport()
+        searchSelection()
+    }
 
     func readVisibleText(maxLines: Int, maxColumns: Int) -> String? {
         readViewportText(maxLines: maxLines, maxColumns: maxColumns)
@@ -358,6 +368,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        events?.terminalWillChangeViewport()
         if isReadOnly {
             guard let lastScroll else { return }
             let settings = AppSettings.shared
@@ -769,6 +780,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             }
             targetRow = lastScroll.topRow + 1
         }
+        events?.terminalWillChangeViewport()
         guard scrollToRow(UInt(clamping: targetRow)),
             let dragEvent = NSEvent.mouseEvent(
                 with: .leftMouseDragged,
@@ -794,6 +806,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     }
 
     override func keyDown(with event: NSEvent) {
+        events?.terminalWillChangeViewport()
         if hintMode.consumesKeyDown(event) { return }
         if isReadOnly, event.modifierFlags.intersection([.command, .control, .option]) == .command {
             let action: String? =

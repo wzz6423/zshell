@@ -30,6 +30,14 @@ Apri **Terminale → Cronologia comandi…** per cercare i comandi eseguiti in Z
 
 La cronologia viene salvata localmente in background, fino a 2.000 comandi e 8 MiB. **Elimina** rimuove il record selezionato; **Cancella cronologia…** rimuove la lista salvata. L’output del terminale e la cronologia della shell restano disponibili.
 
+## Navigazione tra gli output dei comandi [#command-output-navigation]
+
+Scegli **Terminale → Output del comando precedente** o **Output del comando successivo** per scorrere i blocchi del terminale attivo. Le scorciatoie sono rispettivamente <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> e <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>.
+
+Dal prompt attivo, la navigazione precedente parte dal comando più recente. Leggendo output meno recenti, il riferimento è il bordo superiore dell’area visibile. Azioni ripetute passano ai comandi adiacenti, compresi quelli brevi nella stessa schermata. Dopo uno scorrimento manuale, una ricerca, un altro salto di output o un ridimensionamento, la navigazione riparte dall’area visibile corrente.
+
+La navigazione scorre soltanto l’output; non compila il prompt e non esegue comandi. Sono supportati entrambi i motori, i pannelli di sola lettura e Quick Terminal. L’integrazione shell deve aver registrato un output ancora conservato nel terminale; gli output cancellati o scaduti non sono disponibili. **Blocca i comandi Zshell** disattiva queste scorciatoie di navigazione dell’app.
+
 ## Comandi nei segnalibri [#command-bookmarks]
 
 Fai clic destro su un blocco di comando e scegli **Aggiungi comando ai segnalibri**. In **Terminale → Comandi nei segnalibri**, scegli un comando e mostrane l’output. I segnalibri appartengono alla sessione attuale e spariscono cancellando il terminale, chiudendo la sessione o riavviando. L’output rimosso dallo scorrimento non è più visibile. Supporta entrambi i motori, riquadri in sola lettura e Quick Terminal.

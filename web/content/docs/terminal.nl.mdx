@@ -30,6 +30,14 @@ Kies **Terminal → Opdrachtgeschiedenis…** om in Zshell uitgevoerde opdrachte
 
 De geschiedenis wordt lokaal op de achtergrond opgeslagen, tot 2.000 opdrachten en 8 MiB. **Verwijderen** verwijdert de gekozen regel; **Geschiedenis wissen…** verwijdert de opgeslagen lijst. Terminaluitvoer en de eigen shellgeschiedenis blijven bewaard.
 
+## Door opdrachtuitvoer navigeren [#command-output-navigation]
+
+Kies **Terminal → Uitvoer van vorige opdracht** of **Uitvoer van volgende opdracht** om door opdrachtblokken van de terminal met focus te gaan. De sneltoetsen zijn respectievelijk <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> en <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>.
+
+Vanaf de actieve prompt begint Vorige bij de nieuwste opdracht. Bij het lezen van oudere uitvoer begint de navigatie naast de bovenkant van het zichtbare gebied. Herhaalde acties gaan naar aangrenzende opdrachten, ook naar korte opdrachten op hetzelfde scherm. Na handmatig scrollen, zoeken, een andere uitvoersprong of formaatwijziging begint de navigatie opnieuw vanuit het huidige zichtbare gebied.
+
+Navigatie scrolt alleen de uitvoer; ze vult de prompt niet en voert geen opdrachten uit. Beide backends, alleen-lezenpanelen en Quick Terminal worden ondersteund. De shellintegratie moet de uitvoer hebben vastgelegd en de terminal moet die nog bewaren; gewiste of verlopen uitvoer is niet beschikbaar. **Zshell-opdrachten blokkeren** schakelt deze navigatiesneltoetsen van de app uit.
+
 ## Opdrachten met bladwijzer [#command-bookmarks]
 
 Klik rechts op een opdrachtblok en kies **Opdracht als bladwijzer opslaan**. Selecteer onder **Terminal → Opdrachten met bladwijzer** een opdracht om de uitvoer te tonen. Bladwijzers horen bij de huidige sessie en verdwijnen bij wissen van de terminal, sluiten van de sessie of herstarten. Uit scrollback verwijderde uitvoer is niet meer beschikbaar. Beide engines, alleen-lezen panelen en Quick Terminal worden ondersteund.

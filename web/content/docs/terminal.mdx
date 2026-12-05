@@ -36,6 +36,24 @@ Choose **Terminal → Command History…** to search commands run in Zshell by c
 
 History is saved locally in the background, with a limit of 2,000 commands and 8 MiB. **Delete** removes the selected record; **Clear History…** removes the saved list. These actions leave terminal output and the shell’s own history in place.
 
+## Command output navigation [#command-output-navigation]
+
+Choose **Terminal → Previous Command Output** or **Next Command Output** to move
+through the focused terminal's command blocks. The shortcuts are
+<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> and
+<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>.
+
+From the live prompt, Previous starts at the newest command. While reading older
+output, navigation starts beside the top of the current viewport. Repeated
+actions move through adjacent commands, including short commands that share one
+screen. Manual scrolling, search, another output jump, or resizing starts a fresh
+navigation from the current viewport.
+
+Navigation only scrolls; it never fills the prompt or runs a command. It works
+with both backends, read-only panes, and Quick Terminal. Shell integration must
+have retained the command's output; cleared or expired output is unavailable.
+**Block Zshell Commands** disables these app-level navigation shortcuts.
+
 ## Command bookmarks [#command-bookmarks]
 
 Right-click a command block and choose **Bookmark Command**. Choose **Terminal → Bookmarked Commands**, select a command, and use **Show Output** to return to that block. **Remove Bookmark** removes one entry; **Clear Bookmarks** clears the current terminal's list.

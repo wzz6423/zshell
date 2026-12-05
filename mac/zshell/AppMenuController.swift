@@ -46,7 +46,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
 
     func install() {
         guard mainMenu == nil else { return }
-        let menu = NSMenu()
+        let menu = TerminalCommandNavigationMenu()
         mainMenu = menu
         let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zshell"
         let application = addMenu(to: menu, identifier: .application, title: { appName })
@@ -198,6 +198,12 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             }, action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", modifiers: [.command, .control])
 
         let terminal = addMenu(to: menu, identifier: .terminal, title: { String(localized: "Terminal") })
+        for forward in [false, true] {
+            let navigation = TerminalCommandNavigationController.shared.menuItem(forward: forward)
+            terminal.addItem(navigation)
+            titleUpdates.append { TerminalCommandNavigationController.shared.refresh(navigation) }
+        }
+        terminal.addItem(.separator())
         command(
             terminal, title: { String(localized: "Copy Mode") },
             enabled: { TerminalCopyModeController.shared.canOpen(in: TerminalManager.activeWindowManager) }

@@ -40,6 +40,8 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     var nextCommandNotificationTask: Task<Void, Never>?
     var nextCommandNotificationReadID: UUID?
     var commandBookmarks = TerminalCommandBookmarks()
+    var commandNavigation = TerminalCommandNavigation()
+    private(set) var commandScrollPosition: TerminalScrollPosition?
     @Published private(set) var terminalCellSize: CGSize?
     @Published private(set) var remoteStatus: RemoteRelayStatus?
     @Published private(set) var activeTerminalProfileID: UUID?
@@ -1572,6 +1574,7 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
     }
 
     func terminalDidReceiveInput() {
+        commandNavigation.reset()
         guard shellName == "bash" else { return }
         let sequence = bashCommandTaskPromptSequence ?? 0
         let isBusy =
@@ -1598,6 +1601,7 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
     func terminalDidUpdateCommandRecords(_ records: [TerminalCommandRecord]) {
         guard commandRecords != records else { return }
         let previous = commandRecords
+        if previous.last?.id != records.last?.id { commandNavigation.reset() }
         if AppSettings.shared.commandHistoryEnabled {
             TerminalCommandHistoryStore.shared.observe(records, previous: previous, terminalID: id)
         }
@@ -1792,6 +1796,10 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
     }
 
     func terminalDidScroll(_ position: TerminalScrollPosition) {
+        if commandScrollPosition?.totalRows != position.totalRows || commandScrollPosition?.viewportRows != position.viewportRows {
+            commandNavigation.reset()
+        }
+        commandScrollPosition = position
         terminalIsAtLiveBottom = position.position >= 0.999
         overlayScrollbar.update(
             position: position.position,
@@ -1799,6 +1807,8 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
             active: position.isScrollable
         )
     }
+
+    func terminalWillChangeViewport() { commandNavigation.reset() }
 
     func terminalDidBeginFind(needle: String) {
         find.started(needle: needle)

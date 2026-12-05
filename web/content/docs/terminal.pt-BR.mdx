@@ -30,6 +30,14 @@ Escolha **Terminal → Histórico de comandos…** para buscar comandos executad
 
 O histórico é salvo localmente em segundo plano, limitado a 2.000 comandos e 8 MiB. **Excluir** remove o registro selecionado; **Limpar histórico…** remove a lista salva. A saída do terminal e o histórico próprio do shell são mantidos.
 
+## Navegação pelas saídas de comandos [#command-output-navigation]
+
+Escolha **Terminal → Saída do comando anterior** ou **Saída do próximo comando** para percorrer os blocos do terminal em foco. Os atalhos são <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> e <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd>, respectivamente.
+
+No prompt ativo, a navegação anterior começa pelo comando mais recente. Ao ler uma saída antiga, ela usa o topo da área visível como referência. Ações repetidas avançam para comandos vizinhos, incluindo comandos curtos na mesma tela. Após rolar manualmente, pesquisar, saltar para outra saída ou redimensionar, a navegação recomeça na área visível atual.
+
+A navegação apenas rola a saída; não preenche o prompt nem executa comandos. Funciona com os dois mecanismos, painéis somente leitura e Quick Terminal. A integração do shell deve ter registrado uma saída ainda mantida no terminal; saídas apagadas ou expiradas ficam indisponíveis. **Bloquear comandos do Zshell** desativa esses atalhos de navegação do aplicativo.
+
 ## Comandos favoritos [#command-bookmarks]
 
 Clique com o botão direito em um bloco de comando e escolha **Adicionar comando aos favoritos**. Em **Terminal → Comandos favoritos**, selecione um comando para mostrar a saída. Marcadores pertencem à sessão atual e somem ao limpar o terminal, fechar a sessão ou reiniciar. Saídas removidas do histórico não podem mais ser mostradas. Compatível com os dois motores, painéis somente leitura e Quick Terminal.
