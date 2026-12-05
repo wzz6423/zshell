@@ -1,18 +1,22 @@
 """Exercise the production event transport over real private Unix sockets.
 
-Run: python3 mac/tests/test_automation_event_transport.py
-All Swift binaries, sockets and test files are removed with TemporaryDirectory.
+Run: python3 mac/tests/test_automation_event_transport.py [--source-ref <git-ref>]
+All Swift binaries, module caches, sockets and test files are disposable.
 """
+import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / 'zshell'
+SOURCE_REF = None
 
 HARNESS = r'''
 import Darwin
@@ -88,9 +92,14 @@ class EventTransportTests(unittest.TestCase):
         cls.root = Path(cls.temp.name)
         source = cls.root / 'Probe.swift'
         source.write_text(HARNESS)
+        protocol = SOURCE / 'ZshellAutomationProtocol.swift'
+        if SOURCE_REF:
+            protocol = cls.root / protocol.name
+            protocol.write_bytes(subprocess.check_output(
+                ['git', 'show', f'{SOURCE_REF}:mac/zshell/ZshellAutomationProtocol.swift'], cwd=SOURCE))
         cls.binary = cls.root / 'probe'
-        subprocess.run(['xcrun', 'swiftc', '-parse-as-library', str(source),
-                        str(SOURCE / 'ZshellAutomationProtocol.swift'), '-o', str(cls.binary)], check=True)
+        subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(cls.root / 'ModuleCache'),
+                        str(source), str(protocol), '-o', str(cls.binary)], check=True, timeout=120)
 
     def setUp(self):
         self.path = str(self.root / f'{self._testMethodName[-25:]}.sock')
@@ -184,6 +193,44 @@ class EventTransportTests(unittest.TestCase):
         _, healthy = self.request()
         self.assertTrue(json.loads(healthy.readline())['ok'])
 
+    def test_disconnect_before_ready_reclaims_every_subscription_slot(self):
+        frame = json.dumps(dict(version=1, id='disconnect', method='events.subscribe', token='test-token',
+                                terminalID='terminal', params={})).encode() + b'\n'
+
+        def disconnect(_):
+            # Closing before the handshake lets the production reader race
+            # subscription registration, unlike an acknowledged disconnect.
+            for _ in range(100):
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                    client.settimeout(4)
+                    try:
+                        client.connect(self.path)
+                    except ConnectionRefusedError:
+                        time.sleep(.001)
+                        continue
+                    client.sendall(frame)
+                    return
+            self.fail('The private listener did not drain its connection backlog')
+
+        with ThreadPoolExecutor(max_workers=12) as workers:
+            list(workers.map(disconnect, range(2500)))
+        deadline = time.monotonic() + 2
+        for index in range(32):
+            while True:
+                client, stream = self.request()
+                response = json.loads(stream.readline())
+                if response['ok']:
+                    break
+                self.assertEqual(response['error']['code'], 'subscription_limit')
+                stream.close()
+                client.close()
+                self.assertLess(time.monotonic(), deadline, f'Subscription slot {index + 1} was not reclaimed: {response}')
+                time.sleep(.01)
+
 
 if __name__ == '__main__':
-    unittest.main()
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--source-ref')
+    options, arguments = parser.parse_known_args()
+    SOURCE_REF = options.source_ref
+    unittest.main(argv=[sys.argv[0], *arguments])
