@@ -69,6 +69,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                 if item.state != state { item.state = state }
             }
         }
+        let secureKeyboardEntry = SecureKeyboardEntryController.shared.menuItem()
+        application.addItem(secureKeyboardEntry)
+        titleUpdates.append { _ = SecureKeyboardEntryController.shared.validateMenuItem(secureKeyboardEntry) }
         application.addItem(.separator())
         command(application, title: { String(localized: "Export Settings…") }) { SettingsImportExport.exportSettings() }
         command(application, title: { String(localized: "Import Settings…") }) { SettingsImportExport.importSettings() }

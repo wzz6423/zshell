@@ -76,6 +76,12 @@ Zshell 不讀取 `~/.config/ghostty`，也不讀取 Alacritty 配置。字型、
 
 從 Dock 或 Finder 啟動時，Zshell 會讀取登入互動 shell 的 `SSH_AUTH_SOCK`，讓 SSH 使用 dotfiles 選定的 agent。從終端啟動時保留有效的繼承 agent。
 
+## 安全鍵盤輸入 [#secure-keyboard-entry]
+
+選擇 **Zshell → 安全鍵盤輸入**，在終端機取得鍵盤焦點時阻止其他 App 監聽鍵盤輸入。Ghostty、Alacritty 和快速終端機皆支援此功能。選單勾選表示保護正在生效；橫線表示焦點位於非終端機控制項或其他 App，保護暫停。返回終端機後恢復保護。再次選擇同一選單項目可以關閉保護。
+
+此選擇持續到結束 Zshell，下次啟動時預設關閉。此 macOS 功能會影響鍵盤工具和輔助使用軟體。Zshell 不會自動辨識密碼提示。
+
 ## 系統權限 [#system-permissions]
 
 Zshell 終端機中的本機程式可以要求使用相機、麥克風，或透過 Apple Events 控制其他 App。

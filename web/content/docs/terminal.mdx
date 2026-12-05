@@ -93,6 +93,18 @@ input behavior, and the backend are configured in Zshell's own
 
 When launched from the Dock or Finder, Zshell reads `SSH_AUTH_SOCK` from your interactive login shell so SSH connections use the agent selected by your dotfiles. A launch from a terminal keeps its valid inherited agent.
 
+## Secure Keyboard Entry [#secure-keyboard-entry]
+
+Choose **Zshell → Secure Keyboard Entry** to prevent other apps from observing
+keyboard input while a terminal has focus. It works with Ghostty, Alacritty,
+and Quick Terminal. The menu checkmark means protection is active; a dash means
+the request is paused while a non-terminal control or another app has focus.
+Returning to a terminal restores protection. Turn it off from the same menu.
+
+The choice lasts until you quit Zshell and starts off on the next launch. This
+macOS feature can affect keyboard utilities and accessibility software. It does
+not detect password prompts automatically.
+
 ## System permissions
 
 Local programs in a Zshell terminal can request camera or microphone access, or

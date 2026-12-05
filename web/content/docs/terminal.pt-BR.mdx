@@ -72,6 +72,12 @@ O Zshell não lê `~/.config/ghostty` nem a configuração do Alacritty. Fontes,
 
 Ao iniciar pelo Dock ou Finder, Zshell lê `SSH_AUTH_SOCK` do shell de login interativo para usar o agente escolhido nos seus dotfiles. Ao iniciar por um terminal mantém o agente herdado válido.
 
+## Entrada segura do teclado [#secure-keyboard-entry]
+
+Escolha **Zshell → Entrada segura do teclado** para impedir que outros apps observem a entrada do teclado enquanto um terminal está em foco. O recurso funciona com Ghostty, Alacritty e Quick Terminal. A marca de seleção indica proteção ativa; um traço indica que a solicitação está pausada porque outro controle ou app está em foco. Ao voltar ao terminal, a proteção é retomada. Use a mesma opção do menu para desativá-la.
+
+A escolha vale até você encerrar o Zshell; na próxima abertura, o recurso começa desativado. Esse recurso do macOS pode afetar utilitários de teclado e softwares de acessibilidade. O Zshell não detecta solicitações de senha automaticamente.
+
 ## Permissões do sistema [#system-permissions]
 
 Programas locais em um terminal do Zshell podem solicitar acesso à câmera ou ao microfone, ou controlar outro app por Apple Events.

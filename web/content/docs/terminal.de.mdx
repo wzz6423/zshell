@@ -72,6 +72,12 @@ Zshell liest weder `~/.config/ghostty` noch eine Alacritty-Konfiguration. Schrif
 
 Beim Start über Dock oder Finder liest Zshell `SSH_AUTH_SOCK` aus Ihrer interaktiven Login-Shell und verwendet den in Ihren dotfiles gewählten Agent. Beim Terminalstart bleibt ein gültiger geerbter Agent erhalten.
 
+## Sichere Tastatureingabe [#secure-keyboard-entry]
+
+Wähle **Zshell → Sichere Tastatureingabe**, damit andere Apps die Tastatureingabe nicht mitlesen können, während ein Terminal den Fokus hat. Die Funktion unterstützt Ghostty, Alacritty und Quick Terminal. Ein Häkchen bedeutet, dass der Schutz aktiv ist; ein Strich zeigt an, dass die Anforderung pausiert, weil ein anderes Steuerelement oder eine andere App den Fokus hat. Sobald du zum Terminal zurückkehrst, wird der Schutz fortgesetzt. Über denselben Menüpunkt schaltest du ihn aus.
+
+Die Auswahl gilt bis zum Beenden von Zshell; beim nächsten Start ist die Funktion ausgeschaltet. Diese macOS-Funktion kann Tastaturwerkzeuge und Bedienungshilfen beeinträchtigen. Passwortabfragen werden nicht automatisch erkannt.
+
 ## Systemberechtigungen [#system-permissions]
 
 Lokale Programme in einem Zshell-Terminal können Zugriff auf Kamera oder Mikrofon oder die Steuerung einer anderen App über Apple Events anfordern.

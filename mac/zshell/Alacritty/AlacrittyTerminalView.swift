@@ -1667,6 +1667,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted {
+            SecureKeyboardEntryController.shared.terminalDidBecomeFocused()
             onBecomeFirstResponder?()
             GlobalTerminalOverlay.shared.scheduleHotkeyRegistrationRefresh()
             updateActiveTimers()
@@ -1679,6 +1680,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
+            SecureKeyboardEntryController.shared.terminalDidResignFocus(self)
             events?.terminalDidResignFocus()
             if inputSelectionMouseEvent != nil {
                 suppressPointerEventsUntilMouseDown = true

@@ -72,6 +72,12 @@ Zshell ne lit ni `~/.config/ghostty` ni les réglages d'Alacritty. Les polices, 
 
 Depuis le Dock ou le Finder, Zshell lit `SSH_AUTH_SOCK` dans votre shell de connexion interactif pour utiliser l’agent choisi dans vos dotfiles. Un lancement depuis un terminal conserve son agent hérité valide.
 
+## Saisie clavier sécurisée [#secure-keyboard-entry]
+
+Choisissez **Zshell → Saisie clavier sécurisée** pour empêcher les autres apps d’observer la saisie lorsque le terminal a le focus. La fonction prend en charge Ghostty, Alacritty et Quick Terminal. Une coche indique que la protection est active ; un tiret indique que la demande est en pause parce qu’un autre contrôle ou une autre app a le focus. Le retour au terminal rétablit la protection. Utilisez la même option du menu pour la désactiver.
+
+Ce choix reste actif jusqu’à la fermeture de Zshell ; la fonction est désactivée au lancement suivant. Cette fonction de macOS peut perturber les utilitaires de clavier et les logiciels d’accessibilité. Zshell ne détecte pas automatiquement les demandes de mot de passe.
+
 ## Autorisations système [#system-permissions]
 
 Les programmes locaux exécutés dans un terminal Zshell peuvent demander l’accès à la caméra ou au microphone, ou le contrôle d’une autre app via Apple Events.

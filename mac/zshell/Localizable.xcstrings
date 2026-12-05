@@ -195741,6 +195741,541 @@
           }
         }
       }
+    },
+    "Secure Keyboard Entry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secure Keyboard Entry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全键盘输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全鍵盤輸入"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セキュアキーボード入力"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보안 키보드 입력"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisie clavier sécurisée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichere Tastatureingabe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrada segura de teclado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrada segura do teclado"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserimento sicuro da tastiera"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veilige toetsenbordinvoer"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Безопасный ввод с клавиатуры"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إدخال آمن للوحة المفاتيح"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การป้อนแป้นพิมพ์อย่างปลอดภัย"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input Papan Ketik Aman"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập bàn phím an toàn"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenli Klavye Girişi"
+          }
+        }
+      }
+    },
+    "Secure Keyboard Entry is paused until a terminal has keyboard focus.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secure Keyboard Entry is paused until a terminal has keyboard focus."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全键盘输入暂停，直到终端获得键盘焦点。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全鍵盤輸入暫停，直到終端機取得鍵盤焦點。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルにキーボードフォーカスが移るまでセキュアキーボード入力は一時停止します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널에 키보드 포커스가 있을 때까지 보안 키보드 입력이 일시 중지됩니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La saisie clavier sécurisée est suspendue jusqu’à ce qu’un terminal ait le focus clavier."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die sichere Tastatureingabe pausiert, bis ein Terminal den Tastaturfokus hat."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La entrada segura de teclado está en pausa hasta que un terminal tenga el foco del teclado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A entrada segura do teclado fica pausada até que um terminal receba o foco do teclado."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’inserimento sicuro da tastiera è in pausa finché un terminale non riceve il focus della tastiera."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veilige toetsenbordinvoer is gepauzeerd totdat een terminal de toetsenbordfocus heeft."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Безопасный ввод приостановлен, пока терминал не получит фокус клавиатуры."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم إيقاف الإدخال الآمن مؤقتًا حتى تحصل طرفية على تركيز لوحة المفاتيح."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การป้อนแป้นพิมพ์อย่างปลอดภัยหยุดชั่วคราวจนกว่าเทอร์มินัลจะได้รับโฟกัสแป้นพิมพ์"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input Papan Ketik Aman dijeda hingga terminal memiliki fokus papan ketik."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập bàn phím an toàn tạm dừng cho đến khi cửa sổ dòng lệnh nhận tiêu điểm bàn phím."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenli Klavye Girişi, bir terminal klavye odağını alana kadar duraklatılır."
+          }
+        }
+      }
+    },
+    "Protect terminal keyboard input from other apps. This can affect keyboard utilities and accessibility software.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protect terminal keyboard input from other apps. This can affect keyboard utilities and accessibility software."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止其他应用监听终端键盘输入。此功能会影响键盘工具和辅助功能软件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止其他 App 監聽終端機鍵盤輸入。此功能會影響鍵盤工具和輔助使用軟體。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルのキーボード入力を他のアプリから保護します。キーボードユーティリティやアクセシビリティソフトウェアに影響する場合があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 앱으로부터 터미널 키보드 입력을 보호합니다. 키보드 유틸리티와 손쉬운 사용 소프트웨어에 영향을 줄 수 있습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protéger la saisie du terminal contre les autres apps. Cela peut affecter les utilitaires clavier et les logiciels d’accessibilité."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schützt Terminal-Tastatureingaben vor anderen Apps. Dies kann Tastaturhilfen und Bedienungshilfen beeinträchtigen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protege la entrada de teclado del terminal frente a otras apps. Puede afectar a las utilidades de teclado y al software de accesibilidad."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protege a entrada do teclado no terminal contra outros apps. Isso pode afetar utilitários de teclado e softwares de acessibilidade."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protegge l’input da tastiera del terminale dalle altre app. Può influire sulle utilità della tastiera e sul software di accessibilità."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bescherm toetsenbordinvoer in de terminal tegen andere apps. Dit kan toetsenbordhulpmiddelen en toegankelijkheidssoftware beïnvloeden."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Защищает ввод в терминале от других приложений. Это может повлиять на утилиты клавиатуры и программы универсального доступа."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حماية إدخال لوحة المفاتيح في الطرفية من التطبيقات الأخرى. قد يؤثر ذلك في أدوات لوحة المفاتيح وبرامج تسهيلات الاستخدام."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ป้องกันการป้อนแป้นพิมพ์ในเทอร์มินัลจากแอปอื่น อาจส่งผลต่อเครื่องมือแป้นพิมพ์และซอฟต์แวร์การช่วยการเข้าถึง"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lindungi input papan ketik terminal dari app lain. Ini dapat memengaruhi utilitas papan ketik dan perangkat lunak aksesibilitas."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bảo vệ dữ liệu nhập bàn phím trong cửa sổ dòng lệnh khỏi ứng dụng khác. Tính năng này có thể ảnh hưởng đến tiện ích bàn phím và phần mềm trợ năng."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal klavye girişini diğer uygulamalardan korur. Bu, klavye araçlarını ve erişilebilirlik yazılımlarını etkileyebilir."
+          }
+        }
+      }
+    },
+    "Could not enable Secure Keyboard Entry (error %d).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not enable Secure Keyboard Entry (error %d)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法启用安全键盘输入（错误 %d）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法啟用安全鍵盤輸入（錯誤 %d）。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セキュアキーボード入力を有効にできませんでした（エラー %d）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보안 키보드 입력을 활성화할 수 없습니다(오류 %d)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’activer la saisie clavier sécurisée (erreur %d)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichere Tastatureingabe konnte nicht aktiviert werden (Fehler %d)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo activar la entrada segura de teclado (error %d)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ativar a entrada segura do teclado (erro %d)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile attivare l’inserimento sicuro da tastiera (errore %d)."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veilige toetsenbordinvoer kon niet worden ingeschakeld (fout %d)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось включить безопасный ввод с клавиатуры (ошибка %d)."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر تمكين الإدخال الآمن للوحة المفاتيح (الخطأ %d)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถเปิดการป้อนแป้นพิมพ์อย่างปลอดภัยได้ (ข้อผิดพลาด %d)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat mengaktifkan Input Papan Ketik Aman (kesalahan %d)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể bật Nhập bàn phím an toàn (lỗi %d)."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenli Klavye Girişi etkinleştirilemedi (hata %d)."
+          }
+        }
+      }
+    },
+    "Could not disable Secure Keyboard Entry (error %d).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not disable Secure Keyboard Entry (error %d)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法关闭安全键盘输入（错误 %d）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法關閉安全鍵盤輸入（錯誤 %d）。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セキュアキーボード入力を無効にできませんでした（エラー %d）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보안 키보드 입력을 비활성화할 수 없습니다(오류 %d)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de désactiver la saisie clavier sécurisée (erreur %d)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichere Tastatureingabe konnte nicht deaktiviert werden (Fehler %d)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo desactivar la entrada segura de teclado (error %d)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível desativar a entrada segura do teclado (erro %d)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile disattivare l’inserimento sicuro da tastiera (errore %d)."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veilige toetsenbordinvoer kon niet worden uitgeschakeld (fout %d)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось отключить безопасный ввод с клавиатуры (ошибка %d)."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر تعطيل الإدخال الآمن للوحة المفاتيح (الخطأ %d)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถปิดการป้อนแป้นพิมพ์อย่างปลอดภัยได้ (ข้อผิดพลาด %d)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat menonaktifkan Input Papan Ketik Aman (kesalahan %d)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể tắt Nhập bàn phím an toàn (lỗi %d)."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenli Klavye Girişi devre dışı bırakılamadı (hata %d)."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
