@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Darwin
 import Foundation
 @testable import zshell
@@ -319,6 +320,82 @@ struct AutomationEventTests {
         print(
             "\(backend): real PTYs + authenticated socket + CLI: create/close, focus, shell/task exit 7, agent status/progress/attention/finish, tab moves and same-pane replacement, scope/forgery/env removal, project/window moves, token rotation and close passed"
         )
+        try checkPromptScope(manager: manager, root: root, mount: mount)
+    }
+
+    private static func checkPromptScope(
+        manager: TerminalManager, root: URL, mount: (TerminalSession) -> Void
+    ) throws {
+        let workspace = root.appendingPathComponent("prompt-scope").resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false)
+        precondition(GitCommandRunner.runData(["init", "--quiet"], in: workspace.path).status == 0)
+        let fixture = workspace.appendingPathComponent("claude.py")
+        let input = workspace.appendingPathComponent("input.bin")
+        try """
+        import os, signal, sys, tty
+        signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+        if os.getpid() != os.getpgrp(): os.setpgid(0, 0)
+        os.tcsetpgrp(0, os.getpgrp())
+        tty.setraw(0)
+        output = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        os.write(1, b'PROMPT-SCOPE-READY')
+        while True:
+            data = os.read(0, 4096)
+            if not data: break
+            os.write(output, data)
+        """.write(to: fixture, atomically: true, encoding: .utf8)
+        let project = manager.newProject()
+        let owner = project.selectedSession!
+        mount(owner)
+        let target = project.newSession(
+            directory: workspace.path, commandArguments: ["/usr/bin/python3", fixture.path, input.path])!
+        mount(target)
+        wait("prompt fixture owns the real PTY") {
+            target.isAutomationAgentRunning(kind: .claude)
+                && target.automationVisibleText(maxLines: 500, maxColumns: 80).contains("PROMPT-SCOPE-READY")
+        }
+        target.declareAutomationAgent(alias: "prompt-worker", kind: .claude)
+        target.agentObservation.awaitingInitialPrompt = false
+        let identity = AgentRecognitionRulesStore.shared.recognize(processID: target.surface.foregroundPid!)!
+        target.agentStatus = .init(
+            alias: "prompt-worker", kind: .claude, phase: .idle, authority: .process,
+            reason: "prompt scope fixture", updatedAt: Date(), processID: target.surface.foregroundPid, unseen: false,
+            progress: nil, attention: nil, tasks: [], recognitionID: identity.id, recognizedName: identity.name)
+        let targetTab = project.tabs.first { $0.sessions.contains { $0.id == target.id } }!
+        let foreign = manager.newProject()
+        let environment = ZshellCLIService.shared.terminalEnvironment(for: owner.id)
+        let store = AgentTurnReviewStore.shared
+        var moved = false
+        // Observe the real snapshot boundary without adding a production test hook.
+        let observation = store.$revision.dropFirst().sink { _ in
+            guard !moved, store.records(in: workspace.path).contains(where: { $0.sessionID == target.id && $0.isActive }) else { return }
+            moved = true
+            let transferred = project.detachTabForTransfer(id: targetTab.id)!
+            foreign.adoptTransferredTab(transferred, manager: manager)
+        }
+        defer { observation.cancel() }
+        do {
+            _ = try rpc(
+                environment, method: "agent.prompt",
+                params: ["alias": .string("prompt-worker"), "text": .string("rejected-after-move")])
+            preconditionFailure("Prompt reached an agent that moved to another project")
+        } catch {
+            precondition(String(describing: error).contains("agent_not_found"), "Unexpected prompt error: \(error)")
+        }
+        precondition(moved && store.records(in: workspace.path).first { $0.sessionID == target.id }?.isActive == false)
+        observation.cancel()
+        let returned = foreign.detachTabForTransfer(id: targetTab.id)!
+        project.adoptTransferredTab(returned, manager: manager)
+        let accepted = try rpc(
+            environment, method: "agent.prompt",
+            params: ["alias": .string("prompt-worker"), "text": .string("accepted-after-move")])
+        precondition(accepted.objectValue?["project_id"]?.stringValue == project.id.uuidString)
+        wait("accepted prompt reaches the real PTY") {
+            (try? String(contentsOf: input, encoding: .utf8).contains("accepted-after-move\r")) == true
+        }
+        let recorded = try Data(contentsOf: input)
+        precondition(recorded == Data("accepted-after-move\r".utf8))
+        print("agent.prompt: project transfer during snapshot rejects input; restored target receives exactly one prompt")
     }
 
     private static func checkProjectMCP(

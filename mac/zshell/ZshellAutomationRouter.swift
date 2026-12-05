@@ -614,6 +614,9 @@ enum ZshellAutomationRouter {
         _ request: ZshellAutomationRequest,
         caller: PaneContext
     ) async -> ZshellAutomationResponse {
+        guard let callerSession = caller.session else {
+            return failure(request, "caller_closed", "The terminal that owned this capability is no longer open.")
+        }
         guard let target = targetAgent(request, caller: caller),
             let session = target.session,
             let status = session.agentStatus
@@ -622,6 +625,7 @@ enum ZshellAutomationRouter {
         }
         guard !session.isReadOnly else { return readOnlyFailure(request) }
         let inputGeneration = session.surface.inputGeneration
+        let foregroundPID = session.surface.foregroundPid
         guard
             status.phase == .created
                 || status.phase == .working
@@ -655,6 +659,25 @@ enum ZshellAutomationRouter {
                 directory: session.currentDirectoryPath
             )
         }
+        // Snapshot capture can suspend while panes move or another agent takes this terminal.
+        guard let currentCaller = context(forSession: callerSession.id), currentCaller.session === callerSession else {
+            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            return failure(request, "caller_closed", "The terminal that owned this capability is no longer open.")
+        }
+        guard let currentTarget = targetAgent(request, caller: currentCaller),
+            currentTarget.pane.id == target.pane.id, currentTarget.session === session,
+            let currentStatus = session.agentStatus,
+            currentStatus.alias == status.alias, currentStatus.kind == status.kind,
+            currentStatus.processID == status.processID, currentStatus.recognitionID == status.recognitionID,
+            session.surface.foregroundPid == foregroundPID
+        else {
+            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            return failure(request, "agent_not_found", "No matching agent exists in this project.")
+        }
+        guard [.created, .working, .idle, .done].contains(currentStatus.phase) else {
+            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            return failure(request, "agent_not_ready", "The agent is no longer ready for a guarded prompt.")
+        }
         guard !session.isReadOnly, session.surface.inputGeneration == inputGeneration else {
             if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
             return readOnlyFailure(request)
@@ -673,7 +696,7 @@ enum ZshellAutomationRouter {
             return inputFailure(request, session: session)
         }
         session.markAutomationAgentPrompted()
-        return success(request, paneSnapshot(target, caller: caller))
+        return success(request, paneSnapshot(currentTarget, caller: currentCaller))
     }
 
     private static func reportAgent(
