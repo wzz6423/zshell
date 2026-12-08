@@ -127,6 +127,60 @@ private struct FileSearchID: Hashable {
     let files: [ProjectFileSearchItem]
 }
 
+private struct CommandPaletteColors {
+    let background: Color
+    let selection: Color
+    let foreground: Color
+    let hint: Color
+    let accent: Color
+    let border: Color
+
+    init(dark: Bool) {
+        let theme = Theme.application(dark: dark)
+        let panel = theme.backgroundNSColor
+        let themeText = theme.foregroundNSColor
+        let selectionOpacity = 0.09
+        let selected = theme.surfaceNSColor(elevation: selectionOpacity)
+        let panelLuminance = Self.luminance(panel)
+        let selectedLuminance = Self.luminance(selected)
+        let minimumContrast = 5.0
+
+        func contrast(_ color: NSColor) -> Double {
+            let text = Self.luminance(color)
+            func ratio(on background: Double) -> Double {
+                (max(text, background) + 0.05) / (min(text, background) + 0.05)
+            }
+            return min(ratio(on: panelLuminance), ratio(on: selectedLuminance))
+        }
+
+        let neutral: NSColor = contrast(.black) >= contrast(.white) ? .black : .white
+        func legible(_ color: NSColor, fallback: NSColor) -> NSColor {
+            if contrast(color) >= minimumContrast { return color }
+            if let strengthened = color.blended(withFraction: 0.3, of: neutral), contrast(strengthened) >= minimumContrast {
+                return strengthened
+            }
+            return fallback
+        }
+
+        let text = legible(themeText, fallback: neutral)
+        let muted = panel.blended(withFraction: 0.85, of: text) ?? text
+        background = Color(nsColor: panel)
+        selection = Color(nsColor: themeText.withAlphaComponent(selectionOpacity))
+        foreground = Color(nsColor: text)
+        hint = Color(nsColor: contrast(muted) >= minimumContrast ? muted : text)
+        accent = Color(nsColor: legible(theme.accentNSColor, fallback: text))
+        border = Color(nsColor: themeText.withAlphaComponent(0.12))
+    }
+
+    private static func luminance(_ color: NSColor) -> Double {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return 0 }
+        func linear(_ channel: CGFloat) -> Double {
+            channel <= 0.04045 ? Double(channel / 12.92) : pow(Double((channel + 0.055) / 1.055), 2.4)
+        }
+        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+    }
+}
+
 @MainActor
 private final class PalettePointerSelectionController: ObservableObject {
     private(set) var acceptsPointerSelection = false
@@ -147,6 +201,7 @@ struct CommandPaletteView: View {
     @ObservedObject var manager: TerminalManager
     @ObservedObject private var themeChanges = Theme.changes
     @ObservedObject private var settings = AppSettings.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var query = ""
     @State private var selection = 0
@@ -541,14 +596,17 @@ struct CommandPaletteView: View {
     // MARK: - Panel
 
     private var panel: some View {
-        VStack(spacing: 0) {
+        let colors = CommandPaletteColors(dark: colorScheme == .dark)
+        let searchPrompt = Text("Search commands, files, and sessions…")
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextField("Search commands, files, and sessions…", text: $query)
+                    .foregroundStyle(colors.hint)
+                TextField(text: $query, prompt: searchPrompt.foregroundColor(colors.hint)) { searchPrompt }
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
+                    .foregroundStyle(colors.foreground)
                     .focused($searchFocused)
                     .onKeyPress(.downArrow) {
                         move(1); return .handled
@@ -571,17 +629,17 @@ struct CommandPaletteView: View {
             Divider()
                 .opacity(0.5)
 
-            results
+            results(colors: colors)
                 .pointerStyle(.default)
         }
         .frame(width: 560)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color(nsColor: Theme.background))
+                .fill(colors.background)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.primary.opacity(0.12))
+                .strokeBorder(colors.border)
         )
         .shadow(color: .black.opacity(0.3), radius: 28, y: 10)
         .onAppear {
@@ -607,14 +665,14 @@ struct CommandPaletteView: View {
     /// present even when only one section matches, so the asynchronous file
     /// index cannot shift the rows by adding section chrome later.
     @ViewBuilder
-    private var results: some View {
+    private func results(colors: CommandPaletteColors) -> some View {
         let items = filtered
         let pattern = query.trimmingCharacters(in: .whitespaces)
         let highlightQuery = pattern.isEmpty ? nil : Self.fuzzyMatcher.prepare(pattern)
         if items.isEmpty {
             Text("No matches")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(colors.hint)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
         } else {
@@ -623,9 +681,9 @@ struct CommandPaletteView: View {
                     LazyVStack(spacing: 1) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, command in
                             if index == 0 || items[index - 1].section != command.section {
-                                sectionHeader(command.section, isFirst: index == 0)
+                                sectionHeader(command.section, isFirst: index == 0, colors: colors)
                             }
-                            row(command, index: index, highlightQuery: highlightQuery)
+                            row(command, index: index, highlightQuery: highlightQuery, colors: colors)
                                 .id(command.id)
                         }
                     }
@@ -642,10 +700,10 @@ struct CommandPaletteView: View {
         }
     }
 
-    private func sectionHeader(_ section: PaletteSection, isFirst: Bool) -> some View {
+    private func sectionHeader(_ section: PaletteSection, isFirst: Bool, colors: CommandPaletteColors) -> some View {
         Text(section.title)
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(colors.hint)
             .textCase(.uppercase)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 9)
@@ -656,7 +714,8 @@ struct CommandPaletteView: View {
     private func row(
         _ command: PaletteCommand,
         index: Int,
-        highlightQuery: FuzzyQuery?
+        highlightQuery: FuzzyQuery?,
+        colors: CommandPaletteColors
     ) -> some View {
         let isSelected = index == selection
         return Button {
@@ -673,15 +732,16 @@ struct CommandPaletteView: View {
                 } else {
                     Image(systemName: command.systemImage)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(isSelected ? AnyShapeStyle(Color(nsColor: Theme.accent)) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(isSelected ? colors.accent : colors.hint)
                         .frame(width: 16)
                 }
-                Text(attributedTitle(command, highlightQuery: highlightQuery, isSelected: isSelected))
+                Text(attributedTitle(command, highlightQuery: highlightQuery, matchColor: colors.accent))
+                    .foregroundStyle(colors.foreground)
                     .lineLimit(1)
                 if let subtitle = command.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(colors.hint)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .layoutPriority(-1)
@@ -690,7 +750,7 @@ struct CommandPaletteView: View {
                 if let shortcut = command.shortcut {
                     Text(shortcut)
                         .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(colors.hint)
                 }
             }
             .padding(.horizontal, 9)
@@ -700,7 +760,7 @@ struct CommandPaletteView: View {
         .buttonStyle(.plain)
         .background(
             RoundedRectangle(cornerRadius: 6)
-                .fill(isSelected ? Color.primary.opacity(0.09) : .clear)
+                .fill(isSelected ? colors.selection : .clear)
         )
         .background(
             PaletteRowPointerView(
@@ -724,11 +784,10 @@ struct CommandPaletteView: View {
     private func attributedTitle(
         _ command: PaletteCommand,
         highlightQuery: FuzzyQuery?,
-        isSelected: Bool
+        matchColor: Color
     ) -> AttributedString {
         var title = AttributedString(command.title)
         title.font = .system(size: 12.5)
-        title.foregroundColor = isSelected ? .primary : .secondary
         guard command.section == .file,
             let highlightQuery
         else { return title }
@@ -739,7 +798,7 @@ struct CommandPaletteView: View {
                 let upper = AttributedString.Index(range.upperBound, within: title)
             else { continue }
             title[lower ..< upper].font = .system(size: 12.5, weight: .semibold)
-            title[lower ..< upper].foregroundColor = Color(nsColor: Theme.accent)
+            title[lower ..< upper].foregroundColor = matchColor
         }
         return title
     }
