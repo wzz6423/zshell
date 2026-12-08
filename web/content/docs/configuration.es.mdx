@@ -406,9 +406,9 @@ Todas las claves son opcionales. Elimina una clave para devolver ese ajuste a su
 
 ## Atajos de teclado [#keyboard-shortcuts]
 
-Abre **Ajustes → Atajos** para registrar un atajo nuevo para un comando principal. Zshell rechaza combinaciones en conflicto e indica qué comando ya las utiliza. **Restaurar atajos predeterminados** elimina todas las personalizaciones. La [referencia de teclado](/es/docs/shortcuts) enumera los valores predeterminados incluidos.
+Abre **Ajustes → Atajos** para explorar funciones y acciones por categoría o buscarlas, activar o desactivar entradas, registrar atajos, borrar asignaciones o restablecer los valores predeterminados. Zshell rechaza combinaciones en conflicto e indica qué comando ya las utiliza. **Restaurar atajos predeterminados** restablece todas las asignaciones sin cambiar qué entradas están activadas. Desactivar conserva el atajo y los datos del usuario. El atajo global del terminal rápido sigue en `quick-terminal.shortcut`, las acciones estándar de macOS conservan sus atajos del sistema y los interruptores de segundo plano sin una acción ejecutable no tienen clave de atajo. La [referencia de teclado](/es/docs/shortcuts) enumera los valores predeterminados incluidos.
 
-El valor predeterminado de `command-palette.enabled` es `true`. Cámbialo a `false` o desactiva **Activar la paleta de comandos** en **Ajustes → Atajos** para deshabilitar la paleta en todos los espacios de trabajo sin borrar su atajo.
+Las asignaciones personalizadas se guardan como `shortcuts.<id> = "u<hex>:<mods>"`, las predeterminadas borradas como `shortcuts.<id> = false` y los comandos desactivados como `commands.<id> = false`. Las claves dedicadas existentes como `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` y `terminal.output-triggers.enabled` se mantienen igual y no se migran.
 
 ## Ajustes fuera de este archivo [#settings-outside-this-file]
 

@@ -405,9 +405,9 @@ Semua kunci opsional. Hapus kunci untuk mengembalikan pengaturannya ke nilai baw
 
 ## Pintasan keyboard [#keyboard-shortcuts]
 
-Buka **Pengaturan → Pintasan** untuk merekam pintasan baru bagi perintah inti. Zshell menolak kombinasi yang berkonflik dan menyebutkan perintah yang sudah memakainya. **Pulihkan Pintasan Bawaan** menghapus semua penggantian. [Referensi keyboard](/id/docs/shortcuts) mencantumkan pintasan bawaan.
+Buka **Pengaturan → Pintasan** untuk menelusuri fitur dan tindakan menurut kategori atau mencarinya, mengaktifkan atau menonaktifkan entri, merekam pintasan, menghapus ikatan, atau memulihkan nilai bawaan. Zshell menolak kombinasi yang berkonflik dan menyebutkan perintah yang sudah memakainya. **Pulihkan Pintasan Bawaan** memulihkan semua ikatan tanpa mengubah entri yang aktif. Menonaktifkan entri tetap menyimpan pintasan dan data pengguna. Pintasan global Terminal Cepat tetap di `quick-terminal.shortcut`, tindakan standar macOS mempertahankan pintasan sistem, dan sakelar latar belakang tanpa tindakan yang dapat dipicu tidak memiliki kunci pintasan. [Referensi keyboard](/id/docs/shortcuts) mencantumkan pintasan bawaan.
 
-Nilai bawaan `command-palette.enabled` adalah `true`. Atur ke `false` atau matikan **Aktifkan Palet Perintah** di **Pengaturan → Pintasan** untuk menonaktifkan palet di semua ruang kerja tanpa menghapus pintasannya.
+Ikatan kustom disimpan sebagai `shortcuts.<id> = "u<hex>:<mods>"`, ikatan bawaan yang dihapus sebagai `shortcuts.<id> = false`, dan perintah yang dinonaktifkan sebagai `commands.<id> = false`. Kunci khusus yang sudah ada seperti `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints`, dan `terminal.output-triggers.enabled` tetap dipakai apa adanya dan tidak dimigrasi.
 
 ## Pengaturan di luar berkas ini [#settings-outside-this-file]
 

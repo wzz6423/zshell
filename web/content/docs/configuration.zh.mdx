@@ -469,13 +469,11 @@ ai.resume-conversations = true
 
 ## 自定义快捷键 [#keyboard-shortcuts]
 
-打开 **设置 → 快捷键**，可以为核心命令录制新的组合键。若与其他命令冲突，
-Zshell 会拒绝此次修改并显示占用它的命令。点击 **恢复默认快捷键**可以清除全部自定义项。
-[快捷键文档](/docs/shortcuts)列出的是出厂默认值。
+打开 **设置 → 快捷键**，可以按分类浏览或搜索功能与操作，启用或关闭项目，并录制快捷键、清除绑定或还原默认值。若与其他命令冲突，Zshell 会拒绝此次修改并显示占用它的命令。点击 **恢复默认快捷键**会还原全部绑定，不改变项目的启用状态。关闭项目会保留快捷键和用户数据。快捷终端的全局热键仍由 `quick-terminal.shortcut` 管理，macOS 标准操作保留系统快捷键，没有可触发动作的后台开关不设快捷键键名。[快捷键文档](/docs/shortcuts)列出的是出厂默认值。
+
+自定义绑定以 `shortcuts.<id> = "u<hex>:<mods>"` 保存，清除的默认绑定记为 `shortcuts.<id> = false`，关闭的命令记为 `commands.<id> = false`。已有的专用键（例如 `command-palette.enabled`、`terminal.prompt-queue-enabled`、`terminal.text-hints` 和 `terminal.output-triggers.enabled`）保持原样，不迁移。
 
 <span id="不在这个文件里的设置" data-canonical-heading="settings-outside-this-file" />
-
-`command-palette.enabled` 默认为 `true`。设为 `false`，或在**设置 → 快捷键**关闭**启用命令面板**，即可停用所有工作区的命令面板，并保留自定义快捷键。
 
 ## 不在这个文件里的设置 [#settings-outside-this-file]
 
