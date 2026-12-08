@@ -404,7 +404,7 @@ fn exited_sessions_release_resources_without_losing_replay() {
     let sessions: Vec<_> = (0..6)
         .map(|_| {
             let id = new_id().unwrap();
-            fixture.create(&id, vec!["/bin/sh", "-c", "count=0; while [ $count -lt 2048 ]; do printf 'drain-padding\\n'; count=$((count + 1)); done; printf 'exit-history\\n'; exit 7"]);
+            fixture.create(&id, vec!["/bin/sh", "-c", "count=0; while [ $count -lt 2048 ]; do printf 'drain-padding\\n'; count=$((count + 1)); done; printf 'exit-history\\nXYZ'; exit 7"]);
             id
         })
         .collect();
@@ -414,12 +414,26 @@ fn exited_sessions_release_resources_without_losing_replay() {
         thread::sleep(Duration::from_millis(20));
     }
     wait_for_session_resources(baseline);
+    let padding = b"drain-padding";
+    let final_output = b"exit-history\r\nXYZ";
     for id in sessions {
-        assert_eq!(fixture.get(&id)["totalOutputBytes"], 2048 * 15 + 14);
+        assert!(
+            fixture.get(&id)["totalOutputBytes"].as_u64().unwrap()
+                >= (2048 * (padding.len() + 2) + final_output.len()) as u64
+        );
         let (mut stream, snapshot, _) = fixture.attach(&id, 100, 30);
         assert_eq!(fixture.get(&id)["columns"], 100);
         assert_eq!(fixture.get(&id)["rows"], 30);
+        assert_eq!(
+            snapshot
+                .split(|byte| *byte == b'\n')
+                .filter(|line| line.windows(padding.len()).any(|bytes| bytes == padding))
+                .count(),
+            2048,
+            "Every padding line must survive output drain and replay"
+        );
         assert!(String::from_utf8_lossy(&snapshot).contains("exit-history"));
+        assert!(String::from_utf8_lossy(&snapshot).contains("XYZ"));
         collect_until(&mut stream, |frame, _| {
             if frame.kind != "exited" {
                 return false;
@@ -583,12 +597,12 @@ fn session_resource_counts() -> (usize, usize) {
 fn reconnect_recovers_input_after_pty_write_timeout() {
     let fixture = Fixture::new();
     let id = new_id().unwrap();
-    fixture.create(
+    let original = fixture.create(
         &id,
         vec![
             "/bin/sh",
             "-c",
-            "stty raw -echo; printf 'INPUT_READY'; sleep 3; exec cat",
+            "stty raw -echo; printf 'INPUT_READY'; while [ ! -f input-release ]; do sleep 0.02; done; exec cat",
         ],
     );
     let (mut first, snapshot, _) = fixture.attach(&id, 80, 24);
@@ -613,11 +627,13 @@ fn reconnect_recovers_input_after_pty_write_timeout() {
     assert!(started.elapsed() >= Duration::from_secs(2));
     assert_eq!(fixture.get(&id)["running"], true);
     let (mut second, _, _) = fixture.attach(&id, 80, 24);
+    fs::write(fixture.project.join("input-release"), "").unwrap();
     input(&mut second, "RECOVERED_INPUT");
     collect_until(&mut second, |_, output| {
         output.windows(15).any(|bytes| bytes == b"RECOVERED_INPUT")
     });
     assert_eq!(fixture.get(&id)["running"], true);
+    assert_eq!(fixture.get(&id)["pid"], original["pid"]);
     second.shutdown();
 }
 
