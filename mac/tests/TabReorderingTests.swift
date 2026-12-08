@@ -344,17 +344,9 @@ struct TabReorderingTests {
         settle()
         check(search.stringValue == "Move Tab Left", "search text reaches production palette filter")
         if gui {
-            if ProcessInfo.processInfo.environment["ZSHELL_TAB_REORDER_CUA"] == "1" {
-                print("GUI Return ready: pid=\(getpid()), window=\(window.windowNumber)")
-                let deadline = Date().addingTimeInterval(30)
-                while manager.isCommandPaletteVisible, Date() < deadline { settle() }
-            } else {
-                let enter = NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
-                    isARepeat: false, keyCode: 36)!
-                NSApp.sendEvent(enter)
-            }
+            print("GUI Return ready: pid=\(getpid()), window=\(window.windowNumber)")
+            let deadline = Date().addingTimeInterval(30)
+            while manager.isCommandPaletteVisible, Date() < deadline { settle() }
             settle()
         } else {
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))

@@ -32,11 +32,9 @@ def terminate_fixture_process(pid):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, required=True)
-parser.add_argument("--gui", action="store_true", help="Requires the exclusive GUI lease; use native foreground routing")
-parser.add_argument("--gui-cua", action="store_true", help="Requires the GUI lease and cua-driver; deliver a real Return key")
+parser.add_argument("--gui", "--gui-cua", action="store_true",
+                    help="Requires the exclusive GUI lease and running cua-driver; deliver a real Return key")
 options = parser.parse_args()
-if options.gui_cua:
-    options.gui = True
 build = options.derived_data.resolve() / "Build"
 products = build / "Products/Debug"
 bundle = products / "zshell Debug.app"
@@ -94,17 +92,16 @@ with tempfile.TemporaryDirectory(prefix="zshell-tab-reorder-", dir="/tmp") as di
             errors = home / "stderr.log"
             if options.gui:
                 environment["ZSHELL_TAB_REORDER_GUI"] = "1"
-                environment["ZSHELL_TAB_REORDER_CUA"] = "1" if options.gui_cua else "0"
                 command = ["/usr/bin/open", "-n", "-W", "--stdout", str(output), "--stderr", str(errors)]
                 for key in ("HOME", "CFFIXED_USER_HOME", "ZDOTDIR", "XDG_CONFIG_HOME", "TMPDIR",
-                            "ZSHELL_PTY_MUX_DIRECTORY", "ZSHELL_SSH_AGENT_RESOLVED", "ZSHELL_TAB_REORDER_GUI", "ZSHELL_TAB_REORDER_CUA"):
+                            "ZSHELL_PTY_MUX_DIRECTORY", "ZSHELL_SSH_AGENT_RESOLVED", "ZSHELL_TAB_REORDER_GUI"):
                     command += ["--env", f"{key}={environment[key]}"]
                 command += ["--env", "ZSHELL_CLI_STATE=", "--env", "ZSHELL_CLI_TOKEN=",
                             str(contents.parent), "--args", backend, str(home)]
             process = subprocess.Popen(command, cwd=home,
                                        env=environment, start_new_session=True)
             try:
-                if options.gui_cua:
+                if options.gui:
                     deadline = time.monotonic() + 60
                     target = None
                     while time.monotonic() < deadline and process.poll() is None:
