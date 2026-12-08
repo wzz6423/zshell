@@ -71,6 +71,7 @@ struct TabReorderingTests {
         let window = makeWindow(manager)
         app.fixtureWindow = window
         if gui {
+            print("GUI activation ready: pid=\(getpid()), window=\(window.windowNumber)")
             app.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
             let deadline = Date().addingTimeInterval(30)
@@ -343,16 +344,17 @@ struct TabReorderingTests {
         settle()
         check(search.stringValue == "Move Tab Left", "search text reaches production palette filter")
         if gui {
-            let enter = NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
-                isARepeat: false, keyCode: 36)!
-            let enterUp = NSEvent.keyEvent(
-                with: .keyUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
-                isARepeat: false, keyCode: 36)!
-            NSApp.sendEvent(enter)
-            NSApp.sendEvent(enterUp)
+            if ProcessInfo.processInfo.environment["ZSHELL_TAB_REORDER_CUA"] == "1" {
+                print("GUI Return ready: pid=\(getpid()), window=\(window.windowNumber)")
+                let deadline = Date().addingTimeInterval(30)
+                while manager.isCommandPaletteVisible, Date() < deadline { settle() }
+            } else {
+                let enter = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                    isARepeat: false, keyCode: 36)!
+                NSApp.sendEvent(enter)
+            }
             settle()
         } else {
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))

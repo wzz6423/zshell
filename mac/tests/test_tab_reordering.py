@@ -1,6 +1,7 @@
 """Exercise tab order and native command dispatch against the built Debug module."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import platform
@@ -32,7 +33,10 @@ def terminate_fixture_process(pid):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, required=True)
 parser.add_argument("--gui", action="store_true", help="Requires the exclusive GUI lease; use native foreground routing")
+parser.add_argument("--gui-cua", action="store_true", help="Requires the GUI lease and cua-driver; deliver a real Return key")
 options = parser.parse_args()
+if options.gui_cua:
+    options.gui = True
 build = options.derived_data.resolve() / "Build"
 products = build / "Products/Debug"
 bundle = products / "zshell Debug.app"
@@ -90,15 +94,46 @@ with tempfile.TemporaryDirectory(prefix="zshell-tab-reorder-", dir="/tmp") as di
             errors = home / "stderr.log"
             if options.gui:
                 environment["ZSHELL_TAB_REORDER_GUI"] = "1"
+                environment["ZSHELL_TAB_REORDER_CUA"] = "1" if options.gui_cua else "0"
                 command = ["/usr/bin/open", "-n", "-W", "--stdout", str(output), "--stderr", str(errors)]
                 for key in ("HOME", "CFFIXED_USER_HOME", "ZDOTDIR", "XDG_CONFIG_HOME", "TMPDIR",
-                            "ZSHELL_PTY_MUX_DIRECTORY", "ZSHELL_SSH_AGENT_RESOLVED", "ZSHELL_TAB_REORDER_GUI"):
+                            "ZSHELL_PTY_MUX_DIRECTORY", "ZSHELL_SSH_AGENT_RESOLVED", "ZSHELL_TAB_REORDER_GUI", "ZSHELL_TAB_REORDER_CUA"):
                     command += ["--env", f"{key}={environment[key]}"]
                 command += ["--env", "ZSHELL_CLI_STATE=", "--env", "ZSHELL_CLI_TOKEN=",
                             str(contents.parent), "--args", backend, str(home)]
             process = subprocess.Popen(command, cwd=home,
                                        env=environment, start_new_session=True)
             try:
+                if options.gui_cua:
+                    deadline = time.monotonic() + 60
+                    target = None
+                    while time.monotonic() < deadline and process.poll() is None:
+                        text = output.read_text() if output.exists() else ""
+                        if target is None and "GUI activation ready:" in text:
+                            pid = int((home / "probe.pid").read_text())
+                            target = {"pid": pid, "session": "tab-reorder-gui"}
+                            listing = json.loads(subprocess.check_output(
+                                ["cua-driver", "call", "list_windows", json.dumps(target)], text=True))
+                            windows = [window for window in listing["windows"] if window["layer"] == 0]
+                            if len(windows) != 1:
+                                raise RuntimeError(f"Expected one fixture window: {windows}")
+                            target["window_id"] = windows[0]["window_id"]
+                            activation = json.loads(subprocess.check_output(
+                                ["cua-driver", "call", "bring_to_front", json.dumps(target)], text=True))
+                            print(json.dumps(activation, ensure_ascii=False), flush=True)
+                        if target is not None and "GUI Return ready:" in text:
+                            snapshot = json.loads(subprocess.check_output([
+                                "cua-driver", "call", "get_window_state",
+                                json.dumps(dict(target, query="Move Tab Left", include_screenshot=False))], text=True))
+                            print(json.dumps(snapshot, ensure_ascii=False), flush=True)
+                            result = json.loads(subprocess.check_output([
+                                "cua-driver", "call", "run_steps", json.dumps(dict(
+                                    target, delivery_mode="foreground", steps=[{"press_key": {"key": "return"}}], observe={}))], text=True))
+                            print(json.dumps(result, ensure_ascii=False), flush=True)
+                            if not result.get("ok"):
+                                raise RuntimeError("Cua Return delivery failed")
+                            break
+                        time.sleep(0.05)
                 result = process.wait(timeout=90)
                 if options.gui:
                     text = output.read_text() if output.exists() else ""
