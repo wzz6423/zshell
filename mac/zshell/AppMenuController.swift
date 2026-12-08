@@ -265,6 +265,10 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         }
         managed(tabs, title: { String(localized: "Focus Previous Pane") }, key: "[") { $0.focusPreviousPane() }
         managed(tabs, title: { String(localized: "Focus Next Pane") }, key: "]") { $0.focusNextPane() }
+        command(
+            tabs, title: { String(localized: "Focus Last Active Pane") },
+            enabled: { TerminalManager.lastActivePaneTarget?.canFocusLastActivePane ?? false }
+        ) { TerminalManager.focusLastActivePane() }
         tabs.addItem(.separator())
         managed(
             tabs, title: { String(localized: "Toggle Pane Zoom") }, key: "\r", modifiers: [.command, .shift], enabled: { $0.hasSplitPanes }

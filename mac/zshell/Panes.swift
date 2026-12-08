@@ -437,13 +437,26 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     @Published var launchSettingsOverride = TerminalLaunchSettingsOverride()
     @Published var layout: PaneNode {
         didSet {
+            if let lastActivePaneID, !layout.contains(lastActivePaneID) {
+                self.lastActivePaneID = nil
+            }
             observeFilePaths()
             ZshellAutomationEventHub.shared.topologyChanged()
         }
     }
     @Published var focusedPaneID: UUID {
-        didSet { ZshellAutomationEventHub.shared.topologyChanged() }
+        didSet {
+            if oldValue != focusedPaneID {
+                if layout.contains(oldValue) {
+                    lastActivePaneID = oldValue
+                } else if lastActivePaneID == focusedPaneID {
+                    lastActivePaneID = nil
+                }
+            }
+            ZshellAutomationEventHub.shared.topologyChanged()
+        }
     }
+    private var lastActivePaneID: UUID?
     /// Whether the focused pane is zoomed to fill the tab. Presentation-only:
     /// the split tree and fractions stay intact underneath, and the layout
     /// simply renders the focused pane alone while set — so zoom follows a
@@ -577,6 +590,24 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     // MARK: - Navigation
+
+    var canFocusLastActivePane: Bool {
+        guard let lastActivePaneID, lastActivePaneID != focusedPaneID else { return false }
+        return layout.contains(lastActivePaneID)
+    }
+
+    func focusLastActivePane() {
+        guard canFocusLastActivePane, let lastActivePaneID else { return }
+        focusPane(lastActivePaneID)
+    }
+
+    func preservingFocus(_ present: () -> Void) {
+        let focused = focusedPaneID
+        let previous = lastActivePaneID
+        present()
+        if layout.contains(focused), focusedPaneID != focused { focusedPaneID = focused }
+        lastActivePaneID = previous.flatMap { layout.contains($0) && $0 != focusedPaneID ? $0 : nil }
+    }
 
     @discardableResult
     func focusPane(_ id: UUID) -> Bool {

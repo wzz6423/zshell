@@ -1657,6 +1657,18 @@ final class TerminalManager: nonisolated ObservableObject {
     func focusNextPane() { selectedProject?.focusNextPane() }
     func focusPreviousPane() { selectedProject?.focusPreviousPane() }
 
+    static var lastActivePaneTarget: PaneTab? {
+        guard let window = NSApp.keyWindow, window.isVisible, window.attachedSheet == nil,
+            NSApp.modalWindow == nil, !TerminalCommandRouting.isBlockingCommands(in: window)
+        else { return nil }
+        if let tab = GlobalTerminalOverlay.shared.focusedWorkspace { return tab }
+        return registry.first { $0.window === window }?.selectedProject?.selectedTab
+    }
+
+    static func focusLastActivePane() {
+        lastActivePaneTarget?.focusLastActivePane()
+    }
+
     func togglePaneZoom() { selectedProject?.togglePaneZoom() }
     func equalizePanes() { selectedProject?.equalizePanes() }
     func resizePaneUp() { selectedProject?.resizePaneUp() }
