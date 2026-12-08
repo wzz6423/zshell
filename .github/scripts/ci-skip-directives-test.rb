@@ -337,6 +337,7 @@ class CiSkipDirectivesTest < Minitest::Test
       'web/package.json' => 'Web CI',
       'web/bun.lock' => 'Web CI',
       'web/src/main.ts' => 'Web CI',
+      'CHANGELOG.md' => 'Web CI',
       # Prefix matching folds case, so a differently spelled site directory
       # still keeps its own workflow relevant.
       'Web/src/main.ts' => 'Web CI'

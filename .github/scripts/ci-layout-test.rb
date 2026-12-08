@@ -97,6 +97,15 @@ class CiLayoutTest < Minitest::Test
     refute_includes server_commands, 'cargo test'
   end
 
+  def test_root_changelog_triggers_website_deployment
+    workflow = YAML.load_file(File.join(ROOT, '.github/workflows/web-pages.yml'))
+    triggers = workflow['on'] || workflow[true]
+    push = triggers.fetch('push')
+
+    assert_includes push.fetch('branches'), 'main'
+    assert_includes push.fetch('paths'), 'CHANGELOG.md'
+  end
+
   def test_website_ci_runs_tests_after_build_artifact_verification
     steps = workflow_jobs('web-ci.yml').fetch('build').fetch('steps')
     verification = steps.index { |step| step['name'] == 'Verify build artifacts' }

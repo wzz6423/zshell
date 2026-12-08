@@ -157,6 +157,55 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         try await expect(tab, old: "", new: edited, original: nil, name: "\(name)-removed-from-index")
     }
 
+    @MainActor private static func retainedStagedRename(root: URL, name: String, original: String, path: String) async throws {
+        let directory = try repository(root, name: name, original: original, content: Data(base.utf8))
+        try FileManager.default.moveItem(at: directory.appendingPathComponent(original), to: directory.appendingPathComponent(path))
+        try Data(edited.utf8).write(to: directory.appendingPathComponent(path))
+        _ = try git(["--literal-pathspecs", "add", "--", original, path], in: directory)
+        let tab = tab(root: directory.path, path: path, original: original, staged: true)
+        try await expect(tab, old: base, new: edited, original: original, name: "\(name)-staged", statusProcesses: 1)
+        check(tab.reviewSnapshot != nil, "\(name): staged rename can be reviewed")
+
+        _ = try git(["commit", "-qm", "rename"], in: directory)
+        try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-committed", statusProcesses: 1)
+        check(tab.reviewSnapshot == nil, "\(name): committed rename has no review snapshot")
+        try Data("unrelated replacement\n".utf8).write(to: directory.appendingPathComponent(original))
+        _ = try git(["--literal-pathspecs", "add", "--", original], in: directory)
+        try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-reused-source", statusProcesses: 1)
+
+        let restaged = edited + "staged edit\n"
+        try Data(restaged.utf8).write(to: directory.appendingPathComponent(path))
+        _ = try git(["--literal-pathspecs", "add", "--", path], in: directory)
+        try await expect(tab, old: edited, new: restaged, original: nil, name: "\(name)-restaged", statusProcesses: 1)
+        check(tab.reviewSnapshot != nil, "\(name): restaged destination can be reviewed")
+        check(!tab.web.canEdit, "\(name): staged tab remains read-only")
+
+        _ = try git(["--literal-pathspecs", "reset", "-q", "HEAD", "--", path], in: directory)
+        try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-unstaged", statusProcesses: 1)
+        _ = try git(["--literal-pathspecs", "rm", "--cached", "-q", "--", path], in: directory)
+        try await expect(tab, old: edited, new: "", original: nil, name: "\(name)-deleted", statusProcesses: 1)
+        check(tab.origPath == original, "\(name): retained metadata remains available")
+    }
+
+    @MainActor private static func retainedStagedCopy(root: URL) async throws {
+        let original = "source.txt", path = "copy.txt"
+        let directory = try repository(root, name: "staged-copy", original: original, content: Data(base.utf8))
+        _ = try git(["config", "status.renames", "copies"], in: directory)
+        try Data(edited.utf8).write(to: directory.appendingPathComponent(original))
+        try Data(base.utf8).write(to: directory.appendingPathComponent(path))
+        _ = try git(["add", "--", original, path], in: directory)
+        let status = try git(["status", "--porcelain=v2", "-z", "--", original, path], in: directory)
+        let entry = GitStatusModel.parseStatus(status).entries.first { $0.path == path }
+        check(entry?.staged == "C" && entry?.origPath == original, "copy: fixture starts with a staged copy")
+        let tab = tab(root: directory.path, path: path, original: original, staged: true)
+        try await expect(tab, old: base, new: base, original: original, name: "staged-copy", statusProcesses: 1)
+        _ = try git(["commit", "-qm", "copy"], in: directory)
+        try await expect(tab, old: base, new: base, original: nil, name: "committed-copy", statusProcesses: 1)
+        try Data("replacement\n".utf8).write(to: directory.appendingPathComponent(original))
+        _ = try git(["add", "--", original], in: directory)
+        try await expect(tab, old: base, new: base, original: nil, name: "copy-reused-source", statusProcesses: 1)
+    }
+
     @MainActor private static func otherLayers(root: URL) async throws {
         let original = "before.txt", path = "after.txt"
         let directory = try repository(root, name: "layers", original: original, content: Data(base.utf8))
@@ -165,7 +214,7 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         try Data(edited.utf8).write(to: directory.appendingPathComponent(path))
         _ = try git(["add", "--", original, path], in: directory)
         let staged = tab(root: directory.path, path: path, original: original, staged: true)
-        try await expect(staged, old: base, new: edited, original: original, name: "staged-rename", statusProcesses: 0)
+        try await expect(staged, old: base, new: edited, original: original, name: "staged-rename", statusProcesses: 1)
         _ = try git(["commit", "-qm", "rename"], in: directory)
         let commit = try git(["rev-parse", "HEAD"], in: directory)
         let historical = tab(root: directory.path, path: path, original: original, commitHash: commit)
@@ -217,6 +266,9 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try await retainedRename(root: root, name: "plain", original: "before.txt", path: "after.txt")
         try await retainedRename(root: root, name: "literal", original: "old [*]\t\\name\n.txt", path: ":new [?]\n\\name.txt")
+        try await retainedStagedRename(root: root, name: "staged-plain", original: "before.txt", path: "after.txt")
+        try await retainedStagedRename(root: root, name: "staged-literal", original: "old [*]\t\\name\n.txt", path: ":new [?]\n\\name.txt")
+        try await retainedStagedCopy(root: root)
         try await otherLayers(root: root)
         try await imageRename(root: root)
         #if !ZSHELL_DIFF_RENAME_BUILT_APP

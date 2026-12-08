@@ -43,7 +43,7 @@
       "name": "Web CI",
       "file": "web-ci.yml",
       "aliases": ["web"],
-      "paths": ["web/**", ".github/**"],
+      "paths": ["web/**", "CHANGELOG.md", ".github/**"],
       "checks": ["Web Build & Test", "CodeQL (JavaScript)"]
     },
     {
