@@ -20,6 +20,23 @@ enum FeatureCommandSettingsTests {
         let allViews = descendants(pane.view)
         let rows = allViews.compactMap { $0 as? SettingsRow }
         let check = SettingsReloadTests.check
+        for modifiers: NSEvent.ModifierFlags in [.control, [.control, .shift]] {
+            let binding = CommandShortcut(character: "\t", modifiers: modifiers)
+            for characters in ["\t", "\u{19}", ""] {
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                    isARepeat: false, keyCode: 48)!
+                check(
+                    CommandShortcut(event: event) == binding && binding.matches(event),
+                    "physical Tab normalizes printable, control-coded and empty event characters")
+                check(
+                    CommandShortcut(persistedValue: binding.persistedValue)?.matches(event) == true,
+                    "normalized Tab events preserve their binding after persistence")
+                let command: AppCommand = modifiers.contains(.shift) ? .tabSwitcherBackward : .tabSwitcherForward
+                check(settings.matches(event, command: command), "Tab switcher defaults match their normalized events")
+            }
+        }
         let additions: [(AppCommand, String, AppCommand.Category)] = [
             (.navigateBrowser, "navigate-browser", .browser),
             (.browserBack, "browser-back", .browser),

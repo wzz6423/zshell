@@ -31,8 +31,9 @@ struct CommandShortcut: Equatable {
         if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
         if event.modifierFlags.contains(.control) { modifiers.insert(.control) }
         if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
+        let eventCharacters = event.keyCode == UInt16(kVK_Tab) ? "\t" : event.charactersIgnoringModifiers
         guard
-            let characters = event.charactersIgnoringModifiers,
+            let characters = eventCharacters,
             characters.count == 1,
             let character = characters.first,
             Self.isRecordable(character),
