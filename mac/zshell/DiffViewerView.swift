@@ -292,7 +292,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                     // Retained tabs outlive staging and commits. Only a current
                     // rename/copy in the displayed layer reads at the old path.
                     let status = GitStatusModel.runGit(
-                        ["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--", path, oldPath],
+                        ["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--"],
                         in: root)
                     if status.status == 0 {
                         let entry = GitStatusModel.parseStatus(status.stdout).entries.first { $0.path == path }

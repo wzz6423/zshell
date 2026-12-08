@@ -187,6 +187,35 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         check(tab.origPath == original, "\(name): retained metadata remains available")
     }
 
+    @MainActor private static func retainedRenameSource(root: URL, staged: Bool) async throws {
+        let name = staged ? "staged-source-switch" : "worktree-source-switch"
+        let original = "alpha.txt", replacement = "bravo.txt", path = "target.txt"
+        let directory = try repository(root, name: name, original: original, content: Data(base.utf8))
+        let replacementBase = (0 ..< 40).map { "replacement line \($0)\n" }.joined()
+        try Data(replacementBase.utf8).write(to: directory.appendingPathComponent(replacement))
+        _ = try git(["add", "--", replacement], in: directory)
+        _ = try git(["commit", "-qm", "second source"], in: directory)
+        try FileManager.default.moveItem(at: directory.appendingPathComponent(original), to: directory.appendingPathComponent(path))
+        _ = try git(staged ? ["add", "--", original, path] : ["add", "-N", "--", path], in: directory)
+        let tab = tab(root: directory.path, path: path, original: original, staged: staged)
+        try await expect(tab, old: base, new: base, original: original, name: "\(name)-initial", statusProcesses: 1)
+
+        _ = try git(["restore", "--source=HEAD", "--staged", "--worktree", "--", original, path], in: directory)
+        try FileManager.default.moveItem(at: directory.appendingPathComponent(replacement), to: directory.appendingPathComponent(path))
+        let replacementEdit = replacementBase + "second edit\n"
+        try Data(replacementEdit.utf8).write(to: directory.appendingPathComponent(path))
+        _ = try git(staged ? ["add", "--", replacement, path] : ["add", "-N", "--", path], in: directory)
+        let status = try git(["status", "--porcelain=v2", "-z", "--untracked-files=all"], in: directory)
+        let entry = GitStatusModel.parseStatus(status).entries.first { $0.path == path }
+        check(
+            entry?.origPath == replacement && (staged ? entry?.staged : entry?.unstaged) == "R",
+            "\(name): fixture resolves the replacement source")
+        try await expect(
+            tab, old: replacementBase, new: replacementEdit, original: replacement,
+            name: "\(name)-replacement", statusProcesses: 1)
+        check(tab.reviewSnapshot != nil, "\(name): replacement source can be reviewed")
+    }
+
     @MainActor private static func retainedStagedCopy(root: URL) async throws {
         let original = "source.txt", path = "copy.txt"
         let directory = try repository(root, name: "staged-copy", original: original, content: Data(base.utf8))
@@ -268,6 +297,8 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         try await retainedRename(root: root, name: "literal", original: "old [*]\t\\name\n.txt", path: ":new [?]\n\\name.txt")
         try await retainedStagedRename(root: root, name: "staged-plain", original: "before.txt", path: "after.txt")
         try await retainedStagedRename(root: root, name: "staged-literal", original: "old [*]\t\\name\n.txt", path: ":new [?]\n\\name.txt")
+        try await retainedRenameSource(root: root, staged: true)
+        try await retainedRenameSource(root: root, staged: false)
         try await retainedStagedCopy(root: root)
         try await otherLayers(root: root)
         try await imageRename(root: root)
