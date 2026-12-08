@@ -735,9 +735,7 @@ final class TerminalManager: nonisolated ObservableObject {
                 guard let self, let window,
                     event.window === window,
                     !TerminalCommandRouting.isBlockingCommands(in: window),
-                    event.charactersIgnoringModifiers?.lowercased() == "a",
-                    event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                        == [.command, .option]
+                    AppSettings.shared.matches(event, command: .agentPalette)
                 else { return event }
                 self.toggleAgentPalette()
                 return nil
@@ -1058,6 +1056,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// first, then the effective terminal startup argv keeps the project open
     /// at a normal shell prompt.
     func runQuickLaunchEntry(_ entry: QuickLaunchEntry) {
+        guard AppSettings.shared.isCommandEnabled(.quickLaunch) else { return }
         let arguments = entry.launchArguments(
             startupCommand: TerminalSession.quickLaunchStartupCommand()
         )
@@ -1521,6 +1520,11 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func toggleAgentPalette() {
+        if agentPalette.isPresented {
+            agentPalette.dismiss(restoreFocus: true)
+            return
+        }
+        guard AppSettings.shared.isCommandEnabled(.agentPalette) else { return }
         guard let window else { return }
         if isCommandPaletteVisible {
             let displacedResponder = commandPalettePreviousResponder
@@ -1539,6 +1543,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// tab, and split-tree order within each state. Only an explicit focus
     /// action acknowledges `done`; automation reads never call this path.
     func focusNextAgentAttention() {
+        guard AppSettings.shared.isCommandEnabled(.agentAttention) else { return }
         let ordered = projects.flatMap { project in
             project.tabs.flatMap(\.sessions)
         }

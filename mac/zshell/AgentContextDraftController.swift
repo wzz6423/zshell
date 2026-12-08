@@ -24,6 +24,7 @@ final class AgentContextDraftController: NSObject, NSWindowDelegate, NSTextViewD
     private var localizationObservation: AnyCancellable?
     private var hostCloseObservation: AnyCancellable?
     private var readOnlyObservation: AnyCancellable?
+    private var settingsObservation: AnyCancellable?
     private var reloadScheduled = false
     private var restoresFocus = true
     private var error: String?
@@ -34,10 +35,13 @@ final class AgentContextDraftController: NSObject, NSWindowDelegate, NSTextViewD
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.localize() }
         readOnlyObservation = NotificationCenter.default.publisher(for: TerminalReadOnlyController.didChange)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.scheduleReload() }
+        settingsObservation = AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            if !AppSettings.shared.isCommandEnabled(.agentContextDraft) { self?.close() }
+        }
     }
 
     func show(for project: Project, manager: TerminalManager, error: String? = nil) {
-        guard manager.projects.contains(where: { $0 === project }),
+        guard AppSettings.shared.isCommandEnabled(.agentContextDraft), manager.projects.contains(where: { $0 === project }),
             let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow)
         else { return }
         if panel == nil { configure() }
@@ -69,6 +73,7 @@ final class AgentContextDraftController: NSObject, NSWindowDelegate, NSTextViewD
 
     @discardableResult
     func append(_ text: String?, source: AgentContextDraft.Source, for project: Project, manager: TerminalManager) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(.agentContextDraft) else { return false }
         guard manager.projects.contains(where: { $0 === project }) else { return false }
         guard let text, !text.isEmpty else {
             show(

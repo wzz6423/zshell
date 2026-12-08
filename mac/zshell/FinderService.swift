@@ -52,7 +52,23 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
 
     func restoreTerminalMenus() {
         installTerminalEnvironmentMenu()
+        refreshTerminalEnvironmentShortcuts()
         installEndAllSessionsMenu()
+    }
+
+    private func refreshTerminalEnvironmentShortcuts() {
+        guard let mainMenu = NSApp.mainMenu, let menu = AppMenuController.submenu(.terminal, in: mainMenu) else { return }
+        for item in menu.items {
+            let command: AppCommand
+            switch item.action {
+            case #selector(editProjectTerminalEnvironment): command = .projectTerminalEnvironment
+            case #selector(editTabTerminalEnvironment): command = .tabTerminalEnvironment
+            default: continue
+            }
+            AppSettings.shared.applyCommandShortcut(to: item, for: command)
+            let enabled = validateMenuItem(item)
+            if item.isEnabled != enabled { item.isEnabled = enabled }
+        }
     }
 
     private func installTerminalEnvironmentMenu() {
@@ -142,6 +158,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
     }
 
     @objc private func editProjectTerminalEnvironment() {
+        guard AppSettings.shared.isCommandEnabled(.projectTerminalEnvironment) else { return }
         guard let project = TerminalManager.activeWindowManager?.selectedProject else {
             NSSound.beep()
             return
@@ -159,6 +176,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
     }
 
     @objc private func editTabTerminalEnvironment() {
+        guard AppSettings.shared.isCommandEnabled(.tabTerminalEnvironment) else { return }
         guard let project = TerminalManager.activeWindowManager?.selectedProject,
             let tab = project.selectedTab
         else {
@@ -173,11 +191,13 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
         case #selector(newSessionInWorktree):
             TerminalManager.activeWindowManager?.selectedProject?.isRemote == false
         case #selector(editProjectTerminalEnvironment):
-            TerminalManager.activeWindowManager?.selectedProject != nil
+            AppSettings.shared.isCommandEnabled(.projectTerminalEnvironment)
+                && TerminalManager.activeWindowManager?.selectedProject != nil
         case #selector(searchTerminalLogs):
             TerminalManager.activeWindowManager != nil
         case #selector(editTabTerminalEnvironment):
-            TerminalManager.activeWindowManager?.selectedProject?.selectedTab != nil
+            AppSettings.shared.isCommandEnabled(.tabTerminalEnvironment)
+                && TerminalManager.activeWindowManager?.selectedProject?.selectedTab != nil
         default:
             true
         }

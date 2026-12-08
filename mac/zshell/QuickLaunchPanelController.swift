@@ -134,6 +134,9 @@ final class QuickLaunchPanelController: NSObject {
         QuickLaunchStore.shared.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refilterAndReload() }
         }.store(in: &lifetime)
+        AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            if !AppSettings.shared.isCommandEnabled(.quickLaunch) { self?.close() }
+        }.store(in: &lifetime)
     }
 
     // MARK: - Show / close
@@ -147,6 +150,7 @@ final class QuickLaunchPanelController: NSObject {
     }
 
     func show(manager: TerminalManager) {
+        guard AppSettings.shared.isCommandEnabled(.quickLaunch) else { return }
         guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
         self.manager = manager
         hostWindow = host
@@ -661,13 +665,15 @@ final class QuickLaunchPanelController: NSObject {
     }
 
     private func launchSelection() {
-        guard panel?.isVisible == true, let entry = selectedEntry, let manager else { return }
+        guard AppSettings.shared.isCommandEnabled(.quickLaunch), panel?.isVisible == true,
+            let entry = selectedEntry, let manager
+        else { return }
         close()
         manager.runQuickLaunchEntry(entry)
     }
 
     @objc private func tableViewClicked() {
-        guard panel?.isVisible == true else { return }
+        guard AppSettings.shared.isCommandEnabled(.quickLaunch), panel?.isVisible == true else { return }
         // NSTableView fires this action for any click that selects a row.
         // With RowButtonTableView the row's buttons now receive their own
         // mouse-downs, so this normally only sees plain row clicks; the
