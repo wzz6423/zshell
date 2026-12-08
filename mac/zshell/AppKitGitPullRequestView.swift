@@ -162,12 +162,15 @@ final class GitPullRequestBarView: NSView {
             configureChecks(pr.checks)
             checksButton.isHidden = false
         case .failed, .none:
-            button.onAction = { [weak self] in self?.refreshStatus() }
+            if AppSettings.shared.isCommandEnabled(.gitRefresh) {
+                button.onAction = { [weak self] in self?.refreshStatus() }
+            } else {
+                button.onAction = nil
+            }
         case .hidden, .loading:
             button.onAction = nil
         }
         button.isEnabled = button.onAction != nil
-        if state == .failed || state == .none { button.isEnabled = button.isEnabled && AppSettings.shared.isCommandEnabled(.gitRefresh) }
         isHidden = state == .hidden
         invalidateIntrinsicContentSize()
         needsLayout = true

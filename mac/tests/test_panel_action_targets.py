@@ -1,8 +1,9 @@
 """Replay native panel menu targets and Git write gates in a disposable repo.
 
 Run: python3 -B mac/tests/test_panel_action_targets.py
-This fixture compiles the production menu target classes and operation gate
-unchanged. AppSettings is a small in-memory double; no user settings, windows,
+This fixture compiles the production shortcut types, settings command methods,
+menu target classes, and operation gate unchanged. Settings storage is an
+in-memory fixture; no user settings, windows,
 terminal sessions, app builds, or Git remotes are used. A temporary Git index
 proves that disabled and busy writes are refused, and enabled writes execute.
 """
@@ -34,7 +35,13 @@ def main():
     files = (ROOT / "mac/zshell/AppKitFileTreePanel.swift").read_text()
     git = (ROOT / "mac/zshell/AppKitGitPanelView.swift").read_text()
     info = (ROOT / "mac/zshell/SessionInfoPanel.swift").read_text()
-    swift = SUPPORT
+    settings = (ROOT / "mac/zshell/AppSettings.swift").read_text()
+    shortcuts = (ROOT / "mac/zshell/CommandShortcuts.swift").read_text()
+    swift = shortcuts + SUPPORT
+    for marker in ("func resolvedCommandShortcut(for command:", "func matches(_ event: NSEvent, command:",
+                   "func applyCommandShortcut(to item:", "func configureCommandMenuItem(_ item:", "func isCommandEnabled(_ command:"):
+        swift += declaration(settings, marker) + "\n"
+    swift += "}\n"
     for text, marker in (
         (files, "private final class FileTreeMenuItem:"),
         (git, "private final class GitPanelMenuItem:"),
@@ -65,23 +72,21 @@ def main():
 
 SUPPORT = """
 import AppKit
-enum AppCommand { case renameFile, gitStageFile, terminateProcess, gitSync, gitPull, gitPush }
-struct CommandShortcut { let character: Character; let modifiers: NSEvent.ModifierFlags }
-@MainActor final class AppSettings {
-    static let shared = AppSettings()
-    var disabled = Set<AppCommand>()
-    var bindings: [AppCommand: CommandShortcut] = [:]
-    func isCommandEnabled(_ command: AppCommand) -> Bool { !disabled.contains(command) }
-    func applyCommandShortcut(to item: NSMenuItem, for command: AppCommand) {
-        let binding = isCommandEnabled(command) ? bindings[command] : nil
-        item.keyEquivalent = binding.map { String($0.character) } ?? ""
-        item.keyEquivalentModifierMask = binding?.modifiers ?? []
-    }
-}
+enum QuickTerminalShortcut { static func keyCode(for character: Character) -> UInt32? { nil } }
 @MainActor final class FixtureRows: NSObject, NSTableViewDataSource {
     let targets = ["unselected.txt", "selected.txt"]
     func numberOfRows(in tableView: NSTableView) -> Int { targets.count }
 }
+@MainActor final class AppSettings {
+    static let shared = AppSettings()
+    var disabledCommands = Set<AppCommand>()
+    var commandShortcuts: [AppCommand: CommandShortcut] = [:]
+    var unboundCommandShortcuts = Set<AppCommand>()
+    var commandPaletteEnabled = true
+    var promptQueueEnabled = true
+    var terminalTextHints = true
+    struct Triggers { var enabled = true }
+    var terminalOutputTriggers = Triggers()
 """
 
 GATE_SUPPORT = """
@@ -126,19 +131,19 @@ TESTS = """
                 default: return InfoMenuItem(title: "Terminate", command: command, handler: action)
                 }
             }
-            settings.disabled = []
-            settings.bindings[command] = CommandShortcut(character: "j", modifiers: [.command, .option])
+            settings.disabledCommands = []
+            settings.commandShortcuts[command] = CommandShortcut(character: "j", modifiers: [.command, .option])
             let stale = makeItem()
             check(stale.keyEquivalent == "j", "Native target uses custom binding")
-            settings.disabled = [command]
+            settings.disabledCommands = [command]
             invoke(stale)
             check(executedTargets.isEmpty, "Disabling after menu creation refuses invocation")
             let disabled = makeItem()
             check(!disabled.isEnabled, "New native menu exposes disabled state")
             invoke(disabled)
             check(executedTargets.isEmpty, "Disabled target refuses invocation")
-            settings.disabled = []
-            settings.bindings[command] = CommandShortcut(character: "k", modifiers: [.control, .option])
+            settings.disabledCommands = []
+            settings.commandShortcuts[command] = CommandShortcut(character: "k", modifiers: [.control, .option])
             let restored = makeItem()
             check(restored.keyEquivalent == "k" && restored.keyEquivalentModifierMask == [.control, .option], "Restored target uses latest binding")
             invoke(restored)
@@ -159,23 +164,41 @@ TESTS = """
         let gate = GitGate()
         var writes = 0
         let stage = { writes += 1; _ = try! git(["add", "--", "selected.txt"]) }
-        settings.disabled = [.gitStageFile]
+        settings.disabledCommands = [.gitStageFile]
         gate.execute(.gitStageFile, action: stage)
         check(writes == 0 && (try! git(["ls-files"])) == "", "Disabled stage leaves real index untouched")
-        settings.disabled = []
+        settings.disabledCommands = []
         gate.model.isBusy = true
         gate.execute(.gitStageFile, action: stage)
         check(writes == 0 && (try! git(["ls-files"])) == "", "Busy lock leaves real index untouched")
         gate.model.isBusy = false
         gate.execute(.gitStageFile, action: stage)
         check(writes == 1 && (try! git(["ls-files"])) == "selected.txt\\n", "Enabled stage writes selected file to real index")
-        settings.disabled = [.gitPush]
+        settings.disabledCommands = [.gitPush]
         gate.execute(.gitSync, action: stage)
         check(writes == 1, "Sync refuses disabled Push")
-        settings.disabled = [.gitPull]
+        settings.disabledCommands = [.gitPull]
         check(!gate.canSync, "Sync with upstream refuses disabled Pull")
         gate.model.hasUpstream = false
         check(gate.canSync, "Publish-only sync does not require Pull")
+        settings.disabledCommands = []
+        settings.commandShortcuts[.renameFile] = CommandShortcut(character: "\\u{f705}", modifiers: [])
+        let functionKey = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\\u{f705}", charactersIgnoringModifiers: "\\u{f705}",
+            isARepeat: false, keyCode: 120)!
+        check(settings.matches(functionKey, command: .renameFile), "Real core matches configured F2")
+        settings.disabledCommands = [.renameFile]
+        check(!settings.matches(functionKey, command: .renameFile), "Real core rejects disabled F2")
+        settings.disabledCommands = []
+        settings.unboundCommandShortcuts.insert(.renameFile)
+        check(settings.resolvedCommandShortcut(for: .renameFile) == nil, "Explicit unbind removes rename key")
+        settings.unboundCommandShortcuts = []
+        settings.commandShortcuts[.gitCommit] = CommandShortcut(character: "\\r", modifiers: .command)
+        let commitKey = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\\r", charactersIgnoringModifiers: "\\r", isARepeat: false, keyCode: 36)!
+        check(settings.matches(commitKey, command: .gitCommit), "Real core matches configured Command Return")
+        settings.commandShortcuts[.gitCommit] = CommandShortcut(character: "j", modifiers: .command)
+        check(!settings.matches(commitKey, command: .gitCommit), "Remapping Commit removes legacy Command Return")
         print("Native panel targets: \\(checks) checks passed")
     }
 }
