@@ -1,6 +1,50 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Enable Command Palette": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enable Command Palette" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "启用命令面板" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "啟用命令面板" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コマンドパレットを有効にする" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "명령 팔레트 활성화" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Activer la palette de commandes" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Befehlspalette aktivieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Activar la paleta de comandos" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ativar paleta de comandos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Abilita la tavolozza dei comandi" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Opdrachtenpalet inschakelen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Включить палитру команд" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تمكين لوحة الأوامر" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เปิดใช้ชุดคำสั่ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Aktifkan Palet Perintah" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bật bảng lệnh" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Komut Paletini Etkinleştir" } }
+      }
+    },
+    "Search commands, files, and sessions. Use the shortcut below to open the command palette.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Search commands, files, and sessions. Use the shortcut below to open the command palette." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "搜索命令、文件和会话。使用下方快捷键打开命令面板。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "搜尋命令、檔案和工作階段。使用下方快捷鍵開啟命令面板。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コマンド、ファイル、セッションを検索します。下のショートカットでコマンドパレットを開きます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "명령, 파일 및 세션을 검색합니다. 아래 단축키로 명령 팔레트를 엽니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Recherchez des commandes, des fichiers et des sessions. Utilisez le raccourci ci-dessous pour ouvrir la palette de commandes." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Suchen Sie nach Befehlen, Dateien und Sitzungen. Öffnen Sie die Befehlspalette mit dem folgenden Tastenkürzel." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Busque comandos, archivos y sesiones. Use el atajo de abajo para abrir la paleta de comandos." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pesquise comandos, arquivos e sessões. Use o atalho abaixo para abrir a paleta de comandos." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Cerca comandi, file e sessioni. Usa la scorciatoia qui sotto per aprire la tavolozza dei comandi." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Zoek opdrachten, bestanden en sessies. Open het opdrachtenpalet met de onderstaande sneltoets." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поиск команд, файлов и сеансов. Используйте сочетание клавиш ниже, чтобы открыть палитру команд." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "ابحث عن الأوامر والملفات والجلسات. استخدم الاختصار أدناه لفتح لوحة الأوامر." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ค้นหาคำสั่ง ไฟล์ และเซสชัน ใช้ปุ่มลัดด้านล่างเพื่อเปิดชุดคำสั่ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Cari perintah, file, dan sesi. Gunakan pintasan di bawah untuk membuka palet perintah." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tìm lệnh, tệp và phiên. Dùng phím tắt bên dưới để mở bảng lệnh." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Komutları, dosyaları ve oturumları arayın. Komut paletini açmak için aşağıdaki kısayolu kullanın." } }
+      }
+    },
     "Move Tab Left": {
       "extractionState": "manual",
       "localizations": {

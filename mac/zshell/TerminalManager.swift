@@ -191,6 +191,7 @@ final class TerminalManager: nonisolated ObservableObject {
     private var retainedDiffProjectIDs: Set<UUID> = []
     private var projectCounter = 0
     private var settingsObservation: AnyCancellable?
+    private var commandPaletteObservation: AnyCancellable?
     private var orderObservations = Set<AnyCancellable>()
     private var translucencyObservation: AnyCancellable?
     private var accessibilityDisplayObserver: NSObjectProtocol?
@@ -289,6 +290,13 @@ final class TerminalManager: nonisolated ObservableObject {
         for directory in queuedDirectories {
             openOrFocusDirectories([directory])
         }
+        commandPaletteObservation = AppSettings.shared.$commandPaletteEnabled
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                if !enabled { self?.dismissCommandPalette() }
+            }
         // Reconfigure live sessions only when font, appearance, theme, or
         // terminal input settings change. Delivery is scheduled onto the main
         // queue because @Published emits in willSet — by then `didSet` has
@@ -1896,6 +1904,7 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func toggleCommandPalette() {
+        guard AppSettings.shared.commandPaletteEnabled else { return }
         let displacedResponder =
             agentPalette.isPresented
             ? agentPalette.dismissForHandoff()

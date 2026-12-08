@@ -89,6 +89,13 @@ struct SettingsReloadTests {
         }
     }
 
+    @MainActor static func paletteKeyPress(shift: Bool = false) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : .command, timestamp: 0,
+            windowNumber: 0, context: nil, characters: shift ? "P" : "p", charactersIgnoringModifiers: "p",
+            isARepeat: false, keyCode: UInt16(kVK_ANSI_P))!
+    }
+
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let settings = AppSettings.shared
@@ -105,7 +112,9 @@ struct SettingsReloadTests {
                 settings.diffWrapLines == expectedInvalid && settings.fileTreeDragImport == expectedInvalid
                     && settings.remoteFileWritesEnabled == expectedInvalid,
                 "startup enables omitted file preferences and preserves explicit false after restart")
+            check(settings.commandPaletteEnabled == expectedInvalid, "palette startup defaults and persisted disable survive restart")
             if expectedInvalid {
+                settings.commandPaletteEnabled = false
                 settings.diffWrapLines = false
                 settings.fileTreeDragImport = false
                 settings.remoteFileWritesEnabled = false
@@ -156,6 +165,91 @@ struct SettingsReloadTests {
                 && settings.customAgentRecognitionRules && settings.agentScreenInference,
             "feature switches preserve existing behavior by default")
         check(settings.isAtDefaults, "fresh settings expose the correct reset state")
+        let paletteShortcut = CommandShortcut(character: "p", modifiers: [.command, .shift])
+        let defaultShortcut = AppCommand.commandPalette.defaultShortcut
+        check(settings.commandPaletteEnabled, "command palette defaults to enabled")
+        check(!settings.serializedConfig().contains("command-palette.enabled"), "default palette switch is omitted")
+        let firstManager = TerminalManager()
+        let secondManager = TerminalManager()
+        let paletteMenu = PaletteMenuFixture(manager: firstManager)
+        let paletteItem = paletteMenu.menu.items[0]
+        let defaultShortcutEvent = paletteKeyPress()
+        let shortcutEvent = paletteKeyPress(shift: true)
+        check(paletteMenu.menu.performKeyEquivalent(with: defaultShortcutEvent), "enabled menu consumes the default shortcut")
+        settings.commandPaletteEnabled = false
+        wait(
+            { !firstManager.isCommandPaletteVisible && paletteItem.keyEquivalent.isEmpty },
+            "disabling closes the palette and unbinds its menu")
+        check(!paletteMenu.menu.performKeyEquivalent(with: defaultShortcutEvent), "disabled menu does not consume the default shortcut")
+        check(!settings.isAtDefaults, "disabling the palette alone enables reset")
+        check(
+            settings.setCommandShortcut(paletteShortcut, for: .commandPalette) == nil, "palette shortcut can be customized while disabled")
+        settings.commandPaletteEnabled = true
+        wait({ paletteItem.keyEquivalentModifierMask == [.command, .shift] }, "enabling installs the configured shortcut")
+        check(paletteMenu.menu.performKeyEquivalent(with: shortcutEvent), "enabled menu consumes its customized shortcut")
+        check(firstManager.isCommandPaletteVisible && !secondManager.isCommandPaletteVisible, "menu opens only its target workspace")
+        secondManager.toggleCommandPalette()
+        check(firstManager.isCommandPaletteVisible && secondManager.isCommandPaletteVisible, "palette opens in both workspaces")
+        settings.commandPaletteEnabled = false
+        wait(
+            { !firstManager.isCommandPaletteVisible && !secondManager.isCommandPaletteVisible && paletteItem.keyEquivalent.isEmpty },
+            "disabling closes every workspace palette and clears the menu binding")
+        firstManager.agentPalette.isPresented = true
+        firstManager.toggleCommandPalette()
+        check(firstManager.agentPalette.isPresented, "disabled calls do not dismiss the Agent palette")
+        firstManager.agentPalette.isPresented = false
+        secondManager.toggleCommandPalette()
+        check(!paletteItem.isEnabled, "disabled palette menu rejects the shortcut")
+        check(!paletteMenu.menu.performKeyEquivalent(with: shortcutEvent), "disabled menu does not consume the customized shortcut")
+        paletteMenu.menu.performActionForItem(at: 0)
+        check(!firstManager.isCommandPaletteVisible && !secondManager.isCommandPaletteVisible, "disabled menu and direct calls cannot open")
+        wait(
+            { TOML.parse(at: url)?["command-palette.enabled"] == .bool(false) },
+            "disabled palette persists to the isolated config")
+        let paletteConfig = TOML.parseStrictly(text: settings.serializedConfig()).values
+        check(
+            paletteConfig["command-palette.enabled"] == .bool(false)
+                && paletteConfig["shortcuts.command-palette"] == .string(paletteShortcut.persistedValue),
+            "export keeps the switch and custom shortcut independently")
+        check(
+            settings.setCommandShortcut(paletteShortcut, for: .newProject) == .command(.commandPalette),
+            "disabled palette keeps existing shortcut conflict protection")
+        settings.commandPaletteEnabled = true
+        wait({ paletteItem.isEnabled && paletteItem.keyEquivalent == "p" }, "re-enabled menu restores its key equivalent")
+        check(paletteMenu.menu.performKeyEquivalent(with: shortcutEvent), "re-enabled menu consumes the same custom shortcut")
+        check(firstManager.isCommandPaletteVisible, "re-enabled menu opens the palette")
+        check(settings.commandShortcut(for: .commandPalette) == paletteShortcut, "re-enabling preserves the custom shortcut")
+        settings.applyImported(paletteConfig)
+        wait({ !firstManager.isCommandPaletteVisible }, "imported disable closes the open palette")
+        check(!settings.commandPaletteEnabled, "import restores the disabled preference")
+        settings.resetToDefaults()
+        check(
+            settings.commandPaletteEnabled && settings.commandShortcut(for: .commandPalette) == defaultShortcut && settings.isAtDefaults,
+            "reset enables the palette and restores default shortcuts")
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        let livePaletteConfig = try SettingsConfigFile.read(at: url)
+        try (livePaletteConfig + "command-palette.enabled = false\nshortcuts.command-palette = \"\(paletteShortcut.persistedValue)\"\n")
+            .write(to: url, atomically: true, encoding: .utf8)
+        wait(
+            { !settings.commandPaletteEnabled && settings.commandShortcut(for: .commandPalette) == paletteShortcut },
+            "external reload applies disabled palette and custom shortcut")
+        try (livePaletteConfig + "shortcuts.command-palette = \"\(paletteShortcut.persistedValue)\"\n")
+            .write(to: url, atomically: true, encoding: .utf8)
+        wait({ settings.commandPaletteEnabled }, "omitted key restores the enabled default on live reload")
+        wait(
+            { paletteItem.isEnabled && paletteItem.keyEquivalentModifierMask == [.command, .shift] },
+            "reload restores the custom menu binding")
+        check(settings.commandShortcut(for: .commandPalette) == paletteShortcut, "reload re-enable retains the configured shortcut")
+        paletteMenu.menu.performActionForItem(at: 0)
+        secondManager.toggleCommandPalette()
+        check(
+            firstManager.isCommandPaletteVisible && secondManager.isCommandPaletteVisible,
+            "both workspaces are open before external disable")
+        try (livePaletteConfig + "command-palette.enabled = false\n").write(to: url, atomically: true, encoding: .utf8)
+        wait(
+            { !settings.commandPaletteEnabled && !firstManager.isCommandPaletteVisible && !secondManager.isCommandPaletteVisible },
+            "external disable closes every workspace palette")
+        settings.resetToDefaults()
         settings.remotePasteUpload = false
         settings.remoteDropUpload = false
         check(!settings.isAtDefaults, "remote upload switches enable reset")

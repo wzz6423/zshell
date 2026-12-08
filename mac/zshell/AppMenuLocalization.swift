@@ -14,8 +14,11 @@ final class AppMenuLocalization: NSObject {
         shortcutObservation = Publishers.CombineLatest4(
             AppSettings.shared.$commandShortcuts,
             AppSettings.shared.$terminalTextHints.removeDuplicates(),
-            AppSettings.shared.$quickTerminalEnabled.removeDuplicates(),
-            AppSettings.shared.$quickTerminalShortcut.removeDuplicates()
+            AppSettings.shared.$commandPaletteEnabled.removeDuplicates(),
+            Publishers.CombineLatest(
+                AppSettings.shared.$quickTerminalEnabled.removeDuplicates(),
+                AppSettings.shared.$quickTerminalShortcut.removeDuplicates()
+            )
         ).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
         for name in [AppLocalization.didChange, NSMenu.didBeginTrackingNotification] {

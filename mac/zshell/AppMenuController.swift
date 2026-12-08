@@ -156,7 +156,13 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         managed(edit, .clearTerminal, enabled: { $0.canClearActiveTerminal }) { $0.clearActiveTerminal() }
 
         let view = addMenu(to: menu, identifier: .view, title: { String(localized: "View") })
-        managed(view, .commandPalette) { $0.toggleCommandPalette() }
+        let commandPalette = managed(
+            view, title: { AppCommand.commandPalette.title }, enabled: { _ in AppSettings.shared.commandPaletteEnabled }
+        ) { $0.toggleCommandPalette() }
+        shortcutUpdates.append {
+            let settings = AppSettings.shared
+            commandPalette.apply(settings.commandPaletteEnabled ? settings.commandShortcut(for: .commandPalette) : nil)
+        }
         managed(view, title: { String(localized: "Quick Launch…") }, key: "o") { $0.toggleQuickLaunch() }
         view.addItem(.separator())
         managed(view, .toggleLeftSidebar) { $0.toggleLeftSidebar() }
@@ -524,9 +530,10 @@ private final class AppCommandMenuItem: NSMenuItem, NSMenuItemValidation {
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { isAvailable() }
     @objc private func invoke() { if isAvailable() { onAction() } }
-    func apply(_ shortcut: CommandShortcut) {
-        let key = String(shortcut.character)
+    func apply(_ shortcut: CommandShortcut?) {
+        let key = shortcut.map { String($0.character) } ?? ""
+        let modifiers = shortcut?.modifiers ?? []
         if keyEquivalent != key { keyEquivalent = key }
-        if keyEquivalentModifierMask != shortcut.modifiers { keyEquivalentModifierMask = shortcut.modifiers }
+        if keyEquivalentModifierMask != modifiers { keyEquivalentModifierMask = modifiers }
     }
 }
