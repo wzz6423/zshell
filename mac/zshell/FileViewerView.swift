@@ -916,6 +916,7 @@ final class FileViewerContainerView: NSView {
         self.font = font
         self.palette = palette
         self.wrapLines = wrapLines
+        let becameFocused = isFocused && !self.isFocused
         self.isFocused = isFocused
         self.showsSource = showsSource
         self.onFocused = onFocused
@@ -950,6 +951,7 @@ final class FileViewerContainerView: NSView {
             onSplit: onSplit
         )
         preview?.onSplit = onSplit
+        if becameFocused, contentKind == .preview { preview?.takeFocus() }
     }
 
     private var isTextContent: Bool {

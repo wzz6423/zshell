@@ -25,7 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--built-app", required=True, type=Path)
     parser.add_argument("--model-source", action="store_true")
-    parser.add_argument("--case", choices=("baseline", "missing-action", "recovery"), default="recovery")
+    parser.add_argument("--case", choices=("baseline", "missing-action", "recovery", "pane-focus"), default="recovery")
     options = parser.parse_args()
     if options.model_source and options.case != "recovery":
         parser.error("--model-source runs recovery model checks only")
@@ -59,7 +59,7 @@ def main():
                                      original.read_text()))
             arguments[index] = prefix + str(copied)
         command = compiler_arguments(temporary) + arguments
-        if options.case != "recovery":
+        if options.case in ("baseline", "missing-action"):
             command += ["-D", "FILE_PREVIEW_BASELINE"]
         if options.model_source:
             source = (ROOT / "mac/zshell/FileViewerView.swift").read_text()

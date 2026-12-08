@@ -1658,6 +1658,10 @@ final class TerminalManager: nonisolated ObservableObject {
     func focusPreviousPane() { selectedProject?.focusPreviousPane() }
 
     static var lastActivePaneTarget: PaneTab? {
+        paneCommandTarget
+    }
+
+    static var paneCommandTarget: PaneTab? {
         guard let window = NSApp.keyWindow, window.isVisible, window.attachedSheet == nil,
             NSApp.modalWindow == nil, !TerminalCommandRouting.isBlockingCommands(in: window)
         else { return nil }
@@ -1667,6 +1671,10 @@ final class TerminalManager: nonisolated ObservableObject {
 
     static func focusLastActivePane() {
         lastActivePaneTarget?.focusLastActivePane()
+    }
+
+    static func swapPane(toward direction: PaneDirection) {
+        paneCommandTarget?.swapPane(toward: direction)
     }
 
     func togglePaneZoom() { selectedProject?.togglePaneZoom() }
