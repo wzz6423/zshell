@@ -33,10 +33,16 @@ struct FilePreviewRecoveryTests {
             #if FILE_PREVIEW_BASELINE
                 try await baseline(root, requireMissingAction: CommandLine.arguments[1] == "missing-action")
             #else
-                try await recovery(root)
-                #if !FILE_PREVIEW_SOURCE_MODEL
-                    try await restoredWorkspace(root)
-                #endif
+                if CommandLine.arguments[1] == "pane-focus" {
+                    #if !FILE_PREVIEW_SOURCE_MODEL
+                        try await paneFocus(root)
+                    #endif
+                } else {
+                    try await recovery(root)
+                    #if !FILE_PREVIEW_SOURCE_MODEL
+                        try await restoredWorkspace(root)
+                    #endif
+                }
             #endif
             try check(QuickTerminalOffscreen.isSafe(), "fixture never becomes visible or active")
             print("FILE_PREVIEW_SUCCESS case=\(CommandLine.arguments[1]) backend=\(CommandLine.arguments[3]) checks=\(checks)")
@@ -143,6 +149,105 @@ struct FilePreviewRecoveryTests {
             try await Task.sleep(for: .milliseconds(30))
             try check(file.text == edited && file.isDirty, "a clean reload request cannot replace the editor draft")
             try check(!window.isVisible, "Markdown and source views use a hidden native window")
+        }
+
+        private static func paneFocus(_ root: URL) async throws {
+            let markdownURL = root.appendingPathComponent("pane.md")
+            let sourceURL = root.appendingPathComponent("sibling.txt")
+            try write(markdownURL)
+            try write(sourceURL, text: "Sibling editor\n")
+            let file = try await loaded(markdownURL)
+            let sibling = try await loaded(sourceURL)
+            defer { file.close(); sibling.close() }
+            let tab = PaneTab(content: .file(file))
+            let markdownPaneID = tab.focusedPaneID
+            let siblingPane = Pane(content: .file(sibling))
+            tab.split(siblingPane, toward: .right)
+            let viewer = FileViewerContainerView(file: file)
+            let siblingViewer = FileViewerContainerView(file: sibling)
+            let window = NSWindow(
+                contentRect: NSRect(x: -100_000, y: -100_000, width: 900, height: 500),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let content = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 500))
+            window.contentView = content
+            defer { window.contentView = nil; window.close() }
+            viewer.frame = NSRect(x: 0, y: 0, width: 450, height: 500)
+            siblingViewer.frame = NSRect(x: 450, y: 0, width: 450, height: 500)
+            content.addSubview(viewer)
+            content.addSubview(siblingViewer)
+
+            func render(source: Bool = false) {
+                for (view, paneID, showsSource) in [
+                    (viewer, markdownPaneID, source), (siblingViewer, siblingPane.id, true),
+                ] {
+                    view.update(
+                        font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+                        palette: .theme(dark: false), wrapLines: true,
+                        isFocused: tab.focusedPaneID == paneID, showsSource: showsSource,
+                        onFocused: { tab.focusPane(paneID) }, onSplit: { _ in })
+                }
+                content.layoutSubtreeIfNeeded()
+            }
+
+            render()
+            let preview = file.editorView as! MarkdownPreviewView
+            let siblingEditor = (sibling.editorView as! NSScrollView).documentView as! STTextView
+            try await wait("sibling editor receives initial focus") { window.firstResponder === siblingEditor }
+            try check(window.makeFirstResponder(preview.findTarget), "clicking preview takes native focus")
+            render()
+            try check(tab.focusedPaneID == markdownPaneID, "preview responder updates the production pane model")
+            try check(window.makeFirstResponder(siblingEditor), "clicking sibling editor takes native focus")
+            render()
+            try await Task.sleep(for: .milliseconds(30))
+            try check(tab.focusedPaneID == siblingPane.id, "sibling responder updates the production pane model")
+            tab.focusLastActivePane()
+            render()
+            try check(tab.focusedPaneID == markdownPaneID, "last-pane command returns to Markdown")
+            try await wait("last-pane command transfers keyboard focus to Markdown preview") {
+                window.firstResponder === preview.findTarget
+            }
+            let selection = NSRange(location: 2, length: 4)
+            preview.findTarget.setSelectedRange(selection)
+            for _ in 0 ..< 3 { render() }
+            try check(
+                window.firstResponder === preview.findTarget && preview.findTarget.selectedRange() == selection,
+                "focused redraws preserve the preview responder and selected text")
+
+            let find = NSMenuItem()
+            find.tag = NSTextFinder.Action.showFindInterface.rawValue
+            preview.findTarget.performTextFinderAction(find)
+            let scroll = preview.findTarget.enclosingScrollView!
+            try await wait("native preview Find bar appears") { scroll.findBarView != nil }
+            let field = descendants(scroll.findBarView!, NSTextField.self).first { $0.isEditable }!
+            try check(window.makeFirstResponder(field), "native Find field accepts focus")
+            let findResponder = window.firstResponder
+            for _ in 0 ..< 3 { render() }
+            try await Task.sleep(for: .milliseconds(30))
+            try check(window.firstResponder === findResponder, "focused redraws leave keyboard focus in Find")
+            find.tag = NSTextFinder.Action.hideFindInterface.rawValue
+            preview.findTarget.performTextFinderAction(find)
+            try await Task.sleep(for: .milliseconds(30))
+            try check(window.makeFirstResponder(preview.findTarget), "preview accepts focus after closing Find")
+            render()
+
+            render(source: true)
+            let editor = (file.editorView as! NSScrollView).documentView as! STTextView
+            try await wait("source mode receives keyboard focus") { window.firstResponder === editor }
+            try check(window.makeFirstResponder(siblingEditor), "sibling accepts focus while Markdown shows source")
+            render(source: true)
+            try await Task.sleep(for: .milliseconds(30))
+            tab.focusLastActivePane()
+            render(source: true)
+            try await wait("last-pane command still focuses the source editor") { window.firstResponder === editor }
+            render()
+            try await wait("preview mode receives keyboard focus") { window.firstResponder === preview.findTarget }
+            try check(file.editorView === preview, "source-to-preview switch reuses the Markdown preview")
+            render(source: true)
+            try await wait("returning to source restores keyboard focus") { window.firstResponder === editor }
+            try check(
+                (file.editorView as? NSScrollView)?.documentView === editor,
+                "preview-to-source switch reuses the source editor")
         }
     #endif
 
