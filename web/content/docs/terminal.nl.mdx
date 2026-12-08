@@ -38,6 +38,10 @@ Vanaf de actieve prompt begint Vorige bij de nieuwste opdracht. Bij het lezen va
 
 Navigatie scrolt alleen de uitvoer; ze vult de prompt niet en voert geen opdrachten uit. Beide backends, alleen-lezenpanelen en Quick Terminal worden ondersteund. De shellintegratie moet de uitvoer hebben vastgelegd en de terminal moet die nog bewaren; gewiste of verlopen uitvoer is niet beschikbaar. **Zshell-opdrachten blokkeren** schakelt deze navigatiesneltoetsen van de app uit.
 
+## Uitvoer van laatste opdracht kopiëren [#copy-last-command-output]
+
+Geef een terminal de focus en kies **Terminal → Uitvoer van laatste opdracht kopiëren** om de uitvoer van de laatst voltooide opdracht als platte tekst te kopiëren. Selectie en schuifpositie blijven gelijk. Beide backends, alleen-lezenpanelen en Quick Terminal worden ondersteund. Een lopende opdracht wordt overgeslagen. Als de laatst voltooide opdracht geen uitvoer heeft of die niet beschikbaar is, blijft het klembord ongewijzigd; oudere uitvoer wordt niet gebruikt. De actie is uitgeschakeld zonder terminalfocus, tijdens een sheet of modaal dialoogvenster, in het alternatieve scherm, na wissen of verlopen van uitvoer en wanneer **Zshell-opdrachten blokkeren** actief is. De shellintegratie moet een voltooid opdrachtblok bewaren. Er is geen standaardsneltoets.
+
 ## Opdrachten met bladwijzer [#command-bookmarks]
 
 Klik rechts op een opdrachtblok en kies **Opdracht als bladwijzer opslaan**. Selecteer onder **Terminal → Opdrachten met bladwijzer** een opdracht om de uitvoer te tonen. Bladwijzers horen bij de huidige sessie en verdwijnen bij wissen van de terminal, sluiten van de sessie of herstarten. Uit scrollback verwijderde uitvoer is niet meer beschikbaar. Beide engines, alleen-lezen panelen en Quick Terminal worden ondersteund.

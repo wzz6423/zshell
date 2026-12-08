@@ -38,6 +38,10 @@ Depuis l’invite active, la navigation précédente commence par la commande la
 
 La navigation fait uniquement défiler la sortie ; elle ne remplit pas l’invite et n’exécute aucune commande. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge. L’intégration shell doit avoir enregistré une sortie encore conservée dans le terminal ; les sorties effacées ou expirées sont indisponibles. **Bloquer les commandes Zshell** désactive ces raccourcis de navigation de l’application.
 
+## Copier la sortie de la dernière commande [#copy-last-command-output]
+
+Placez le focus dans le terminal et choisissez **Terminal → Copier la sortie de la dernière commande** pour copier en texte brut la sortie de la dernière commande terminée, sans modifier la sélection ni le défilement. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge. Une commande en cours est ignorée. Si la dernière commande terminée n’a pas de sortie ou si celle-ci est indisponible, le presse-papiers reste inchangé, sans reprendre une sortie plus ancienne. L’action est désactivée sans focus dans le terminal, pendant une feuille ou une boîte de dialogue modale, dans l’écran alternatif, après effacement ou expiration de la sortie et lorsque **Bloquer les commandes Zshell** est activé. L’intégration du shell doit conserver un bloc de commande terminé. Aucun raccourci n’est attribué par défaut.
+
 ## Commandes favorites [#command-bookmarks]
 
 Faites un clic droit sur un bloc de commande puis **Ajouter la commande aux favoris**. Dans **Terminal → Commandes favorites**, sélectionnez une commande pour afficher sa sortie. Les signets appartiennent à la session actuelle et disparaissent en effaçant le terminal, en fermant la session ou en redémarrant. Une sortie supprimée du défilement ne peut plus être affichée. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge.

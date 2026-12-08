@@ -38,6 +38,10 @@ Desde el prompt activo, la navegación anterior empieza por el comando más reci
 
 La navegación solo desplaza la salida; no rellena el prompt ni ejecuta comandos. Funciona con ambos motores, paneles de solo lectura y Quick Terminal. La integración del shell debe haber registrado una salida que el terminal aún conserve; las salidas borradas o caducadas no están disponibles. **Bloquear comandos de Zshell** desactiva estos atajos de navegación de la aplicación.
 
+## Copiar la salida del último comando [#copy-last-command-output]
+
+Enfoca un terminal y elige **Terminal → Copiar la salida del último comando** para copiar como texto sin formato la salida del último comando terminado, sin cambiar la selección ni el desplazamiento. Funciona con ambos motores, paneles de solo lectura y Quick Terminal. Los comandos en ejecución se omiten. Si el último comando terminado no tiene salida o esta no está disponible, el portapapeles no cambia; no se sustituye por una salida anterior. La acción se desactiva sin foco en el terminal, durante una hoja o diálogo modal, en la pantalla alternativa, tras borrar o caducar la salida y cuando **Bloquear comandos de Zshell** está activado. La integración del shell debe conservar un bloque de comando terminado. No tiene atajo predeterminado.
+
 ## Comandos marcados [#command-bookmarks]
 
 Haz clic derecho en un bloque de comando y elige **Añadir comando a marcadores**. En **Terminal → Comandos marcados**, selecciona un comando para mostrar su salida. Los marcadores pertenecen a la sesión actual y desaparecen al limpiar el terminal, cerrar la sesión o reiniciar. La salida eliminada del historial ya no se puede mostrar. Compatible con ambos motores, paneles de solo lectura y Quick Terminal.

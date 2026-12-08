@@ -203,6 +203,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             terminal.addItem(navigation)
             titleUpdates.append { TerminalCommandNavigationController.shared.refresh(navigation) }
         }
+        let copyLastOutput = TerminalCopyLastOutputController.shared.menuItem()
+        terminal.addItem(copyLastOutput)
+        titleUpdates.append { TerminalCopyLastOutputController.shared.refresh(copyLastOutput) }
         terminal.addItem(.separator())
         command(
             terminal, title: { String(localized: "Copy Mode") },
