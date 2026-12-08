@@ -427,40 +427,37 @@ final class GlobalTerminalOverlay: NSObject {
             }
         }
         guard let workspace else { return }
-        let focusedPaneID = workspace.focusedPaneID
-        repairExitedSessions(in: workspace)
-        if terminalWindow == nil {
-            let window = GlobalTerminalOverlayWindow(
-                tab: workspace,
-                defaultSize: AppSettings.shared.quickTerminalSize,
-                defaultOpacity: AppSettings.shared.quickTerminalOpacity,
-                onPinChanged: { [weak self] pinned in self?.setPinned(pinned) },
-                split: { [weak self] edge in self?.split(toward: edge) },
-                close: { [weak self] in self?.closeFocusedPane() }
-            )
-            window.delegate = self
-            terminalWindow = window
-            if mode == .reuse { reusableWindow = window }
+        workspace.preservingFocus {
+            repairExitedSessions(in: workspace)
+            if terminalWindow == nil {
+                let window = GlobalTerminalOverlayWindow(
+                    tab: workspace,
+                    defaultSize: AppSettings.shared.quickTerminalSize,
+                    defaultOpacity: AppSettings.shared.quickTerminalOpacity,
+                    onPinChanged: { [weak self] pinned in self?.setPinned(pinned) },
+                    split: { [weak self] edge in self?.split(toward: edge) },
+                    close: { [weak self] in self?.closeFocusedPane() }
+                )
+                window.delegate = self
+                terminalWindow = window
+                if mode == .reuse { reusableWindow = window }
+            }
+            guard let terminalWindow else { return }
+            isPinned = terminalWindow.isPinned
+
+            let frontmostApplication = NSWorkspace.shared.frontmostApplication
+            previousApplication =
+                frontmostApplication?.processIdentifier
+                    == ProcessInfo.processInfo.processIdentifier
+                ? nil
+                : frontmostApplication
+
+            terminalWindow.prepareForPresentation(on: screen)
+            for session in workspace.sessions { session.applyTheme(backgroundOpacity: terminalWindow.backgroundOpacity) }
+            terminalWindow.orderFrontRegardless()
+            terminalWindow.makeKey()
         }
         guard let terminalWindow else { return }
-        isPinned = terminalWindow.isPinned
-
-        let frontmostApplication = NSWorkspace.shared.frontmostApplication
-        previousApplication =
-            frontmostApplication?.processIdentifier
-                == ProcessInfo.processInfo.processIdentifier
-            ? nil
-            : frontmostApplication
-
-        terminalWindow.prepareForPresentation(on: screen)
-        for session in workspace.sessions { session.applyTheme(backgroundOpacity: terminalWindow.backgroundOpacity) }
-        terminalWindow.orderFrontRegardless()
-        terminalWindow.makeKey()
-        // AppKit can select an initial responder while presenting the panel.
-        // Restore the workspace's chosen pane before queuing terminal focus.
-        if workspace.layout.contains(focusedPaneID), workspace.focusedPaneID != focusedPaneID {
-            workspace.focusedPaneID = focusedPaneID
-        }
         terminalWindow.revealTerminal()
         updateBackdrop(on: screen)
     }

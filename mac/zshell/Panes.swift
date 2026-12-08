@@ -447,7 +447,11 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     @Published var focusedPaneID: UUID {
         didSet {
             if oldValue != focusedPaneID {
-                lastActivePaneID = layout.contains(oldValue) ? oldValue : nil
+                if layout.contains(oldValue) {
+                    lastActivePaneID = oldValue
+                } else if lastActivePaneID == focusedPaneID {
+                    lastActivePaneID = nil
+                }
             }
             ZshellAutomationEventHub.shared.topologyChanged()
         }
@@ -595,6 +599,14 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     func focusLastActivePane() {
         guard canFocusLastActivePane, let lastActivePaneID else { return }
         focusPane(lastActivePaneID)
+    }
+
+    func preservingFocus(_ present: () -> Void) {
+        let focused = focusedPaneID
+        let previous = lastActivePaneID
+        present()
+        if layout.contains(focused), focusedPaneID != focused { focusedPaneID = focused }
+        lastActivePaneID = previous.flatMap { layout.contains($0) && $0 != focusedPaneID ? $0 : nil }
     }
 
     @discardableResult

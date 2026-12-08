@@ -141,6 +141,8 @@ struct FocusLastPaneTests {
         invoke(item)
         expect(first, in: tab, window: window, "toggling zoom alone preserves focus history")
 
+        verifyFocusedRemoval(item, project: project, window: window, originalTab: tab)
+
         project.newSession(commandArguments: ["/bin/cat"])
         let otherTab = project.selectedTab!
         settle()
@@ -230,7 +232,7 @@ struct FocusLastPaneTests {
     private static func verifyQuickTerminal(_ item: NSMenuItem, app: LastPaneApplication, mainTab: PaneTab) {
         let previous = mainTab.focusedPaneID
         let overlay = GlobalTerminalOverlay.shared
-        AppSettings.shared.quickTerminalMode = .fresh
+        AppSettings.shared.quickTerminalMode = .reuse
         AppSettings.shared.quickTerminalEnabled = true
         overlay.toggle()
         guard let tab = overlay.workspace, let window = tab.sessions.first?.surface.window else {
@@ -254,8 +256,61 @@ struct FocusLastPaneTests {
         expect(first, in: tab, window: window, "Quick Terminal menu updates the actual responder")
         invoke(item)
         expect(last, in: tab, window: window, "Quick Terminal alternates its last two panes")
+        let middle = tab.allPanes[1]
+        click(middle, in: window)
+        click(last, in: window)
+        tab.preservingFocus {
+            check(window.makeFirstResponder(surface(first)), "presentation fixture temporarily focuses another real surface")
+        }
+        settle()
+        expect(last, in: tab, window: window, "presentation restores the chosen responder")
+        invoke(item)
+        expect(middle, in: tab, window: window, "transient presentation responder does not replace focus history")
+        click(last, in: window)
+        overlay.toggle()
+        settle()
+        check(!window.isVisible, "reusable Quick Terminal hides without closing its workspace")
+        overlay.toggle()
+        foreground(window, app: app)
+        settle()
+        check(overlay.workspace === tab, "Quick Terminal reuses the same pane history")
+        expect(last, in: tab, window: window, "reopening Quick Terminal restores its chosen responder")
+        invoke(item)
+        expect(middle, in: tab, window: window, "hide/show preserves the last active pane")
         check(mainTab.focusedPaneID == previous, "Quick Terminal menu does not mutate main-window focus")
         overlay.stop()
+    }
+
+    private static func verifyFocusedRemoval(_ item: NSMenuItem, project: Project, window: NSWindow, originalTab: PaneTab) {
+        for extract in [false, true] {
+            project.newSession(commandArguments: ["/bin/cat"])
+            let tab = project.selectedTab!
+            let first = tab.focusedPane!
+            project.splitRight()
+            let second = tab.focusedPane!
+            project.splitRight()
+            let third = tab.focusedPane!
+            settle()
+            click(first, in: window)
+            click(second, in: window)
+            var extracted: PaneTab?
+            if extract {
+                extracted = project.extractPaneAsAdjacentTab(second.id, from: tab.id)
+                check(extracted != nil, "focused pane extracts through the production project path")
+                project.selectedTabID = tab.id
+            } else {
+                project.closeContent(second.content)
+            }
+            settle()
+            expect(third, in: tab, window: window, "removing the focused middle pane selects the next survivor")
+            check(available(item), "removing the focused pane retains distinct surviving history")
+            invoke(item)
+            expect(first, in: tab, window: window, "last-pane returns to the surviving historical pane after focused removal")
+            project.close(tab)
+            if let extracted { project.close(extracted) }
+        }
+        project.selectedTabID = originalTab.id
+        settle()
     }
 
     private static func makeWindow(_ manager: TerminalManager) -> LastPaneWindow {
