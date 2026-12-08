@@ -1731,6 +1731,10 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func togglePaneZoom() { performPaneCommand(.togglePaneZoom) { $0.toggleZoom() } }
+    func exitPaneZoom() {
+        guard let tab = selectedProject?.selectedTab, tab.isZoomed else { return }
+        tab.isZoomed = false
+    }
     func equalizePanes() { performPaneCommand(.equalizePanes) { $0.equalize() } }
     func resizePaneUp() { performPaneCommand(.resizePaneUp) { $0.resizeUp() } }
     func resizePaneDown() { performPaneCommand(.resizePaneDown) { $0.resizeDown() } }

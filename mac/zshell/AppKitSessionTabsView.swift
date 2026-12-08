@@ -54,7 +54,7 @@ final class MainHeaderNSView: NSView {
         addSubview(dropTarget)
         leftButton.onAction = { [weak manager] in manager?.toggleLeftSidebar() }
         rightButton.onAction = { [weak manager] in manager?.toggleSidebar() }
-        zoomButton.onAction = { [weak manager] in manager?.togglePaneZoom() }
+        zoomButton.onAction = { [weak manager] in manager?.exitPaneZoom() }
         strip.onWidthChange = { [weak self] in self?.needsLayout = true }
         for publisher in [
             manager.objectWillChange.eraseToAnyPublisher(),
@@ -178,11 +178,16 @@ final class MainHeaderNSView: NSView {
         let scale = CGFloat(AppSettings.shared.interfaceScale)
         leftButton.isHidden = manager.isLeftSidebarVisible
         rightButton.isHidden = manager.selectedProject == nil
-        zoomButton.isHidden = !manager.isPaneZoomed
+        zoomButton.isHidden = manager.selectedProject?.selectedTab?.isZoomed != true
         leftButton.configure(symbol: "sidebar.left", command: .toggleLeftSidebar, pointSize: 12 * scale)
         rightButton.configure(symbol: "sidebar.right", command: .toggleRightSidebar, pointSize: 12 * scale)
+        let zoomTitle = String(localized: "Exit Pane Zoom (⇧⌘↩)").replacingOccurrences(of: " (⇧⌘↩)", with: "")
+        let shortcut =
+            AppSettings.shared.isCommandEnabled(.togglePaneZoom)
+            ? AppSettings.shared.resolvedCommandShortcut(for: .togglePaneZoom)?.displayString : nil
         zoomButton.configure(
-            symbol: "arrow.down.forward.and.arrow.up.backward", label: String(localized: "Exit Pane Zoom (⇧⌘↩)"), pointSize: 12 * scale)
+            symbol: "arrow.down.forward.and.arrow.up.backward", label: shortcut.map { "\(zoomTitle) (\($0))" } ?? zoomTitle,
+            pointSize: 12 * scale)
         zoomButton.contentTintColor = Theme.accent
         strip.configure(manager: manager, project: manager.selectedProject, tabDrag: tabDrag)
         strip.isHidden = manager.selectedProject == nil

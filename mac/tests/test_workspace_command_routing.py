@@ -1,74 +1,96 @@
-"""Exercise production workspace key handlers without building or opening the app."""
+"""Compile real settings, recorders and workspace handlers in an isolated app probe."""
 
-import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--core-root", type=Path, default=ROOT)
-options = parser.parse_args()
-core = options.core_root.resolve() / "mac/zshell"
-shortcuts = (core / "CommandShortcuts.swift").read_text()
-settings = (core / "AppSettings.swift").read_text()
-settings_api = settings[settings.index("    func resolvedCommandShortcut("):
-                        settings.index("    func setCommandEnabled(")]
-switcher = (ROOT / "mac/zshell/TabSwitcherView.swift").read_text()
-switcher = switcher[:switcher.index("struct TabSwitcherEventMonitor:")]
-quick = (ROOT / "mac/zshell/QuickTerminalWorkspaceView.swift").read_text()
-quick = quick[quick.index("    func handleKeyEquivalent("):quick.index("    private func updateLayout()")]
-manager = (ROOT / "mac/zshell/TerminalManager.swift").read_text()
-manager_actions = (manager[manager.index("    func splitRight()"):manager.index("    static var lastActivePaneTarget:")]
-                   + manager[manager.index("    func togglePaneZoom()"):manager.index("    func selectNextTab()")])
+
+
+def source(name):
+    return (ROOT / "mac/zshell" / name).read_text()
+
+
+def section(text, start, end):
+    return text[text.index(start):text.index(end)]
+
+
+dependencies = "import AppKit\nimport Combine\nimport Carbon.HIToolbox\n"
+for name, start, end in [
+    ("Theme.swift", "enum AppTheme:", "/// Publishes when"),
+    ("GlobalTerminalOverlay.swift", "struct QuickTerminalShortcut:", "/// The independent quick terminal"),
+    ("QuickTerminalWorkspaceView.swift", "enum QuickTerminalMode:", "@MainActor\nenum QuickTerminalWorkspaceSnapshot"),
+    ("ApplicationPresenceController.swift", "enum ApplicationPresence:", "@MainActor\nfinal class ApplicationPresenceController"),
+    ("BrowserContentBlocker.swift", "nonisolated struct BrowserFilterSource:", "/// One serialized pipeline"),
+]:
+    dependencies += section(source(name), start, end) + "\n"
+dependencies += section(source("TerminalBackend.swift"), "enum TerminalBackend:", "    /// Builds this backend's surface") + "}\n"
+dependencies += "struct TerminalBackendHighlight { let title: String; let isPositive: Bool }\n"
+dependencies += section(source("TerminalCursorSettings.swift"), "enum TerminalCursorShape:", "    var ghosttyValue:") + "}\n"
+dependencies += section(source("Settings/SettingsWindowController.swift"), "enum SettingsCategory:", "    func makePane()") + "}\n"
+launch_fixtures = (ROOT / "mac/tests/SettingsReloadTests.swift").read_text().split("@main", 1)[0]
+overlay_start = launch_fixtures.index("@MainActor final class GlobalTerminalOverlay")
+integration_start = launch_fixtures.index("@MainActor enum IntegrationFixture")
+dependencies += launch_fixtures[:overlay_start] + launch_fixtures[integration_start:]
+
+switcher = source("TabSwitcherView.swift").split("private enum TabSwitcherLayout", 1)[0]
+quick = section(source("QuickTerminalWorkspaceView.swift"), "    func handleKeyEquivalent(", "    private func updateLayout()")
+quick += section(source("QuickTerminalWorkspaceView.swift"), "    private func splitFromMenu(", "    private func updateFocus()")
+manager = source("TerminalManager.swift")
+manager_actions = (section(manager, "    func splitRight()", "    static var lastActivePaneTarget:")
+                   + section(manager, "    func togglePaneZoom()", "    func selectNextTab()"))
+header = source("AppKitPaneHeaderView.swift").split("private final class PaneHeaderTitleNSView:", 1)[0]
+titlebar = section(source("GlobalTerminalOverlay.swift"), "@MainActor\nprivate final class GlobalTerminalTitlebarView:",
+                   "@MainActor\nprivate final class GlobalTerminalResizeHandle:").replace("private final class", "final class", 1)
+chrome = source("WorkspaceChromeViews.swift").split("final class WorkspaceWindowDragView:", 1)[0]
 
 fixture = r'''
 import AppKit
 import Combine
 import SwiftUI
 
-enum QuickTerminalShortcut {
-    static func keyCode(for character: Character) -> UInt32? { nil }
+final class ThemeChanges: ObservableObject {}
+extension Theme {
+    static let changes = ThemeChanges()
+    static let background = NSColor.white
+    static let accent = NSColor.blue
 }
-final class AppSettings: ObservableObject {
-    static let shared = AppSettings()
-    @Published var commandShortcuts: [AppCommand: CommandShortcut] = [:]
-    @Published var disabledCommands: Set<AppCommand> = []
-    @Published var unboundCommandShortcuts: Set<AppCommand> = []
-    var commandPaletteEnabled = true
-    var promptQueueEnabled = true
-    var terminalTextHints = true
-    var terminalOutputTriggers = OutputTriggers()
-    __SETTINGS_API__
-}
-struct OutputTriggers { var enabled = true }
 enum TerminalCommandRouting {
-    static func isBlockingCommands(in window: NSWindow?) -> Bool { false }
+    static var blocked = false
+    static func isBlockingCommands(in window: NSWindow?) -> Bool { blocked }
 }
-enum SettingsCategory { case terminal }
-enum SettingsWindowController {
-    static let shared = SettingsWindowControllerFixture()
-}
+enum SettingsWindowController { static let shared = SettingsWindowControllerFixture() }
 final class SettingsWindowControllerFixture {
     func show(category: SettingsCategory, section: String) {}
 }
 enum PaneDropEdge { case left, right, top, bottom }
 enum PaneDirection { case left, right, up, down }
-final class PromptQueue {
-    func togglePresentation() {}
-}
-final class TerminalSession {
+final class PromptQueue { func togglePresentation() {} }
+final class TerminalSession: ObservableObject {
     let id = UUID()
     let surface = NSView()
     let promptQueue = PromptQueue()
 }
+final class FileTab: ObservableObject { let id = UUID() }
+final class BrowserTab: ObservableObject { let id = UUID() }
+final class DiffTab: ObservableObject { let id = UUID() }
 enum PaneContent {
-    case session(TerminalSession)
-    var id: UUID { switch self { case .session(let session): session.id } }
+    case session(TerminalSession), file(FileTab), browser(BrowserTab), diff(DiffTab)
+    var id: UUID {
+        switch self {
+        case .session(let content): content.id
+        case .file(let content): content.id
+        case .browser(let content): content.id
+        case .diff(let content): content.id
+        }
+    }
+    var isDiff: Bool { if case .diff = self { return true }; return false }
 }
 final class PaneTab {
     let id = UUID()
+    var focusedPaneID = UUID()
     var sessions: [TerminalSession] = []
     var allContents: [PaneContent] { sessions.map(PaneContent.session) }
     var focusedContent: PaneContent? { sessions.first.map(PaneContent.session) }
@@ -83,7 +105,7 @@ final class PaneTab {
     func focusPrevious() { actions.append("previous") }
     func focusNext() { actions.append("next") }
     func focusLastActivePane() { actions.append("last") }
-    func toggleZoom() { actions.append("zoom") }
+    func toggleZoom() { isZoomed.toggle(); actions.append("zoom") }
     func equalize() { actions.append("equalize") }
     func resizeLeft() { actions.append("resize-left") }
     func resizeRight() { actions.append("resize-right") }
@@ -108,28 +130,50 @@ final class GlobalTerminalOverlay {
     static let shared = GlobalTerminalOverlay()
     var focusedWorkspace: PaneTab?
     func split(toward edge: PaneDropEdge) { focusedWorkspace?.actions.append("split-\(edge)") }
+    func reloadHotkey() {}
+    func beginHotkeyRecording() {}
+    func endHotkeyRecording() {}
 }
 enum TerminalHistorySerializer {
     static func previewText(from: NSView, maxLines: Int, maxColumns: Int) -> String? { "preview" }
 }
-@MainActor
+final class PaneHeaderTitleNSView: NSView {
+    var allowsMove = false
+    var onFocus: (() -> Void)?
+    var onMove: ((CGPoint) -> Void)?
+    var onMoveEnded: (() -> Void)?
+    func apply(content: PaneContent, isFocused: Bool, appearance: NSAppearance) {}
+}
 final class QuickTerminalWorkspaceView: NSView {
     let tab = PaneTab()
     var splits: [PaneDropEdge] = []
     var closes = 0
     func splitAction(_ edge: PaneDropEdge) { splits.append(edge) }
     func closeAction() { closes += 1 }
+    func invokeMenuSplit(_ edge: PaneDropEdge, paneID: UUID) { splitFromMenu(edge, paneID: paneID) }
     __QUICK_HANDLER__
 }
-'''.replace("__SETTINGS_API__", settings_api).replace("__QUICK_HANDLER__", quick).replace("__MANAGER_ACTIONS__", manager_actions)
+'''.replace("__QUICK_HANDLER__", quick).replace("__MANAGER_ACTIONS__", manager_actions)
 
 with tempfile.TemporaryDirectory(prefix="zshell-workspace-routing-", dir="/tmp") as directory:
     temporary = Path(directory)
     generated = temporary / "Fixture.swift"
-    generated.write_text(shortcuts + "\n" + fixture + "\n" + switcher)
+    generated.write_text(dependencies + fixture + switcher + header + titlebar + chrome)
     binary = temporary / "WorkspaceCommandRoutingTests"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
-                    "-module-cache-path", str(temporary / "modules"), str(generated),
+    names = [
+        "AppSettings.swift", "TerminalOutputTriggerConfiguration.swift", "TerminalContrast.swift",
+        "TerminalSessionDirectory.swift", "TerminalScrollSettings.swift", "KeepAwakeMode.swift",
+        "TerminalRightClickAction.swift", "TerminalProfiles.swift", "TerminalEnvironmentSettings.swift",
+        "TerminalFontFeatures.swift", "SettingsConfigFile.swift", "ExternalEditor.swift", "CommandShortcuts.swift",
+        "AppLocalization.swift", "GitProxy.swift", "MainActorIsolation.swift", "CenteredIconButtonCell.swift",
+        "Settings/CommandShortcutRecorder.swift",
+    ]
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-default-isolation", "MainActor",
+                    "-D", "DEBUG", "-module-cache-path", str(temporary / "modules"),
+                    *[str(ROOT / "mac/zshell" / name) for name in names], str(generated),
                     str(ROOT / "mac/tests/WorkspaceCommandRoutingTests.swift"), "-o", str(binary)],
                    cwd=ROOT, check=True)
-    subprocess.run([str(binary)], cwd=temporary, check=True)
+    home = temporary / "home"
+    home.mkdir()
+    environment = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home))
+    subprocess.run([str(binary), str(home)], cwd=temporary, env=environment, timeout=35, check=True)

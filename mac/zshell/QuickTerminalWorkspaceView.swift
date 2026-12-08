@@ -242,8 +242,7 @@ final class QuickTerminalWorkspaceView: NSView {
                 tab.focusedPaneID = paneID
             }
             session.surface.splitTarget.onSplit = { [weak self] edge in
-                self?.tab.focusedPaneID = paneID
-                self?.splitAction(edge)
+                self?.splitFromMenu(edge, paneID: paneID)
             }
             return container
         case .split(let split):
@@ -257,6 +256,19 @@ final class QuickTerminalWorkspaceView: NSView {
             splits[split.id] = view
             return view
         }
+    }
+
+    private func splitFromMenu(_ edge: PaneDropEdge, paneID: UUID) {
+        let command: AppCommand
+        switch edge {
+        case .right: command = .splitRight
+        case .left: command = .splitLeft
+        case .top: command = .splitUp
+        case .bottom: command = .splitDown
+        }
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
+        tab.focusedPaneID = paneID
+        splitAction(edge)
     }
 
     private func updateFocus() {
