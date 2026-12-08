@@ -1278,13 +1278,21 @@ final class AppSettings: nonisolated ObservableObject {
         if let command = AppCommand.allCases.first(where: {
             guard let binding = resolvedCommandShortcut(for: $0) else { return false }
             return binding.ansiKeyCode.map(UInt32.init) == shortcut.keyCode && binding.carbonModifiers == shortcut.modifiers
-        }) { return .command(command) }
+        }) {
+            return .command(command)
+        }
         if let reserved = Self.reservedCommandShortcuts.first(where: {
             $0.shortcut.ansiKeyCode.map(UInt32.init) == shortcut.keyCode && $0.shortcut.carbonModifiers == shortcut.modifiers
-        }) { return .reserved(reserved.title) }
+        }) {
+            return .reserved(reserved.title)
+        }
         for character in "123456789" where QuickTerminalShortcut.keyCode(for: character) == shortcut.keyCode {
-            if shortcut.modifiers == CommandShortcut(character: character, modifiers: .command).carbonModifiers { return .command(.switchProject) }
-            if shortcut.modifiers == CommandShortcut(character: character, modifiers: .control).carbonModifiers { return .command(.switchTab) }
+            if shortcut.modifiers == CommandShortcut(character: character, modifiers: .command).carbonModifiers {
+                return .command(.switchProject)
+            }
+            if shortcut.modifiers == CommandShortcut(character: character, modifiers: .control).carbonModifiers {
+                return .command(.switchTab)
+            }
         }
         return nil
     }
@@ -1292,7 +1300,10 @@ final class AppSettings: nonisolated ObservableObject {
     private static var reservedCommandShortcuts: [(shortcut: CommandShortcut, title: String)] {
         [
             (.init(character: ",", modifiers: .command), String(localized: "Settings…")),
-            (.init(character: "q", modifiers: .command), String(localized: "Quit \(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zshell")")),
+            (
+                .init(character: "q", modifiers: .command),
+                String(localized: "Quit \(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zshell")")
+            ),
             (.init(character: "h", modifiers: .command), String(localized: "Hide")),
             (.init(character: "h", modifiers: [.command, .option]), String(localized: "Hide Others")),
             (.init(character: "m", modifiers: .command), String(localized: "Minimize")),
@@ -1339,12 +1350,14 @@ final class AppSettings: nonisolated ObservableObject {
             changed = false
             for command in AppCommand.allCases.sorted(by: { $0.rawValue < $1.rawValue }) {
                 guard let shortcut = result[command] else { continue }
-                let reserved = reservedCommandShortcuts.contains { $0.shortcut == shortcut }
+                let reserved =
+                    reservedCommandShortcuts.contains { $0.shortcut == shortcut }
                     || ("123456789".contains(shortcut.character) && [NSEvent.ModifierFlags.command, .control].contains(shortcut.modifiers))
                     || (shortcut.ansiKeyCode.map(UInt32.init) == quick.keyCode && shortcut.carbonModifiers == quick.modifiers)
                 let conflict = AppCommand.allCases.contains { other in
                     guard other != command, !unbound.contains(other),
-                        (result[other] ?? other.defaultShortcut) == shortcut else { return false }
+                        (result[other] ?? other.defaultShortcut) == shortcut
+                    else { return false }
                     return result[other] == nil || other.rawValue < command.rawValue
                 }
                 if reserved || conflict {
@@ -1357,22 +1370,24 @@ final class AppSettings: nonisolated ObservableObject {
     }
 
     private static func parseUnboundCommandShortcuts(_ toml: [String: TOML.Value]) -> Set<AppCommand> {
-        Set(toml.compactMap { key, value in
-            guard key.hasPrefix("shortcuts."), value.bool == false,
-                let command = AppCommand.identified(by: String(key.dropFirst("shortcuts.".count))), command.defaultShortcut != nil
-            else { return nil }
-            return command
-        })
+        Set(
+            toml.compactMap { key, value in
+                guard key.hasPrefix("shortcuts."), value.bool == false,
+                    let command = AppCommand.identified(by: String(key.dropFirst("shortcuts.".count))), command.defaultShortcut != nil
+                else { return nil }
+                return command
+            })
     }
 
     private static func parseDisabledCommands(_ toml: [String: TOML.Value]) -> Set<AppCommand> {
-        Set(toml.compactMap { key, value in
-            guard key.hasPrefix("commands."), value.bool == false,
-                let command = AppCommand.identified(by: String(key.dropFirst("commands.".count))),
-                ![.commandPalette, .togglePromptQueue, .terminalTextHints, .terminalOutputTriggers].contains(command)
-            else { return nil }
-            return command
-        })
+        Set(
+            toml.compactMap { key, value in
+                guard key.hasPrefix("commands."), value.bool == false,
+                    let command = AppCommand.identified(by: String(key.dropFirst("commands.".count))),
+                    ![.commandPalette, .togglePromptQueue, .terminalTextHints, .terminalOutputTriggers].contains(command)
+                else { return nil }
+                return command
+            })
     }
 
     /// Import and external edits use existing-file defaults. Language remains in

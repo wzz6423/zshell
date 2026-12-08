@@ -454,15 +454,18 @@ struct SettingsReloadTests {
         let clearedShortcuts = TOML.parseStrictly(text: settings.serializedConfig()).values
         check(clearedShortcuts["shortcuts.command-palette"] == .bool(false), "an empty binding persists without changing feature state")
         settings.restoreDefaultCommandShortcut(for: .commandPalette)
-        check(settings.resolvedCommandShortcut(for: .commandPalette) == AppCommand.commandPalette.defaultShortcut,
+        check(
+            settings.resolvedCommandShortcut(for: .commandPalette) == AppCommand.commandPalette.defaultShortcut,
             "restoring a binding removes only its override")
-        check(settings.setCommandShortcut(AppCommand.openTerminalHint.defaultShortcut, for: .openTerminalHint) == nil,
+        check(
+            settings.setCommandShortcut(AppCommand.openTerminalHint.defaultShortcut, for: .openTerminalHint) == nil,
             "an existing reserved default remains restorable")
         settings.applyImported([
             "shortcuts.new-session": .string("u79:cmd+opt+shift"),
             "shortcuts.new-project": .string("u79:cmd+opt+shift"),
         ])
-        check(settings.resolvedCommandShortcut(for: .newProject) == CommandShortcut(character: "y", modifiers: [.command, .option, .shift])
+        check(
+            settings.resolvedCommandShortcut(for: .newProject) == CommandShortcut(character: "y", modifiers: [.command, .option, .shift])
                 && settings.resolvedCommandShortcut(for: .newSession) == AppCommand.newSession.defaultShortcut,
             "import resolves conflicting overrides deterministically and preserves the stable default")
         settings.applyImported([:])
@@ -471,13 +474,16 @@ struct SettingsReloadTests {
         let specialKeys: [(String, String)] = [("\u{f700}", "↑"), ("\u{f701}", "↓"), ("\r", "↩"), ("\t", "⇥"), ("\u{f704}", "F1")]
         for (key, label) in specialKeys {
             let shortcut = CommandShortcut(character: Character(key), modifiers: .command)
-            check(shortcut.isValid && shortcut.displayString == "⌘" + label,
+            check(
+                shortcut.isValid && shortcut.displayString == "⌘" + label,
                 "special shortcut label round-trips: \(label)")
-            check(CommandShortcut(persistedValue: shortcut.persistedValue) == shortcut,
+            check(
+                CommandShortcut(persistedValue: shortcut.persistedValue) == shortcut,
                 "special shortcut TOML round-trips: \(label)")
         }
         settings.setTerminalOutputTriggersEnabled(true)
-        check(settings.terminalOutputTriggers.enabled && settings.serializedConfig().contains("terminal.output-triggers.enabled = true"),
+        check(
+            settings.terminalOutputTriggers.enabled && settings.serializedConfig().contains("terminal.output-triggers.enabled = true"),
             "command setting updates the real output trigger flag")
         settings.setTerminalOutputTriggersEnabled(false)
         settings.quickTerminalEnabled = false

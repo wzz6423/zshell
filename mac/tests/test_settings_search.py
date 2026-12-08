@@ -504,6 +504,27 @@ class SettingsSearchTests(unittest.TestCase):
                 with self.subTest(language=language, title=title):
                     self.assert_item(rows, ("recommendations", title, "Manage Tools"), language)
 
+    def test_panel_command_destinations_in_every_language(self):
+        commands = {
+            "navigate-browser": ("Submit Browser Address", "Browser"),
+            "browser-back": ("Back", "Browser"),
+            "browser-forward": ("Forward", "Browser"),
+            "git-copy-commit-hash": ("Copy Commit Hash", "Git"),
+            "git-copy-commit-message": ("Copy Commit Message", "Git"),
+            "git-open-pull-request": ("Open Pull Request", "Git"),
+            "git-open-pull-request-checks": ("Open Checks on GitHub", "Git"),
+            "git-review-changes": ("Review Changes…", "Git"),
+        }
+        samples = self.evaluate([{"language": language, "queries": list(commands)}
+                                 for language in LANGUAGES])
+        for language, sample in zip(LANGUAGES, samples):
+            for identifier, rows in zip(commands, sample["queries"]):
+                title, section = commands[identifier]
+                with self.subTest(language=language, command=identifier):
+                    matches = [row for row in rows if row["rowIdentifier"] == identifier]
+                    self.assertEqual(len(matches), 1)
+                    self.assert_item(matches, ("shortcuts", title, section), language)
+
     def test_unique_result_ids_in_every_language(self):
         samples = self.evaluate([{"language": language, "queries": list(CATEGORIES)}
                                  for language in LANGUAGES])
