@@ -38,6 +38,10 @@ Dal prompt attivo, la navigazione precedente parte dal comando più recente. Leg
 
 La navigazione scorre soltanto l’output; non compila il prompt e non esegue comandi. Sono supportati entrambi i motori, i pannelli di sola lettura e Quick Terminal. L’integrazione shell deve aver registrato un output ancora conservato nel terminale; gli output cancellati o scaduti non sono disponibili. **Blocca i comandi Zshell** disattiva queste scorciatoie di navigazione dell’app.
 
+## Copia output dell’ultimo comando [#copy-last-command-output]
+
+Porta il focus sul terminale e scegli **Terminale → Copia output dell’ultimo comando** per copiare come testo semplice l’output dell’ultimo comando completato, senza cambiare selezione o scorrimento. Funziona con entrambi i backend, i pannelli di sola lettura e Quick Terminal. I comandi in esecuzione vengono ignorati. Se l’ultimo comando completato non ha output o non è disponibile, gli appunti restano invariati; non viene usato un output precedente. L’azione è disabilitata senza focus sul terminale, durante un foglio o una finestra modale, nella schermata alternativa, dopo la cancellazione o la scadenza dell’output e quando **Blocca comandi Zshell** è attivo. L’integrazione della shell deve conservare un blocco di comando completato. Non è prevista una scorciatoia predefinita.
+
 ## Comandi nei segnalibri [#command-bookmarks]
 
 Fai clic destro su un blocco di comando e scegli **Aggiungi comando ai segnalibri**. In **Terminale → Comandi nei segnalibri**, scegli un comando e mostrane l’output. I segnalibri appartengono alla sessione attuale e spariscono cancellando il terminale, chiudendo la sessione o riavviando. L’output rimosso dallo scorrimento non è più visibile. Supporta entrambi i motori, riquadri in sola lettura e Quick Terminal.

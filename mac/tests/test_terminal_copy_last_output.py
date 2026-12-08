@@ -1,0 +1,19 @@
+"""Exercise the production controller with retained-record boundary fixtures."""
+
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[2]
+with tempfile.TemporaryDirectory(prefix="zshell-copy-last-output-tests-", dir="/tmp") as directory:
+    temporary = Path(directory)
+    binary = temporary / "copy-tests"
+    subprocess.run([
+        "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
+        "-module-cache-path", str(temporary / "ModuleCache"),
+        str(ROOT / "mac/zshell/TerminalCommandRecord.swift"),
+        str(ROOT / "mac/zshell/TerminalCopyLastOutputController.swift"),
+        str(ROOT / "mac/tests/TerminalCopyLastOutputTests.swift"), "-o", str(binary),
+    ], cwd=ROOT, check=True)
+    subprocess.run([str(binary)], cwd=ROOT, check=True, timeout=30)
