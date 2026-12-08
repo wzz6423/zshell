@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, default=os.environ.get("ZSHELL_TEST_DERIVED_DATA"))
 parser.add_argument("--backend", choices=("ghostty", "alacritty"), action="append")
-parser.add_argument("--suite", choices=("command-block", "command-navigation"), default="command-block")
+parser.add_argument("--suite", choices=("command-block", "command-navigation", "copy-last-output"), default="command-block")
 parser.add_argument("--gui", action="store_true", help="Use actual native window focus; acquire the GUI lease first")
 options = parser.parse_args()
 if not options.derived_data:
@@ -64,8 +64,11 @@ with tempfile.TemporaryDirectory(prefix="zshell-command-block-tests-", dir="/tmp
         "-I", str(ROOT / "mac/Vendor/tree-sitter/lib/include"), str(library),
         "-Xlinker", "-rpath", "-Xlinker", str(products),
         "-Xlinker", "-rpath", "-Xlinker", str(library.parent),
-        str(ROOT / "mac/tests" / ("TerminalCommandNavigationSurfaceTests.swift"
-                                if options.suite == "command-navigation" else "TerminalCommandBlockSurfaceTests.swift")),
+        str(ROOT / "mac/tests" / {
+            "command-block": "TerminalCommandBlockSurfaceTests.swift",
+            "command-navigation": "TerminalCommandNavigationSurfaceTests.swift",
+            "copy-last-output": "TerminalCopyLastOutputSurfaceTests.swift",
+        }[options.suite]),
         str(ROOT / "mac/tests/QuickTerminalOffscreen.swift"), "-o", str(binary),
     ]
     subprocess.run(arguments, cwd=ROOT, check=True)

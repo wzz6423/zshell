@@ -38,6 +38,10 @@ Dari prompt aktif, navigasi sebelumnya dimulai dari perintah terbaru. Saat memba
 
 Navigasi hanya menggulir keluaran; tidak mengisi prompt atau menjalankan perintah. Kedua backend, panel hanya baca, dan Quick Terminal didukung. Integrasi shell harus telah mencatat keluaran yang masih tersimpan di terminal; keluaran yang dihapus atau kedaluwarsa tidak tersedia. **Blokir Perintah Zshell** menonaktifkan pintasan navigasi tingkat aplikasi ini.
 
+## Salin keluaran perintah terakhir [#copy-last-command-output]
+
+Fokuskan terminal dan pilih **Terminal → Salin Keluaran Perintah Terakhir** untuk menyalin keluaran perintah yang terakhir selesai sebagai teks biasa tanpa mengubah pilihan atau posisi gulir. Kedua backend, panel hanya baca, dan Quick Terminal didukung. Perintah yang masih berjalan dilewati. Jika perintah yang terakhir selesai tidak memiliki keluaran atau keluarannya tidak tersedia, papan klip tetap sama; keluaran lama tidak digunakan sebagai pengganti. Tindakan dinonaktifkan tanpa fokus terminal, selama lembar atau dialog modal terbuka, di layar alternatif, setelah keluaran dihapus atau kedaluwarsa, dan saat **Blokir Perintah Zshell** aktif. Integrasi shell harus menyimpan blok perintah yang selesai. Tidak ada pintasan bawaan.
+
 ## Perintah yang Ditandai [#command-bookmarks]
 
 Klik kanan blok perintah lalu pilih **Tandai Perintah**. Pilih perintah di **Terminal → Perintah yang Ditandai** untuk menampilkan keluarannya. Bookmark milik sesi saat ini dan hilang saat terminal dibersihkan, sesi ditutup, atau aplikasi dimulai ulang. Keluaran yang hilang dari scrollback tidak dapat ditampilkan. Mendukung kedua mesin, panel hanya-baca, dan Quick Terminal.
