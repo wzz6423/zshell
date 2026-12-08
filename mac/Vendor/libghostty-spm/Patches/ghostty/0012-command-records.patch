@@ -43,7 +43,7 @@ diff --git a/src/Surface.zig b/src/Surface.zig
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
-@@ -1626,6 +1626,111 @@
+@@ -1626,6 +1626,113 @@
  
          // Read the text from the selection.
          return readTextLocked(surface, core_sel, result);
@@ -95,10 +95,12 @@ diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
 +        if (term.screens.active_key != .primary) return false;
 +        const screen = term.screens.active;
 +        const region = screen.command_blocks.region(screen, id) orelse return false;
++        var end = commandPosition(screen, region.end) orelse return false;
++        if (region.end_inclusive) end.column += 1;
 +        result.* = .{ .prompt = commandPosition(screen, region.prompt) orelse return false,
 +            .input = commandPosition(screen, region.input) orelse return false,
 +            .output = commandPosition(screen, region.output) orelse return false,
-+            .end = commandPosition(screen, region.end) orelse return false };
++            .end = end };
 +        return true;
 +    }
 +
@@ -111,7 +113,7 @@ diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
 +        const region = screen.command_blocks.region(screen, id) orelse return false;
 +        const text = if (part == 0)
 +            global.alloc.dupeZ(u8, screen.command_blocks.find(id).?.command) catch return false
-+        else if (@import("../terminal/CommandBlocks.zig").selection(if (part == 1) region.output else region.prompt, region.end)) |selection|
++        else if (@import("../terminal/CommandBlocks.zig").selection(if (part == 1) region.output else region.prompt, region.end, region.end_inclusive)) |selection|
 +            screen.selectionString(global.alloc, .{ .sel = selection, .trim = false }) catch return false
 +        else global.alloc.dupeZ(u8, "") catch return false;
 +        result.* = .{ .tl_px_x = -1, .tl_px_y = -1, .offset_start = 0, .offset_len = 0, .text = text.ptr, .text_len = text.len };
@@ -129,7 +131,7 @@ diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
 +        screen.pages.scroll(.{ .pin = region.output });
 +        term.flags.dirty.clear = true;
 +        if (select) {
-+            const selection = @import("../terminal/CommandBlocks.zig").selection(region.output, region.end);
++            const selection = @import("../terminal/CommandBlocks.zig").selection(region.output, region.end, region.end_inclusive);
 +            screen.select(selection) catch return false;
 +        }
 +        core.refreshCallback() catch return false;
@@ -149,7 +151,7 @@ diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
 +            index -= 1;
 +            const record = screen.command_blocks.records.items[index];
 +            const region = screen.command_blocks.region(screen, record.blockID) orelse continue;
-+            if (!pin.before(region.prompt) and pin.before(region.end)) return record.blockID;
++            if (!pin.before(region.prompt) and (pin.before(region.end) or (region.end_inclusive and pin.eql(region.end)))) return record.blockID;
 +        }
 +        return 0;
      }
@@ -159,7 +161,7 @@ diff --git a/src/terminal/CommandBlocks.zig b/src/terminal/CommandBlocks.zig
 new file mode 100644
 --- /dev/null
 +++ b/src/terminal/CommandBlocks.zig
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,214 @@
 +const std = @import("std");
 +const Screen = @import("Screen.zig");
 +const PageList = @import("PageList.zig");
@@ -183,6 +185,7 @@ new file mode 100644
 +    input: *Pin,
 +    output: *Pin,
 +    end: ?*Pin = null,
++    end_inclusive: bool = false,
 +
 +    pub fn deinit(self: *Record, screen: *Screen) void {
 +        screen.alloc.free(self.command);
@@ -194,7 +197,7 @@ new file mode 100644
 +    }
 +};
 +
-+pub const Region = struct { prompt: Pin, input: Pin, output: Pin, end: Pin };
++pub const Region = struct { prompt: Pin, input: Pin, output: Pin, end: Pin, end_inclusive: bool = false };
 +
 +records: std.ArrayList(Record) = .empty,
 +pending_prompt: ?*Pin = null,
@@ -239,14 +242,14 @@ new file mode 100644
 +        if (pin.garbage) return null;
 +        break :blk pin.*;
 +    } else screen.cursor.page_pin.*;
-+    const result: Region = .{ .prompt = record.prompt.*, .input = record.input.*, .output = record.output.*, .end = end };
++    const result: Region = .{ .prompt = record.prompt.*, .input = record.input.*, .output = record.output.*, .end = end, .end_inclusive = record.end_inclusive };
 +    if (result.input.before(result.prompt) or result.output.before(result.input) or result.end.before(result.output)) return null;
 +    return result;
 +}
 +
-+pub fn selection(start: Pin, end: Pin) ?Selection {
-+    if (start.eql(end) or end.before(start)) return null;
-+    return Selection.init(start, end.leftWrap(1) orelse return null, false);
++pub fn selection(start: Pin, end: Pin, end_inclusive: bool) ?Selection {
++    if ((start.eql(end) and !end_inclusive) or end.before(start)) return null;
++    return Selection.init(start, if (end_inclusive) end else end.leftWrap(1) orelse return null, false);
 +}
 +
 +fn boundedUtf8(value: []const u8, max: usize) []const u8 {
@@ -260,7 +263,7 @@ new file mode 100644
 +    for (self.records.items) |*record| {
 +        if (record.finishedAtMilliseconds == null) continue;
 +        const bounds = recordRegion(screen, record) orelse continue;
-+        if (!end.before(bounds.prompt) and start.before(bounds.end)) {
++        if (!end.before(bounds.prompt) and (start.before(bounds.end) or (bounds.end_inclusive and start.eql(bounds.end)))) {
 +            record.hasLocation = false;
 +            changed = true;
 +        }
@@ -268,7 +271,7 @@ new file mode 100644
 +    if (changed) self.revision +%= 1;
 +}
 +
-+pub fn invalidateWrittenRow(self: *Self, screen: *Screen) void {
++pub fn invalidateWrittenRow(self: *Self, screen: *Screen, will_wrap: bool) void {
 +    // Normal output is after the last completed block; only cursor rewrites
 +    // need to inspect old records, keeping the print path constant time.
 +    var index = self.records.items.len;
@@ -277,7 +280,7 @@ new file mode 100644
 +        const record = &self.records.items[index];
 +        if (record.end) |end| {
 +            const cursor = screen.cursor.page_pin.*;
-+            if (!end.garbage and cursor.before(end.*)) {
++            if (!end.garbage and (cursor.before(end.*) or (record.end_inclusive and cursor.eql(end.*) and !will_wrap))) {
 +                var right = cursor;
 +                right.x = screen.pages.cols - 1;
 +                self.invalidateRange(screen, cursor, right);
@@ -321,7 +324,7 @@ new file mode 100644
 +            errdefer screen.pages.untrackPin(output);
 +            const command = if (cmd.readOption(.cmdline_url)) |encoded|
 +                try decodedCommand(screen.alloc, encoded)
-+            else if (selection(input.*, output.*)) |sel|
++            else if (selection(input.*, output.*, false)) |sel|
 +                try screen.selectionString(screen.alloc, .{ .sel = sel, .trim = true })
 +            else
 +                try screen.alloc.dupeZ(u8, "");
@@ -353,7 +356,15 @@ new file mode 100644
 +            const id = self.active_id orelse return;
 +            const record = self.find(id) orelse return;
 +            if (record.end) |pin| screen.pages.untrackPin(pin);
-+            record.end = try screen.pages.trackPin(screen.cursor.page_pin.*);
++            const cursor = screen.cursor.page_pin.*;
++            // Blank trailing pins are clamped during reflow; track the last output cell instead.
++            record.end_inclusive = screen.cursor.pending_wrap or
++                (cursor.x > 0 and record.output.before(cursor));
++            const end_pin = if (record.end_inclusive and !screen.cursor.pending_wrap)
++                cursor.leftWrap(1) orelse cursor
++            else
++                cursor;
++            record.end = try screen.pages.trackPin(end_pin);
 +            record.finishedAtMilliseconds = std.time.milliTimestamp();
 +            if (record.started) |start| {
 +                if (std.time.Instant.now() catch null) |end| record.durationNanos = end.since(start);
@@ -416,7 +427,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      allow_unicode: bool,
  ) !usize {
      const screen: *Screen = self.screens.active;
-+    screen.command_blocks.invalidateWrittenRow(screen);
++    screen.command_blocks.invalidateWrittenRow(screen, screen.cursor.pending_wrap);
  
      // Our fast path can only handle "simple" cells. A simple cell is
      // a codepoint cell (no grapheme data or bg-color tag), narrow, and
@@ -424,7 +435,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
      wide: Cell.Wide,
  ) void {
      defer self.screens.active.assertIntegrity();
-+    self.screens.active.command_blocks.invalidateWrittenRow(self.screens.active);
++    self.screens.active.command_blocks.invalidateWrittenRow(self.screens.active, false);
  
      // TODO: spacers should use a bgcolor only cell
  
@@ -515,7 +526,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
  
      // All modes will clear the pending wrap state and we know we have
      // a valid mode at this point.
-@@ -14268,3 +14308,60 @@
+@@ -14268,3 +14308,109 @@
      t.fullReset();
      try testing.expect(!t.glyph_glossary.contains(0xE0A0));
  }
@@ -537,7 +548,7 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 +    for ([_]u16{ 8, 40, 12, 24 }) |columns| {
 +        try term.resize(testing.allocator, columns, 4);
 +        const region = screen.command_blocks.region(screen, record.blockID).?;
-+        const selection = @import("CommandBlocks.zig").selection(region.output, region.end).?;
++        const selection = @import("CommandBlocks.zig").selection(region.output, region.end, region.end_inclusive).?;
 +        const text = try screen.selectionString(testing.allocator, .{ .sel = selection });
 +        defer testing.allocator.free(text);
 +        try testing.expectEqualStrings("abcdefghijklmnop", text);
@@ -558,6 +569,55 @@ diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
 +    stream.nextSlice("\x1b[2;1H\x1b[2Kreplacement");
 +    try testing.expect(screen.command_blocks.region(screen, id) == null);
 +    try testing.expectEqualStrings("echo one", screen.command_blocks.records.items[0].command);
++}
++
++test "zshell command blocks keep unterminated output after reflow" {
++    for ([_]usize{ 23, 24, 25, 48 }) |length| {
++        var term = try Terminal.init(testing.allocator, .{ .cols = 24, .rows = 8 });
++        defer term.deinit(testing.allocator);
++        var stream = term.vtStream();
++        defer stream.deinit();
++        stream.nextSlice("\x1b]133;A\x07> \x1b]133;B\x07printf width\r\n\x1b]133;C\x07");
++        const expected = try testing.allocator.alloc(u8, length);
++        defer testing.allocator.free(expected);
++        @memset(expected, 'Z');
++        stream.nextSlice(expected);
++        stream.nextSlice("\x1b]133;D;0\x07");
++        const screen = term.screens.active;
++        const id = screen.command_blocks.records.items[0].blockID;
++        const initial = screen.command_blocks.region(screen, id).?;
++        const initial_selection = @import("CommandBlocks.zig").selection(initial.output, initial.end, initial.end_inclusive).?;
++        const initial_text = try screen.selectionString(testing.allocator, .{ .sel = initial_selection });
++        defer testing.allocator.free(initial_text);
++        try testing.expectEqualStrings(expected, initial_text);
++        stream.nextSlice("\x1b[1m\x1b[7m%\x1b[27m\x1b[0m                       \r \r\x1b]133;A\x07\x1b[J> \x1b]133;B\x07");
++        for ([_]u16{ 16, 32, 24 }) |columns| {
++            try term.resize(testing.allocator, columns, 8);
++            const region = screen.command_blocks.region(screen, id).?;
++            const selected = @import("CommandBlocks.zig").selection(region.output, region.end, region.end_inclusive).?;
++            const text = try screen.selectionString(testing.allocator, .{ .sel = selected });
++            defer testing.allocator.free(text);
++            try testing.expectEqualStrings(expected, text);
++            if (columns == 16) {
++                stream.nextSlice("echo next\r\n\x1b]133;C\x07next\r\n\x1b]133;D;0\x07");
++            }
++        }
++    }
++}
++
++test "zshell command blocks invalidate a rightmost overwrite with autowrap disabled" {
++    var term = try Terminal.init(testing.allocator, .{ .cols = 4, .rows = 4 });
++    defer term.deinit(testing.allocator);
++    var stream = term.vtStream();
++    defer stream.deinit();
++    stream.nextSlice("\x1b[?7l\x1b]133;A\x07> \x1b]133;B\x07x\r\n\x1b]133;C\x07abcd\x1b]133;D;0\x07");
++    const screen = term.screens.active;
++    const id = screen.command_blocks.records.items[0].blockID;
++    try testing.expect(screen.cursor.pending_wrap);
++    try testing.expect(screen.command_blocks.region(screen, id) != null);
++    stream.nextSlice("Z");
++    try testing.expectEqual(@as(u21, 'Z'), screen.cursor.page_cell.codepoint());
++    try testing.expect(screen.command_blocks.region(screen, id) == null);
 +}
 +
 +test "zshell command blocks accept bounded long Unicode metadata" {

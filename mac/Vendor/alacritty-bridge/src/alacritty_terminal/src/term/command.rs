@@ -21,6 +21,7 @@ pub struct CommandRecord {
     pub duration_ns: Option<u64>,
     pub exit_code: Option<i32>,
     pub location_valid: bool,
+    end_inclusive: bool,
     started: Instant,
 }
 
@@ -179,7 +180,14 @@ impl<T> Term<T> {
                     .records
                     .iter()
                     .filter(|record| record.finished_at_ms.is_some() && record.location_valid)
-                    .filter_map(|record| self.find_command_anchors(record.id)[3])
+                    .filter_map(|record| {
+                        self.find_command_anchors(record.id)[3].map(|mut end| {
+                            if record.end_inclusive {
+                                end.column += 1;
+                            }
+                            end
+                        })
+                    })
                     .max_by_key(|point| (point.line, point.column));
                 self.command_blocks.completed_end_bound = match max_end {
                     Some(point) => CompletedEndBound::Known(point),
@@ -211,9 +219,12 @@ impl<T> Term<T> {
             }
             // An out-of-order intermediate anchor can make the region temporarily
             // unresolvable. The end still bounds future writes if the region recovers.
-            let [prompt, _, _, Some(region_end)] = self.find_command_anchors(record.id) else {
+            let [prompt, _, _, Some(mut region_end)] = self.find_command_anchors(record.id) else {
                 continue;
             };
+            if record.end_inclusive {
+                region_end.column += 1;
+            }
             if key(start) < key(region_end) && prompt.is_some_and(|prompt| key(end) >= key(prompt))
             {
                 invalidated.push(index);
@@ -289,7 +300,11 @@ impl<T> Term<T> {
             .find(|record| record.id == id && record.location_valid)?;
         let [prompt, input, output, end] = self.find_command_anchors(id);
         let end = if record.finished_at_ms.is_some() {
-            end?
+            let mut end = end?;
+            if record.end_inclusive {
+                end.column += 1;
+            }
+            end
         } else {
             self.grid.cursor.point
         };
@@ -499,6 +514,7 @@ impl<T: EventListener> Term<T> {
                         duration_ns: None,
                         exit_code: None,
                         location_valid: true,
+                        end_inclusive: false,
                         started: Instant::now(),
                     });
                     while self.command_blocks.records.len() > MAX_RECORDS {
@@ -510,7 +526,11 @@ impl<T: EventListener> Term<T> {
             }
             b'D' => {
                 if let Some(id) = self.command_blocks.active.take() {
-                    let end = self.grid.cursor.point;
+                    let mut end = self.grid.cursor.point;
+                    let end_inclusive = self.grid.cursor.input_needs_wrap;
+                    if end_inclusive {
+                        end.column += 1;
+                    }
                     self.command_anchor(id, 3);
                     let mut location_valid = false;
                     if let Some(record) = self
@@ -523,6 +543,7 @@ impl<T: EventListener> Term<T> {
                         record.duration_ns =
                             Some(record.started.elapsed().as_nanos().min(u64::MAX as u128) as u64);
                         record.exit_code = exit_code;
+                        record.end_inclusive = end_inclusive;
                         location_valid = record.location_valid;
                     }
                     if location_valid {
@@ -566,6 +587,28 @@ mod tests {
             Term::new(Config::default(), &TermSize::new(24, 4), VoidListener),
             Processor::new(),
         )
+    }
+
+    #[test]
+    fn completed_output_includes_the_pending_wrap_cell_after_reflow() {
+        for length in [23, 24, 25, 48] {
+            let (mut term, mut parser) = terminal();
+            parser.advance(
+                &mut term,
+                b"\x1b]133;A\x07> \x1b]133;B\x07printf width\r\n\x1b]133;C\x07",
+            );
+            let expected = "Z".repeat(length);
+            parser.advance(&mut term, expected.as_bytes());
+            parser.advance(&mut term, b"\x1b]133;D;0\x07");
+            let id = term.command_records()[0].id;
+            assert_eq!(term.command_text(id, 1).as_deref(), Some(expected.as_str()));
+            parser.advance(&mut term, b"\x1b[1m\x1b[7m%\x1b[27m\x1b[0m                       \r \r\x1b]133;A\x07\x1b[J> \x1b]133;B\x07");
+            assert_eq!(term.command_text(id, 1).as_deref(), Some(expected.as_str()));
+            for columns in [16, 32, 24] {
+                term.resize(TermSize::new(columns, 8));
+                assert_eq!(term.command_text(id, 1).as_deref(), Some(expected.as_str()));
+            }
+        }
     }
 
     #[test]

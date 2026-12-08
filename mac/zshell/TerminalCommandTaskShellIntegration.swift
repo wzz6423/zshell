@@ -39,6 +39,7 @@ enum TerminalCommandTaskShellIntegration {
             zmodload -i zsh/datetime 2>/dev/null
             _zshell_command_task() {
               setopt localoptions noerrexit noerrreturn
+              local _zshell_task_prompt_options="${options[promptsp]}:${options[promptcr]}"
               local _zshell_task_id=$1
               shift
               local _zshell_task_start=${EPOCHREALTIME:-0}
@@ -64,7 +65,10 @@ enum TerminalCommandTaskShellIntegration {
                     >| \(tasks)/"$_zshell_task_id.part" && \
                     /bin/mv -f -- \(tasks)/"$_zshell_task_id.part" \(tasks)/"$_zshell_task_id.result")
                   _zshell_command_active=0
-                  builtin printf '\\e]133;D;%s\\a' "$_zshell_task_status"
+                  _zshell_command_restore_eol_mark
+                  if [[ $_zshell_task_prompt_options != on:on || ${PROMPT_EOL_MARK-} != "$_zshell_command_eol_prefix"* ]]; then
+                    builtin printf '\\e]133;D;%s\\a' "$_zshell_task_status"
+                  fi
                 fi
               }
               return $_zshell_task_status
@@ -89,10 +93,27 @@ enum TerminalCommandTaskShellIntegration {
               done
             }
             {
-              _zshell_command_active=0
+              _zshell_command_active=${_zshell_command_active:-0}
+              _zshell_command_eol_prefix=$'%{\\e]133;D;%?\\a%}'
+              _zshell_command_restore_eol_mark() {
+                [[ ${parameters[PROMPT_EOL_MARK]-} == *readonly* ]] && return 0
+                if [[ ${PROMPT_EOL_MARK-} == "$_zshell_command_eol_prefix"* ]]; then
+                  if (( _zshell_command_eol_mark_set )); then
+                    PROMPT_EOL_MARK=${PROMPT_EOL_MARK#"$_zshell_command_eol_prefix"}
+                  else
+                    unset PROMPT_EOL_MARK
+                  fi
+                fi
+              }
               _zshell_command_preexec() {
                 local _zshell_command_previous=$?
                 _zshell_command_active=1
+                _zshell_command_restore_eol_mark
+                if [[ ${parameters[PROMPT_EOL_MARK]-} != *readonly* ]]; then
+                  # zsh decorates partial lines before precmd; close output before that decoration.
+                  _zshell_command_eol_mark_set=${+PROMPT_EOL_MARK}
+                  PROMPT_EOL_MARK="$_zshell_command_eol_prefix${PROMPT_EOL_MARK-'%B%S%#%s%b'}"
+                fi
                 local REPLY
                 _zshell_urlencode "$PWD"
                 builtin printf '\\e]7;file://localhost%s\\a' "$REPLY"
@@ -104,8 +125,11 @@ enum TerminalCommandTaskShellIntegration {
                 local _zshell_command_status=$?
                 if (( _zshell_command_active )); then
                   _zshell_command_active=0
-                  builtin printf '\\e]133;D;%s\\a' "$_zshell_command_status"
+                  if [[ ! -o promptsp || ! -o promptcr || ${PROMPT_EOL_MARK-} != "$_zshell_command_eol_prefix"* ]]; then
+                    builtin printf '\\e]133;D;%s\\a' "$_zshell_command_status"
+                  fi
                 fi
+                _zshell_command_restore_eol_mark
                 return $_zshell_command_status
               }
               preexec_functions=(_zshell_command_preexec ${preexec_functions:#_zshell_command_preexec})

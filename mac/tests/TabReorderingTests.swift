@@ -331,7 +331,8 @@ struct TabReorderingTests {
         settle()
         guard
             let search = views(window.contentView!).compactMap({ $0 as? NSTextField }).first(where: {
-                $0.isEditable && $0.placeholderString == String(localized: "Search commands, files, and sessions…")
+                let placeholder = $0.placeholderAttributedString?.string ?? $0.placeholderString
+                return $0.isEditable && placeholder == String(localized: "Search commands, files, and sessions…")
             })
         else {
             fatalError(
