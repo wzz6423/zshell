@@ -3356,7 +3356,11 @@ pub unsafe extern "C" fn zshell_alacritty_command_reveal(
     term.scroll_display(Scroll::Delta(offset - current));
     if select && region.output != region.end {
         let mut selection = Selection::new(SelectionType::Simple, region.output, Side::Left);
-        selection.update(region.end, Side::Left);
+        if region.end.column == Column(term.columns()) {
+            selection.update(Point::new(region.end.line, term.last_column()), Side::Right);
+        } else {
+            selection.update(region.end, Side::Left);
+        }
         term.selection = Some(selection);
     }
     true
