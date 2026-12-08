@@ -109,11 +109,13 @@ final class GitPanelNSView: NSView {
     private var operationTrigger: OperationTrigger?
     private var activeSheet: NSWindow?
     private var isPullRequestEnabled = false
+    private static let panels = NSHashTable<GitPanelNSView>.weakObjects()
 
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        Self.panels.add(self)
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.hasVerticalScroller = true
@@ -150,16 +152,19 @@ final class GitPanelNSView: NSView {
         commitBox.onMenu = { [weak self] button in self?.showCommitMenu(relativeTo: button) }
         commitBox.onSync = { [weak self] in
             guard let self else { return }
-            self.performOperation(.syncButton, self.model.syncChanges)
+            self.performOperation(.syncButton, command: .gitSync, self.model.syncChanges)
         }
         history.onToggleCommit = { [weak self] id in
             guard let self else { return }
             if self.expandedCommitIDs.contains(id) { self.expandedCommitIDs.remove(id) } else { self.expandedCommitIDs.insert(id) }
             self.refresh()
         }
-        history.onLoadMore = { [weak self] in self?.boundModel?.loadMoreCommits() ?? false }
+        history.onLoadMore = { [weak self] in
+            guard AppSettings.shared.isCommandEnabled(.gitLoadMoreCommits) else { return false }
+            return self?.boundModel?.loadMoreCommits() ?? false
+        }
         history.onOpenDiff = { [weak self] commit, file in
-            guard let self, !self.isRemote else { return }
+            guard let self, !self.isRemote, AppSettings.shared.isCommandEnabled(.openCommitDiff) else { return }
             self.openCommitDiff?(commit, file)
         }
         for publisher in [
@@ -177,6 +182,174 @@ final class GitPanelNSView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    static let commands: [AppCommand] = [
+        .gitRefresh, .gitInitialize, .gitFetch, .gitPull, .gitPush, .gitSync, .gitCommit, .gitAmend,
+        .gitStageFile, .gitUnstageFile, .gitDiscardFile, .gitStageAll, .gitUnstageAll, .gitDiscardAll,
+        .gitCreateBranch, .gitSwitchBranch, .gitDeleteBranch, .gitCreateWorktree, .gitRemoveWorktree,
+        .gitStash, .gitStashPop, .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
+        .openDiff, .openFile, .openFileToSide, .openWorktree, .gitMarkReviewed, .gitLoadMoreCommits,
+        .copyPath, .copyRelativePath, .revealInFinder, .insertFilePathInTerminal,
+        .openCommitDiff, .gitCopyCommitHash, .gitCopyCommitMessage,
+    ]
+
+    static func performCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
+        guard canPerformCommand(command, for: manager),
+            let panel = panels.allObjects.first(where: {
+                $0.window != nil && $0.window === manager.presentationWindow && $0.boundModel != nil && !$0.isHiddenOrHasHiddenAncestor
+            })
+        else { return false }
+        return panel.performCommand(command)
+    }
+
+    static func canPerformCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
+        guard
+            let panel = panels.allObjects.first(where: {
+                $0.window != nil && $0.window === manager.presentationWindow && $0.boundModel != nil && !$0.isHiddenOrHasHiddenAncestor
+            })
+        else { return false }
+        return panel.canPerformCommand(command)
+    }
+
+    private func canPerformCommand(_ command: AppCommand) -> Bool {
+        guard boundModel != nil, AppSettings.shared.isCommandEnabled(command) else { return false }
+        let panel = self
+        if command == .gitRefresh { return !model.isBusy && !model.isResolvingInitialStatus }
+        if [.openCommitDiff, .gitCopyCommitHash, .gitCopyCommitMessage].contains(command) {
+            return !isRemote && history.canPerformCommand(command)
+        }
+        guard !isRemote else { return false }
+        let readCommands: [AppCommand] = [
+            .openDiff, .openFile, .openFileToSide, .gitMarkReviewed, .copyPath, .copyRelativePath,
+            .revealInFinder, .insertFilePathInTerminal, .gitCopyRepositoryPath, .gitRevealRepository,
+        ]
+        guard !model.isBusy || readCommands.contains(command) else { return false }
+        let lists = [mergeList, stagedList, changesList]
+        let focusedList = lists.first { list in (window?.firstResponder as? NSView).map { $0.isDescendant(of: list) } == true }
+        let selected = focusedList?.selectedEntry ?? lists.first(where: { !$0.isHidden && $0.selectedEntry != nil })?.selectedEntry
+        switch command {
+        case .gitInitialize: return !panel.model.isRepo && !model.rootPath.isEmpty
+        case .gitFetch: return !panel.model.remotes.isEmpty
+        case .gitPull: return panel.model.hasUpstream
+        case .gitPush: return !model.remotes.isEmpty && (model.hasUpstream || model.remotes.count == 1) && model.branch != "detached HEAD"
+        case .gitSync:
+            return canSync && !model.remotes.isEmpty && (model.hasUpstream || model.remotes.count == 1) && model.branch != "detached HEAD"
+        case .gitCommit: return panel.canCommit(includeAll: false)
+        case .gitAmend: return panel.canAmend(includeAll: false)
+        case .gitStageAll: return !panel.model.changedEntries.isEmpty
+        case .gitUnstageAll: return !panel.model.stagedEntries.isEmpty
+        case .gitDiscardAll: return !panel.model.changedEntries.isEmpty
+        case .gitCreateBranch: return panel.model.isRepo
+        case .gitSwitchBranch: return panel.branches.selectedBranch != nil
+        case .gitDeleteBranch: return panel.branches.selectedBranch != nil || panel.worktrees.selectedWorktree?.branch != nil
+        case .gitCreateWorktree: return !panel.model.branchesWithoutWorktrees.isEmpty
+        case .gitRemoveWorktree: return panel.worktrees.selectedWorktree.map { !$0.isCurrent && !$0.isBare } == true
+        case .openWorktree: return panel.worktrees.selectedWorktree.map { !$0.isBare } == true
+        case .gitStash: return panel.model.totalChangeCount > 0
+        case .gitStashPop: return panel.model.stashCount > 0
+        case .gitLoadMoreCommits: return panel.model.hasMoreRecentCommits
+        case .gitCopyChangedPaths: return panel.model.totalChangeCount > 0
+        case .gitCopyRepositoryPath, .gitRevealRepository: return !panel.model.repoRoot.isEmpty
+        case .gitStageFile: return selected.map { $0.1 != .staged && model.isCurrent($0.0) } == true
+        case .gitUnstageFile: return selected.map { $0.1 == .staged && model.isCurrent($0.0) } == true
+        case .gitDiscardFile: return selected.map { $0.1 == .unstaged && model.isCurrent($0.0) } == true
+        case .openDiff, .openFile, .openFileToSide, .gitMarkReviewed, .copyPath, .copyRelativePath,
+            .revealInFinder, .insertFilePathInTerminal:
+            guard let selected, panel.model.isCurrent(selected.0) else { return false }
+            if command == .openFile || command == .openFileToSide {
+                return FileManager.default.fileExists(atPath: model.absolutePath(for: selected.0))
+            }
+            if command == .insertFilePathInTerminal { return session != nil }
+            if command == .copyRelativePath, (window?.firstResponder as? NSView).map({ $0.isDescendant(of: history) }) == true {
+                return history.canPerformCommand(command)
+            }
+            return command != .gitMarkReviewed || selected.0.reviewSnapshot(staged: selected.1 == .staged) != nil
+        default: return false
+        }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, boundModel != nil,
+            let responder = window?.firstResponder as? NSView, responder.isDescendant(of: self)
+        else { return super.performKeyEquivalent(with: event) }
+        for command in Self.commands where AppSettings.shared.matches(event, command: command) {
+            if performCommand(command) { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    @discardableResult
+    private func performCommand(_ command: AppCommand) -> Bool {
+        guard canPerformCommand(command) else { return false }
+        if [.openCommitDiff, .gitCopyCommitHash, .gitCopyCommitMessage].contains(command) { return history.performCommand(command) }
+        if command == .copyRelativePath,
+            (window?.firstResponder as? NSView).map({ $0.isDescendant(of: history) }) == true
+        {
+            return history.performCommand(command)
+        }
+        let lists = [mergeList, stagedList, changesList]
+        let focusedList = lists.first { list in
+            (window?.firstResponder as? NSView).map { $0.isDescendant(of: list) } == true
+        }
+        let selected = focusedList?.selectedEntry ?? lists.first { !$0.isHidden && $0.selectedEntry != nil }?.selectedEntry
+        switch command {
+        case .gitRefresh: model.refresh()
+        case .gitInitialize: performOperation(.initializeRepository, command: command) { model.initializeRepository() }
+        case .gitFetch: performOperation(.moreMenu, command: command, model.fetch)
+        case .gitPull: performOperation(.moreMenu, command: command, model.pull)
+        case .gitPush: performOperation(.moreMenu, command: command, model.push)
+        case .gitSync: performOperation(.syncButton, command: command, model.syncChanges)
+        case .gitCommit: performCommit(includeAll: false, trigger: .primaryAction)
+        case .gitAmend: performCommit(includeAll: false, amend: true, trigger: .commitMenu)
+        case .gitStageAll: performOperation(.stageAll, command: command, model.stageAll)
+        case .gitUnstageAll: performOperation(.unstageAll, command: command, model.unstageAll)
+        case .gitDiscardAll: requestDiscardAll()
+        case .gitCreateBranch: presentCreateBranchDialog()
+        case .gitCreateWorktree: presentCreateWorktreeDialog(forBranch: branches.selectedBranch)
+        case .gitSwitchBranch:
+            guard let branch = branches.selectedBranch else { return false }
+            performOperation(.branchMenu, command: command) { model.switchBranch(to: branch) }
+        case .gitDeleteBranch:
+            guard let branch = branches.selectedBranch ?? worktrees.selectedWorktree?.branch else { return false }
+            requestDeleteBranch(branch)
+        case .gitRemoveWorktree:
+            guard let worktree = worktrees.selectedWorktree else { return false }
+            requestRemoveWorktree(worktree)
+        case .openWorktree:
+            guard let worktree = worktrees.selectedWorktree else { return false }
+            openWorktree?(worktree.path)
+        case .gitStash: performOperation(.moreMenu, command: command) { model.stash(includeUntracked: true) }
+        case .gitStashPop: performOperation(.moreMenu, command: command, model.stashPop)
+        case .gitLoadMoreCommits: return model.loadMoreCommits()
+        case .gitCopyChangedPaths:
+            Self.copyToPasteboard(
+                Set((model.mergeEntries + model.stagedEntries + model.changedEntries).map(\.path)).sorted().joined(separator: "\n"))
+        case .gitCopyRepositoryPath: Self.copyToPasteboard(model.repoRoot)
+        case .gitRevealRepository: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.repoRoot)])
+        case .gitStageFile, .gitUnstageFile, .gitDiscardFile, .openDiff, .openFile, .openFileToSide,
+            .gitMarkReviewed, .copyPath, .copyRelativePath, .revealInFinder, .insertFilePathInTerminal:
+            guard let (entry, kind) = selected, model.isCurrent(entry) else { return false }
+            let actions = callbacks(for: entry, kind: kind)
+            switch command {
+            case .gitStageFile: guard kind != .staged else { return false }; actions.stage()
+            case .gitUnstageFile: guard kind == .staged else { return false }; actions.unstage()
+            case .gitDiscardFile: guard kind == .unstaged else { return false }; actions.discard()
+            case .openDiff: actions.openDiff()
+            case .openFile: actions.openFile()
+            case .openFileToSide: actions.openToSide()
+            case .gitMarkReviewed: actions.toggleReview()
+            case .copyPath: Self.copyToPasteboard(actions.absolutePath)
+            case .copyRelativePath: Self.copyToPasteboard(entry.path)
+            case .revealInFinder:
+                guard !isRemote else { return false }
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: actions.absolutePath)])
+            case .insertFilePathInTerminal: actions.insertInTerminal?()
+            default: return false
+            }
+        default: return false
+        }
+        return true
+    }
 
     func configure(
         model: GitStatusModel, session: TerminalSession?, isRemote: Bool, fontScale: CGFloat,
@@ -265,7 +438,10 @@ final class GitPanelNSView: NSView {
             branchLoading: operationIsLoading(.branchMenu), moreLoading: operationIsLoading(.moreMenu))
         header.onBranchMenu = { [weak self] button in self?.showBranchMenu(relativeTo: button) }
         header.onMoreMenu = { [weak self] button in self?.showMoreMenu(relativeTo: button) }
-        header.onRefresh = { [weak self] in self?.boundModel?.refresh() }
+        header.onRefresh = { [weak self] in
+            guard AppSettings.shared.isCommandEnabled(.gitRefresh) else { return }
+            self?.boundModel?.refresh()
+        }
         addPageItem(header) { [weak header] _ in header?.requiredHeight ?? 0 }
         if let operation = model.operation, case .failed = operation.state {
             failure.configure(operation: operation, isExpanded: operationExpanded, scale: scale)
@@ -292,7 +468,10 @@ final class GitPanelNSView: NSView {
                 icon: "exclamationmark.triangle", title: String(localized: "Git Status Unavailable"),
                 message: statusError, scale: scale, actionTitle: String(localized: "Retry"),
                 enabled: !model.isBusy && !model.isResolvingInitialStatus, loading: false,
-                action: { [weak self] in self?.boundModel?.refresh() })
+                action: { [weak self] in
+                    guard AppSettings.shared.isCommandEnabled(.gitRefresh) else { return }
+                    self?.boundModel?.refresh()
+                })
             addRepositoryState()
         } else if !model.isRepo {
             if model.isResolvingInitialStatus {
@@ -304,11 +483,11 @@ final class GitPanelNSView: NSView {
                     icon: "arrow.triangle.branch", title: String(localized: "No Git Repository"),
                     message: String(localized: "Initialize the terminal’s current directory to start tracking changes."),
                     scale: scale, actionTitle: isRemote ? nil : String(localized: "Initialize Repository"),
-                    enabled: !model.rootPath.isEmpty && !model.isBusy,
+                    enabled: !model.rootPath.isEmpty && !model.isBusy && AppSettings.shared.isCommandEnabled(.gitInitialize),
                     loading: operationIsLoading(.initializeRepository),
                     action: { [weak self] in
                         guard let self else { return }
-                        self.performOperation(.initializeRepository) { self.model.initializeRepository() }
+                        self.performOperation(.initializeRepository, command: .gitInitialize) { self.model.initializeRepository() }
                     })
             }
             addRepositoryState()
@@ -351,7 +530,7 @@ final class GitPanelNSView: NSView {
                     commitTitle: commitButtonTitle, canCommit: canCommit(includeAll: false),
                     showCommit: !showSyncButton || canCommit(includeAll: false), commitLoading: operationIsLoading(.primaryAction),
                     menuLoading: operationIsLoading(.commitMenu), showSync: showSyncButton,
-                    syncTitle: syncButtonTitle, syncEnabled: !model.isBusy, syncLoading: operationIsLoading(.syncButton))
+                    syncTitle: syncButtonTitle, syncEnabled: !model.isBusy && canSync, syncLoading: operationIsLoading(.syncButton))
                 addPageItem(commitBox, inset: 10, gap: 8) { [weak commitBox] width in commitBox?.height(for: width) ?? 0 }
                 let snapshots = reviewSnapshots
                 reviewSummary.update(
@@ -415,7 +594,7 @@ final class GitPanelNSView: NSView {
                 repositoryID: model.repositoryIdentity, isBusy: model.isBusy,
                 switchBranch: { [weak self] branch in
                     guard let self else { return }
-                    self.performOperation(.branchMenu) { self.model.switchBranch(to: branch) }
+                    self.performOperation(.branchMenu, command: .gitSwitchBranch) { self.model.switchBranch(to: branch) }
                 }, createBranch: { [weak self] in self?.presentCreateBranchDialog() },
                 createWorktree: { [weak self] in self?.presentCreateWorktreeDialog(forBranch: $0) },
                 deleteBranch: { [weak self] in self?.requestDeleteBranch($0) },
@@ -425,7 +604,10 @@ final class GitPanelNSView: NSView {
         if !filteredWorktrees.isEmpty {
             worktrees.apply(
                 worktrees: filteredWorktrees, isCollapsed: collapsed.contains("worktrees"), fontScale: scale,
-                openWorktree: { [weak self] in self?.openWorktree?($0) },
+                openWorktree: { [weak self] path in
+                    guard AppSettings.shared.isCommandEnabled(.openWorktree) else { return }
+                    self?.openWorktree?(path)
+                },
                 createWorktree: { [weak self] in self?.presentCreateWorktreeDialog() },
                 removeWorktree: { [weak self] in self?.requestRemoveWorktree($0) },
                 deleteBranch: { [weak self] in self?.requestDeleteBranch($0) },
@@ -462,7 +644,7 @@ final class GitPanelNSView: NSView {
             filterText.isEmpty && !isRemote
             ? [
                 sectionAction(
-                    "minus", help: String(localized: "Unstage All Changes"), trigger: .unstageAll,
+                    "minus", help: String(localized: "Unstage All Changes"), trigger: .unstageAll, command: .gitUnstageAll,
                     action: { [weak self] in self?.boundModel?.unstageAll() })
             ] : []
         configureChangeSection(
@@ -473,9 +655,10 @@ final class GitPanelNSView: NSView {
             ? [
                 GitPanelSectionAction(
                     symbol: "arrow.uturn.backward", help: String(localized: "Discard All Changes"),
-                    loading: operationIsLoading(.discardAll), enabled: !model.isBusy, action: { [weak self] in self?.requestDiscardAll() }),
+                    loading: operationIsLoading(.discardAll), enabled: !model.isBusy && AppSettings.shared.isCommandEnabled(.gitDiscardAll),
+                    action: { [weak self] in self?.requestDiscardAll() }),
                 sectionAction(
-                    "plus", help: String(localized: "Stage All Changes"), trigger: .stageAll,
+                    "plus", help: String(localized: "Stage All Changes"), trigger: .stageAll, command: .gitStageAll,
                     action: { [weak self] in self?.boundModel?.stageAll() }),
             ] : []
         configureChangeSection(
@@ -515,12 +698,13 @@ final class GitPanelNSView: NSView {
         }
     }
 
-    private func sectionAction(_ symbol: String, help: String, trigger: OperationTrigger, action: @escaping () -> Void)
+    private func sectionAction(_ symbol: String, help: String, trigger: OperationTrigger, command: AppCommand, action: @escaping () -> Void)
         -> GitPanelSectionAction
     {
         GitPanelSectionAction(
-            symbol: symbol, help: help, loading: operationIsLoading(trigger), enabled: !model.isBusy,
-            action: { [weak self] in self?.performOperation(trigger, action) })
+            symbol: symbol, help: help, loading: operationIsLoading(trigger),
+            enabled: !model.isBusy && AppSettings.shared.isCommandEnabled(command),
+            action: { [weak self] in self?.performOperation(trigger, command: command, action) })
     }
 
     private func callbacks(for entry: GitStatusModel.Entry, kind: GitPanelEntryKind) -> GitPanelEntryCallbacks {
@@ -534,40 +718,43 @@ final class GitPanelNSView: NSView {
             discardLoading: operationIsLoading(discard),
             reviewState: snapshot.map { DiffReviewStore.shared.isReviewed($0) ? .reviewed : .unreviewed },
             openDiff: { [weak self] in
-                guard let self, !self.isRemote, self.model.isCurrent(entry) else { return }
+                guard let self, !self.isRemote, self.model.isCurrent(entry), AppSettings.shared.isCommandEnabled(.openDiff) else { return }
                 var diffEntry = entry
                 if kind == .unstaged && (entry.staged == "R" || entry.staged == "C") { diffEntry.origPath = nil }
                 self.openDiff?(diffEntry, kind == .staged)
             }, openFile: { [weak self] in self?.openIfPossible(entry) },
             openToSide: { [weak self] in self?.openIfPossible(entry, toSide: true) },
             stage: { [weak self] in
-                guard let self else { return }; self.performOperation(stage) { self.model.stage(entry) }
+                guard let self else { return }; self.performOperation(stage, command: .gitStageFile) { self.model.stage(entry) }
             },
             unstage: { [weak self] in
-                guard let self else { return }; self.performOperation(unstage) { self.model.unstage(entry) }
+                guard let self else { return }; self.performOperation(unstage, command: .gitUnstageFile) { self.model.unstage(entry) }
             },
             discard: { [weak self] in self?.requestDiscard(entry) },
             toggleReview: {
-                guard let snapshot else { return }
+                guard let snapshot, AppSettings.shared.isCommandEnabled(.gitMarkReviewed) else { return }
                 DiffReviewStore.shared.setReviewed(!DiffReviewStore.shared.isReviewed(snapshot), for: snapshot)
             },
             insertInTerminal: session == nil
                 ? nil
                 : { [weak self] in
-                    guard let self, self.model.isCurrent(entry) else { return }
+                    guard let self, self.model.isCurrent(entry), AppSettings.shared.isCommandEnabled(.insertFilePathInTerminal) else {
+                        return
+                    }
                     self.session?.sendCommand(self.shellQuoted(self.model.absolutePath(for: entry)) + " ")
                 })
     }
 
     private func openIfPossible(_ entry: GitStatusModel.Entry, toSide: Bool = false) {
-        guard !isRemote, model.isCurrent(entry) else { return }
+        guard !isRemote, model.isCurrent(entry), AppSettings.shared.isCommandEnabled(toSide ? .openFileToSide : .openFile) else { return }
         let path = model.absolutePath(for: entry)
         guard FileManager.default.fileExists(atPath: path) else { return }
         if toSide { openToSide?(path) } else { openFile?(path) }
     }
 
-    private func performOperation(_ trigger: OperationTrigger, _ action: () -> Void) {
-        guard !isRemote, !model.isBusy else { return }
+    private func performOperation(_ trigger: OperationTrigger, command: AppCommand, _ action: () -> Void) {
+        guard !isRemote, !model.isBusy, AppSettings.shared.isCommandEnabled(command) else { return }
+        if command == .gitSync, !canSync { return }
         operationExpanded = false
         operationTrigger = trigger
         action()
@@ -606,6 +793,12 @@ private extension GitPanelNSView {
         String(localized: "Commit message")
     }
 
+    var canSync: Bool {
+        AppSettings.shared.isCommandEnabled(.gitSync)
+            && (!model.hasUpstream || AppSettings.shared.isCommandEnabled(.gitPull))
+            && AppSettings.shared.isCommandEnabled(.gitPush)
+    }
+
     var showSyncButton: Bool { model.totalChangeCount == 0 && (model.ahead > 0 || model.behind > 0) }
     var syncButtonTitle: String {
         var title = String(localized: "Sync Changes")
@@ -623,13 +816,17 @@ private extension GitPanelNSView {
 
     func canCommit(includeAll: Bool) -> Bool {
         let eligible = includeAll ? !model.changedEntries.isEmpty || !model.stagedEntries.isEmpty : !model.stagedEntries.isEmpty
-        return !isRemote && !commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !isRemote && AppSettings.shared.isCommandEnabled(.gitCommit)
+            && (!includeAll || AppSettings.shared.isCommandEnabled(.gitStageAll))
+            && !commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && eligible && model.mergeEntries.isEmpty && !model.isBusy
     }
 
     func canAmend(includeAll: Bool) -> Bool {
         let eligible = !includeAll || !model.changedEntries.isEmpty || !model.stagedEntries.isEmpty
-        return !isRemote && !commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !isRemote && AppSettings.shared.isCommandEnabled(.gitAmend)
+            && (!includeAll || AppSettings.shared.isCommandEnabled(.gitStageAll))
+            && !commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !model.recentCommits.isEmpty && eligible && model.mergeEntries.isEmpty && !model.isBusy
     }
 
@@ -638,7 +835,7 @@ private extension GitPanelNSView {
         let submittedMessage = commitMessage
         let submittedModel = model
         let repository = model.repositoryIdentity
-        performOperation(trigger) {
+        performOperation(trigger, command: amend ? .gitAmend : .gitCommit) {
             model.commit(message: submittedMessage, includeAll: includeAll, amend: amend) { [weak self] success in
                 guard let self, success, self.boundModel === submittedModel,
                     self.model.repositoryIdentity == repository, self.commitMessage == submittedMessage
@@ -649,10 +846,10 @@ private extension GitPanelNSView {
         }
     }
 
-    func menuItem(_ title: String, enabled: Bool = true, action: @escaping () -> Void) -> NSMenuItem {
+    func menuItem(_ title: String, command: AppCommand? = nil, enabled: Bool = true, action: @escaping () -> Void) -> NSMenuItem {
         let repository = model.repositoryIdentity
         let root = model.rootPath
-        return GitPanelMenuItem(title: title, enabled: enabled) { [weak self] in
+        return GitPanelMenuItem(title: title, command: command, enabled: enabled) { [weak self] in
             guard let self, self.model.repositoryIdentity == repository, self.model.rootPath == root else { return }
             action()
         }
@@ -667,21 +864,23 @@ private extension GitPanelNSView {
         guard !isRemote else { return }
         let menu = NSMenu()
         for branch in filteredBranches {
-            let item = menuItem(branch, enabled: !model.isBusy && branch != model.branch) { [weak self] in
+            let item = menuItem(branch, command: .gitSwitchBranch, enabled: !model.isBusy && branch != model.branch) { [weak self] in
                 guard let self else { return }
-                self.performOperation(.branchMenu) { self.model.switchBranch(to: branch) }
+                self.performOperation(.branchMenu, command: .gitSwitchBranch) { self.model.switchBranch(to: branch) }
             }
             item.state = branch == model.branch ? .on : .off
             menu.addItem(item)
         }
         if !filteredBranches.isEmpty { menu.addItem(.separator()) }
         menu.addItem(
-            menuItem(String(localized: "Create Worktree…"), enabled: !model.isBusy && !filteredBranches.isEmpty) { [weak self] in
+            menuItem(
+                String(localized: "Create Worktree…"), command: .gitCreateWorktree, enabled: !model.isBusy && !filteredBranches.isEmpty
+            ) { [weak self] in
                 self?.presentCreateWorktreeDialog()
             })
         if let branch = model.branch, branch != "detached HEAD" {
             menu.addItem(
-                menuItem(String(localized: "Delete Current Branch…"), enabled: !model.isBusy) { [weak self] in
+                menuItem(String(localized: "Delete Current Branch…"), command: .gitDeleteBranch, enabled: !model.isBusy) { [weak self] in
                     self?.requestDeleteBranch(branch)
                 })
         }
@@ -690,7 +889,9 @@ private extension GitPanelNSView {
             delete.addItem(menuItem(String(localized: "No available branches"), enabled: false, action: {}))
         } else {
             for branch in filteredBranches {
-                delete.addItem(menuItem(branch, enabled: !model.isBusy) { [weak self] in self?.requestDeleteBranch(branch) })
+                delete.addItem(
+                    menuItem(branch, command: .gitDeleteBranch, enabled: !model.isBusy) { [weak self] in self?.requestDeleteBranch(branch) }
+                )
             }
         }
         let deleteItem = NSMenuItem(title: String(localized: "Delete Branch…"), action: nil, keyEquivalent: "")
@@ -698,7 +899,9 @@ private extension GitPanelNSView {
         menu.addItem(deleteItem)
         menu.addItem(.separator())
         menu.addItem(
-            menuItem(String(localized: "Create New Branch…"), enabled: !model.isBusy) { [weak self] in self?.presentCreateBranchDialog() })
+            menuItem(String(localized: "Create New Branch…"), command: .gitCreateBranch, enabled: !model.isBusy) { [weak self] in
+                self?.presentCreateBranchDialog()
+            })
         showMenu(menu, relativeTo: button)
     }
 
@@ -706,24 +909,26 @@ private extension GitPanelNSView {
         guard !isRemote else { return }
         let menu = NSMenu()
         menu.addItem(
-            menuItem(String(localized: "Fetch"), enabled: !model.isBusy && !model.remotes.isEmpty) { [weak self] in
-                guard let self else { return }; self.performOperation(.moreMenu, self.model.fetch)
+            menuItem(String(localized: "Fetch"), command: .gitFetch, enabled: !model.isBusy && !model.remotes.isEmpty) { [weak self] in
+                guard let self else { return }; self.performOperation(.moreMenu, command: .gitFetch, self.model.fetch)
             })
         menu.addItem(
-            menuItem(String(localized: "Pull (Fast-forward Only)"), enabled: !model.isBusy && model.hasUpstream) { [weak self] in
-                guard let self else { return }; self.performOperation(.moreMenu, self.model.pull)
+            menuItem(String(localized: "Pull (Fast-forward Only)"), command: .gitPull, enabled: !model.isBusy && model.hasUpstream) {
+                [weak self] in
+                guard let self else { return }; self.performOperation(.moreMenu, command: .gitPull, self.model.pull)
             })
         if model.hasUpstream {
             menu.addItem(
-                menuItem(String(localized: "Push"), enabled: !model.isBusy) { [weak self] in
-                    guard let self else { return }; self.performOperation(.moreMenu, self.model.push)
+                menuItem(String(localized: "Push"), command: .gitPush, enabled: !model.isBusy) { [weak self] in
+                    guard let self else { return }; self.performOperation(.moreMenu, command: .gitPush, self.model.push)
                 })
         } else if model.remotes.count > 1 {
             let publish = NSMenu()
             for remote in model.remotes {
                 publish.addItem(
-                    menuItem(remote, enabled: !model.isBusy && model.branch != "detached HEAD") { [weak self] in
-                        guard let self else { return }; self.performOperation(.moreMenu) { self.model.publish(to: remote) }
+                    menuItem(remote, command: .gitPush, enabled: !model.isBusy && model.branch != "detached HEAD") { [weak self] in
+                        guard let self else { return };
+                        self.performOperation(.moreMenu, command: .gitPush) { self.model.publish(to: remote) }
                     })
             }
             let item = NSMenuItem(title: String(localized: "Publish Branch to"), action: nil, keyEquivalent: "")
@@ -732,44 +937,49 @@ private extension GitPanelNSView {
         } else {
             menu.addItem(
                 menuItem(
-                    String(localized: "Publish Branch"), enabled: !model.isBusy && !model.remotes.isEmpty && model.branch != "detached HEAD"
+                    String(localized: "Publish Branch"), command: .gitPush,
+                    enabled: !model.isBusy && !model.remotes.isEmpty && model.branch != "detached HEAD"
                 ) { [weak self] in
-                    guard let self else { return }; self.performOperation(.moreMenu, self.model.push)
+                    guard let self else { return }; self.performOperation(.moreMenu, command: .gitPush, self.model.push)
                 })
         }
         menu.addItem(
             menuItem(
-                String(localized: "Sync Changes"),
-                enabled: !model.isBusy && !model.remotes.isEmpty
+                String(localized: "Sync Changes"), command: .gitSync,
+                enabled: !model.isBusy && canSync && !model.remotes.isEmpty
                     && (model.hasUpstream || model.remotes.count == 1) && model.branch != "detached HEAD"
             ) { [weak self] in
-                guard let self else { return }; self.performOperation(.moreMenu, self.model.syncChanges)
+                guard let self else { return }; self.performOperation(.moreMenu, command: .gitSync, self.model.syncChanges)
             })
         menu.addItem(.separator())
         menu.addItem(
-            menuItem(String(localized: "Stash All Changes"), enabled: !model.isBusy && model.totalChangeCount > 0) { [weak self] in
-                guard let self else { return }; self.performOperation(.moreMenu) { self.model.stash(includeUntracked: true) }
+            menuItem(String(localized: "Stash All Changes"), command: .gitStash, enabled: !model.isBusy && model.totalChangeCount > 0) {
+                [weak self] in
+                guard let self else { return };
+                self.performOperation(.moreMenu, command: .gitStash) { self.model.stash(includeUntracked: true) }
             })
         menu.addItem(
             menuItem(
                 model.stashCount == 1 ? String(localized: "Pop Stash") : String(localized: "Pop Stash (\(model.stashCount))"),
+                command: .gitStashPop,
                 enabled: !model.isBusy && model.stashCount > 0
             ) { [weak self] in
-                guard let self else { return }; self.performOperation(.moreMenu, self.model.stashPop)
+                guard let self else { return }; self.performOperation(.moreMenu, command: .gitStashPop, self.model.stashPop)
             })
         menu.addItem(.separator())
         menu.addItem(
-            menuItem(String(localized: "Copy Changed Paths"), enabled: model.totalChangeCount > 0) { [weak self] in
+            menuItem(String(localized: "Copy Changed Paths"), command: .gitCopyChangedPaths, enabled: model.totalChangeCount > 0) {
+                [weak self] in
                 guard let self else { return }
                 let paths = Set((self.model.mergeEntries + self.model.stagedEntries + self.model.changedEntries).map(\.path)).sorted()
                 Self.copyToPasteboard(paths.joined(separator: "\n"))
             })
         menu.addItem(
-            menuItem(String(localized: "Copy Repository Path")) { [weak self] in
+            menuItem(String(localized: "Copy Repository Path"), command: .gitCopyRepositoryPath) { [weak self] in
                 guard let self else { return }; Self.copyToPasteboard(self.model.repoRoot)
             })
         menu.addItem(
-            menuItem(String(localized: "Reveal Repository in Finder")) { [weak self] in
+            menuItem(String(localized: "Reveal Repository in Finder"), command: .gitRevealRepository) { [weak self] in
                 guard let self else { return }; NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: self.model.repoRoot)])
             })
         showMenu(menu, relativeTo: button)
@@ -778,20 +988,20 @@ private extension GitPanelNSView {
     func makeCommitMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(
-            menuItem(String(localized: "Commit Staged"), enabled: canCommit(includeAll: false)) { [weak self] in
+            menuItem(String(localized: "Commit Staged"), command: .gitCommit, enabled: canCommit(includeAll: false)) { [weak self] in
                 self?.performCommit(includeAll: false, trigger: .commitMenu)
             })
         menu.addItem(
-            menuItem(String(localized: "Stage All & Commit"), enabled: canCommit(includeAll: true)) { [weak self] in
+            menuItem(String(localized: "Stage All & Commit"), command: .gitCommit, enabled: canCommit(includeAll: true)) { [weak self] in
                 self?.performCommit(includeAll: true, trigger: .commitMenu)
             })
         menu.addItem(.separator())
         menu.addItem(
-            menuItem(String(localized: "Amend Last Commit"), enabled: canAmend(includeAll: false)) { [weak self] in
+            menuItem(String(localized: "Amend Last Commit"), command: .gitAmend, enabled: canAmend(includeAll: false)) { [weak self] in
                 self?.performCommit(includeAll: false, amend: true, trigger: .commitMenu)
             })
         menu.addItem(
-            menuItem(String(localized: "Stage All & Amend"), enabled: canAmend(includeAll: true)) { [weak self] in
+            menuItem(String(localized: "Stage All & Amend"), command: .gitAmend, enabled: canAmend(includeAll: true)) { [weak self] in
                 self?.performCommit(includeAll: true, amend: true, trigger: .commitMenu)
             })
         return menu
@@ -822,7 +1032,7 @@ private extension GitPanelNSView {
     }
 
     func confirm(title: String, message: String = "", actionTitle: String, action: @escaping () -> Void) {
-        guard !model.isBusy, !isRemote else { return }
+        guard !model.isBusy, !isRemote, AppSettings.shared.isCommandEnabled(.gitCreateBranch) else { return }
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
@@ -856,12 +1066,12 @@ private extension GitPanelNSView {
         presentAlert(alert) { [weak self] response in
             _ = validator
             guard let self, response == .alertFirstButtonReturn else { return }
-            self.performOperation(.branchMenu) { self.model.createBranch(named: field.stringValue) }
+            self.performOperation(.branchMenu, command: .gitCreateBranch) { self.model.createBranch(named: field.stringValue) }
         }
     }
 
     func presentCreateWorktreeDialog(forBranch preferredBranch: String? = nil) {
-        guard !model.isBusy, !isRemote else { return }
+        guard !model.isBusy, !isRemote, AppSettings.shared.isCommandEnabled(.gitCreateWorktree) else { return }
         let available = model.branchesWithoutWorktrees
         guard !available.isEmpty else {
             model.lastError = String(localized: "Create a branch before creating a worktree")
@@ -882,6 +1092,7 @@ private extension GitPanelNSView {
         alert.addButton(withTitle: String(localized: "Cancel"))
         presentAlert(alert) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn, !self.model.isBusy,
+                AppSettings.shared.isCommandEnabled(.gitCreateWorktree),
                 let branch = picker.titleOfSelectedItem,
                 let host = AppWindowPresentation.hostWindow(relativeTo: self.window)
             else { return }
@@ -899,23 +1110,25 @@ private extension GitPanelNSView {
                 guard result == .OK, let url = panel.url, self.model.repositoryIdentity == repository,
                     self.model.rootPath == root
                 else { return }
-                self.performOperation(.worktree) { self.model.createWorktree(at: url.path, forBranch: branch) }
+                self.performOperation(.worktree, command: .gitCreateWorktree) { self.model.createWorktree(at: url.path, forBranch: branch) }
             }
         }
     }
 
     func requestRemoveWorktree(_ worktree: GitStatusModel.Worktree) {
-        guard !worktree.isCurrent, !worktree.isBare else { return }
+        guard !worktree.isCurrent, !worktree.isBare, !model.isBusy, AppSettings.shared.isCommandEnabled(.gitRemoveWorktree) else { return }
         confirm(
             title: String(localized: "Remove Worktree?"),
             message: String(localized: "Remove the worktree at \(worktree.path)? Git will keep its branch."),
             actionTitle: String(localized: "Remove Worktree")
         ) { [weak self] in
-            guard let self else { return }; self.performOperation(.worktree) { self.model.removeWorktree(worktree) }
+            guard let self else { return };
+            self.performOperation(.worktree, command: .gitRemoveWorktree) { self.model.removeWorktree(worktree) }
         }
     }
 
     func requestDeleteBranch(_ branch: String) {
+        guard !model.isBusy, AppSettings.shared.isCommandEnabled(.gitDeleteBranch) else { return }
         confirm(
             title: String(localized: "Delete Branch?"),
             message: String(
@@ -924,17 +1137,18 @@ private extension GitPanelNSView {
             ),
             actionTitle: String(localized: "Delete Branch")
         ) { [weak self] in
-            guard let self else { return }; self.performOperation(.branchMenu) { self.model.deleteBranch(named: branch) }
+            guard let self else { return };
+            self.performOperation(.branchMenu, command: .gitDeleteBranch) { self.model.deleteBranch(named: branch) }
         }
     }
 
     func requestDiscard(_ entry: GitStatusModel.Entry) {
-        guard model.isCurrent(entry) else { return }
+        guard model.isCurrent(entry), !model.isBusy, AppSettings.shared.isCommandEnabled(.gitDiscardFile) else { return }
         let pending = makePendingDiscard(entry)
         confirm(title: discardTitle(for: entry), actionTitle: discardActionTitle(for: entry)) { [weak self] in
             guard let self else { return }
             if self.discardSnapshotIsCurrent(pending) {
-                self.performOperation(.entry(path: entry.path, operation: .discard)) { self.model.discard(entry) }
+                self.performOperation(.entry(path: entry.path, operation: .discard), command: .gitDiscardFile) { self.model.discard(entry) }
             } else {
                 self.model.cancelStaleDiscard()
             }
@@ -942,6 +1156,7 @@ private extension GitPanelNSView {
     }
 
     func requestDiscardAll() {
+        guard !model.isBusy, AppSettings.shared.isCommandEnabled(.gitDiscardAll) else { return }
         let pending = model.changedEntries.map(makePendingDiscard)
         guard !pending.isEmpty else { return }
         confirm(
@@ -950,7 +1165,7 @@ private extension GitPanelNSView {
         ) { [weak self] in
             guard let self else { return }
             if pending.allSatisfy(self.discardSnapshotIsCurrent) {
-                self.performOperation(.discardAll) { self.model.discardChanges(pending.map(\.entry)) }
+                self.performOperation(.discardAll, command: .gitDiscardAll) { self.model.discardChanges(pending.map(\.entry)) }
             } else {
                 self.model.cancelStaleDiscard()
             }
@@ -1029,14 +1244,23 @@ private extension GitPanelNSView {
 
 private final class GitPanelMenuItem: NSMenuItem {
     private let onAction: () -> Void
-    init(title: String, enabled: Bool = true, action: @escaping () -> Void) {
+    private let command: AppCommand?
+    init(title: String, command: AppCommand? = nil, enabled: Bool = true, action: @escaping () -> Void) {
         onAction = action
+        self.command = command
         super.init(title: title, action: #selector(invoke), keyEquivalent: "")
         target = self
-        isEnabled = enabled
+        isEnabled = enabled && command.map { AppSettings.shared.isCommandEnabled($0) } != false
+        if let command {
+            AppSettings.shared.applyCommandShortcut(to: self, for: command)
+            isEnabled = isEnabled && AppSettings.shared.isCommandEnabled(command)
+        }
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    @objc private func invoke() { onAction() }
+    @objc private func invoke() {
+        guard isEnabled, command.map({ AppSettings.shared.isCommandEnabled($0) }) != false else { return }
+        onAction()
+    }
 }
 
 private final class GitPanelBranchNameValidator: NSObject, NSTextFieldDelegate {
@@ -1177,7 +1401,7 @@ private final class GitPanelHeaderView: NSView {
         pathLabel.textColor = .secondaryLabelColor
         refreshButton.configure(
             symbol: "arrow.clockwise", help: String(localized: "Refresh Git Status"), scale: scale,
-            enabled: !isBusy && !isResolving)
+            enabled: !isBusy && !isResolving && AppSettings.shared.isCommandEnabled(.gitRefresh))
         moreButton.configure(symbol: "ellipsis", help: String(localized: "More Git Actions"), scale: scale, loading: moreLoading)
         refreshButton.isHidden = !isRepo
         moreButton.isHidden = !isRepo || isRemote
@@ -1326,7 +1550,7 @@ final class GitPanelSectionHeaderView: NSView {
 private final class GitPanelCommitTextView: NSTextView {
     var onCommit: (() -> Void)?
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36 && event.modifierFlags.contains(.command) { onCommit?() } else { super.keyDown(with: event) }
+        if AppSettings.shared.matches(event, command: .gitCommit) { onCommit?() } else { super.keyDown(with: event) }
     }
 }
 
@@ -1663,6 +1887,10 @@ struct GitPanelEntryCallbacks {
 final class GitPanelChangesView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let tableView = RowButtonTableView()
     private var entries: [GitStatusModel.Entry] = []
+    var selectedEntry: (GitStatusModel.Entry, GitPanelEntryKind)? {
+        let row = tableView.selectedRow
+        return entries.indices.contains(row) ? (entries[row], kind) : nil
+    }
     private var kind: GitPanelEntryKind = .unstaged
     private var metrics = SidebarLayoutMetrics(fontScale: 1)
     private var repositoryID = ""
@@ -1738,6 +1966,16 @@ final class GitPanelChangesView: NSView, NSTableViewDataSource, NSTableViewDeleg
             self?.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             openDiff()
         }
+        let stage = callbacks.stage
+        callbacks.stage = { [weak self] in
+            self?.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            stage()
+        }
+        let unstage = callbacks.unstage
+        callbacks.unstage = { [weak self] in
+            self?.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            unstage()
+        }
         cell.configure(entry: entry, kind: kind, scale: metrics.fontScale, callbacks: callbacks)
     }
     private func updateVisibleRows() {
@@ -1810,12 +2048,15 @@ private final class GitPanelEntryRowView: NSView {
         directory.stringValue = entry.directory
         directory.font = .systemFont(ofSize: 10 * scale)
         directory.textColor = .tertiaryLabelColor
-        open.configure(symbol: "", help: entry.fileName + ", " + Self.statusName(status), scale: scale)
+        open.configure(
+            symbol: "", help: entry.fileName + ", " + Self.statusName(status), scale: scale,
+            enabled: !callbacks.isRemote && AppSettings.shared.isCommandEnabled(.openDiff))
         open.onAction = callbacks.openDiff
         open.toolTip = callbacks.absolutePath
         showsReview = callbacks.reviewState != nil
         review.isHidden = !showsReview
         if let state = callbacks.reviewState { review.update(state: state, onToggle: callbacks.toggleReview) }
+        review.isEnabled = AppSettings.shared.isCommandEnabled(.gitMarkReviewed)
         let loading = callbacks.stageLoading || callbacks.unstageLoading || callbacks.discardLoading
         showsStage = !callbacks.disabled || loading
         showsDiscard = kind == .unstaged && showsStage
@@ -1827,44 +2068,58 @@ private final class GitPanelEntryRowView: NSView {
             : kind == .merge ? String(localized: "Mark Resolved (Stage)") : String(localized: "Stage Changes")
         stage.configure(
             symbol: kind == .staged ? "minus" : "plus", help: stageHelp, scale: scale,
-            enabled: !callbacks.disabled, loading: kind == .staged ? callbacks.unstageLoading : callbacks.stageLoading)
+            enabled: !callbacks.disabled && AppSettings.shared.isCommandEnabled(kind == .staged ? .gitUnstageFile : .gitStageFile),
+            loading: kind == .staged ? callbacks.unstageLoading : callbacks.stageLoading)
         stage.onAction = kind == .staged ? callbacks.unstage : callbacks.stage
         discard.configure(
             symbol: "arrow.uturn.backward", help: String(localized: "Discard Changes"), scale: scale,
-            enabled: !callbacks.disabled, loading: callbacks.discardLoading)
+            enabled: !callbacks.disabled && AppSettings.shared.isCommandEnabled(.gitDiscardFile), loading: callbacks.discardLoading)
         discard.onAction = callbacks.discard
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.addItem(GitPanelMenuItem(title: String(localized: "Open Changes"), enabled: !callbacks.isRemote, action: callbacks.openDiff))
+        menu.addItem(
+            GitPanelMenuItem(
+                title: String(localized: "Open Changes"), command: .openDiff, enabled: !callbacks.isRemote, action: callbacks.openDiff))
         menu.addItem(
             GitPanelMenuItem(
                 title: kind == .merge ? String(localized: "Open Conflicted File") : String(localized: "Open File"),
-                enabled: !callbacks.isRemote, action: callbacks.openFile))
+                command: .openFile, enabled: !callbacks.isRemote, action: callbacks.openFile))
         menu.addItem(
-            GitPanelMenuItem(title: String(localized: "Open File to the Side"), enabled: !callbacks.isRemote, action: callbacks.openToSide))
+            GitPanelMenuItem(
+                title: String(localized: "Open File to the Side"), command: .openFileToSide, enabled: !callbacks.isRemote,
+                action: callbacks.openToSide))
         if !callbacks.isRemote {
             menu.addItem(.separator())
             menu.addItem(
                 GitPanelMenuItem(
-                    title: stageHelp, enabled: !callbacks.disabled,
+                    title: stageHelp, command: kind == .staged ? .gitUnstageFile : .gitStageFile, enabled: !callbacks.disabled,
                     action: kind == .staged ? callbacks.unstage : callbacks.stage))
             if kind == .unstaged {
                 let title =
                     entry.isUntracked || entry.isWorktreeCopy
                     ? String(localized: "Move to Trash…")
                     : entry.isWorktreeRename ? String(localized: "Undo Rename…") : String(localized: "Discard Changes…")
-                menu.addItem(GitPanelMenuItem(title: title, enabled: !callbacks.disabled, action: callbacks.discard))
+                menu.addItem(
+                    GitPanelMenuItem(title: title, command: .gitDiscardFile, enabled: !callbacks.disabled, action: callbacks.discard))
             }
             menu.addItem(.separator())
             menu.addItem(
-                GitPanelMenuItem(title: String(localized: "Reveal in Finder")) {
+                GitPanelMenuItem(title: String(localized: "Reveal in Finder"), command: .revealInFinder) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: callbacks.absolutePath)])
                 })
         }
-        menu.addItem(GitPanelMenuItem(title: String(localized: "Copy Path")) { GitPanelNSView.copyToPasteboard(callbacks.absolutePath) })
-        menu.addItem(GitPanelMenuItem(title: String(localized: "Copy Relative Path")) { GitPanelNSView.copyToPasteboard(entry.path) })
+        menu.addItem(
+            GitPanelMenuItem(title: String(localized: "Copy Path"), command: .copyPath) {
+                GitPanelNSView.copyToPasteboard(callbacks.absolutePath)
+            })
+        menu.addItem(
+            GitPanelMenuItem(title: String(localized: "Copy Relative Path"), command: .copyRelativePath) {
+                GitPanelNSView.copyToPasteboard(entry.path)
+            })
         if let insert = callbacks.insertInTerminal {
-            menu.addItem(GitPanelMenuItem(title: String(localized: "Insert Absolute Path in Terminal"), action: insert))
+            menu.addItem(
+                GitPanelMenuItem(
+                    title: String(localized: "Insert Absolute Path in Terminal"), command: .insertFilePathInTerminal, action: insert))
         }
         self.menu = menu
         open.menu = menu

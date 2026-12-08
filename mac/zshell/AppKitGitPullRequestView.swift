@@ -40,6 +40,7 @@ final class GitPullRequestBarView: NSView {
             title: String(localized: "Refresh Pull Request Status"),
             action: #selector(refreshStatus), keyEquivalent: "")
         refresh.target = self
+        AppSettings.shared.configureCommandMenuItem(refresh, for: .gitRefresh)
         menu = NSMenu()
         menu?.addItem(refresh)
         button.menu = menu
@@ -49,6 +50,7 @@ final class GitPullRequestBarView: NSView {
                 // `@Published` fires before the stored value changes.
                 DispatchQueue.main.async { self?.apply() }
             },
+            AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.apply() },
             NotificationCenter.default.publisher(for: AppLocalization.didChange)
                 .sink { [weak self] _ in self?.apply() },
             // An idle Git panel does not poll, so a PR merged or closed
@@ -79,7 +81,10 @@ final class GitPullRequestBarView: NSView {
         model.detach()
     }
 
-    @objc func refreshStatus() { model.refresh() }
+    @objc func refreshStatus() {
+        guard AppSettings.shared.isCommandEnabled(.gitRefresh) else { return }
+        model.refresh()
+    }
 
     private func showChecks() {
         guard case .pullRequest(let pr) = model.state else { return }
@@ -145,7 +150,11 @@ final class GitPullRequestBarView: NSView {
         button.configure(symbol: "arrow.triangle.pull", label: state.help, pointSize: 9.5 * fontScale)
         button.font = .systemFont(ofSize: 9.5 * fontScale)
         button.title = state.label
-        menu?.items.first?.title = String(localized: "Refresh Pull Request Status")
+        if let item = menu?.items.first {
+            AppSettings.shared.applyCommandShortcut(to: item, for: .gitRefresh)
+            item.title = String(localized: "Refresh Pull Request Status")
+            item.isEnabled = AppSettings.shared.isCommandEnabled(.gitRefresh)
+        }
         checksButton.isHidden = true
         switch state {
         case .pullRequest(let pr):
@@ -153,11 +162,12 @@ final class GitPullRequestBarView: NSView {
             configureChecks(pr.checks)
             checksButton.isHidden = false
         case .failed, .none:
-            button.onAction = { [weak model] in model?.refresh() }
+            button.onAction = { [weak self] in self?.refreshStatus() }
         case .hidden, .loading:
             button.onAction = nil
         }
         button.isEnabled = button.onAction != nil
+        if state == .failed || state == .none { button.isEnabled = button.isEnabled && AppSettings.shared.isCommandEnabled(.gitRefresh) }
         isHidden = state == .hidden
         invalidateIntrinsicContentSize()
         needsLayout = true

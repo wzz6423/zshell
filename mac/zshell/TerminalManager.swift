@@ -1125,6 +1125,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// project-oriented, so invoking it from the no-project state first creates
     /// the normal project shell and places the browser beside it.
     func newBrowserTab(initialURL: String? = nil) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserTab) else { return }
         let project = selectedProject ?? newProject()
         project.newBrowserTab(
             initialURL: initialURL,
@@ -1137,6 +1138,7 @@ final class TerminalManager: nonisolated ObservableObject {
         toward edge: PaneDropEdge = .right,
         initialURL: String? = nil
     ) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserPane) else { return }
         selectedProject?.newBrowserPane(
             toward: edge,
             initialURL: initialURL,
@@ -1747,18 +1749,34 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func focusBrowserAddressBar() {
+        guard AppSettings.shared.isCommandEnabled(.focusBrowserAddressBar) else { return }
         selectedBrowser?.requestAddressFocus()
     }
 
+    var canNavigateSelectedBrowser: Bool {
+        selectedBrowser != nil && BrowserTab.canSubmitAddress(in: presentationWindow)
+    }
+
+    func navigateSelectedBrowser() {
+        guard canNavigateSelectedBrowser else { return }
+        BrowserTab.submitAddress(in: presentationWindow)
+    }
+
+    func goBackInSelectedBrowser() { selectedBrowser?.goBack() }
+    func goForwardInSelectedBrowser() { selectedBrowser?.goForward() }
+
     func reloadSelectedBrowser() {
+        guard AppSettings.shared.isCommandEnabled(.reloadBrowser) else { return }
         selectedBrowser?.reload()
     }
 
     func stopSelectedBrowser() {
+        guard AppSettings.shared.isCommandEnabled(.stopBrowserLoading) else { return }
         selectedBrowser?.stopLoading()
     }
 
     func openSelectedPageInDefaultBrowser() {
+        guard AppSettings.shared.isCommandEnabled(.openInDefaultBrowser) else { return }
         selectedBrowser?.openInDefaultBrowser()
     }
 
@@ -1766,22 +1784,26 @@ final class TerminalManager: nonisolated ObservableObject {
 
     /// Opens `path` as a pinned file tab in the current project.
     func openFile(_ path: String) {
+        guard AppSettings.shared.isCommandEnabled(.openFile) else { return }
         selectedProject?.openFile(path)
     }
 
     /// Opens `path` using the file tree's replaceable preview tab.
     func previewFile(_ path: String) {
+        guard AppSettings.shared.isCommandEnabled(.openFile) else { return }
         selectedProject?.openFile(path, behavior: .preview)
     }
 
     /// Opens `path` in a fresh pinned tab even when that path is already open.
     func openFileInNewPinnedTab(_ path: String) {
+        guard AppSettings.shared.isCommandEnabled(.openFile) else { return }
         selectedProject?.openFile(path, behavior: .newPinned)
     }
 
     /// Opens `path` in its indexed project. A stale result is a no-op if the
     /// project was closed while the palette remained open.
     func openFile(_ path: String, inProject projectID: UUID) {
+        guard AppSettings.shared.isCommandEnabled(.openFile) else { return }
         guard let project = projects.first(where: { $0.id == projectID }) else { return }
         selectedProjectID = project.id
         project.openFile(path)
@@ -1789,6 +1811,7 @@ final class TerminalManager: nonisolated ObservableObject {
 
     /// Opens `path` as a pane beside the focused one in the current tab.
     func openFileToSide(_ path: String) {
+        guard AppSettings.shared.isCommandEnabled(.openFileToSide) else { return }
         selectedProject?.openFileToSide(path)
     }
 
@@ -1801,7 +1824,7 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     var canImportFiles: Bool {
-        selectedProject?.isRemote == false && selectedSession != nil
+        AppSettings.shared.isCommandEnabled(.importFiles) && selectedProject?.isRemote == false && selectedSession != nil
             && !FileTreeImportController.shared.isImporting
     }
 
@@ -1850,6 +1873,7 @@ final class TerminalManager: nonisolated ObservableObject {
     func openDiff(
         repoRoot: String, path: String, staged: Bool, untracked: Bool, origPath: String?
     ) {
+        guard AppSettings.shared.isCommandEnabled(.openDiff) else { return }
         selectedProject?.openDiff(
             repoRoot: repoRoot, path: path, staged: staged,
             untracked: untracked, origPath: origPath
@@ -1865,6 +1889,7 @@ final class TerminalManager: nonisolated ObservableObject {
         status: Character,
         origPath: String?
     ) {
+        guard AppSettings.shared.isCommandEnabled(.openCommitDiff) else { return }
         selectedProject?.openCommitDiff(
             repoRoot: repoRoot,
             path: path,
@@ -1877,7 +1902,26 @@ final class TerminalManager: nonisolated ObservableObject {
 
     /// Saves the focused pane if it holds a file or an editable diff.
     func saveSelectedFile() {
+        guard AppSettings.shared.isCommandEnabled(.saveFile) else { return }
         selectedProject?.focusedContent?.save()
+    }
+
+    func performPanelCommand(_ command: AppCommand) {
+        guard canPerformPanelCommand(command) else { return }
+        if panelTab == .info {
+            _ = SessionInfoPanelView.performCommand(command, for: self)
+        } else if panelTab == .git {
+            _ = GitPanelNSView.performCommand(command, for: self)
+        } else {
+            _ = AppKitFileTreePanel.performCommand(command, for: self)
+        }
+    }
+
+    func canPerformPanelCommand(_ command: AppCommand) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command) else { return false }
+        if panelTab == .info { return SessionInfoPanelView.canPerformCommand(command, for: self) }
+        if panelTab == .git { return GitPanelNSView.canPerformCommand(command, for: self) }
+        return AppKitFileTreePanel.canPerformCommand(command, for: self)
     }
 
     /// Propagates a file-tree rename to every open file tab across all
