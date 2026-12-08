@@ -1448,6 +1448,9 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         detached.contextSession = source.contextSession ?? source.sessions.first
 
         source.layout = remainingLayout
+        if case .session(let session) = movedPane.content, source.sessions.isEmpty {
+            source.contextSession = session
+        }
         if source.focusedPaneID == paneID {
             let survivors = source.allPanes
             source.focusedPaneID = survivors[min(paneIndex, survivors.count - 1)].id
