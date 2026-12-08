@@ -88,14 +88,14 @@ final class AppMenuController: NSObject, NSMenuDelegate {
 
         let file = addMenu(to: menu, identifier: .file, title: { String(localized: "File") })
         managed(file, .newProject) { $0.newProject() }
-        managed(file, title: { String(localized: "New SSH Project…") }) { $0.promptForSSHProject() }
+        managed(file, .newSSHProject) { $0.promptForSSHProject() }
         managed(file, .newSession) { $0.newSession() }
         managed(
-            file, title: { String(localized: "Reopen Closed Session") }, key: "t", modifiers: [.command, .shift],
+            file, .reopenClosedSession,
             enabled: { $0.canReopenClosedSession }
         ) { $0.reopenClosedSession() }
         command(
-            file, title: { String(localized: "Toggle Prompt Queue") }, key: "m", modifiers: [.command, .shift],
+            file, .togglePromptQueue,
             enabled: { [weak self] in
                 GlobalTerminalOverlay.shared.focusedPromptQueueSession != nil || self?.manager?.canTogglePromptQueue == true
             }
@@ -110,10 +110,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                 self?.manager?.togglePromptQueue()
             }
         }
-        managed(file, title: { String(localized: "New Browser Tab") }) { $0.newBrowserTab() }
-        let newWindow = command(file, title: { AppCommand.newWindow.title }) { [weak self] in self?.openWindow?() }
-        shortcutUpdates.append { newWindow.apply(AppSettings.shared.commandShortcut(for: .newWindow)) }
-        let close = command(file, title: { AppCommand.closePane.title }, enabled: { NSApp.keyWindow != nil }) { [weak self] in
+        managed(file, .newBrowserTab) { $0.newBrowserTab() }
+        command(file, .newWindow) { [weak self] in self?.openWindow?() }
+        command(file, .closePane, enabled: { NSApp.keyWindow != nil }) { [weak self] in
             // 面板关闭仅归主工作区，设置等独立窗口保留 AppKit 的标准关闭行为。
             if let manager = self?.manager, manager.selectedProject != nil,
                 NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true
@@ -123,11 +122,10 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                 NSApp.keyWindow?.performClose(nil)
             }
         }
-        shortcutUpdates.append { close.apply(AppSettings.shared.commandShortcut(for: .closePane)) }
         file.addItem(.separator())
-        managed(file, title: { String(localized: "Save") }, key: "s") { $0.saveSelectedFile() }
-        managed(file, title: { String(localized: "Recover Drafts…") }) { EditorDraftRecoveryController.shared.show(for: $0) }
-        managed(file, title: { String(localized: "Import Files…") }, enabled: { $0.canImportFiles }) { $0.importFiles() }
+        managed(file, .saveFile) { $0.saveSelectedFile() }
+        managed(file, .recoverDrafts) { EditorDraftRecoveryController.shared.show(for: $0) }
+        managed(file, .importFiles, enabled: { $0.canImportFiles }) { $0.importFiles() }
 
         let edit = addMenu(to: menu, identifier: .edit, title: { String(localized: "Edit") })
         standard(edit, title: { String(localized: "Undo") }, action: NSSelectorFromString("undo:"), key: "z")
@@ -143,56 +141,50 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             edit, title: { String(localized: "Show Terminal Context Menu") }, action: NSSelectorFromString("showTerminalContextMenu:"),
             key: "\u{f70d}", modifiers: .shift)
         let find = addMenu(to: edit, title: { String(localized: "Find") })
-        managed(find, title: { String(localized: "Find…") }, key: "f", enabled: { $0.canFind }) { $0.performFindAction(.show) }
+        managed(find, .find, enabled: { $0.canFind }) { $0.performFindAction(.show) }
         managed(
-            find, title: { String(localized: "Find and Replace…") }, key: "f", modifiers: [.command, .option], enabled: { $0.canReplace }
+            find, .findAndReplace, enabled: { $0.canReplace }
         ) { $0.performFindAction(.replace) }
-        managed(find, title: { String(localized: "Find Next") }, key: "g", enabled: { $0.canFind }) { $0.performFindAction(.next) }
-        managed(find, title: { String(localized: "Find Previous") }, enabled: { $0.canFind }) { $0.performFindAction(.previous) }
-        managed(find, title: { String(localized: "Use Selection for Find") }, key: "e", enabled: { $0.canFind }) {
+        managed(find, .findNext, enabled: { $0.canFind }) { $0.performFindAction(.next) }
+        managed(find, .findPrevious, enabled: { $0.canFind }) { $0.performFindAction(.previous) }
+        managed(find, .useSelectionForFind, enabled: { $0.canFind }) {
             $0.performFindAction(.useSelection)
         }
         edit.addItem(.separator())
         managed(edit, .clearTerminal, enabled: { $0.canClearActiveTerminal }) { $0.clearActiveTerminal() }
 
         let view = addMenu(to: menu, identifier: .view, title: { String(localized: "View") })
-        let commandPalette = managed(
-            view, title: { AppCommand.commandPalette.title }, enabled: { _ in AppSettings.shared.commandPaletteEnabled }
-        ) { $0.toggleCommandPalette() }
-        shortcutUpdates.append {
-            let settings = AppSettings.shared
-            commandPalette.apply(settings.commandPaletteEnabled ? settings.commandShortcut(for: .commandPalette) : nil)
-        }
-        managed(view, title: { String(localized: "Quick Launch…") }, key: "o") { $0.toggleQuickLaunch() }
+        managed(view, .commandPalette) { $0.toggleCommandPalette() }
+        managed(view, .quickLaunch) { $0.toggleQuickLaunch() }
         view.addItem(.separator())
         managed(view, .toggleLeftSidebar) { $0.toggleLeftSidebar() }
         managed(view, .toggleRightSidebar, enabled: { $0.selectedProject != nil }) { $0.toggleSidebar() }
         managed(view, .toggleFilesPanel, enabled: { $0.selectedProject != nil }) { $0.togglePanel(.files) }
         managed(view, .toggleGitPanel, enabled: { $0.selectedProject != nil }) { $0.togglePanel(.git) }
         managed(
-            view, title: { String(localized: "Toggle Info Panel") }, key: "i", modifiers: [.command, .shift],
+            view, .toggleInfoPanel,
             enabled: { $0.selectedProject != nil }
         ) { $0.togglePanel(.info) }
         view.addItem(.separator())
         managed(
-            view, title: { String(localized: "Toggle Markdown Preview") }, key: "v", modifiers: [.command, .shift],
+            view, .toggleMarkdownPreview,
             enabled: { $0.canToggleMarkdownPreview }
         ) { $0.toggleMarkdownPreview() }
-        let diffWrap = command(view, title: { String(localized: "Wrap lines to diff width") }) {
+        let diffWrap = command(view, .toggleDiffWrapLines) {
             AppSettings.shared.diffWrapLines.toggle()
         }
         titleUpdates.append { diffWrap.state = AppSettings.shared.diffWrapLines ? .on : .off }
         view.addItem(.separator())
         let browser = addMenu(to: view, identifier: .browser, title: { String(localized: "Browser") })
-        managed(browser, title: { String(localized: "Focus Address Bar") }, key: "l", enabled: { $0.hasSelectedBrowser }) {
+        managed(browser, .focusBrowserAddressBar, enabled: { $0.hasSelectedBrowser }) {
             $0.focusBrowserAddressBar()
         }
-        managed(browser, title: { String(localized: "Reload Page") }, key: "r", enabled: { $0.hasSelectedBrowser }) {
+        managed(browser, .reloadBrowser, enabled: { $0.hasSelectedBrowser }) {
             $0.reloadSelectedBrowser()
         }
-        managed(browser, title: { String(localized: "Stop Loading") }, enabled: { $0.hasSelectedBrowser }) { $0.stopSelectedBrowser() }
+        managed(browser, .stopBrowserLoading, enabled: { $0.hasSelectedBrowser }) { $0.stopSelectedBrowser() }
         browser.addItem(.separator())
-        managed(browser, title: { String(localized: "Open in Default Browser") }, enabled: { $0.hasSelectedBrowser }) {
+        managed(browser, .openInDefaultBrowser, enabled: { $0.hasSelectedBrowser }) {
             $0.openSelectedPageInDefaultBrowser()
         }
         view.addItem(.separator())
@@ -214,7 +206,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         titleUpdates.append { TerminalCopyLastOutputController.shared.refresh(copyLastOutput) }
         terminal.addItem(.separator())
         command(
-            terminal, title: { String(localized: "Copy Mode") },
+            terminal, .copyMode,
             enabled: { TerminalCopyModeController.shared.canOpen(in: TerminalManager.activeWindowManager) }
         ) { TerminalCopyModeController.shared.open(in: TerminalManager.activeWindowManager) }
         let readOnly = TerminalReadOnlyController.shared.menuItem()
@@ -224,20 +216,20 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         terminal.addItem(nextCommandNotification)
         titleUpdates.append { TerminalNextCommandNotificationController.shared.refresh(nextCommandNotification) }
         command(
-            terminal, title: { String(localized: "Save Terminal Output…") },
+            terminal, .saveTerminalOutput,
             enabled: {
                 TerminalOutputExportController.shared.canSave()
             }
         ) { TerminalOutputExportController.shared.save() }
         command(
-            terminal, title: { String(localized: "Save Redacted Output") },
+            terminal, .saveRedactedOutput,
             enabled: { TerminalSharingPreviewController.shared.canSave() }
         ) { TerminalSharingPreviewController.shared.save() }
         let bookmarks = addMenu(to: terminal, identifier: .bookmarkedCommands, title: { String(localized: "Bookmarked Commands") })
         bookmarks.delegate = TerminalCommandBookmarkController.shared
         terminal.addItem(.separator())
         _ = addMenu(to: terminal, identifier: .agents, title: { String(localized: "Agents") })
-        managed(terminal, title: { String(localized: "Agent Context Draft") }, enabled: { $0.selectedProject != nil }) {
+        managed(terminal, .agentContextDraft, enabled: { $0.selectedProject != nil }) {
             AgentContextDraftController.shared.show(in: $0)
         }
         _ = addMenu(to: terminal, identifier: .notifications, title: { String(localized: "Notifications") })
@@ -252,77 +244,77 @@ final class AppMenuController: NSObject, NSMenuDelegate {
 
         let tabs = addMenu(to: windows, identifier: .tabs, title: { String(localized: "Tabs") })
         tabsMenu = tabs
-        managed(tabs, title: { String(localized: "Split Right") }, key: "d", enabled: { $0.canSplit }) { $0.splitRight() }
-        managed(tabs, title: { String(localized: "Split Down") }, key: "d", modifiers: [.command, .shift], enabled: { $0.canSplit }) {
+        managed(tabs, .splitRight, enabled: { $0.canSplit }) { $0.splitRight() }
+        managed(tabs, .splitDown, enabled: { $0.canSplit }) {
             $0.splitDown()
         }
-        managed(tabs, title: { String(localized: "Split Left") }, enabled: { $0.canSplit }) { $0.splitLeft() }
-        managed(tabs, title: { String(localized: "Split Up") }, enabled: { $0.canSplit }) { $0.splitUp() }
+        managed(tabs, .splitLeft, enabled: { $0.canSplit }) { $0.splitLeft() }
+        managed(tabs, .splitUp, enabled: { $0.canSplit }) { $0.splitUp() }
         tabs.addItem(.separator())
-        managed(tabs, title: { String(localized: "Focus Pane Left") }, key: "\u{f702}", modifiers: [.command, .option]) {
+        managed(tabs, .focusPaneLeft) {
             $0.focusPaneLeft()
         }
-        managed(tabs, title: { String(localized: "Focus Pane Right") }, key: "\u{f703}", modifiers: [.command, .option]) {
+        managed(tabs, .focusPaneRight) {
             $0.focusPaneRight()
         }
-        managed(tabs, title: { String(localized: "Focus Pane Up") }, key: "\u{f700}", modifiers: [.command, .option]) { $0.focusPaneUp() }
-        managed(tabs, title: { String(localized: "Focus Pane Down") }, key: "\u{f701}", modifiers: [.command, .option]) {
+        managed(tabs, .focusPaneUp) { $0.focusPaneUp() }
+        managed(tabs, .focusPaneDown) {
             $0.focusPaneDown()
         }
-        managed(tabs, title: { String(localized: "Focus Previous Pane") }, key: "[") { $0.focusPreviousPane() }
-        managed(tabs, title: { String(localized: "Focus Next Pane") }, key: "]") { $0.focusNextPane() }
+        managed(tabs, .focusPreviousPane) { $0.focusPreviousPane() }
+        managed(tabs, .focusNextPane) { $0.focusNextPane() }
         command(
-            tabs, title: { String(localized: "Focus Last Active Pane") },
+            tabs, .focusLastActivePane,
             enabled: { TerminalManager.lastActivePaneTarget?.canFocusLastActivePane ?? false }
         ) { TerminalManager.focusLastActivePane() }
         let swap = addMenu(to: tabs, title: { String(localized: "Swap Pane") })
         command(
-            swap, title: { String(localized: "Left") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .left) ?? false }
+            swap, .swapPaneLeft, title: { String(localized: "Left") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .left) ?? false }
         ) {
             TerminalManager.swapPane(toward: .left)
         }
         command(
-            swap, title: { String(localized: "Right") },
+            swap, .swapPaneRight, title: { String(localized: "Right") },
             enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .right) ?? false }
         ) {
             TerminalManager.swapPane(toward: .right)
         }
-        command(swap, title: { String(localized: "Up") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .up) ?? false })
+        command(swap, .swapPaneUp, title: { String(localized: "Up") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .up) ?? false })
         {
             TerminalManager.swapPane(toward: .up)
         }
         command(
-            swap, title: { String(localized: "Down") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .down) ?? false }
+            swap, .swapPaneDown, title: { String(localized: "Down") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .down) ?? false }
         ) {
             TerminalManager.swapPane(toward: .down)
         }
         tabs.addItem(.separator())
         managed(
-            tabs, title: { String(localized: "Toggle Pane Zoom") }, key: "\r", modifiers: [.command, .shift], enabled: { $0.hasSplitPanes }
+            tabs, .togglePaneZoom, enabled: { $0.hasSplitPanes }
         ) { $0.togglePaneZoom() }
         managed(
-            tabs, title: { String(localized: "Equalize Panes") }, key: "=", modifiers: [.command, .control], enabled: { $0.hasSplitPanes }
+            tabs, .equalizePanes, enabled: { $0.hasSplitPanes }
         ) { $0.equalizePanes() }
         let resize = addMenu(to: tabs, title: { String(localized: "Resize Pane") })
         managed(
-            resize, title: { String(localized: "Up") }, key: "\u{f700}", modifiers: [.command, .control], enabled: { $0.hasSplitPanes }
+            resize, .resizePaneUp, title: { String(localized: "Up") }, enabled: { $0.hasSplitPanes }
         ) { $0.resizePaneUp() }
         managed(
-            resize, title: { String(localized: "Down") }, key: "\u{f701}", modifiers: [.command, .control], enabled: { $0.hasSplitPanes }
+            resize, .resizePaneDown, title: { String(localized: "Down") }, enabled: { $0.hasSplitPanes }
         ) { $0.resizePaneDown() }
         managed(
-            resize, title: { String(localized: "Left") }, key: "\u{f702}", modifiers: [.command, .control], enabled: { $0.hasSplitPanes }
+            resize, .resizePaneLeft, title: { String(localized: "Left") }, enabled: { $0.hasSplitPanes }
         ) { $0.resizePaneLeft() }
         managed(
-            resize, title: { String(localized: "Right") }, key: "\u{f703}", modifiers: [.command, .control], enabled: { $0.hasSplitPanes }
+            resize, .resizePaneRight, title: { String(localized: "Right") }, enabled: { $0.hasSplitPanes }
         ) { $0.resizePaneRight() }
         tabs.addItem(.separator())
-        managed(tabs, title: { String(localized: "Next Tab") }, key: "]", modifiers: [.command, .shift]) { $0.selectNextTab() }
-        managed(tabs, title: { String(localized: "Previous Tab") }, key: "[", modifiers: [.command, .shift]) { $0.selectPreviousTab() }
-        managed(tabs, title: { String(localized: "Move Tab Left") }, enabled: { $0.canMoveSelectedTab(by: -1) }) {
+        managed(tabs, .nextTab) { $0.selectNextTab() }
+        managed(tabs, .previousTab) { $0.selectPreviousTab() }
+        managed(tabs, .moveTabLeft, enabled: { $0.canMoveSelectedTab(by: -1) }) {
             $0.moveSelectedTab(by: -1)
         }
-        managed(tabs, title: { String(localized: "Move Tab Right") }, enabled: { $0.canMoveSelectedTab(by: 1) }) {
+        managed(tabs, .moveTabRight, enabled: { $0.canMoveSelectedTab(by: 1) }) {
             $0.moveSelectedTab(by: 1)
         }
         tabs.addItem(.separator())
@@ -475,6 +467,18 @@ final class AppMenuController: NSObject, NSMenuDelegate {
 
     @discardableResult
     private func command(
+        _ menu: NSMenu, _ appCommand: AppCommand, title: (() -> String)? = nil,
+        enabled: @escaping () -> Bool = { true }, action: @escaping () -> Void
+    ) -> AppCommandMenuItem {
+        let item = command(menu, title: title ?? { appCommand.title }, enabled: enabled, action: action)
+        item.appCommand = appCommand
+        item.identifier = .init(appCommand.rawValue)
+        shortcutUpdates.append { AppSettings.shared.applyCommandShortcut(to: item, for: appCommand) }
+        return item
+    }
+
+    @discardableResult
+    private func command(
         _ menu: NSMenu, title: @escaping () -> String, key: String = "",
         modifiers: NSEvent.ModifierFlags = .command,
         enabled: @escaping () -> Bool = { true }, action: @escaping () -> Void
@@ -489,13 +493,16 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
+    @discardableResult
     private func managed(
         _ menu: NSMenu, _ appCommand: AppCommand,
+        title: (() -> String)? = nil,
         enabled: @escaping (TerminalManager) -> Bool = { _ in true },
         action: @escaping (TerminalManager) -> Void
-    ) {
-        let item = managed(menu, title: { appCommand.title }, enabled: enabled, action: action)
-        shortcutUpdates.append { item.apply(AppSettings.shared.commandShortcut(for: appCommand)) }
+    ) -> AppCommandMenuItem {
+        command(menu, appCommand, title: title, enabled: { [weak self] in self?.manager.map(enabled) ?? false }) { [weak self] in
+            if let manager = self?.manager { action(manager) }
+        }
     }
 
     @discardableResult
@@ -517,6 +524,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
 /// 与项目已有的闭包菜单项相同，由 AppKit 在执行快捷键前验证当前工作区状态。
 @MainActor
 private final class AppCommandMenuItem: NSMenuItem, NSMenuItemValidation {
+    var appCommand: AppCommand?
     private let onAction: () -> Void
     private let isAvailable: () -> Bool
 
@@ -528,8 +536,10 @@ private final class AppCommandMenuItem: NSMenuItem, NSMenuItemValidation {
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { isAvailable() }
-    @objc private func invoke() { if isAvailable() { onAction() } }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        (appCommand.map { AppSettings.shared.isCommandEnabled($0) } ?? true) && isAvailable()
+    }
+    @objc private func invoke() { if validateMenuItem(self) { onAction() } }
     func apply(_ shortcut: CommandShortcut?) {
         let key = shortcut.map { String($0.character) } ?? ""
         let modifiers = shortcut?.modifiers ?? []

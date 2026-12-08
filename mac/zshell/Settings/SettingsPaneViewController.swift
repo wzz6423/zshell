@@ -92,7 +92,7 @@ class SettingsPaneViewController: NSViewController {
     }
 
     @discardableResult
-    func revealSearchResult(_ title: String, in section: String? = nil) -> Bool {
+    func revealSearchResult(_ title: String, in section: String? = nil, identifier: String? = nil) -> Bool {
         guard let scroll = view as? NSScrollView, let document = scroll.documentView else { return false }
         view.superview?.layoutSubtreeIfNeeded()
         view.layoutSubtreeIfNeeded()
@@ -105,6 +105,13 @@ class SettingsPaneViewController: NSViewController {
         var fallback: NSView?
         func matchingRow(in current: NSView) -> NSView? {
             guard !current.isHidden else { return nil }
+            if let identifier {
+                if current.identifier?.rawValue == identifier { return current }
+                for child in current.subviews {
+                    if let row = matchingRow(in: child) { return row }
+                }
+                return nil
+            }
             let matchesLabel = (current as? NSTextField).map { !$0.isEditable && $0.stringValue == title } ?? false
             let matchesButton = (current as? NSButton)?.title == title
             if matchesLabel || matchesButton || current.accessibilityLabel() == title {

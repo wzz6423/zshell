@@ -39,17 +39,19 @@ with tempfile.TemporaryDirectory(prefix="zshell-settings-config-") as temporary:
         dependencies += fragment + "\n"
     cursor = (ROOT / "mac/zshell/TerminalCursorSettings.swift").read_text()
     dependencies += cursor[cursor.index("enum TerminalCursorShape:"):cursor.index("    var ghosttyValue:")] + "}\n"
+    category = (ROOT / "mac/zshell/Settings/SettingsWindowController.swift").read_text()
+    dependencies += category[category.index("enum SettingsCategory:"):category.index("    func makePane()")] + "}\n"
     source_path = directory / "SettingsDependencies.swift"
     source_path.write_text(dependencies)
     manager = (ROOT / "mac/zshell/TerminalManager.swift").read_text()
     observation = manager[manager.index("        commandPaletteObservation ="):manager.index("        settingsObservation =")]
     methods = manager[manager.index("    func toggleCommandPalette()"):manager.index("    /// Opens the Quick Launch overlay")]
     menu = (ROOT / "mac/zshell/AppMenuController.swift").read_text()
-    registration = menu[menu.index("        let commandPalette = managed("):menu.index('        managed(view, title: { String(localized: "Quick Launch')]
+    registration = menu[menu.index("        managed(view, .commandPalette)"):menu.index("        managed(view, .quickLaunch)")]
     menu_item_start = menu.index("@MainActor\nprivate final class AppCommandMenuItem:")
     menu_methods = menu[menu.index("    @discardableResult\n    private func command("):menu.rindex("\n}", 0, menu_item_start)]
     localization = (ROOT / "mac/zshell/AppMenuLocalization.swift").read_text()
-    menu_observation = localization[localization.index("        shortcutObservation ="):localization.index("        for name in")]
+    menu_observation = localization[localization.index("        let settings = AppSettings.shared"):localization.index("        for name in")]
     palette_fixture = directory / "CommandPaletteFixture.swift"
     palette_fixture.write_text('''import AppKit
 import Combine
@@ -83,6 +85,9 @@ import Combine
         refresh()
     }
     func refresh() { shortcutUpdates.forEach { $0() }; menu.update() }
+    func item(for command: AppCommand, action: @escaping () -> Void) -> NSMenuItem {
+        self.command(menu, command, action: action)
+    }
 ''' + menu_methods + "\n}\n" + menu[menu_item_start:])
     reload_binary = directory / "settings-reload-tests"
     subprocess.run([
@@ -103,6 +108,12 @@ import Combine
         str(ROOT / "mac/zshell/CommandShortcuts.swift"),
         str(ROOT / "mac/zshell/AppLocalization.swift"),
         str(ROOT / "mac/zshell/GitProxy.swift"),
+        str(ROOT / "mac/zshell/Settings/SettingsPaneKit.swift"),
+        str(ROOT / "mac/zshell/Settings/SettingsRows.swift"),
+        str(ROOT / "mac/zshell/Settings/SettingsPaneViewController.swift"),
+        str(ROOT / "mac/zshell/Settings/SettingsShortcutsPane.swift"),
+        str(ROOT / "mac/zshell/Settings/CommandShortcutRecorder.swift"),
+        str(ROOT / "mac/tests/FeatureCommandSettingsTests.swift"),
         str(source_path), str(palette_fixture), str(ROOT / "mac/tests/SettingsReloadTests.swift"),
         "-o", str(reload_binary),
     ], check=True, cwd=ROOT)

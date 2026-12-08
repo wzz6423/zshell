@@ -5,87 +5,85 @@
 
 import AppKit
 
-/// Remaps the menu shortcuts of the core commands. Each row records a new
-/// chord; conflicts are refused inline with the command that holds the
-/// binding, and a button restores every shipped default at once.
 final class SettingsShortcutsPane: SettingsPaneViewController {
     private var recorders: [AppCommand: CommandShortcutRecorder] = [:]
-    private let commandPaletteSwitch = SettingsSwitch { AppSettings.shared.commandPaletteEnabled = $0 }
-
-    private let conflictLabel = NSTextField(wrappingLabelWithString: "")
-    private var conflictRowIndex = 0
-    private var shortcutsGroup: SettingsGroup?
+    private var switches: [AppCommand: SettingsSwitch] = [:]
+    private var rows: [AppCommand: SettingsRow] = [:]
+    private var clearButtons: [AppCommand: SettingsActionButton] = [:]
+    private var restoreButtons: [AppCommand: SettingsActionButton] = [:]
 
     private lazy var resetRow = SettingsButtonRow(
         title: String(localized: "Restore Default Shortcuts")
     ) { [weak self] in
-        guard let self else { return }
-        settings.resetCommandShortcuts()
-        conflictLabel.stringValue = ""
-        shortcutsGroup?.setRowHidden(true, at: conflictRowIndex)
+        self?.settings.resetCommandShortcuts()
+        self?.rows.values.forEach { $0.setDescription("") }
     }
 
     override func makeGroups() -> [NSView] {
-        let rows: [NSView] = AppCommand.allCases.flatMap { command -> [NSView] in
-            let recorder = CommandShortcutRecorder(frame: .zero)
-            recorder.setAccessibilityLabel(command.title)
-            recorder.onShortcutChanged = { [weak self] shortcut in
-                self?.apply(shortcut, to: command) ?? false
+        var groups: [NSView] = AppCommand.Category.allCases.map { category in
+            let controls = AppCommand.allCases.filter { $0.category == category }.map { command -> NSView in
+                let toggle = SettingsSwitch { AppSettings.shared.setCommandEnabled($0, for: command) }
+                toggle.setAccessibilityLabel(command.title)
+                switches[command] = toggle
+
+                let recorder = CommandShortcutRecorder(frame: .zero)
+                recorder.setAccessibilityLabel(command.title)
+                recorder.onShortcutChanged = { [weak self] shortcut in
+                    self?.apply(shortcut, to: command) ?? false
+                }
+                recorders[command] = recorder
+
+                let clear = SettingsActionButton(title: "") { [weak self] in
+                    _ = self?.settings.setCommandShortcut(nil, for: command)
+                    self?.rows[command]?.setDescription("")
+                }
+                clear.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: String(localized: "Clear Shortcut"))
+                clear.toolTip = String(localized: "Clear Shortcut")
+                clearButtons[command] = clear
+
+                let restore = SettingsActionButton(title: String(localized: "Reset")) { [weak self] in
+                    self?.settings.restoreDefaultCommandShortcut(for: command)
+                    self?.rows[command]?.setDescription("")
+                }
+                restore.toolTip = String(localized: "Restore Default Shortcuts")
+                restoreButtons[command] = restore
+
+                let controls = NSStackView(views: command.supportsShortcut ? [toggle, recorder, clear, restore] : [toggle])
+                controls.orientation = .horizontal
+                controls.spacing = 6
+                let row = SettingsRow(title: command.title, description: command.usageDescription ?? "", control: controls)
+                row.identifier = .init(command.rawValue)
+                rows[command] = row
+                return row
             }
-            recorders[command] = recorder
-            let shortcutRow = SettingsRow(title: command.title, control: recorder)
-            guard command == .commandPalette else { return [shortcutRow] }
-            return [
-                SettingsRow(
-                    title: String(localized: "Enable Command Palette"),
-                    description: String(
-                        localized:
-                            "Search commands, files, and sessions. Use the shortcut below to open the command palette."),
-                    control: commandPaletteSwitch,
-                    symbolName: "command"
-                ),
-                shortcutRow,
-            ]
+            return SettingsGroup(header: category.title, rows: controls)
         }
-
-        conflictLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        conflictLabel.textColor = .systemRed
-        let conflictRow = SettingsStackRow(views: [conflictLabel])
-        conflictRowIndex = rows.count
-
-        let group = SettingsGroup(
-            header: String(localized: "Shortcuts"),
-            rows: rows + [conflictRow]
-        )
-        group.setRowHidden(true, at: conflictRowIndex)
-        shortcutsGroup = group
-
-        // The reset button stands on its own rather than inside a group: it is
-        // an action, not a setting, and hairlines around a lone button read as
-        // an empty group.
-        return [group, resetRow]
+        groups.append(resetRow)
+        return groups
     }
 
     override func syncFromSettings() {
-        commandPaletteSwitch.isOn = settings.commandPaletteEnabled
         for command in AppCommand.allCases {
-            recorders[command]?.setShortcut(settings.commandShortcut(for: command))
+            switches[command]?.isOn = settings.isCommandEnabled(command)
+            let shortcut = settings.resolvedCommandShortcut(for: command)
+            recorders[command]?.setShortcut(shortcut)
+            clearButtons[command]?.isEnabled = shortcut != nil
+            restoreButtons[command]?.isEnabled = settings.commandShortcuts[command] != nil
+                || settings.unboundCommandShortcuts.contains(command)
         }
-        resetRow.button.isEnabled = !settings.commandShortcuts.isEmpty
+        resetRow.button.isEnabled = !settings.commandShortcuts.isEmpty || !settings.unboundCommandShortcuts.isEmpty
     }
 
     private func apply(_ shortcut: CommandShortcut, to command: AppCommand) -> Bool {
         guard let conflict = settings.setCommandShortcut(shortcut, for: command) else {
-            conflictLabel.stringValue = ""
-            shortcutsGroup?.setRowHidden(true, at: conflictRowIndex)
+            rows[command]?.setDescription(command.usageDescription ?? "")
             return true
         }
-        conflictLabel.stringValue = Self.conflictDescription(for: conflict)
-        shortcutsGroup?.setRowHidden(false, at: conflictRowIndex)
+        rows[command]?.setDescription(Self.conflictDescription(for: conflict))
         return false
     }
 
-    private static func conflictDescription(
+    static func conflictDescription(
         for conflict: AppSettings.CommandShortcutConflict
     ) -> String {
         switch conflict {
@@ -96,6 +94,10 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
             )
         case .quickTerminal:
             String(localized: "Already used by the Quick Terminal")
+        case .reserved(let title):
+            String(localized: "Already used by “\(title)”",
+                comment: "A recorded shortcut is taken by another command. The placeholder is that command's name.")
+        case .invalid: String(localized: "Press shortcut")
         }
     }
 }
