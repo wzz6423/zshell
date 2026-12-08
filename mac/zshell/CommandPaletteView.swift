@@ -40,6 +40,22 @@ struct PaletteCommand: Identifiable {
     var searchText: String? = nil
     let action: () -> Void
 
+    @MainActor static func swapPaneCommands() -> [PaletteCommand] {
+        guard let tab = TerminalManager.paneCommandTarget else { return [] }
+        let swaps: [(PaneDirection, String, String, String)] = [
+            (.left, "swap-pane-left", String(localized: "Swap Pane Left"), "arrow.left.arrow.right"),
+            (.right, "swap-pane-right", String(localized: "Swap Pane Right"), "arrow.left.arrow.right"),
+            (.up, "swap-pane-up", String(localized: "Swap Pane Up"), "arrow.up.arrow.down"),
+            (.down, "swap-pane-down", String(localized: "Swap Pane Down"), "arrow.up.arrow.down"),
+        ]
+        return swaps.compactMap { direction, id, title, symbol in
+            guard tab.canSwapPane(toward: direction) else { return nil }
+            return PaletteCommand(id: id, verbatimTitle: title, systemImage: symbol) {
+                TerminalManager.swapPane(toward: direction)
+            }
+        }
+    }
+
     /// Built-in command copy is a localized resource. Runtime content such as
     /// shell-provided session titles uses the explicitly verbatim initializer.
     init(
@@ -313,6 +329,8 @@ struct CommandPaletteView: View {
                 manager.selectPreviousProject()
             },
         ]
+
+        items.append(contentsOf: PaletteCommand.swapPaneCommands())
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {
             items.append(

@@ -133,6 +133,10 @@ enum PaneDropEdge {
     case left, right, top, bottom
 }
 
+enum PaneDirection {
+    case left, right, up, down
+}
+
 /// The direction in which a split lays out its two children.
 enum PaneSplitAxis: String, Codable {
     case horizontal
@@ -247,6 +251,19 @@ indirect enum PaneNode {
                 split.first = split.first.settingFraction(of: splitID, to: fraction)
                 split.second = split.second.settingFraction(of: splitID, to: fraction)
             }
+            return .split(split)
+        }
+    }
+
+    func swapping(_ first: Pane, with second: Pane) -> PaneNode {
+        switch self {
+        case .pane(let pane):
+            if pane.id == first.id { return .pane(second) }
+            if pane.id == second.id { return .pane(first) }
+            return self
+        case .split(var split):
+            split.first = split.first.swapping(first, with: second)
+            split.second = split.second.swapping(first, with: second)
             return .split(split)
         }
     }
@@ -628,10 +645,6 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     func focusNext() { cycleFocus(1) }
     func focusPrevious() { cycleFocus(-1) }
 
-    private enum FocusDirection {
-        case left, right, up, down
-    }
-
     private func moveWithinColumn(_ delta: Int) {
         moveFocus(delta < 0 ? .up : .down)
     }
@@ -639,13 +652,19 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     /// Picks the closest pane in the requested geometric direction. Prefer a
     /// pane overlapping the focused pane on the perpendicular axis, then the
     /// nearest edge and centre.
-    private func moveFocus(_ direction: FocusDirection) {
+    private func moveFocus(_ direction: PaneDirection) {
         unzoom()
+        if let neighbor = neighborPaneID(toward: direction) {
+            focusedPaneID = neighbor
+        }
+    }
+
+    private func neighborPaneID(toward direction: PaneDirection) -> UUID? {
         let placements = layout.geometry(
             in: CGRect(x: 0, y: 0, width: 1, height: 1), gap: 0
         ).panes
         guard let current = placements.first(where: { $0.pane.id == focusedPaneID })
-        else { return }
+        else { return nil }
 
         let candidates = placements.compactMap { placement -> (UUID, CGFloat)? in
             guard placement.pane.id != focusedPaneID else { return nil }
@@ -688,9 +707,7 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
                 + perpendicularGap * 5 + primary + centerDistance * 0.01
             return (placement.pane.id, score)
         }
-        if let closest = candidates.min(by: { $0.1 < $1.1 }) {
-            focusedPaneID = closest.0
-        }
+        return candidates.min(by: { $0.1 < $1.1 })?.0
     }
 
     private func intervalGap(
@@ -727,6 +744,19 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     // MARK: - Structure
+
+    func canSwapPane(toward direction: PaneDirection) -> Bool {
+        neighborPaneID(toward: direction) != nil
+    }
+
+    func swapPane(toward direction: PaneDirection) {
+        guard let neighborID = neighborPaneID(toward: direction),
+            let focused = focusedPane,
+            let neighbor = allPanes.first(where: { $0.id == neighborID })
+        else { return }
+        unzoom()
+        layout = layout.swapping(focused, with: neighbor)
+    }
 
     /// Inserts `pane` inside the focused pane's rectangle, taking half of that
     /// rectangle on the requested edge. Focuses the new pane.

@@ -269,6 +269,27 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             tabs, title: { String(localized: "Focus Last Active Pane") },
             enabled: { TerminalManager.lastActivePaneTarget?.canFocusLastActivePane ?? false }
         ) { TerminalManager.focusLastActivePane() }
+        let swap = addMenu(to: tabs, title: { String(localized: "Swap Pane") })
+        command(
+            swap, title: { String(localized: "Left") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .left) ?? false }
+        ) {
+            TerminalManager.swapPane(toward: .left)
+        }
+        command(
+            swap, title: { String(localized: "Right") },
+            enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .right) ?? false }
+        ) {
+            TerminalManager.swapPane(toward: .right)
+        }
+        command(swap, title: { String(localized: "Up") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .up) ?? false })
+        {
+            TerminalManager.swapPane(toward: .up)
+        }
+        command(
+            swap, title: { String(localized: "Down") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .down) ?? false }
+        ) {
+            TerminalManager.swapPane(toward: .down)
+        }
         tabs.addItem(.separator())
         managed(
             tabs, title: { String(localized: "Toggle Pane Zoom") }, key: "\r", modifiers: [.command, .shift], enabled: { $0.hasSplitPanes }
