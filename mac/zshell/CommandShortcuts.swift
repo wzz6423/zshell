@@ -31,8 +31,9 @@ struct CommandShortcut: Equatable {
         if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
         if event.modifierFlags.contains(.control) { modifiers.insert(.control) }
         if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
+        let eventCharacters = event.keyCode == UInt16(kVK_Tab) ? "\t" : event.charactersIgnoringModifiers
         guard
-            let characters = event.charactersIgnoringModifiers,
+            let characters = eventCharacters,
             characters.count == 1,
             let character = characters.first,
             Self.isRecordable(character),
@@ -229,6 +230,9 @@ enum AppCommand: String, CaseIterable {
     case toggleDiffWrapLines = "toggle-diff-wrap-lines"
     case toggleFPSCounter = "toggle-fps-counter"
     case focusBrowserAddressBar = "focus-browser-address-bar"
+    case navigateBrowser = "navigate-browser"
+    case browserBack = "browser-back"
+    case browserForward = "browser-forward"
     case reloadBrowser = "reload-browser"
     case stopBrowserLoading = "stop-browser-loading"
     case openInDefaultBrowser = "open-in-default-browser"
@@ -321,8 +325,13 @@ enum AppCommand: String, CaseIterable {
     case gitStash = "git-stash"
     case gitStashPop = "git-stash-pop"
     case gitCopyChangedPaths = "git-copy-changed-paths"
+    case gitCopyCommitHash = "git-copy-commit-hash"
+    case gitCopyCommitMessage = "git-copy-commit-message"
     case gitCopyRepositoryPath = "git-copy-repository-path"
     case gitRevealRepository = "git-reveal-repository"
+    case gitOpenPullRequest = "git-open-pull-request"
+    case gitOpenPullRequestChecks = "git-open-pull-request-checks"
+    case gitReviewChanges = "git-review-changes"
     case gitMarkReviewed = "git-mark-reviewed"
     case gitLoadMoreCommits = "git-load-more-commits"
     case sessionInfoRefresh = "session-info-refresh"
@@ -362,29 +371,38 @@ enum AppCommand: String, CaseIterable {
         switch self {
         case .newSession, .newSessionInWorktree, .newProject, .newWindow, .newSSHProject, .reopenClosedSession,
             .nextProject, .previousProject, .toggleLeftSidebar, .toggleRightSidebar, .toggleFilesPanel, .toggleGitPanel,
-            .toggleInfoPanel, .workspaceTemplates, .saveWorkspaceTemplate, .closeProject, .switchProject: .workspace
+            .toggleInfoPanel, .workspaceTemplates, .saveWorkspaceTemplate, .closeProject, .switchProject:
+            .workspace
         case .closePane, .splitRight, .splitLeft, .splitUp, .splitDown, .focusPaneLeft, .focusPaneRight, .focusPaneUp,
             .focusPaneDown, .focusPreviousPane, .focusNextPane, .focusLastActivePane, .swapPaneLeft, .swapPaneRight,
             .swapPaneUp, .swapPaneDown, .resizePaneLeft, .resizePaneRight, .resizePaneUp, .resizePaneDown,
-            .togglePaneZoom, .equalizePanes: .panes
+            .togglePaneZoom, .equalizePanes:
+            .panes
         case .nextTab, .previousTab, .moveTabLeft, .moveTabRight, .tabSwitcherForward, .tabSwitcherBackward, .switchTab: .tabs
         case .saveFile, .recoverDrafts, .importFiles, .toggleMarkdownPreview, .toggleDiffWrapLines,
             .newFile, .newFolder, .renameFile, .trashFile, .openFile, .openFileToSide, .openFileInExternalEditor,
             .openFileInDefaultApp, .revealInFinder, .copyPath, .copyRelativePath, .changeTerminalDirectory,
-            .insertFilePathInTerminal, .openDiff, .openCommitDiff, .openWorktree: .files
+            .insertFilePathInTerminal, .openDiff, .openCommitDiff, .openWorktree:
+            .files
         case .gitRefresh, .gitInitialize, .gitFetch, .gitPull, .gitPush, .gitSync, .gitCommit, .gitAmend,
             .gitStageFile, .gitUnstageFile, .gitDiscardFile, .gitStageAll, .gitUnstageAll, .gitDiscardAll,
             .gitCreateBranch, .gitSwitchBranch, .gitDeleteBranch, .gitCreateWorktree, .gitRemoveWorktree,
             .gitStash, .gitStashPop, .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
-            .gitMarkReviewed, .gitLoadMoreCommits: .git
+            .gitCopyCommitHash, .gitCopyCommitMessage, .gitOpenPullRequest, .gitOpenPullRequestChecks,
+            .gitReviewChanges, .gitMarkReviewed, .gitLoadMoreCommits:
+            .git
         case .sessionInfoRefresh, .sessionInfoPortOpen, .copyURL, .terminateProcess, .forceKillProcess,
-            .copyProcessID, .copyExecutablePath: .info
+            .copyProcessID, .copyExecutablePath:
+            .info
         case .newBrowserTab, .newBrowserPane, .focusBrowserAddressBar, .reloadBrowser, .stopBrowserLoading,
-            .openInDefaultBrowser, .importBrowserData, .importedBrowserHistory: .browser
+            .navigateBrowser, .browserBack, .browserForward, .openInDefaultBrowser, .importBrowserData, .importedBrowserHistory:
+            .browser
         case .agentPalette, .agentConversationHistory, .searchAgentConversations, .agentAttention,
-            .agentRecognitionRules, .agentContextDraft: .agents
+            .agentRecognitionRules, .agentContextDraft:
+            .agents
         case .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind, .commandPalette, .quickLaunch,
-            .searchWorkspace, .searchTerminalLogs, .searchFileContents: .search
+            .searchWorkspace, .searchTerminalLogs, .searchFileContents:
+            .search
         default: .terminal
         }
     }
@@ -449,6 +467,9 @@ enum AppCommand: String, CaseIterable {
         case .toggleDiffWrapLines: String(localized: "Wrap lines to diff width")
         case .toggleFPSCounter: String(localized: "Show FPS Counter")
         case .focusBrowserAddressBar: String(localized: "Focus Address Bar")
+        case .navigateBrowser: String(localized: "Submit Browser Address")
+        case .browserBack: String(localized: "Back")
+        case .browserForward: String(localized: "Forward")
         case .reloadBrowser: String(localized: "Reload Page")
         case .stopBrowserLoading: String(localized: "Stop Loading")
         case .openInDefaultBrowser: String(localized: "Open in Default Browser")
@@ -500,8 +521,8 @@ enum AppCommand: String, CaseIterable {
         case .saveWorkspaceTemplate: String(localized: "Save Project as Template")
         case .importBrowserData: String(localized: "Import Browser Data…")
         case .importedBrowserHistory: String(localized: "Imported Browser History")
-        case .newFile: String(localized: "New File")
-        case .newFolder: String(localized: "New Folder")
+        case .newFile: String(localized: "New File…")
+        case .newFolder: String(localized: "New Folder…")
         case .renameFile: String(localized: "Rename")
         case .trashFile: String(localized: "Move to Trash")
         case .openFile: String(localized: "Open")
@@ -511,43 +532,48 @@ enum AppCommand: String, CaseIterable {
         case .revealInFinder: String(localized: "Reveal in Finder")
         case .copyPath: String(localized: "Copy Path")
         case .copyRelativePath: String(localized: "Copy Relative Path")
-        case .changeTerminalDirectory: String(localized: "Change Terminal Directory")
-        case .insertFilePathInTerminal: String(localized: "Insert Path in Terminal")
-        case .openDiff: String(localized: "Open Diff")
+        case .changeTerminalDirectory: String(localized: "cd Here")
+        case .insertFilePathInTerminal: String(localized: "Insert Absolute Path in Terminal")
+        case .openDiff: String(localized: "Open Changes")
         case .openCommitDiff: String(localized: "Open Commit Diff")
-        case .openWorktree: String(localized: "Open Worktree")
+        case .openWorktree: String(localized: "Open Worktree in New Tab")
         case .gitRefresh: String(localized: "Refresh")
-        case .gitInitialize: String(localized: "Initialize Git Repository")
+        case .gitInitialize: String(localized: "Initialize Repository")
         case .gitFetch: String(localized: "Fetch")
         case .gitPull: String(localized: "Pull")
         case .gitPush: String(localized: "Push")
-        case .gitSync: String(localized: "Sync")
-        case .gitCommit: String(localized: "Commit")
-        case .gitAmend: String(localized: "Amend")
-        case .gitStageFile: String(localized: "Stage")
-        case .gitUnstageFile: String(localized: "Unstage")
+        case .gitSync: String(localized: "Sync Changes")
+        case .gitCommit: String(localized: "Commit Staged")
+        case .gitAmend: String(localized: "Amend Last Commit")
+        case .gitStageFile: String(localized: "Stage Changes")
+        case .gitUnstageFile: String(localized: "Unstage Changes")
         case .gitDiscardFile: String(localized: "Discard Changes")
-        case .gitStageAll: String(localized: "Stage All")
-        case .gitUnstageAll: String(localized: "Unstage All")
-        case .gitDiscardAll: String(localized: "Discard All")
-        case .gitCreateBranch: String(localized: "Create Branch")
+        case .gitStageAll: String(localized: "Stage All Changes")
+        case .gitUnstageAll: String(localized: "Unstage All Changes")
+        case .gitDiscardAll: String(localized: "Discard All Changes")
+        case .gitCreateBranch: String(localized: "Create New Branch")
         case .gitSwitchBranch: String(localized: "Switch Branch")
         case .gitDeleteBranch: String(localized: "Delete Branch")
         case .gitCreateWorktree: String(localized: "Create Worktree")
         case .gitRemoveWorktree: String(localized: "Remove Worktree")
-        case .gitStash: String(localized: "Stash")
+        case .gitStash: String(localized: "Stash All Changes")
         case .gitStashPop: String(localized: "Pop Stash")
         case .gitCopyChangedPaths: String(localized: "Copy Changed Paths")
+        case .gitCopyCommitHash: String(localized: "Copy Commit Hash")
+        case .gitCopyCommitMessage: String(localized: "Copy Commit Message")
         case .gitCopyRepositoryPath: String(localized: "Copy Repository Path")
-        case .gitRevealRepository: String(localized: "Reveal Repository")
+        case .gitRevealRepository: String(localized: "Reveal Repository in Finder")
+        case .gitOpenPullRequest: String(localized: "Open Pull Request")
+        case .gitOpenPullRequestChecks: String(localized: "Open Checks on GitHub")
+        case .gitReviewChanges: String(localized: "Review Changes…")
         case .gitMarkReviewed: String(localized: "Mark Reviewed")
         case .gitLoadMoreCommits: String(localized: "Load More Commits")
         case .sessionInfoRefresh: String(localized: "Refresh")
-        case .sessionInfoPortOpen: String(localized: "Open Port")
+        case .sessionInfoPortOpen: String(localized: "Open in Browser")
         case .copyURL: String(localized: "Copy URL")
         case .terminateProcess: String(localized: "Terminate Process")
-        case .forceKillProcess: String(localized: "Force Kill Process")
-        case .copyProcessID: String(localized: "Copy Process ID")
+        case .forceKillProcess: String(localized: "Force Kill")
+        case .copyProcessID: String(localized: "Copy PID")
         case .copyExecutablePath: String(localized: "Copy Executable Path")
         case .secureKeyboardEntry: String(localized: "Secure Keyboard Entry")
         case .quickCommands: String(localized: "Manage Quick Commands…")
@@ -574,7 +600,7 @@ enum AppCommand: String, CaseIterable {
         case .tabSwitcherForward, .tabSwitcherBackward:
             String(localized: "Hold the shortcut modifiers to preview tabs; release to switch.")
         case .searchTerminalLogs:
-            String(localized: "Search output from open sessions across projects.")
+            String(localized: "Search the current terminal buffers.")
         default: nil
         }
     }
@@ -598,6 +624,7 @@ enum AppCommand: String, CaseIterable {
         case .findAndReplace: CommandShortcut(character: "f", modifiers: [.command, .option])
         case .findNext: CommandShortcut(character: "g", modifiers: .command)
         case .useSelectionForFind: CommandShortcut(character: "e", modifiers: .command)
+        case .searchTerminalLogs: CommandShortcut(character: "f", modifiers: [.command, .shift])
         case .quickLaunch: CommandShortcut(character: "o", modifiers: .command)
         case .agentPalette: CommandShortcut(character: "a", modifiers: [.command, .option])
         case .agentAttention: CommandShortcut(character: "a", modifiers: [.command, .shift])
@@ -631,6 +658,7 @@ enum AppCommand: String, CaseIterable {
         case .copyTerminalHint: CommandShortcut(character: "h", modifiers: [.command, .shift])
         case .openTerminalHint: CommandShortcut(character: "h", modifiers: [.command, .option])
         case .jumpToLatestNotification: CommandShortcut(character: "u", modifiers: [.command, .shift])
+        case .gitCommit: CommandShortcut(character: "\r", modifiers: .command)
         default: nil
         }
     }

@@ -111,6 +111,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             }
         }
         managed(file, .newBrowserTab) { $0.newBrowserTab() }
+        managed(file, .newBrowserPane, enabled: { $0.selectedProject != nil }) { $0.newBrowserPane() }
         command(file, .newWindow) { [weak self] in self?.openWindow?() }
         command(file, .closePane, enabled: { NSApp.keyWindow != nil }) { [weak self] in
             // 面板关闭仅归主工作区，设置等独立窗口保留 AppKit 的标准关闭行为。
@@ -174,6 +175,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             AppSettings.shared.diffWrapLines.toggle()
         }
         titleUpdates.append { diffWrap.state = AppSettings.shared.diffWrapLines ? .on : .off }
+        managed(view, .toggleFPSCounter) { $0.toggleFPSCounter() }
         view.addItem(.separator())
         let browser = addMenu(to: view, identifier: .browser, title: { String(localized: "Browser") })
         managed(browser, .focusBrowserAddressBar, enabled: { $0.hasSelectedBrowser }) {
@@ -269,7 +271,8 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         ) { TerminalManager.focusLastActivePane() }
         let swap = addMenu(to: tabs, title: { String(localized: "Swap Pane") })
         command(
-            swap, .swapPaneLeft, title: { String(localized: "Left") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .left) ?? false }
+            swap, .swapPaneLeft, title: { String(localized: "Left") },
+            enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .left) ?? false }
         ) {
             TerminalManager.swapPane(toward: .left)
         }
@@ -279,12 +282,15 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         ) {
             TerminalManager.swapPane(toward: .right)
         }
-        command(swap, .swapPaneUp, title: { String(localized: "Up") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .up) ?? false })
-        {
+        command(
+            swap, .swapPaneUp, title: { String(localized: "Up") },
+            enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .up) ?? false }
+        ) {
             TerminalManager.swapPane(toward: .up)
         }
         command(
-            swap, .swapPaneDown, title: { String(localized: "Down") }, enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .down) ?? false }
+            swap, .swapPaneDown, title: { String(localized: "Down") },
+            enabled: { TerminalManager.paneCommandTarget?.canSwapPane(toward: .down) ?? false }
         ) {
             TerminalManager.swapPane(toward: .down)
         }

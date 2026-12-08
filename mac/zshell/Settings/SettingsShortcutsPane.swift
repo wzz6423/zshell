@@ -16,7 +16,7 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
         title: String(localized: "Restore Default Shortcuts")
     ) { [weak self] in
         self?.settings.resetCommandShortcuts()
-        self?.rows.values.forEach { $0.setDescription("") }
+        self?.rows.forEach { command, row in row.setDescription(command.usageDescription ?? "") }
     }
 
     override func makeGroups() -> [NSView] {
@@ -35,7 +35,7 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
 
                 let clear = SettingsActionButton(title: "") { [weak self] in
                     _ = self?.settings.setCommandShortcut(nil, for: command)
-                    self?.rows[command]?.setDescription("")
+                    self?.rows[command]?.setDescription(command.usageDescription ?? "")
                 }
                 clear.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: String(localized: "Clear Shortcut"))
                 clear.toolTip = String(localized: "Clear Shortcut")
@@ -43,7 +43,7 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
 
                 let restore = SettingsActionButton(title: String(localized: "Reset")) { [weak self] in
                     self?.settings.restoreDefaultCommandShortcut(for: command)
-                    self?.rows[command]?.setDescription("")
+                    self?.rows[command]?.setDescription(command.usageDescription ?? "")
                 }
                 restore.toolTip = String(localized: "Restore Default Shortcuts")
                 restoreButtons[command] = restore
@@ -68,7 +68,8 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
             let shortcut = settings.resolvedCommandShortcut(for: command)
             recorders[command]?.setShortcut(shortcut)
             clearButtons[command]?.isEnabled = shortcut != nil
-            restoreButtons[command]?.isEnabled = settings.commandShortcuts[command] != nil
+            restoreButtons[command]?.isEnabled =
+                settings.commandShortcuts[command] != nil
                 || settings.unboundCommandShortcuts.contains(command)
         }
         resetRow.button.isEnabled = !settings.commandShortcuts.isEmpty || !settings.unboundCommandShortcuts.isEmpty
@@ -95,7 +96,8 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
         case .quickTerminal:
             String(localized: "Already used by the Quick Terminal")
         case .reserved(let title):
-            String(localized: "Already used by “\(title)”",
+            String(
+                localized: "Already used by “\(title)”",
                 comment: "A recorded shortcut is taken by another command. The placeholder is that command's name.")
         case .invalid: String(localized: "Press shortcut")
         }

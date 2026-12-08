@@ -42,7 +42,6 @@ enum SettingsSearchIndex {
         let profiles = String(localized: "Terminal Profiles")
         let notifications = String(localized: "Notifications")
         let quickTerminal = String(localized: "Quick Terminal")
-        let shortcuts = String(localized: "Shortcuts")
         let tools = String(localized: "Manage Tools")
 
         func item(
@@ -404,14 +403,18 @@ enum SettingsSearchIndex {
                     keywords: "terminal.backend Ghostty Alacritty"))
         }
         result += AppCommand.allCases.map { command in
-            var entry = item(.shortcuts, command.title, section: command.category.title,
+            var entry = item(
+                .shortcuts, command.title, section: command.category.title,
                 description: command.usageDescription ?? "", keywords: command.rawValue)
             if command == .commandPalette {
-                entry = item(.shortcuts, command.title, section: command.category.title,
+                entry = item(
+                    .shortcuts, command.title, section: command.category.title,
                     description: command.usageDescription ?? "", keywords: "command-palette.enabled commands files sessions ⌘P Cmd+P")
             }
             if command == .terminalOutputTriggers {
-                entry = item(.shortcuts, command.title, section: command.category.title, keywords: "terminal.output-triggers.enabled terminal-output-triggers pattern label")
+                entry = item(
+                    .shortcuts, command.title, section: command.category.title,
+                    keywords: "terminal.output-triggers.enabled terminal-output-triggers pattern label")
             }
             entry.rowIdentifier = command.rawValue
             return entry
