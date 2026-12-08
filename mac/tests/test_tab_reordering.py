@@ -8,10 +8,27 @@ import plistlib
 import signal
 import subprocess
 import tempfile
+import time
 import uuid
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def terminate_fixture_process(pid):
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True, check=False)
+        if not result.stdout.strip() or result.stdout.strip().startswith("Z"):
+            return
+        time.sleep(0.05)
+    raise RuntimeError(f"Fixture process {pid} did not exit within five seconds of SIGTERM")
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, required=True)
 parser.add_argument("--gui", action="store_true", help="Requires the exclusive GUI lease; use native foreground routing")
@@ -102,17 +119,15 @@ with tempfile.TemporaryDirectory(prefix="zshell-tab-reorder-", dir="/tmp") as di
                 if pid_file.exists():
                     pid = int(pid_file.read_text())
                     running = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True)
-                    if running.stdout.strip() == str(binary):
-                        os.kill(pid, signal.SIGTERM)
+                    if running.stdout.strip() in (str(binary), str(binary.resolve())):
+                        terminate_fixture_process(pid)
                 command_lines = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True,
                                                text=True, check=True).stdout.splitlines()
                 for line in command_lines:
                     fields = line.strip().split(maxsplit=1)
-                    if len(fields) == 2 and fields[1].startswith(str(binary) + " --pty-mux-"):
-                        try:
-                            os.kill(int(fields[0]), signal.SIGTERM)
-                        except ProcessLookupError:
-                            pass
+                    if len(fields) == 2 and any(fields[1].startswith(path + " --pty-mux-")
+                                                for path in (str(binary), str(binary.resolve()))):
+                        terminate_fixture_process(int(fields[0]))
     finally:
         subprocess.run(["defaults", "delete", domain], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=False)

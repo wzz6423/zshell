@@ -1429,12 +1429,11 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         guard !AppSettings.shared.sortTabsByUsage, offset == -1 || offset == 1,
             let selectedTab, tabGroup(id: selectedTab.tabGroupID)?.isCollapsed != true
         else { return nil }
-        let order = visibleTabs
+        let order = visibleTabs.filter { $0.isPinned == selectedTab.isPinned && $0.tabGroupID == selectedTab.tabGroupID }
         guard let index = order.firstIndex(where: { $0.id == selectedTab.id }),
             order.indices.contains(index + offset)
         else { return nil }
         let target = order[index + offset]
-        guard target.isPinned == selectedTab.isPinned, target.tabGroupID == selectedTab.tabGroupID else { return nil }
         return target
     }
 

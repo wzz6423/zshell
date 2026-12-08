@@ -6,7 +6,6 @@ import SwiftUI
 private final class TabReorderingApplication: NSApplication {
     weak var fixtureWindow: NSWindow?
     override var keyWindow: NSWindow? { TabReorderingTests.gui ? super.keyWindow : fixtureWindow }
-    override var isActive: Bool { TabReorderingTests.gui ? super.isActive : true }
     override func sendEvent(_ event: NSEvent) {
         if !TabReorderingTests.gui, [.keyDown, .keyUp, .flagsChanged].contains(event.type) { return }
         super.sendEvent(event)
@@ -33,8 +32,12 @@ struct TabReorderingTests {
             atomically: true, encoding: .utf8)
         if !gui { QuickTerminalOffscreen.install() }
         let app = TabReorderingApplication.shared as! TabReorderingApplication
-        app.setActivationPolicy(gui ? .regular : .prohibited)
+        let policy: NSApplication.ActivationPolicy = gui ? .regular : .prohibited
+        guard app.setActivationPolicy(policy) else {
+            fatalError("Could not set activation policy to \(policy.rawValue); effective=\(app.activationPolicy().rawValue)")
+        }
         app.finishLaunching()
+        print("Activation policy: requested=\(policy.rawValue), effective=\(app.activationPolicy().rawValue), pid=\(getpid())")
         Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { _ in
             MainActor.assumeIsolated {
                 run(app)
@@ -70,7 +73,7 @@ struct TabReorderingTests {
         if gui {
             app.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
-            let deadline = Date().addingTimeInterval(10)
+            let deadline = Date().addingTimeInterval(30)
             while (NSApp.keyWindow !== window || !window.isKeyWindow || !NSApp.isActive), Date() < deadline { settle() }
             check(
                 NSApp.keyWindow === window && window.isKeyWindow && NSApp.isActive,
@@ -131,6 +134,7 @@ struct TabReorderingTests {
         invoke(left)
         order(project, [second, first, third], "disabled menu dispatch is a no-op")
         invoke(right)
+        order(project, [first, second, third], "first right move stops at the middle tab")
         invoke(right)
         order(project, [first, third, second], "right moves to the section boundary")
         check(!available(right), "last tab disables right without wrapping")
@@ -210,6 +214,8 @@ struct TabReorderingTests {
         AppLocalization.apply(.english)
         AppMenuController.shared.refresh()
 
+        verifyRecoveredDraft(manager)
+        manager.selectedProjectID = project.id
         verifyLiveContents(manager, project: project, window: window, menu: menu)
         verifyPalette(manager, project: project, window: window)
         verifyGating(manager, project: project, window: window, app: app, left: left, right: right)
@@ -224,6 +230,12 @@ struct TabReorderingTests {
         let terminal = tab.sessions.first!
         project.openFileToSide(CommandLine.arguments[2] + "/fixture.txt")
         let browser = project.newBrowserPane(initialURL: "about:blank", initialFocus: .none)!
+        if case .split(var split) = tab.layout {
+            split.fraction = 0.31
+            tab.layout = .split(split)
+        }
+        let bounds = CGRect(x: 0, y: 0, width: 1100, height: 600)
+        let frames = tab.layout.geometry(in: bounds, gap: 5).panes.map(\.frame)
         let panes = tab.allPanes
         let focus = tab.focusedPaneID
         guard case .file(let file) = tab.allContents.first(where: \.isFile)! else { fatalError("Missing file pane") }
@@ -235,7 +247,8 @@ struct TabReorderingTests {
         check(project.tabs.map(\.id) != orderedBefore && project.selectedTab === tab, "mixed-content tab moves without reselection")
         check(
             tab.allPanes.map(\.id) == panes.map(\.id) && tab.allContents.map(\.id) == panes.map { $0.content.id },
-            "split pane identities and geometry are retained")
+            "split pane and content identities are retained")
+        check(tab.layout.geometry(in: bounds, gap: 5).panes.map(\.frame) == frames, "non-default split geometry survives reordering")
         check(
             tab.sessions.first === terminal && tab.browsers.first === browser
                 && tab.allContents.contains {
@@ -251,7 +264,12 @@ struct TabReorderingTests {
         project.openDiff(repoRoot: directory, path: "fixture.txt", staged: false, untracked: true, origPath: nil)
         let diffTab = project.selectedTab!
         let diff = diffTab.diffs.first!
+        var expected = project.tabs
+        let position = expected.firstIndex { $0 === diffTab }!
+        check(position > 0, "diff tab has a left neighbor")
+        expected.swapAt(position, position - 1)
         manager.moveSelectedTab(by: -1)
+        order(project, expected, "diff tab swaps with its left neighbor")
         check(project.selectedTab === diffTab && diffTab.diffs.first === diff, "diff tab reorders without recreating its content")
         project.selectedTabID = tab.id
         let strip = SessionTabsNSView(frame: NSRect(x: 0, y: 0, width: 1000, height: 32))
@@ -274,6 +292,29 @@ struct TabReorderingTests {
         strip.removeFromSuperview()
     }
 
+    private static func verifyRecoveredDraft(_ manager: TerminalManager) {
+        let project = manager.newProject()
+        project.customDirectory = CommandLine.arguments[2]
+        let first = project.selectedTab!
+        project.newSession()
+        let grouped = project.selectedTab!
+        project.createTabGroup(containing: grouped)
+        let path = CommandLine.arguments[2] + "/recovered.txt"
+        try! "Draft baseline\n".write(toFile: path, atomically: true, encoding: .utf8)
+        let file = FileTab(path: path)
+        let deadline = Date().addingTimeInterval(4)
+        while file.saveBaseline == nil, Date() < deadline { settle() }
+        let record = EditorDraftRecord(id: UUID(), source: .file(path: path), text: "Recovered text\n", baseline: file.saveBaseline!)
+        check(manager.restoreEditorDraft(record), "production draft recovery appends a recovered file tab")
+        let recovered = project.selectedTab!
+        order(project, [first, grouped, recovered], "draft recovery exposes raw interleaved sections")
+        check(project.canMoveSelectedTab(by: -1), "displayed ungrouped neighbor remains eligible across raw group interleaving")
+        manager.moveSelectedTab(by: -1)
+        order(project, [recovered, first, grouped], "recovered tab moves left and normalizes section order")
+        manager.moveSelectedTab(by: 1)
+        order(project, [first, recovered, grouped], "recovered tab moves right within its displayed section")
+    }
+
     private static func verifyPalette(_ manager: TerminalManager, project: Project, window: NSWindow) {
         project.newSession()
         let selected = project.selectedTab!
@@ -289,7 +330,7 @@ struct TabReorderingTests {
         settle()
         guard
             let search = views(window.contentView!).compactMap({ $0 as? NSTextField }).first(where: {
-                $0.isEditable && $0.placeholderString != nil
+                $0.isEditable && $0.placeholderString == String(localized: "Search commands, files, and sessions…")
             })
         else {
             fatalError(
@@ -306,17 +347,22 @@ struct TabReorderingTests {
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
                 isARepeat: false, keyCode: 36)!
+            let enterUp = NSEvent.keyEvent(
+                with: .keyUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36)!
             NSApp.sendEvent(enter)
+            NSApp.sendEvent(enterUp)
+            settle()
         } else {
-            let action = PaletteCommand.tabReorderingCommands(for: manager).first { $0.id == "move-tab-left" }!
-            manager.dismissCommandPalette()
-            action.action()
-            manager.restoreFocusAfterCommandPalette()
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         }
         settle()
         check(
             !manager.isCommandPaletteVisible,
-            gui ? "Return invokes the production onSubmit and dismisses palette" : "palette dismissal precedes command action")
+            gui
+                ? "Return invokes the production onSubmit and dismisses palette"
+                : "production palette submits Move Tab Left from CommandPaletteView.commands")
         check(
             project.tabs.map(\.id) != previous && project.selectedTab === selected,
             "palette action moves the selected tab after dismissal")
@@ -432,6 +478,9 @@ struct TabReorderingTests {
     private static func settle() {
         let end = Date().addingTimeInterval(0.2)
         while Date() < end {
+            while let event = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            }
             _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
         }
     }
