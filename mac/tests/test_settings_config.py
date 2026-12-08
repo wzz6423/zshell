@@ -41,6 +41,49 @@ with tempfile.TemporaryDirectory(prefix="zshell-settings-config-") as temporary:
     dependencies += cursor[cursor.index("enum TerminalCursorShape:"):cursor.index("    var ghosttyValue:")] + "}\n"
     source_path = directory / "SettingsDependencies.swift"
     source_path.write_text(dependencies)
+    manager = (ROOT / "mac/zshell/TerminalManager.swift").read_text()
+    observation = manager[manager.index("        commandPaletteObservation ="):manager.index("        settingsObservation =")]
+    methods = manager[manager.index("    func toggleCommandPalette()"):manager.index("    /// Opens the Quick Launch overlay")]
+    menu = (ROOT / "mac/zshell/AppMenuController.swift").read_text()
+    registration = menu[menu.index("        let commandPalette = managed("):menu.index('        managed(view, title: { String(localized: "Quick Launch')]
+    menu_item_start = menu.index("@MainActor\nprivate final class AppCommandMenuItem:")
+    menu_methods = menu[menu.index("    @discardableResult\n    private func command("):menu.rindex("\n}", 0, menu_item_start)]
+    localization = (ROOT / "mac/zshell/AppMenuLocalization.swift").read_text()
+    menu_observation = localization[localization.index("        shortcutObservation ="):localization.index("        for name in")]
+    palette_fixture = directory / "CommandPaletteFixture.swift"
+    palette_fixture.write_text('''import AppKit
+import Combine
+
+@MainActor final class AgentPaletteFixture {
+    var isPresented = false
+    func dismissForHandoff() -> NSResponder? { isPresented = false; return nil }
+}
+
+@MainActor final class TerminalManager {
+    var isCommandPaletteVisible = false
+    private var commandPaletteObservation: AnyCancellable?
+    let agentPalette = AgentPaletteFixture()
+    private weak var commandPalettePreviousResponder: NSResponder?
+    private weak var commandPaletteWindow: NSWindow?
+    static func isStableWorkspaceResponder(_ responder: NSResponder) -> Bool { true }
+    init() {
+''' + observation + '''    }
+''' + methods + '''}
+
+@MainActor final class PaletteMenuFixture {
+    private var manager: TerminalManager?
+    private var titleUpdates: [() -> Void] = []
+    private var shortcutUpdates: [() -> Void] = []
+    private var shortcutObservation: AnyCancellable?
+    let menu = NSMenu()
+    init(manager: TerminalManager?) {
+        self.manager = manager
+        let view = menu
+''' + registration + menu_observation + '''
+        refresh()
+    }
+    func refresh() { shortcutUpdates.forEach { $0() }; menu.update() }
+''' + menu_methods + "\n}\n" + menu[menu_item_start:])
     reload_binary = directory / "settings-reload-tests"
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library", "-default-isolation", "MainActor",
@@ -60,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-settings-config-") as temporary:
         str(ROOT / "mac/zshell/CommandShortcuts.swift"),
         str(ROOT / "mac/zshell/AppLocalization.swift"),
         str(ROOT / "mac/zshell/GitProxy.swift"),
-        str(source_path), str(ROOT / "mac/tests/SettingsReloadTests.swift"),
+        str(source_path), str(palette_fixture), str(ROOT / "mac/tests/SettingsReloadTests.swift"),
         "-o", str(reload_binary),
     ], check=True, cwd=ROOT)
     home = directory / "home"

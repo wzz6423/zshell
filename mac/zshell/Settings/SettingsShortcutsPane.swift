@@ -10,6 +10,7 @@ import AppKit
 /// binding, and a button restores every shipped default at once.
 final class SettingsShortcutsPane: SettingsPaneViewController {
     private var recorders: [AppCommand: CommandShortcutRecorder] = [:]
+    private let commandPaletteSwitch = SettingsSwitch { AppSettings.shared.commandPaletteEnabled = $0 }
 
     private let conflictLabel = NSTextField(wrappingLabelWithString: "")
     private var conflictRowIndex = 0
@@ -25,14 +26,26 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
     }
 
     override func makeGroups() -> [NSView] {
-        let rows: [NSView] = AppCommand.allCases.map { command in
+        let rows: [NSView] = AppCommand.allCases.flatMap { command -> [NSView] in
             let recorder = CommandShortcutRecorder(frame: .zero)
             recorder.setAccessibilityLabel(command.title)
             recorder.onShortcutChanged = { [weak self] shortcut in
                 self?.apply(shortcut, to: command) ?? false
             }
             recorders[command] = recorder
-            return SettingsRow(title: command.title, control: recorder)
+            let shortcutRow = SettingsRow(title: command.title, control: recorder)
+            guard command == .commandPalette else { return [shortcutRow] }
+            return [
+                SettingsRow(
+                    title: String(localized: "Enable Command Palette"),
+                    description: String(
+                        localized:
+                            "Search commands, files, and sessions. Use the shortcut below to open the command palette."),
+                    control: commandPaletteSwitch,
+                    symbolName: "command"
+                ),
+                shortcutRow,
+            ]
         }
 
         conflictLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -54,6 +67,7 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
     }
 
     override func syncFromSettings() {
+        commandPaletteSwitch.isOn = settings.commandPaletteEnabled
         for command in AppCommand.allCases {
             recorders[command]?.setShortcut(settings.commandShortcut(for: command))
         }

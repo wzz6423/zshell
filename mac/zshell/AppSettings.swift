@@ -552,6 +552,10 @@ final class AppSettings: nonisolated ObservableObject {
         didSet { save() }
     }
 
+    @Published var commandPaletteEnabled: Bool {
+        didSet { save() }
+    }
+
     /// Remapped menu shortcuts for the core commands in ``AppCommand``. Only
     /// bindings that differ from the command's default are stored, so the
     /// dictionary doubles as the "not at defaults" signal; menus read the
@@ -830,6 +834,7 @@ final class AppSettings: nonisolated ObservableObject {
                 persistedValue: toml["quick-terminal.shortcut"]?.string
             ) ?? Self.defaultQuickTerminalShortcut
         quickTerminalMode = QuickTerminalMode(rawValue: toml["quick-terminal.mode"]?.string ?? "") ?? .reuse
+        commandPaletteEnabled = toml["command-palette.enabled"]?.bool ?? true
         commandShortcuts = Self.parseCommandShortcuts(toml)
         showPaneFocusRing = toml["panes.show-focus-ring"]?.bool ?? true
         let paneFocusRingOpacity =
@@ -1023,6 +1028,7 @@ final class AppSettings: nonisolated ObservableObject {
             && quickTerminalOpacity == Self.defaultQuickTerminalOpacity
             && quickTerminalShortcut == Self.defaultQuickTerminalShortcut
             && quickTerminalMode == .reuse
+            && commandPaletteEnabled
             && commandShortcuts.isEmpty
             && showPaneFocusRing
             && Self.paneFocusRingOpacityMatchesDefault(paneFocusRingOpacity)
@@ -1102,6 +1108,7 @@ final class AppSettings: nonisolated ObservableObject {
         quickTerminalOpacity = Self.defaultQuickTerminalOpacity
         quickTerminalShortcut = Self.defaultQuickTerminalShortcut
         quickTerminalMode = .reuse
+        commandPaletteEnabled = true
         resetCommandShortcuts()
         showPaneFocusRing = true
         paneFocusRingOpacity = Self.defaultPaneFocusRingOpacity
@@ -1400,6 +1407,7 @@ final class AppSettings: nonisolated ObservableObject {
             QuickTerminalMode(
                 rawValue: toml["quick-terminal.mode"]?.string ?? ""
             ) ?? .reuse)
+        assign(\.commandPaletteEnabled, toml["command-palette.enabled"]?.bool ?? true)
         assign(\.commandShortcuts, Self.parseCommandShortcuts(toml))
         assign(\.showPaneFocusRing, toml["panes.show-focus-ring"]?.bool ?? true)
         let focusOpacity =
@@ -1672,6 +1680,7 @@ final class AppSettings: nonisolated ObservableObject {
         if quickTerminalMode != .reuse {
             lines.append("quick-terminal.mode = \(TOML.quote(quickTerminalMode.rawValue))")
         }
+        if !commandPaletteEnabled { lines.append("command-palette.enabled = false") }
         for command in AppCommand.allCases.sorted(by: { $0.rawValue < $1.rawValue }) {
             if let shortcut = commandShortcuts[command] {
                 lines.append("shortcuts.\(command.rawValue) = \(TOML.quote(shortcut.persistedValue))")

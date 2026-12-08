@@ -22,6 +22,7 @@ CATEGORIES = (
     "permissions", "recommendations", "updates",
 )
 CONFIGURATION_ITEMS = {
+    "command-palette.enabled": ("shortcuts", "Enable Command Palette", "Shortcuts"),
     "app-presence": ("general", "Show Zshell in", ""),
     "keep-awake": ("general", "Keep computer awake", ""),
     "browser.content-blocking": ("browser", "Block ads and trackers", ""),
@@ -101,6 +102,8 @@ CONFIGURATION_ITEMS = {
     "ai.notify-on-completion": ("automation", "Notify when agents finish", "Notifications"),
 }
 DESCRIPTION_ITEMS = {
+    "Search commands, files, and sessions. Use the shortcut below to open the command palette.":
+        ("shortcuts", "Enable Command Palette", "Shortcuts"),
     "Turn these off to stop automatic uploads. You can still choose Upload Files… from a remote terminal’s context menu.":
         ("terminal", "Upload copied files and images", "Remote files"),
     "Applies to Git panel actions, pull request status, and Git in terminals opened afterwards.":

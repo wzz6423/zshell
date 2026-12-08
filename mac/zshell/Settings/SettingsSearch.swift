@@ -293,6 +293,10 @@ enum SettingsSearchIndex {
             item(.updates, String(localized: "Automatically check for updates")),
             item(.updates, String(localized: "Check for Updates…")),
             item(.shortcuts, String(localized: "Restore Default Shortcuts")),
+            item(
+                .shortcuts, String(localized: "Enable Command Palette"), section: shortcuts,
+                description: String(localized: "Search commands, files, and sessions. Use the shortcut below to open the command palette."),
+                keywords: "command-palette.enabled commands files sessions ⌘P Cmd+P"),
         ]
 
         if visibility.recommendations.installMissing {
