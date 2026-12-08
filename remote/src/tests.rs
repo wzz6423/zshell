@@ -394,6 +394,291 @@ fn reconnecting_the_same_client_replaces_only_its_old_attachment() {
 }
 
 #[test]
+fn exited_sessions_release_resources_without_losing_replay() {
+    let test = "tests::exited_sessions_release_resources_without_losing_replay";
+    if !isolated_resource_probe(test) {
+        return;
+    }
+    let fixture = Fixture::new();
+    let baseline = session_resource_counts();
+    let sessions: Vec<_> = (0..6)
+        .map(|_| {
+            let id = new_id().unwrap();
+            fixture.create(&id, vec!["/bin/sh", "-c", "count=0; while [ $count -lt 2048 ]; do printf 'drain-padding\\n'; count=$((count + 1)); done; printf 'exit-history\\n'; exit 7"]);
+            id
+        })
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while sessions.iter().any(|id| fixture.get(id)["running"] == true) {
+        assert!(Instant::now() < deadline, "Sessions did not exit");
+        thread::sleep(Duration::from_millis(20));
+    }
+    wait_for_session_resources(baseline);
+    for id in sessions {
+        assert_eq!(fixture.get(&id)["totalOutputBytes"], 2048 * 15 + 14);
+        let (mut stream, snapshot, _) = fixture.attach(&id, 100, 30);
+        assert_eq!(fixture.get(&id)["columns"], 100);
+        assert_eq!(fixture.get(&id)["rows"], 30);
+        assert!(String::from_utf8_lossy(&snapshot).contains("exit-history"));
+        collect_until(&mut stream, |frame, _| {
+            if frame.kind != "exited" {
+                return false;
+            }
+            assert_eq!(frame.exit_code, Some(7));
+            true
+        });
+        stream.shutdown();
+    }
+}
+
+#[test]
+fn session_resources_wait_for_child_exit_and_output_drain() {
+    let test = "tests::session_resources_wait_for_child_exit_and_output_drain";
+    if !isolated_resource_probe(test) {
+        return;
+    }
+    let fixture = Fixture::new();
+    let baseline = session_resource_counts();
+    let id = new_id().unwrap();
+    fixture.create(
+        &id,
+        vec![
+            "/bin/sh",
+            "-c",
+            "exec 0<&- 1>&- 2>&-; : > closed; while [ ! -f release ]; do sleep 0.02; done; exit 9",
+        ],
+    );
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while !fixture.project.join("closed").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "Child did not close its standard streams"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(fixture.get(&id)["running"], true);
+    assert_eq!(session_resource_counts().0, baseline.0 + 1);
+    fs::write(fixture.project.join("release"), "").unwrap();
+    wait_for_session_resources(baseline);
+    assert_eq!(fixture.get(&id)["exitCode"], 9);
+
+    let id = new_id().unwrap();
+    fixture.create(&id, vec!["/bin/sh", "-c", "(trap '' HUP; : > ready; while [ ! -f drain ]; do sleep 0.02; done; printf 'BACKGROUND_DRAIN\\n') & while [ ! -f ready ]; do sleep 0.02; done; wait; exit 7"]);
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while !fixture.project.join("ready").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "Background process did not start"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(session_resource_counts().0, baseline.0 + 1);
+    fs::write(fixture.project.join("drain"), "").unwrap();
+    wait_for_session_resources(baseline);
+    let (mut stream, snapshot, _) = fixture.attach(&id, 80, 24);
+    assert!(String::from_utf8_lossy(&snapshot).contains("BACKGROUND_DRAIN"));
+    collect_until(&mut stream, |frame, _| {
+        if frame.kind != "exited" {
+            return false;
+        }
+        assert_eq!(frame.exit_code, Some(7));
+        true
+    });
+    stream.shutdown();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn exited_session_drains_background_output_after_reaper_timeout() {
+    let test = "tests::exited_session_drains_background_output_after_reaper_timeout";
+    if !isolated_resource_probe(test) {
+        return;
+    }
+    let fixture = Fixture::new();
+    let baseline = session_resource_counts();
+    let id = new_id().unwrap();
+    fixture.create(&id, vec!["/bin/sh", "-c", "(trap '' HUP; : > ready; while [ ! -f drain ]; do sleep 0.02; done; printf 'LATE_DRAIN\\n') & while [ ! -f ready ]; do sleep 0.02; done; exit 7"]);
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while fixture.get(&id)["running"] == true {
+        assert!(Instant::now() < deadline, "Parent shell did not exit");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(session_resource_counts().0, baseline.0 + 1);
+    fs::write(fixture.project.join("drain"), "").unwrap();
+    wait_for_session_resources(baseline);
+    let (stream, snapshot, _) = fixture.attach(&id, 80, 24);
+    assert!(String::from_utf8_lossy(&snapshot).contains("LATE_DRAIN"));
+    assert_eq!(fixture.get(&id)["exitCode"], 7);
+    stream.shutdown();
+}
+
+fn isolated_resource_probe(test: &str) -> bool {
+    if std::env::var("ZSHELL_RESOURCE_PROBE").as_deref() == Ok(test) {
+        return true;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env("ZSHELL_RESOURCE_PROBE", test)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    false
+}
+
+fn wait_for_session_resources(baseline: (usize, usize)) {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        let resources = session_resource_counts();
+        if resources == baseline {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Exited sessions retained resources (file descriptors, threads): baseline={baseline:?}, exited={resources:?}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn session_resource_counts() -> (usize, usize) {
+    #[cfg(target_os = "linux")]
+    {
+        (
+            fs::read_dir("/proc/self/fd").unwrap().count(),
+            fs::read_dir("/proc/self/task").unwrap().count(),
+        )
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let pid = std::process::id().to_string();
+        let files = Command::new("/usr/sbin/lsof")
+            .args(["-nP", "-p", &pid, "-Ff"])
+            .output()
+            .unwrap();
+        assert!(files.status.success());
+        let threads = Command::new("/bin/ps")
+            .args(["-M", "-p", &pid])
+            .output()
+            .unwrap();
+        assert!(threads.status.success());
+        (
+            String::from_utf8_lossy(&files.stdout)
+                .lines()
+                .filter(|line| {
+                    line.strip_prefix('f')
+                        .is_some_and(|fd| fd.parse::<u32>().is_ok())
+                })
+                .count(),
+            String::from_utf8_lossy(&threads.stdout).lines().count() - 1,
+        )
+    }
+}
+
+#[test]
+fn reconnect_recovers_input_after_pty_write_timeout() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    fixture.create(
+        &id,
+        vec![
+            "/bin/sh",
+            "-c",
+            "stty raw -echo; printf 'INPUT_READY'; sleep 3; exec cat",
+        ],
+    );
+    let (mut first, snapshot, _) = fixture.attach(&id, 80, 24);
+    if !String::from_utf8_lossy(&snapshot).contains("INPUT_READY") {
+        collect_until(&mut first, |_, output| {
+            output.windows(11).any(|bytes| bytes == b"INPUT_READY")
+        });
+    }
+    let mut frame = Frame::new("input");
+    frame.data = Some(STANDARD.encode(vec![b'x'; MAX_INPUT / 2]));
+    let started = Instant::now();
+    write_frame(&mut first, &frame).unwrap();
+    loop {
+        match read_frame(&mut first) {
+            Ok(frame) => assert!(frame.error.is_none(), "{frame:?}"),
+            Err(error) => {
+                assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+                break;
+            }
+        }
+    }
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert_eq!(fixture.get(&id)["running"], true);
+    let (mut second, _, _) = fixture.attach(&id, 80, 24);
+    input(&mut second, "RECOVERED_INPUT");
+    collect_until(&mut second, |_, output| {
+        output.windows(15).any(|bytes| bytes == b"RECOVERED_INPUT")
+    });
+    assert_eq!(fixture.get(&id)["running"], true);
+    second.shutdown();
+}
+
+#[test]
+fn reconnect_and_input_during_exit_preserve_final_output() {
+    let fixture = Fixture::new();
+    for _ in 0..8 {
+        let id = new_id().unwrap();
+        fixture.create(
+            &id,
+            vec![
+                "/bin/sh",
+                "-c",
+                "stty -echo; printf 'READY\\n'; read -r line; printf 'FINAL_DRAIN\\n'; exit 7",
+            ],
+        );
+        let (mut first, _, client_id) = fixture.attach(&id, 80, 24);
+        let (client, server) = UnixStream::pair().unwrap();
+        let daemon = fixture.daemon.clone();
+        thread::spawn(move || {
+            let _ = daemon.handle(Stream::Unix(server));
+        });
+        let mut second = Stream::Unix(client);
+        second
+            .deadlines(Duration::from_secs(4), Duration::from_secs(4))
+            .unwrap();
+        client_handshake(&mut second).unwrap();
+        let writer = thread::spawn(move || {
+            let mut frame = Frame::new("input");
+            frame.data = Some(STANDARD.encode("finish\r"));
+            let _ = write_frame(&mut first, &frame);
+            first.shutdown();
+        });
+        let mut request = fixture.request("attach", &id);
+        request.client_id = Some(client_id);
+        write_frame(&mut second, &request).unwrap();
+        assert_eq!(read_frame(&mut second).unwrap().kind, "attached");
+        input(&mut second, "finish\r");
+        let output = collect_until(&mut second, |frame, _| {
+            if frame.kind != "exited" {
+                return false;
+            }
+            assert_eq!(frame.exit_code, Some(7));
+            true
+        });
+        assert!(String::from_utf8_lossy(&output).contains("FINAL_DRAIN"));
+        writer.join().unwrap();
+        let mut resize = Frame::new("resize");
+        resize.columns = Some(100);
+        resize.rows = Some(30);
+        write_frame(&mut second, &resize).unwrap();
+        write_frame(&mut second, &Frame::new("claim")).unwrap();
+        input(&mut second, ": > input-after-exit\r");
+        write_frame(&mut second, &Frame::new("ping")).unwrap();
+        collect_until(&mut second, |frame, _| frame.kind == "pong");
+        assert!(!fixture.project.join("input-after-exit").exists());
+        second.shutdown();
+    }
+}
+
+#[test]
 fn exit_status_is_preserved_for_a_later_attachment() {
     let fixture = Fixture::new();
     let id = new_id().unwrap();
