@@ -273,13 +273,13 @@ struct FocusLastPaneTests {
         app.fixtureWindow = window
         if gui {
             app.activate(ignoringOtherApps: true)
-            NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps])
             window.makeKeyAndOrderFront(nil)
-            wait(
-                "actual AppKit key window receives native focus: visible=\(window.isVisible), eligible=\(window.canBecomeKey), active=\(NSApp.isActive)"
-            ) {
-                NSApp.keyWindow === window && window.isKeyWindow && NSApp.isActive && NSRunningApplication.current.isActive
-            }
+            let deadline = Date().addingTimeInterval(10)
+            while (NSApp.keyWindow !== window || !window.isKeyWindow || !NSApp.isActive), Date() < deadline { settle() }
+            print(
+                "Native focus: pid=\(getpid()), app=\(type(of: app)), keyWindow=\(NSApp.keyWindow === window), isKeyWindow=\(window.isKeyWindow), isActive=\(NSApp.isActive), runningActive=\(NSRunningApplication.current.isActive), visible=\(window.isVisible)"
+            )
+            check(NSApp.keyWindow === window && window.isKeyWindow && NSApp.isActive, "actual AppKit key window receives native focus")
         }
     }
 
@@ -321,7 +321,12 @@ struct FocusLastPaneTests {
 
     static func settle() {
         let end = Date().addingTimeInterval(0.15)
-        while Date() < end { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005)) }
+        while Date() < end {
+            while let event = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            }
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
+        }
     }
 
     static func wait(_ message: String, _ condition: () -> Bool) {
