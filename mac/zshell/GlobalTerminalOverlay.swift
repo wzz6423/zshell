@@ -147,9 +147,13 @@ final class GlobalTerminalOverlay: NSObject {
     private var pendingSnapshot: QuickTerminalWorkspaceSnapshot.Snapshot?
     private var isQuitting = false
 
+    var focusedWorkspace: PaneTab? {
+        guard terminalWindow != nil, terminalWindow === NSApp.keyWindow else { return nil }
+        return workspace
+    }
+
     var focusedPromptQueueSession: TerminalSession? {
-        guard terminalWindow != nil, terminalWindow === NSApp.keyWindow,
-            case .session(let session)? = workspace?.focusedContent
+        guard case .session(let session)? = focusedWorkspace?.focusedContent
         else { return nil }
         return session
     }

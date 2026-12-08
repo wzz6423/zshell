@@ -39,6 +39,15 @@ preview shows the resulting split before you release it.
 | Focus the pane left / right / up / down | <kbd>Opt</kbd>+<kbd>Cmd</kbd>+arrows |
 | Cycle focus backward / forward | <kbd>Cmd</kbd>+<kbd>[</kbd> / <kbd>Cmd</kbd>+<kbd>]</kbd> |
 
+Choose **Window → Tabs → Focus Last Active Pane** to return to the pane you
+last focused in the current tab. Repeat it to switch between your two most
+recent panes. Unlike **Focus Previous Pane**, this follows focus history rather
+than split-tree order. It has no default shortcut and also works in Quick Terminal.
+
+Each tab keeps its own history for the current session. Closed panes and panes
+moved out of the tab are excluded. The command is disabled until another pane
+has been focused, and it leaves pane zoom when switching.
+
 ## Zoom and resize
 
 <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Return</kbd> zooms the focused pane to fill

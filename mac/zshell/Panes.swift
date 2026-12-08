@@ -437,13 +437,22 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     @Published var launchSettingsOverride = TerminalLaunchSettingsOverride()
     @Published var layout: PaneNode {
         didSet {
+            if let lastActivePaneID, !layout.contains(lastActivePaneID) {
+                self.lastActivePaneID = nil
+            }
             observeFilePaths()
             ZshellAutomationEventHub.shared.topologyChanged()
         }
     }
     @Published var focusedPaneID: UUID {
-        didSet { ZshellAutomationEventHub.shared.topologyChanged() }
+        didSet {
+            if oldValue != focusedPaneID {
+                lastActivePaneID = layout.contains(oldValue) ? oldValue : nil
+            }
+            ZshellAutomationEventHub.shared.topologyChanged()
+        }
     }
+    private var lastActivePaneID: UUID?
     /// Whether the focused pane is zoomed to fill the tab. Presentation-only:
     /// the split tree and fractions stay intact underneath, and the layout
     /// simply renders the focused pane alone while set — so zoom follows a
@@ -577,6 +586,16 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     // MARK: - Navigation
+
+    var canFocusLastActivePane: Bool {
+        guard let lastActivePaneID, lastActivePaneID != focusedPaneID else { return false }
+        return layout.contains(lastActivePaneID)
+    }
+
+    func focusLastActivePane() {
+        guard canFocusLastActivePane, let lastActivePaneID else { return }
+        focusPane(lastActivePaneID)
+    }
 
     @discardableResult
     func focusPane(_ id: UUID) -> Bool {
