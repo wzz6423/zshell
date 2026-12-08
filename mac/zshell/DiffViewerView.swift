@@ -288,18 +288,22 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 var baseline: FileSaveSnapshot?
                 var oldPath = oldPath
                 var untracked = untracked
-                if commitHash == nil, treeComparison == nil, !staged, oldPath != path {
-                    // Retained tabs outlive staging. Only a current worktree
-                    // rename/copy still reads its before-side at the old path.
+                if commitHash == nil, treeComparison == nil, oldPath != path {
+                    // Retained tabs outlive staging and commits. Only a current
+                    // rename/copy in the displayed layer reads at the old path.
                     let status = GitStatusModel.runGit(
                         ["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--", path, oldPath],
                         in: root)
                     if status.status == 0 {
                         let entry = GitStatusModel.parseStatus(status.stdout).entries.first { $0.path == path }
-                        oldPath = entry.flatMap { $0.isWorktreeRename || $0.isWorktreeCopy ? $0.origPath : nil } ?? path
-                        // A staged deletion has no index blob even when the
-                        // parser deduplicates its accompanying untracked record.
-                        untracked = entry.map { $0.isUntracked || ($0.staged == "D" && !$0.isConflict) } ?? false
+                        if staged {
+                            oldPath = entry.flatMap { $0.staged == "R" || $0.staged == "C" ? $0.origPath : nil } ?? path
+                        } else {
+                            oldPath = entry.flatMap { $0.isWorktreeRename || $0.isWorktreeCopy ? $0.origPath : nil } ?? path
+                            // A staged deletion has no index blob even when the
+                            // parser deduplicates its accompanying untracked record.
+                            untracked = entry.map { $0.isUntracked || ($0.staged == "D" && !$0.isConflict) } ?? false
+                        }
                     } else {
                         failureVar = String(localized: "Could not read file")
                     }
