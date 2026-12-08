@@ -40,6 +40,25 @@ struct PaletteCommand: Identifiable {
     var searchText: String? = nil
     let action: () -> Void
 
+    @MainActor
+    static func tabReorderingCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        var commands: [PaletteCommand] = []
+        if manager.canMoveSelectedTab(by: -1) {
+            commands.append(
+                PaletteCommand(id: "move-tab-left", verbatimTitle: String(localized: "Move Tab Left"), systemImage: "arrow.left.to.line") {
+                    manager.moveSelectedTab(by: -1)
+                })
+        }
+        if manager.canMoveSelectedTab(by: 1) {
+            commands.append(
+                PaletteCommand(id: "move-tab-right", verbatimTitle: String(localized: "Move Tab Right"), systemImage: "arrow.right.to.line")
+                {
+                    manager.moveSelectedTab(by: 1)
+                })
+        }
+        return commands
+    }
+
     @MainActor static func swapPaneCommands() -> [PaletteCommand] {
         guard let tab = TerminalManager.paneCommandTarget else { return [] }
         let swaps: [(PaneDirection, String, String, String)] = [
@@ -330,6 +349,7 @@ struct CommandPaletteView: View {
             },
         ]
 
+        items += PaletteCommand.tabReorderingCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {

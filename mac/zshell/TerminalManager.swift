@@ -1704,6 +1704,21 @@ final class TerminalManager: nonisolated ObservableObject {
         selectedProject?.selectPrevious()
     }
 
+    private var tabReorderingProject: Project? {
+        guard let window, NSApp.keyWindow === window, window.isVisible, window.attachedSheet == nil,
+            NSApp.modalWindow == nil, !TerminalCommandRouting.isBlockingCommands(in: window)
+        else { return nil }
+        return selectedProject
+    }
+
+    func canMoveSelectedTab(by offset: Int) -> Bool {
+        tabReorderingProject?.canMoveSelectedTab(by: offset) ?? false
+    }
+
+    func moveSelectedTab(by offset: Int) {
+        tabReorderingProject?.moveSelectedTab(by: offset)
+    }
+
     func selectTab(index: Int) {
         guard let project = selectedProject else { return }
         let order = project.tabsInStripOrder

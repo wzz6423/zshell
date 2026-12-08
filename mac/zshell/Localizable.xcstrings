@@ -1,6 +1,50 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Move Tab Left": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Move Tab Left" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向左移动标签页" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向左移動分頁" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タブを左に移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "탭을 왼쪽으로 이동" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Déplacer l’onglet à gauche" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Tab nach links verschieben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mover pestaña a la izquierda" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mover aba para a esquerda" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Sposta scheda a sinistra" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Tabblad naar links verplaatsen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Переместить вкладку влево" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقل علامة التبويب إلى اليسار" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ย้ายแท็บไปทางซ้าย" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pindahkan Tab ke Kiri" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Di chuyển tab sang trái" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sekmeyi Sola Taşı" } }
+      }
+    },
+    "Move Tab Right": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Move Tab Right" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向右移动标签页" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向右移動分頁" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タブを右に移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "탭을 오른쪽으로 이동" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Déplacer l’onglet à droite" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Tab nach rechts verschieben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mover pestaña a la derecha" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mover aba para a direita" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Sposta scheda a destra" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Tabblad naar rechts verplaatsen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Переместить вкладку вправо" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقل علامة التبويب إلى اليمين" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ย้ายแท็บไปทางขวา" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pindahkan Tab ke Kanan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Di chuyển tab sang phải" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sekmeyi Sağa Taşı" } }
+      }
+    },
     "Swap Pane": {
       "extractionState": "manual",
       "localizations": {

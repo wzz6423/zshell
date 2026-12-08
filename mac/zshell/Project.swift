@@ -1416,6 +1416,27 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         revealSelectedTabGroup()
     }
 
+    func canMoveSelectedTab(by offset: Int) -> Bool {
+        tabReorderTarget(by: offset) != nil
+    }
+
+    func moveSelectedTab(by offset: Int) {
+        guard let selectedTabID, let target = tabReorderTarget(by: offset) else { return }
+        moveTab(selectedTabID, to: target.id)
+    }
+
+    private func tabReorderTarget(by offset: Int) -> PaneTab? {
+        guard !AppSettings.shared.sortTabsByUsage, offset == -1 || offset == 1,
+            let selectedTab, tabGroup(id: selectedTab.tabGroupID)?.isCollapsed != true
+        else { return nil }
+        let order = visibleTabs.filter { $0.isPinned == selectedTab.isPinned && $0.tabGroupID == selectedTab.tabGroupID }
+        guard let index = order.firstIndex(where: { $0.id == selectedTab.id }),
+            order.indices.contains(index + offset)
+        else { return nil }
+        let target = order[index + offset]
+        return target
+    }
+
     /// Pulls one live pane out of a split tab and places it in an adjacent tab.
     /// The existing pane and content objects move intact so terminal surfaces,
     /// editor state, and browser state are never torn down during the transfer.

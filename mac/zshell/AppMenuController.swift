@@ -313,6 +313,12 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         tabs.addItem(.separator())
         managed(tabs, title: { String(localized: "Next Tab") }, key: "]", modifiers: [.command, .shift]) { $0.selectNextTab() }
         managed(tabs, title: { String(localized: "Previous Tab") }, key: "[", modifiers: [.command, .shift]) { $0.selectPreviousTab() }
+        managed(tabs, title: { String(localized: "Move Tab Left") }, enabled: { $0.canMoveSelectedTab(by: -1) }) {
+            $0.moveSelectedTab(by: -1)
+        }
+        managed(tabs, title: { String(localized: "Move Tab Right") }, enabled: { $0.canMoveSelectedTab(by: 1) }) {
+            $0.moveSelectedTab(by: 1)
+        }
         tabs.addItem(.separator())
 
         windows.addItem(.separator())
