@@ -1013,16 +1013,19 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func selectProject(index: Int) {
+        guard AppSettings.shared.isCommandEnabled(.switchProject) else { return }
         let visible = visibleSidebarProjects
         guard visible.indices.contains(index) else { return }
         selectedProjectID = visible[index].id
     }
 
     func selectNextProject() {
+        guard AppSettings.shared.isCommandEnabled(.nextProject) else { return }
         shiftProjectSelection(by: 1)
     }
 
     func selectPreviousProject() {
+        guard AppSettings.shared.isCommandEnabled(.previousProject) else { return }
         shiftProjectSelection(by: -1)
     }
 
@@ -1039,6 +1042,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// New session in the current project; creates a project if none exist.
     /// `commandArguments` execs an explicit argv instead of the login shell.
     func newSession(directory: String? = nil, commandArguments: [String]? = nil) {
+        guard AppSettings.shared.isCommandEnabled(.newSession) else { return }
         guard let project = selectedProject else {
             if let commandArguments {
                 let project = makeProject(createInitialSession: false)
@@ -1087,6 +1091,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// new session follows. One call pops one entry, so repeating the
     /// command walks back through the close history.
     func reopenClosedSession() {
+        guard AppSettings.shared.isCommandEnabled(.reopenClosedSession) else { return }
         guard let record = closedSessionRecords.popLast() else { return }
         let worktree = record.worktree.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         let directory =
@@ -1125,6 +1130,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// project-oriented, so invoking it from the no-project state first creates
     /// the normal project shell and places the browser beside it.
     func newBrowserTab(initialURL: String? = nil) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserTab) else { return }
         let project = selectedProject ?? newProject()
         project.newBrowserTab(
             initialURL: initialURL,
@@ -1137,6 +1143,7 @@ final class TerminalManager: nonisolated ObservableObject {
         toward edge: PaneDropEdge = .right,
         initialURL: String? = nil
     ) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserPane) else { return }
         selectedProject?.newBrowserPane(
             toward: edge,
             initialURL: initialURL,
@@ -1643,6 +1650,11 @@ final class TerminalManager: nonisolated ObservableObject {
     /// tab closes too — matching the old single-content-tab behavior. Once the
     /// project has no tabs left, ⌘W closes the project itself.
     func closeSelectedTab() {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
+        if GlobalTerminalOverlay.shared.focusedWorkspace != nil {
+            GlobalTerminalOverlay.shared.closeFocusedPane()
+            return
+        }
         guard let project = selectedProject else { return }
         if project.tabs.isEmpty {
             close(project)
@@ -1653,17 +1665,41 @@ final class TerminalManager: nonisolated ObservableObject {
 
     // MARK: - Panes
 
-    func splitRight() { selectedProject?.splitRight() }
-    func splitLeft() { selectedProject?.splitLeft() }
-    func splitDown() { selectedProject?.splitDown() }
-    func splitUp() { selectedProject?.splitUp() }
-    func split(toward edge: PaneDropEdge) { selectedProject?.split(toward: edge) }
-    func focusPaneLeft() { selectedProject?.focusLeft() }
-    func focusPaneRight() { selectedProject?.focusRight() }
-    func focusPaneUp() { selectedProject?.focusUp() }
-    func focusPaneDown() { selectedProject?.focusDown() }
-    func focusNextPane() { selectedProject?.focusNextPane() }
-    func focusPreviousPane() { selectedProject?.focusPreviousPane() }
+    func splitRight() { split(toward: .right) }
+    func splitLeft() { split(toward: .left) }
+    func splitDown() { split(toward: .bottom) }
+    func splitUp() { split(toward: .top) }
+    func split(toward edge: PaneDropEdge) {
+        guard GlobalTerminalOverlay.shared.focusedWorkspace != nil else {
+            selectedProject?.split(toward: edge)
+            return
+        }
+        let command: AppCommand
+        switch edge {
+        case .right: command = .splitRight
+        case .left: command = .splitLeft
+        case .top: command = .splitUp
+        case .bottom: command = .splitDown
+        }
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
+        GlobalTerminalOverlay.shared.split(toward: edge)
+    }
+
+    private var paneCommandTab: PaneTab? {
+        GlobalTerminalOverlay.shared.focusedWorkspace ?? selectedProject?.selectedTab
+    }
+
+    private func performPaneCommand(_ command: AppCommand, action: (PaneTab) -> Void) {
+        guard AppSettings.shared.isCommandEnabled(command), let tab = paneCommandTab else { return }
+        action(tab)
+    }
+
+    func focusPaneLeft() { performPaneCommand(.focusPaneLeft) { $0.focusLeft() } }
+    func focusPaneRight() { performPaneCommand(.focusPaneRight) { $0.focusRight() } }
+    func focusPaneUp() { performPaneCommand(.focusPaneUp) { $0.focusUp() } }
+    func focusPaneDown() { performPaneCommand(.focusPaneDown) { $0.focusDown() } }
+    func focusNextPane() { performPaneCommand(.focusNextPane) { $0.focusNext() } }
+    func focusPreviousPane() { performPaneCommand(.focusPreviousPane) { $0.focusPrevious() } }
 
     static var lastActivePaneTarget: PaneTab? {
         paneCommandTarget
@@ -1678,37 +1714,48 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     static func focusLastActivePane() {
+        guard AppSettings.shared.isCommandEnabled(.focusLastActivePane) else { return }
         lastActivePaneTarget?.focusLastActivePane()
     }
 
     static func swapPane(toward direction: PaneDirection) {
+        let command: AppCommand
+        switch direction {
+        case .left: command = .swapPaneLeft
+        case .right: command = .swapPaneRight
+        case .up: command = .swapPaneUp
+        case .down: command = .swapPaneDown
+        }
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
         paneCommandTarget?.swapPane(toward: direction)
     }
 
-    func togglePaneZoom() { selectedProject?.togglePaneZoom() }
-    func equalizePanes() { selectedProject?.equalizePanes() }
-    func resizePaneUp() { selectedProject?.resizePaneUp() }
-    func resizePaneDown() { selectedProject?.resizePaneDown() }
-    func resizePaneLeft() { selectedProject?.resizePaneLeft() }
-    func resizePaneRight() { selectedProject?.resizePaneRight() }
+    func togglePaneZoom() { performPaneCommand(.togglePaneZoom) { $0.toggleZoom() } }
+    func equalizePanes() { performPaneCommand(.equalizePanes) { $0.equalize() } }
+    func resizePaneUp() { performPaneCommand(.resizePaneUp) { $0.resizeUp() } }
+    func resizePaneDown() { performPaneCommand(.resizePaneDown) { $0.resizeDown() } }
+    func resizePaneLeft() { performPaneCommand(.resizePaneLeft) { $0.resizeLeft() } }
+    func resizePaneRight() { performPaneCommand(.resizePaneRight) { $0.resizeRight() } }
 
     /// Whether the focused pane can be split right now (false for diffs / no
     /// project).
-    var canSplit: Bool { selectedProject?.canSplit ?? false }
+    var canSplit: Bool { paneCommandTab?.canSplit ?? false }
 
     /// Whether the selected tab holds more than one pane — gates the zoom,
     /// resize and equalize commands.
-    var hasSplitPanes: Bool { selectedProject?.hasSplitPanes ?? false }
+    var hasSplitPanes: Bool { paneCommandTab?.hasMultiplePanes ?? false }
 
     /// Whether the selected tab is showing a zoomed pane — drives the header's
     /// exit-zoom indicator.
-    var isPaneZoomed: Bool { selectedProject?.isPaneZoomed ?? false }
+    var isPaneZoomed: Bool { paneCommandTab?.isZoomed ?? false }
 
     func selectNextTab() {
+        guard AppSettings.shared.isCommandEnabled(.nextTab) else { return }
         selectedProject?.selectNext()
     }
 
     func selectPreviousTab() {
+        guard AppSettings.shared.isCommandEnabled(.previousTab) else { return }
         selectedProject?.selectPrevious()
     }
 
@@ -1720,14 +1767,17 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func canMoveSelectedTab(by offset: Int) -> Bool {
-        tabReorderingProject?.canMoveSelectedTab(by: offset) ?? false
+        guard AppSettings.shared.isCommandEnabled(offset < 0 ? .moveTabLeft : .moveTabRight) else { return false }
+        return tabReorderingProject?.canMoveSelectedTab(by: offset) ?? false
     }
 
     func moveSelectedTab(by offset: Int) {
+        guard AppSettings.shared.isCommandEnabled(offset < 0 ? .moveTabLeft : .moveTabRight) else { return }
         tabReorderingProject?.moveSelectedTab(by: offset)
     }
 
     func selectTab(index: Int) {
+        guard AppSettings.shared.isCommandEnabled(.switchTab) else { return }
         guard let project = selectedProject else { return }
         let order = project.tabsInStripOrder
         if order.indices.contains(index) { project.selectedTabID = order[index].id }

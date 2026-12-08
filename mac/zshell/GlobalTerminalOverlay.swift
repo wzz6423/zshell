@@ -1041,6 +1041,7 @@ private final class GlobalTerminalTitlebarView: NSView {
     private let showSettings: (NSButton) -> Void
     private let split: (PaneDropEdge) -> Void
     private let closePane: () -> Void
+    private var settingsObservation: AnyCancellable?
 
     init(
         isPinned: Bool,
@@ -1054,6 +1055,9 @@ private final class GlobalTerminalTitlebarView: NSView {
         self.split = split
         closePane = close
         super.init(frame: .zero)
+
+        settingsObservation = AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshCommandButtons() }
 
         configure(
             pinButton,
@@ -1071,12 +1075,12 @@ private final class GlobalTerminalTitlebarView: NSView {
         pinButton.action = #selector(pinPressed)
         settingsButton.target = self
         settingsButton.action = #selector(settingsPressed)
-        for (button, symbol, title, action) in [
-            (splitRightButton, "rectangle.split.2x1", String(localized: "Split Right"), #selector(splitRightPressed)),
-            (splitDownButton, "rectangle.split.1x2", String(localized: "Split Down"), #selector(splitDownPressed)),
-            (closeButton, "xmark", String(localized: "Close Pane"), #selector(closePressed)),
+        for (button, symbol, command, action) in [
+            (splitRightButton, "rectangle.split.2x1", AppCommand.splitRight, #selector(splitRightPressed)),
+            (splitDownButton, "rectangle.split.1x2", AppCommand.splitDown, #selector(splitDownPressed)),
+            (closeButton, "xmark", AppCommand.closePane, #selector(closePressed)),
         ] {
-            configure(button, imageName: symbol, label: title, tooltip: title)
+            configure(button, imageName: symbol, label: command.title, tooltip: command.title)
             button.target = self
             button.action = action
         }
@@ -1107,6 +1111,7 @@ private final class GlobalTerminalTitlebarView: NSView {
             ])
             previous = button
         }
+        refreshCommandButtons()
     }
 
     @available(*, unavailable)
@@ -1137,9 +1142,32 @@ private final class GlobalTerminalTitlebarView: NSView {
         showSettings(settingsButton)
     }
 
-    @objc private func splitRightPressed() { split(.right) }
-    @objc private func splitDownPressed() { split(.bottom) }
-    @objc private func closePressed() { closePane() }
+    @objc private func splitRightPressed() {
+        guard AppSettings.shared.isCommandEnabled(.splitRight) else { return }
+        split(.right)
+    }
+    @objc private func splitDownPressed() {
+        guard AppSettings.shared.isCommandEnabled(.splitDown) else { return }
+        split(.bottom)
+    }
+    @objc private func closePressed() {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
+        closePane()
+    }
+
+    private func refreshCommandButtons() {
+        let settings = AppSettings.shared
+        for (button, command) in [
+            (splitRightButton, AppCommand.splitRight),
+            (splitDownButton, AppCommand.splitDown),
+            (closeButton, AppCommand.closePane),
+        ] {
+            button.isEnabled = settings.isCommandEnabled(command)
+            let shortcut = settings.resolvedCommandShortcut(for: command)?.displayString
+            button.toolTip = shortcut.map { "\(command.title) (\($0))" } ?? command.title
+            button.setAccessibilityLabel(command.title)
+        }
+    }
 
     private func configure(
         _ button: NSButton,

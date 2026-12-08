@@ -74,12 +74,17 @@ final class PaneHeaderNSView: NSView {
         titleView.onMove = onMove
         titleView.onMoveEnded = onMoveEnded
         splitRightButton.onAction = {
+            guard AppSettings.shared.isCommandEnabled(.splitRight), !content.isDiff else { return }
             focus(); onSplit(.right)
         }
         splitDownButton.onAction = {
+            guard AppSettings.shared.isCommandEnabled(.splitDown), !content.isDiff else { return }
             focus(); onSplit(.bottom)
         }
-        closeButton.onAction = onClose
+        closeButton.onAction = {
+            guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
+            onClose()
+        }
         refresh()
     }
 
@@ -95,14 +100,24 @@ final class PaneHeaderNSView: NSView {
     private func refresh() {
         guard let content else { return }
         titleView.apply(content: content, isFocused: isFocused, appearance: effectiveAppearance)
-        splitRightButton.configure(symbol: "rectangle.split.2x1", label: String(localized: "Split Right"), pointSize: 11)
-        splitRightButton.toolTip = String(localized: "Split Right (⌘D)")
-        splitDownButton.configure(symbol: "rectangle.split.1x2", label: String(localized: "Split Down"), pointSize: 11)
-        splitDownButton.toolTip = String(localized: "Split Down (⇧⌘D)")
+        let settings = AppSettings.shared
+        splitRightButton.configure(symbol: "rectangle.split.2x1", label: AppCommand.splitRight.title, pointSize: 11)
+        splitRightButton.toolTip = shortcutTooltip(for: .splitRight)
+        splitRightButton.isEnabled = !content.isDiff && settings.isCommandEnabled(.splitRight)
+        splitDownButton.configure(symbol: "rectangle.split.1x2", label: AppCommand.splitDown.title, pointSize: 11)
+        splitDownButton.toolTip = shortcutTooltip(for: .splitDown)
+        splitDownButton.isEnabled = !content.isDiff && settings.isCommandEnabled(.splitDown)
         closeButton.configure(symbol: "xmark", label: AppCommand.closePane.title, pointSize: 11)
-        closeButton.toolTip = "\(AppCommand.closePane.title) (\(AppSettings.shared.commandShortcut(for: .closePane).displayString))"
+        closeButton.toolTip = shortcutTooltip(for: .closePane)
+        closeButton.isEnabled = settings.isCommandEnabled(.closePane)
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func shortcutTooltip(for command: AppCommand) -> String {
+        let title = command.title
+        guard let shortcut = AppSettings.shared.resolvedCommandShortcut(for: command) else { return title }
+        return "\(title) (\(shortcut.displayString))"
     }
 
     override func layout() {

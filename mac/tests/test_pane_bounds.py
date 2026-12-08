@@ -58,6 +58,7 @@ final class AppSettings: ObservableObject {
     let isTerminalBackgroundBlurActive = false
     let focusFollowsMouse = false
     func commandShortcut(for command: AppCommand) -> CommandShortcut { CommandShortcut() }
+    func isCommandEnabled(_ command: AppCommand) -> Bool { true }
 }
 enum TerminalCommandRouting { static func isBlockingCommands(in window: NSWindow) -> Bool { false } }
 final class TerminalManager {}
@@ -115,7 +116,7 @@ final class AgentStatusBadgeView: NSView {
     func apply(phase: AgentPhase, count: Int, detail: String, progress: Int?) {}
 }
 enum AppCommand {
-    case closePane
+    case closePane, splitRight, splitLeft, splitUp, splitDown, newBrowserTab, newBrowserPane
     var title: String { "Close Pane" }
 }
 struct CommandShortcut { let displayString = "⌘W" }

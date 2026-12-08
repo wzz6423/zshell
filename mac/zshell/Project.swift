@@ -674,6 +674,14 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     /// Splits the focused pane's rectangle on `edge` with a fresh terminal.
     /// No-op while a diff is focused.
     func split(toward edge: PaneDropEdge) {
+        let command: AppCommand
+        switch edge {
+        case .right: command = .splitRight
+        case .left: command = .splitLeft
+        case .top: command = .splitUp
+        case .bottom: command = .splitDown
+        }
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
         guard let tab = selectedTab, tab.canSplit else { return }
         let directory = selectedSession?.currentDirectoryPath ?? sessionDirectory(policy: .current)
         let localDirectory = isRemote ? nil : sessionDirectory(directory)
@@ -731,19 +739,55 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         return (tab, pane, session)
     }
 
-    func focusLeft() { selectedTab?.focusLeft() }
-    func focusRight() { selectedTab?.focusRight() }
-    func focusUp() { selectedTab?.focusUp() }
-    func focusDown() { selectedTab?.focusDown() }
-    func focusNextPane() { selectedTab?.focusNext() }
-    func focusPreviousPane() { selectedTab?.focusPrevious() }
+    func focusLeft() {
+        guard AppSettings.shared.isCommandEnabled(.focusPaneLeft) else { return }
+        selectedTab?.focusLeft()
+    }
+    func focusRight() {
+        guard AppSettings.shared.isCommandEnabled(.focusPaneRight) else { return }
+        selectedTab?.focusRight()
+    }
+    func focusUp() {
+        guard AppSettings.shared.isCommandEnabled(.focusPaneUp) else { return }
+        selectedTab?.focusUp()
+    }
+    func focusDown() {
+        guard AppSettings.shared.isCommandEnabled(.focusPaneDown) else { return }
+        selectedTab?.focusDown()
+    }
+    func focusNextPane() {
+        guard AppSettings.shared.isCommandEnabled(.focusNextPane) else { return }
+        selectedTab?.focusNext()
+    }
+    func focusPreviousPane() {
+        guard AppSettings.shared.isCommandEnabled(.focusPreviousPane) else { return }
+        selectedTab?.focusPrevious()
+    }
 
-    func togglePaneZoom() { selectedTab?.toggleZoom() }
-    func equalizePanes() { selectedTab?.equalize() }
-    func resizePaneUp() { selectedTab?.resizeUp() }
-    func resizePaneDown() { selectedTab?.resizeDown() }
-    func resizePaneLeft() { selectedTab?.resizeLeft() }
-    func resizePaneRight() { selectedTab?.resizeRight() }
+    func togglePaneZoom() {
+        guard AppSettings.shared.isCommandEnabled(.togglePaneZoom) else { return }
+        selectedTab?.toggleZoom()
+    }
+    func equalizePanes() {
+        guard AppSettings.shared.isCommandEnabled(.equalizePanes) else { return }
+        selectedTab?.equalize()
+    }
+    func resizePaneUp() {
+        guard AppSettings.shared.isCommandEnabled(.resizePaneUp) else { return }
+        selectedTab?.resizeUp()
+    }
+    func resizePaneDown() {
+        guard AppSettings.shared.isCommandEnabled(.resizePaneDown) else { return }
+        selectedTab?.resizeDown()
+    }
+    func resizePaneLeft() {
+        guard AppSettings.shared.isCommandEnabled(.resizePaneLeft) else { return }
+        selectedTab?.resizeLeft()
+    }
+    func resizePaneRight() {
+        guard AppSettings.shared.isCommandEnabled(.resizePaneRight) else { return }
+        selectedTab?.resizeRight()
+    }
 
     /// Whether the selected tab is a split layout — gates zoom, resize and
     /// equalize.
@@ -1065,6 +1109,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
 
     /// Closes the focused pane of the selected tab (⌘W).
     func closeFocusedPane() {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         guard let content = focusedContent else { return }
         closeContent(content)
     }
@@ -1075,17 +1120,20 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
 
     /// Closes an entire tab — every pane it holds.
     func close(_ tab: PaneTab) {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         closeBatch(tab.allContents)
     }
 
     /// Closes every tab except `keep`.
     func closeOthers(_ keep: PaneTab) {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         selectedTabID = keep.id
         closeBatch(tabs.filter { $0.id != keep.id }.flatMap(\.allContents))
     }
 
     /// Closes every tab positioned to the right of `tab` in the strip.
     func closeToRight(of tab: PaneTab) {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         let order = tabsInStripOrder
         guard let index = order.firstIndex(where: { $0.id == tab.id }) else { return }
         closeBatch(order.suffix(from: index + 1).flatMap(\.allContents))
@@ -1093,11 +1141,13 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
 
     /// Closes every file pane while leaving other content in split tabs open.
     func closeFiles() {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         closeBatch(tabs.flatMap(\.allContents).filter { $0.isFile })
     }
 
     /// Closes every diff pane while leaving other content in split tabs open.
     func closeDiffs() {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         closeBatch(tabs.flatMap(\.allContents).filter { $0.isDiff })
     }
 
@@ -1107,6 +1157,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     /// not guaranteed to come back in full; partial recovery beats none, and
     /// recording is nearly free.
     func closeAll() {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         closeBatch(tabs.flatMap(\.allContents))
     }
 
@@ -1318,6 +1369,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
 
     @discardableResult
     func newSession(inTabGroup groupID: UUID) -> TerminalSession? {
+        guard AppSettings.shared.isCommandEnabled(.newSession) else { return nil }
         guard tabGroup(id: groupID) != nil else { return nil }
         let localDirectory = isRemote ? nil : sessionDirectory()
         if let localDirectory, TerminalManager.isRemovingWorktree(containing: localDirectory) { NSSound.beep(); return nil }
@@ -1417,10 +1469,11 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     func canMoveSelectedTab(by offset: Int) -> Bool {
-        tabReorderTarget(by: offset) != nil
+        AppSettings.shared.isCommandEnabled(offset < 0 ? .moveTabLeft : .moveTabRight) && tabReorderTarget(by: offset) != nil
     }
 
     func moveSelectedTab(by offset: Int) {
+        guard AppSettings.shared.isCommandEnabled(offset < 0 ? .moveTabLeft : .moveTabRight) else { return }
         guard let selectedTabID, let target = tabReorderTarget(by: offset) else { return }
         moveTab(selectedTabID, to: target.id)
     }
@@ -1625,10 +1678,12 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     func selectNext() {
+        guard AppSettings.shared.isCommandEnabled(.nextTab) else { return }
         shiftSelection(by: 1)
     }
 
     func selectPrevious() {
+        guard AppSettings.shared.isCommandEnabled(.previousTab) else { return }
         shiftSelection(by: -1)
     }
 
