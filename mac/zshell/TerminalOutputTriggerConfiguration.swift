@@ -33,4 +33,10 @@ nonisolated struct TerminalOutputTriggerConfiguration: Equatable {
             return (pattern, label)
         }
     }
+
+    func withEnabled(_ enabled: Bool) -> Self {
+        var values = entries.mapValues { TOML.Value.string($0) }
+        values["\(Self.prefix).enabled"] = .bool(enabled)
+        return Self(values)
+    }
 }

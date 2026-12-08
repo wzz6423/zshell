@@ -278,7 +278,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     }
 
     private func resultID(_ result: SettingsSearchResult) -> String {
-        [result.category.rawValue, result.section ?? "", result.title].joined(separator: "\u{1f}")
+        [result.category.rawValue, result.section ?? "", result.rowIdentifier ?? result.title].joined(separator: "\u{1f}")
     }
 
     @objc private func windowKeyStateChanged(_ notification: Notification) {
