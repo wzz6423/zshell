@@ -79,14 +79,14 @@ final class TerminalOutputExportController: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let surface = menuItem.representedObject as? any TerminalBackendSurface else { return false }
-        return canSave(from: surface)
+        return AppSettings.shared.isCommandEnabled(.saveTerminalOutput) && canSave(from: surface)
     }
 
     func canSave() -> Bool { canSave(in: TerminalManager.activeWindowManager) }
     func save() { save(in: TerminalManager.activeWindowManager) }
 
     func canSave(in manager: TerminalManager?) -> Bool {
-        focusedSurface(in: manager).map(canSave(from:)) ?? false
+        AppSettings.shared.isCommandEnabled(.saveTerminalOutput) && (focusedSurface(in: manager).map(canSave(from:)) ?? false)
     }
     func save(in manager: TerminalManager?) {
         if let surface = focusedSurface(in: manager) { save(from: surface) }
@@ -120,7 +120,7 @@ final class TerminalOutputExportController: NSObject, NSMenuItemValidation {
     }
 
     func save(from surface: any TerminalBackendSurface) {
-        guard canSave(from: surface), let host = surface.window else { return }
+        guard AppSettings.shared.isCommandEnabled(.saveTerminalOutput), canSave(from: surface), let host = surface.window else { return }
         // Bind the snapshot before presenting the panel; its completion must
         // never recapture a different pane or newer output.
         guard let capture = TerminalHistorySerializer.takeLogCapture(from: surface) else {

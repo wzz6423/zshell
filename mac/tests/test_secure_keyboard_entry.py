@@ -14,6 +14,7 @@ import tempfile
 import uuid
 
 from test_file_tree_background import built_app_arguments, compiler_arguments
+from command_settings_probe import command_settings_sources
 
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
@@ -32,6 +33,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-secure-input-", dir="/tmp") as d
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
         "-module-cache-path", str(temporary / "modules"),
+        *command_settings_sources(temporary),
         str(support), str(ROOT / "mac/zshell/SecureKeyboardEntryController.swift"),
         str(ROOT / "mac/tests/SecureKeyboardEntryTests.swift"), "-o", str(binary),
     ], cwd=ROOT, check=True)

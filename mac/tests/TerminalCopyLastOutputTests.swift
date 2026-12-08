@@ -8,6 +8,7 @@ protocol TerminalBackendSurface: NSView {
     var commandRecords: [TerminalCommandRecord] { get }
     func commandRegion(at location: TerminalCommandOutputLocation) -> TerminalCommandRegion?
     func commandText(at location: TerminalCommandOutputLocation, part: TerminalCommandTextPart) -> String?
+    func revealCommand(at location: TerminalCommandOutputLocation) -> Bool
 }
 
 @MainActor
@@ -18,6 +19,8 @@ final class TerminalSession {
     let surface: any TerminalBackendSurface
     var hasExited = false
     var isTerminating = false
+    var commandNavigation = TerminalCommandNavigation()
+    var commandScrollPosition: (topRow: UInt64, totalRows: UInt64, viewportRows: UInt64)? = (2, 20, 5)
     init(_ surface: any TerminalBackendSurface) { self.surface = surface }
 }
 
@@ -30,6 +33,11 @@ private final class CopySurface: NSView, TerminalBackendSurface {
     var regions: [TerminalCommandOutputLocation: TerminalCommandRegion] = [:]
     var texts: [TerminalCommandOutputLocation: String] = [:]
     var extractions: [TerminalCommandOutputLocation] = []
+    var reveals: [TerminalCommandOutputLocation] = []
+    func revealCommand(at location: TerminalCommandOutputLocation) -> Bool {
+        reveals.append(location)
+        return regions[location] != nil
+    }
     func commandRegion(at location: TerminalCommandOutputLocation) -> TerminalCommandRegion? { regions[location] }
     func commandText(at location: TerminalCommandOutputLocation, part: TerminalCommandTextPart) -> String? {
         extractions.append(location)
@@ -109,6 +117,53 @@ struct TerminalCopyLastOutputTests {
         surface.texts[latest] = ""
         invokeUnchanged()
         print("PASS unavailable or empty extraction preserves pasteboard contents and revision")
+        let settings = AppSettings.shared
+        let binding = CommandShortcut(character: "j", modifiers: [.command, .control])
+        settings.commandShortcuts[.copyLastCommandOutput] = binding
+        controller.refresh(item)
+        precondition(item.keyEquivalent == "j" && item.keyEquivalentModifierMask == binding.modifiers)
+        settings.disabledCommands.insert(.copyLastCommandOutput)
+        controller.refresh(item)
+        precondition(!item.isEnabled && item.keyEquivalent.isEmpty)
+        invokeUnchanged()
+        settings.disabledCommands.remove(.copyLastCommandOutput)
+        settings.unboundCommandShortcuts.insert(.copyLastCommandOutput)
+        controller.refresh(item)
+        precondition(item.isEnabled && item.keyEquivalent.isEmpty)
+        settings.unboundCommandShortcuts.remove(.copyLastCommandOutput)
+        controller.refresh(item)
+        precondition(item.keyEquivalent == "j")
+        print("PASS remapping, disabling and unbinding refresh the production copy menu without changing the clipboard")
+
+        let navigation = TerminalCommandNavigationController.shared
+        let previous = navigation.menuItem(forward: false)
+        let navigationMenu = TerminalCommandNavigationMenu()
+        navigationMenu.addItem(previous)
+        let navigationBinding = CommandShortcut(character: "u", modifiers: [.control, .option])
+        settings.commandShortcuts[.previousCommandOutput] = navigationBinding
+        navigation.refresh(previous)
+        precondition(previous.keyEquivalent == "u" && previous.keyEquivalentModifierMask == navigationBinding.modifiers)
+        precondition(navigation.canNavigate(forward: false))
+        (previous.target as! NSObject).perform(previous.action!, with: previous)
+        precondition(surface.reveals == [latest])
+        settings.disabledCommands.insert(.previousCommandOutput)
+        navigation.refresh(previous)
+        let key = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: navigationBinding.modifiers, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "u", charactersIgnoringModifiers: "u",
+            isARepeat: false, keyCode: 32)!
+        precondition(previous.keyEquivalent.isEmpty && !previous.isEnabled && !navigationMenu.performKeyEquivalent(with: key))
+        (previous.target as! NSObject).perform(previous.action!, with: previous)
+        precondition(surface.reveals == [latest])
+        settings.disabledCommands.remove(.previousCommandOutput)
+        settings.unboundCommandShortcuts.insert(.previousCommandOutput)
+        navigation.refresh(previous)
+        precondition(previous.keyEquivalent.isEmpty && !navigationMenu.performKeyEquivalent(with: key))
+        settings.unboundCommandShortcuts.remove(.previousCommandOutput)
+        session.commandScrollPosition = nil
+        navigation.refresh(previous)
+        precondition(!previous.isEnabled && !navigationMenu.performKeyEquivalent(with: key))
+        print("PASS command navigation uses active records and yields remapped keys when disabled, unbound or unavailable")
         app.fixtureWindow = nil
         precondition(!controller.validateMenuItem(item))
         invokeUnchanged()

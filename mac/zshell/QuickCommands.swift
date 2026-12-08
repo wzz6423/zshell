@@ -33,10 +33,30 @@ final class QuickCommandStore {
 }
 
 @MainActor
-final class QuickCommandMenuTarget: NSObject {
+final class QuickCommandMenuTarget: NSObject, NSMenuItemValidation {
+    private static let settingsMenuTarget = QuickCommandMenuTarget()
     var onInsertPreset: ((QuickCommandPreset) -> Void)?
     var onRunPreset: ((QuickCommandPreset) -> Void)?
     var onManagePresets: (() -> Void)?
+
+    static func installMenu(in mainMenu: NSMenu) {
+        guard let terminal = AppMenuController.submenu(.terminal, in: mainMenu) else { return }
+        let identifier = NSUserInterfaceItemIdentifier("zshell-manage-quick-commands")
+        let item =
+            terminal.items.first(where: { $0.identifier == identifier })
+            ?? NSMenuItem(title: String(localized: "Manage Quick Commands…"), action: #selector(managePresets), keyEquivalent: "")
+        if item.identifier != identifier { item.identifier = identifier }
+        if item.target !== settingsMenuTarget { item.target = settingsMenuTarget }
+        settingsMenuTarget.onManagePresets = { QuickCommandEditor.show(relativeTo: NSApp.keyWindow) }
+        AppSettings.shared.applyCommandShortcut(to: item, for: .quickCommands)
+        let hidden = !AppSettings.shared.isCommandEnabled(.quickCommands)
+        if item.isHidden != hidden { item.isHidden = hidden }
+        let available = settingsMenuTarget.validateMenuItem(item)
+        if item.isEnabled != available { item.isEnabled = available }
+        if item.menu == nil { terminal.addItem(item) }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { AppSettings.shared.isCommandEnabled(.quickCommands) }
 
     func menuItems() -> [NSMenuItem] {
         let store = QuickCommandStore.shared
@@ -74,6 +94,7 @@ final class QuickCommandMenuTarget: NSObject {
             keyEquivalent: ""
         )
         manage.target = self
+        manage.isEnabled = validateMenuItem(manage)
         items.append(manage)
         return items
     }
@@ -86,11 +107,12 @@ final class QuickCommandMenuTarget: NSObject {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
         item.representedObject = preset.id.uuidString
+        item.isEnabled = validateMenuItem(item)
         return item
     }
 
     private func preset(from sender: NSMenuItem) -> QuickCommandPreset? {
-        guard let rawID = sender.representedObject as? String,
+        guard AppSettings.shared.isCommandEnabled(.quickCommands), let rawID = sender.representedObject as? String,
             let id = UUID(uuidString: rawID)
         else { return nil }
         return QuickCommandStore.shared.presets.first { $0.id == id }
@@ -107,6 +129,7 @@ final class QuickCommandMenuTarget: NSObject {
     }
 
     @objc private func managePresets() {
+        guard AppSettings.shared.isCommandEnabled(.quickCommands) else { return }
         onManagePresets?()
     }
 }
@@ -116,6 +139,7 @@ enum QuickCommandEditor {
     private static var controller: QuickCommandEditorWindowController?
 
     static func show(relativeTo parent: NSWindow?) {
+        guard AppSettings.shared.isCommandEnabled(.quickCommands) else { return }
         let controller = controller ?? QuickCommandEditorWindowController()
         self.controller = controller
         controller.present(relativeTo: parent)

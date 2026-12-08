@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 
 @MainActor
 final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
@@ -11,10 +12,16 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
     private var overlay: TerminalCopyModeView?
     private var isReading = false
     private var escapeMonitor: Any?
+    private var settingsObservation: AnyCancellable?
 
     init(maximumBytes: Int = TerminalCopyModeController.maximumBytes) {
         self.maximumBytes = maximumBytes
         super.init()
+        settingsObservation = AppSettings.shared.$disabledCommands.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard !AppSettings.shared.isCommandEnabled(.copyMode) else { return }
+                self?.close(restoringFocus: true)
+            }
     }
 
     isolated deinit {
@@ -28,7 +35,7 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
 
     func menuItem(for surface: any TerminalBackendSurface) -> NSMenuItem {
         let item = NSMenuItem(
-            title: String(localized: "Copy Mode"), action: #selector(openFromMenu(_:)), keyEquivalent: "")
+            title: String(localized: "Copy Mode"), action: #selector(toggleFromMenu(_:)), keyEquivalent: "")
         item.identifier = .init("zshell-terminal-copy-mode")
         item.target = self
         item.representedObject = surface
@@ -37,11 +44,17 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let surface = menuItem.representedObject as? any TerminalBackendSurface else { return false }
-        return canOpen(from: surface)
+        if Self.isPresented(in: surface.window) { return true }
+        return AppSettings.shared.isCommandEnabled(.copyMode) && canOpen(from: surface)
     }
 
-    @objc private func openFromMenu(_ sender: NSMenuItem) {
-        if let surface = sender.representedObject as? any TerminalBackendSurface { open(from: surface) }
+    @objc private func toggleFromMenu(_ sender: NSMenuItem) {
+        guard let surface = sender.representedObject as? any TerminalBackendSurface else { return }
+        if Self.isPresented(in: surface.window) {
+            close(restoringFocus: true)
+        } else if AppSettings.shared.isCommandEnabled(.copyMode) {
+            open(from: surface)
+        }
     }
 
     func canOpen(in manager: TerminalManager?) -> Bool {
@@ -57,12 +70,14 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
     }
 
     private func canOpen(from surface: any TerminalBackendSurface) -> Bool {
-        guard !isReading, overlay == nil, let window = surface.window, NSApp.keyWindow === window else { return false }
+        guard AppSettings.shared.isCommandEnabled(.copyMode),
+            !isReading, overlay == nil, let window = surface.window, NSApp.keyWindow === window
+        else { return false }
         return window.isVisible && window.attachedSheet == nil && !surface.isHiddenOrHasHiddenAncestor
     }
 
     func open(from surface: any TerminalBackendSurface) {
-        guard canOpen(from: surface), let host = surface.window else { return }
+        guard AppSettings.shared.isCommandEnabled(.copyMode), canOpen(from: surface), let host = surface.window else { return }
         let manager = TerminalManager.activeWindowManager.flatMap { $0.presentationWindow === host ? $0 : nil }
         let selectedSurface = manager.flatMap { focusedSurface(in: $0) }
         let view = TerminalCopyModeView(frame: surface.bounds)

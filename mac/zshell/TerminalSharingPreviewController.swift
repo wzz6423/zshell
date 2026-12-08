@@ -42,17 +42,18 @@ final class TerminalSharingPreviewController: NSObject, NSWindowDelegate, NSText
     }
 
     func canPreview(from surface: any TerminalBackendSurface) -> Bool {
-        panel?.isVisible != true && job == nil && !exporting && exporter.canSave(from: surface)
+        AppSettings.shared.isCommandEnabled(.saveRedactedOutput)
+            && panel?.isVisible != true && job == nil && !exporting && exporter.canSave(from: surface)
     }
 
     func save(from surface: any TerminalBackendSurface) {
-        guard canPreview(from: surface), let host = surface.window else { return }
+        guard AppSettings.shared.isCommandEnabled(.saveRedactedOutput), canPreview(from: surface), let host = surface.window else { return }
         guard let capture = TerminalHistorySerializer.takeLogCapture(from: surface) else { present(.read, on: host); return }
         show(job: TerminalOutputExportJob(capture), on: host, savesFile: true)
     }
 
     func copy(from surface: any TerminalBackendSurface, location: TerminalCommandOutputLocation? = nil) {
-        guard canPreview(from: surface), let host = surface.window else { return }
+        guard AppSettings.shared.isCommandEnabled(.saveRedactedOutput), canPreview(from: surface), let host = surface.window else { return }
         let text: String?
         if let location {
             text = surface.commandText(at: location, part: .output, maxBytes: TerminalSecretRedaction.maximumBytes)
@@ -368,7 +369,9 @@ final class TerminalSharingMenuTarget: NSObject, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard let surface, TerminalSharingPreviewController.shared.canPreview(from: surface) else { return false }
+        guard AppSettings.shared.isCommandEnabled(.saveRedactedOutput),
+            let surface, TerminalSharingPreviewController.shared.canPreview(from: surface)
+        else { return false }
         if savesFile { return true }
         if let location, let region = surface.commandRegion(at: location) { return region.outputStart < region.outputEnd }
         return location == nil && surface.hasSelection

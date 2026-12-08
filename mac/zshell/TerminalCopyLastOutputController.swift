@@ -8,18 +8,19 @@ final class TerminalCopyLastOutputController: NSObject, NSMenuItemValidation {
         let item = NSMenuItem(title: String(localized: "Copy Last Command Output"), action: #selector(copyOutput(_:)), keyEquivalent: "")
         item.identifier = .init("terminal-copy-last-command-output")
         item.target = self
+        refresh(item)
         return item
     }
 
     func refresh(_ item: NSMenuItem) {
-        item.title = String(localized: "Copy Last Command Output")
-        item.isEnabled = validateMenuItem(item)
+        AppSettings.shared.configureCommandMenuItem(item, for: .copyLastCommandOutput, available: validateMenuItem(item))
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { target() != nil }
 
     private func target() -> (any TerminalBackendSurface, TerminalCommandOutputLocation)? {
-        guard NSApp.modalWindow == nil, let window = NSApp.keyWindow, window.attachedSheet == nil,
+        guard AppSettings.shared.isCommandEnabled(.copyLastCommandOutput),
+            NSApp.modalWindow == nil, let window = NSApp.keyWindow, window.attachedSheet == nil,
             let surface = window.firstResponder as? any TerminalBackendSurface,
             surface.window === window,
             let session = surface.events as? TerminalSession, session.surface === surface,

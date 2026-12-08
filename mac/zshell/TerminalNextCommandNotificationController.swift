@@ -31,7 +31,9 @@ extension TerminalSession {
 
     @discardableResult
     func armNextCommandNotification() -> Bool {
-        guard let context = nextCommandNotificationContext else { return false }
+        guard AppSettings.shared.isCommandEnabled(.nextCommandNotification), let context = nextCommandNotificationContext else {
+            return false
+        }
         cancelNextCommandNotification()
         let request = TerminalNextCommandNotificationRequest(id: UUID(), shellPID: context.owner.pid, integrationID: context.integrationID)
         do { try request.arm(in: context.directory) } catch { return false }
@@ -104,15 +106,16 @@ final class TerminalNextCommandNotificationController: NSObject, NSMenuItemValid
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let session = session(for: menuItem)
+        if menuItem.representedObject == nil { AppSettings.shared.applyCommandShortcut(to: menuItem, for: .nextCommandNotification) }
         let armed = session?.nextCommandNotification != nil
         menuItem.title =
             armed ? String(localized: "Cancel Next Command Notification") : String(localized: "Notify When Next Command Finishes")
         menuItem.state = armed ? .on : .off
-        return armed || session?.canNotifyWhenNextCommandFinishes == true
+        return armed || (AppSettings.shared.isCommandEnabled(.nextCommandNotification) && session?.canNotifyWhenNextCommandFinishes == true)
     }
 
     @objc private func toggleNotification(_ sender: NSMenuItem) {
-        guard let session = session(for: sender) else { return }
+        guard validateMenuItem(sender), let session = session(for: sender) else { return }
         if session.nextCommandNotification != nil {
             session.cancelNextCommandNotification()
         } else if !session.armNextCommandNotification() {

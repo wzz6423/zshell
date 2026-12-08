@@ -59,9 +59,10 @@ final class SecureKeyboardEntryController: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         menuItem.title = String(localized: "Secure Keyboard Entry")
+        AppSettings.shared.applyCommandShortcut(to: menuItem, for: .secureKeyboardEntry)
         menuItem.state = isActive ? .on : (isRequested && lastError == nil ? .mixed : .off)
         menuItem.toolTip = statusDescription
-        return true
+        return isRequested || isActive || AppSettings.shared.isCommandEnabled(.secureKeyboardEntry)
     }
 
     var statusDescription: String {
@@ -78,6 +79,7 @@ final class SecureKeyboardEntryController: NSObject, NSMenuItemValidation {
     }
 
     @objc private func toggle(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender) else { return }
         setRequested(!isActive && (!isRequested || lastError != nil))
         _ = validateMenuItem(sender)
         if lastError != nil {
@@ -89,6 +91,7 @@ final class SecureKeyboardEntryController: NSObject, NSMenuItemValidation {
     }
 
     func setRequested(_ requested: Bool) {
+        guard !requested || AppSettings.shared.isCommandEnabled(.secureKeyboardEntry) else { return }
         isRequested = requested
         refresh()
     }

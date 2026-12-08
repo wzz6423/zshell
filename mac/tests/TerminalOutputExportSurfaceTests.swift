@@ -670,6 +670,20 @@ struct TerminalOutputExportSurfaceTests {
             "typing, pasting, tab and return stay in the read-only snapshot")
         sendKey(kVK_Escape, "\u{1b}", in: window)
         try check(window.firstResponder === source.surface, "Escape restores the original terminal focus")
+        guard let location = source.surface.commandRecords.last?.outputLocation,
+            source.surface.selectCommand(at: location),
+            let terminalSelection = source.surface.readSelectedText(maxBytes: 4096)
+        else { throw OutputExportFailure.check("the source terminal selection could not be prepared") }
+        pasteboard.clearContents()
+        pasteboard.setString("copy-mode-disable-sentinel", forType: .string)
+        copy.open(from: source.surface)
+        try wait("Copy Mode reopens for the disabled-command check") { TerminalCopyModeController.isPresented(in: window) }
+        AppSettings.shared.setCommandEnabled(false, for: .copyMode)
+        try wait("disabling Copy Mode closes its overlay") { !TerminalCopyModeController.isPresented(in: window) }
+        try check(
+            source.surface.readSelectedText(maxBytes: 4096) == terminalSelection, "disabling Copy Mode preserves the terminal selection")
+        try check(pasteboard.string(forType: .string) == "copy-mode-disable-sentinel", "disabling Copy Mode preserves the clipboard")
+        AppSettings.shared.setCommandEnabled(true, for: .copyMode)
         try files.removeItem(at: draft)
         control("\u{14}", in: source)
         try wait("the real PTY receives no copy-mode keystrokes or paste") {

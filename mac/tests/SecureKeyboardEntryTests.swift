@@ -113,6 +113,27 @@ import Carbon
         transient = nil
         check(disposed == 1, "deinit balances an owned enable")
 
+        let gated = SecureKeyboardEntryController(events: .init(enable: { noErr }, disable: { noErr }), hasTerminalFocus: { true })
+        gated.start()
+        gated.setRequested(true)
+        let settings = AppSettings.shared
+        let gatedMenu = gated.menuItem()
+        settings.commandShortcuts[.secureKeyboardEntry] = CommandShortcut(character: "s", modifiers: [.command, .control])
+        _ = gated.validateMenuItem(gatedMenu)
+        check(gatedMenu.keyEquivalent == "s", "secure-input menu uses the configured shortcut")
+        settings.disabledCommands.insert(.secureKeyboardEntry)
+        _ = gated.validateMenuItem(gatedMenu)
+        check(
+            gated.isRequested && gated.isActive && gatedMenu.keyEquivalent.isEmpty,
+            "disabling the command preserves the requested protection without consuming its shortcut")
+        check(gated.validateMenuItem(gatedMenu), "active secure input keeps its release action available")
+        gated.setRequested(false)
+        check(!gated.isRequested && !gated.isActive, "disabled command still permits explicit release")
+        gated.setRequested(true)
+        check(!gated.isRequested && !gated.isActive, "disabled command cannot acquire secure input")
+        settings.disabledCommands.remove(.secureKeyboardEntry)
+        gated.stop()
+
         // A real Carbon hold proves that the production API closures link and
         // balance without assuming this process owns the global secure state.
         check(SecureKeyboardEntryController.Events.system.enable() == noErr, "real Carbon enable succeeds")

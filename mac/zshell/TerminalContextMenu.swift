@@ -2,6 +2,21 @@ import AppKit
 
 @MainActor
 enum TerminalContextMenu {
+    static func installCommandBlockShortcut(in mainMenu: NSMenu) {
+        guard let terminal = AppMenuController.submenu(.terminal, in: mainMenu) else { return }
+        let identifier = NSUserInterfaceItemIdentifier("zshell-command-block-actions")
+        let item =
+            terminal.items.first(where: { $0.identifier == identifier })
+            ?? NSMenuItem(
+                title: AppCommand.commandBlock.title, action: #selector(TerminalCommandBlockShortcutController.showActions(_:)),
+                keyEquivalent: "")
+        item.identifier = identifier
+        if item.target !== TerminalCommandBlockShortcutController.shared { item.target = TerminalCommandBlockShortcutController.shared }
+        AppSettings.shared.configureCommandMenuItem(
+            item, for: .commandBlock, available: TerminalCommandBlockShortcutController.shared.hasTarget())
+        if item.menu == nil { terminal.addItem(item) }
+    }
+
     static func handleRightClick(
         for surface: any TerminalBackendSurface, event: NSEvent, linkTarget: TerminalLinkTarget?
     ) {
@@ -46,18 +61,28 @@ enum TerminalContextMenu {
             item.target = surface
             menu.addItem(item)
         }
-        menu.addItem(TerminalCopyModeController.shared.menuItem(for: surface))
+        if AppSettings.shared.isCommandEnabled(.copyMode) || TerminalCopyModeController.isPresented(in: surface.window) {
+            menu.addItem(TerminalCopyModeController.shared.menuItem(for: surface))
+        }
         if let upload = surface.events?.terminalFileUploadMenuItem { menu.addItem(upload) }
-        menu.addItem(TerminalSharingMenuTarget.item(for: surface))
-        menu.addItem(TerminalOutputExportController.shared.menuItem(for: surface))
-        menu.addItem(TerminalSharingMenuTarget.item(for: surface, savesFile: true))
+        if AppSettings.shared.isCommandEnabled(.saveRedactedOutput) {
+            menu.addItem(TerminalSharingMenuTarget.item(for: surface))
+            menu.addItem(TerminalSharingMenuTarget.item(for: surface, savesFile: true))
+        }
+        if AppSettings.shared.isCommandEnabled(.saveTerminalOutput) {
+            menu.addItem(TerminalOutputExportController.shared.menuItem(for: surface))
+        }
         menu.addItem(AgentContextDraftMenuTarget.item(for: surface))
         if let event, let location = surface.commandLocation(for: event),
             surface.commandRegion(at: location) != nil
         {
             menu.addItem(.separator())
-            TerminalCommandBlockMenuTarget(surface: surface, location: location).items().forEach(menu.addItem)
-            menu.addItem(TerminalSharingMenuTarget.item(for: surface, location: location))
+            if AppSettings.shared.isCommandEnabled(.commandBlock) {
+                TerminalCommandBlockMenuTarget(surface: surface, location: location).items().forEach(menu.addItem)
+            }
+            if AppSettings.shared.isCommandEnabled(.saveRedactedOutput) {
+                menu.addItem(TerminalSharingMenuTarget.item(for: surface, location: location))
+            }
             menu.addItem(AgentContextDraftMenuTarget.item(for: surface, location: location))
             if let bookmark = TerminalCommandBookmarkController.shared.menuItem(for: surface, location: location) {
                 menu.addItem(bookmark)
@@ -65,12 +90,18 @@ enum TerminalContextMenu {
         }
         menu.addItem(.separator())
         menu.addItem(surface.commandRouting.contextMenuItem())
-        menu.addItem(TerminalReadOnlyController.shared.menuItem(for: surface))
-        menu.addItem(TerminalNextCommandNotificationController.shared.menuItem(for: surface))
+        if AppSettings.shared.isCommandEnabled(.readOnly) || surface.isReadOnly {
+            menu.addItem(TerminalReadOnlyController.shared.menuItem(for: surface))
+        }
+        if AppSettings.shared.isCommandEnabled(.nextCommandNotification)
+            || (surface.events as? TerminalSession)?.nextCommandNotification != nil
+        {
+            menu.addItem(TerminalNextCommandNotificationController.shared.menuItem(for: surface))
+        }
         TerminalHintMenu.shared.items(for: surface).forEach(menu.addItem)
         menu.addItem(.separator())
-        menu.addItem(surface.splitTarget.quickCommandMenuItem())
-        menu.addItem(surface.splitTarget.profileMenuTarget.menuItem())
+        if AppSettings.shared.isCommandEnabled(.quickCommands) { menu.addItem(surface.splitTarget.quickCommandMenuItem()) }
+        if AppSettings.shared.isCommandEnabled(.terminalProfiles) { menu.addItem(surface.splitTarget.profileMenuTarget.menuItem()) }
         if let linkTarget {
             menu.addItem(.separator())
             switch linkTarget {
@@ -83,6 +114,35 @@ enum TerminalContextMenu {
         menu.addItem(.separator())
         surface.splitTarget.menuItems().forEach(menu.addItem)
         return menu
+    }
+}
+
+@MainActor
+private final class TerminalCommandBlockShortcutController: NSObject, NSMenuItemValidation {
+    static let shared = TerminalCommandBlockShortcutController()
+
+    func hasTarget() -> Bool { target() != nil }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        AppSettings.shared.isCommandEnabled(.commandBlock) && hasTarget()
+    }
+
+    @objc func showActions(_ sender: Any?) {
+        guard AppSettings.shared.isCommandEnabled(.commandBlock), let (surface, location) = target() else { return }
+        let menu = NSMenu()
+        TerminalCommandBlockMenuTarget(surface: surface, location: location).items().forEach(menu.addItem)
+        menu.popUp(positioning: nil, at: NSPoint(x: 12, y: surface.bounds.maxY - 12), in: surface)
+    }
+
+    private func target() -> ((any TerminalBackendSurface), TerminalCommandOutputLocation)? {
+        guard let surface = TerminalOutputExportController.shared.focusedSurface(in: TerminalManager.activeWindowManager),
+            surface.window === NSApp.keyWindow, surface.window?.firstResponder === surface,
+            !surface.commandRouting.blocksCommands,
+            let location = surface.commandRecords.reversed().compactMap(\.outputLocation).first(where: {
+                surface.commandRegion(at: $0) != nil
+            })
+        else { return nil }
+        return (surface, location)
     }
 }
 
@@ -119,7 +179,9 @@ private final class TerminalCommandBlockMenuTarget: NSObject, NSMenuItemValidati
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard let surface, let region = surface.commandRegion(at: location) else { return false }
+        guard AppSettings.shared.isCommandEnabled(.commandBlock), let surface, let region = surface.commandRegion(at: location) else {
+            return false
+        }
         switch menuItem.action {
         case #selector(copyOutput(_:)), #selector(selectOutput(_:)):
             return region.outputStart < region.outputEnd
@@ -135,7 +197,7 @@ private final class TerminalCommandBlockMenuTarget: NSObject, NSMenuItemValidati
     @objc private func copyBlock(_ sender: NSMenuItem) { copy(.wholeBlock) }
 
     private func copy(_ part: TerminalCommandTextPart) {
-        guard let surface, surface.commandRegion(at: location) != nil,
+        guard AppSettings.shared.isCommandEnabled(.commandBlock), let surface, surface.commandRegion(at: location) != nil,
             let text = surface.commandText(at: location, part: part), !text.isEmpty
         else { return }
         NSPasteboard.general.clearContents()
@@ -143,14 +205,14 @@ private final class TerminalCommandBlockMenuTarget: NSObject, NSMenuItemValidati
     }
 
     @objc private func selectOutput(_ sender: NSMenuItem) {
-        guard let surface, let region = surface.commandRegion(at: location),
+        guard AppSettings.shared.isCommandEnabled(.commandBlock), let surface, let region = surface.commandRegion(at: location),
             region.outputStart < region.outputEnd
         else { return }
         surface.selectCommand(at: location)
     }
 
     @objc private func insertCommand(_ sender: NSMenuItem) {
-        guard let entry = insertionEntry() else { return }
+        guard AppSettings.shared.isCommandEnabled(.commandBlock), let entry = insertionEntry() else { return }
         _ = TerminalCommandHistoryActions.insert(entry)
     }
 

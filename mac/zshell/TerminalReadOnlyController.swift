@@ -20,12 +20,13 @@ final class TerminalReadOnlyController: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let surface = surface(for: menuItem)
+        if menuItem.representedObject == nil { AppSettings.shared.applyCommandShortcut(to: menuItem, for: .readOnly) }
         menuItem.state = surface?.isReadOnly == true ? .on : .off
-        return surface != nil
+        return surface != nil && (surface?.isReadOnly == true || AppSettings.shared.isCommandEnabled(.readOnly))
     }
 
     @objc private func toggleReadOnly(_ sender: NSMenuItem) {
-        guard let surface = surface(for: sender) else { return }
+        guard validateMenuItem(sender), let surface = surface(for: sender) else { return }
         surface.isReadOnly.toggle()
         sender.state = surface.isReadOnly ? .on : .off
     }
