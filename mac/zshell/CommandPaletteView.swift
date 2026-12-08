@@ -40,6 +40,25 @@ struct PaletteCommand: Identifiable {
     var searchText: String? = nil
     let action: () -> Void
 
+    @MainActor
+    static func tabReorderingCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        var commands: [PaletteCommand] = []
+        if manager.canMoveSelectedTab(by: -1) {
+            commands.append(
+                PaletteCommand(id: "move-tab-left", verbatimTitle: String(localized: "Move Tab Left"), systemImage: "arrow.left.to.line") {
+                    manager.moveSelectedTab(by: -1)
+                })
+        }
+        if manager.canMoveSelectedTab(by: 1) {
+            commands.append(
+                PaletteCommand(id: "move-tab-right", verbatimTitle: String(localized: "Move Tab Right"), systemImage: "arrow.right.to.line")
+                {
+                    manager.moveSelectedTab(by: 1)
+                })
+        }
+        return commands
+    }
+
     /// Built-in command copy is a localized resource. Runtime content such as
     /// shell-provided session titles uses the explicitly verbatim initializer.
     init(
@@ -313,6 +332,8 @@ struct CommandPaletteView: View {
                 manager.selectPreviousProject()
             },
         ]
+
+        items += PaletteCommand.tabReorderingCommands(for: manager)
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {
             items.append(
