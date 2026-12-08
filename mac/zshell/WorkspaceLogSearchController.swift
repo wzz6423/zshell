@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 nonisolated private final class WorkspaceLogCancellation: @unchecked Sendable {
@@ -57,8 +58,23 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
     private var totalMatches = 0
     private var hadCaptureFailure = false
     private var reselect: (sessionID: UUID, occurrence: Int, snippet: String)?
+    private var settingsObservation: AnyCancellable?
+    private var navigationCancellation = WorkspaceLogCancellation()
+
+    override init() {
+        super.init()
+        settingsObservation = AppSettings.shared.$disabledCommands
+            .map { $0.contains(.searchTerminalLogs) }.removeDuplicates()
+            .sink { [weak self] disabled in
+                guard disabled, let self else { return }
+                let pendingFind = self.navigatingSession?.find
+                self.close()
+                pendingFind?.dismiss()
+            }
+    }
 
     func show(for manager: TerminalManager) {
+        guard AppSettings.shared.isCommandEnabled(.searchTerminalLogs) else { return }
         guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
         if panel == nil { configure() }
         guard let panel else { return }
@@ -169,7 +185,9 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
     }
 
     private func refreshIfChanged() {
-        guard !isScanning, !isNavigating, !searchField.stringValue.isEmpty else { return }
+        guard AppSettings.shared.isCommandEnabled(.searchTerminalLogs), manager != nil,
+            !isScanning, !isNavigating, !searchField.stringValue.isEmpty
+        else { return }
         let current = sources()
         guard current.count == scannedRevisions.count,
             current.allSatisfy({ scannedRevisions[$0.session.id] == $0.session.surface.logContentRevision })
@@ -186,12 +204,14 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
 
     private func cancelNavigation() {
         navigation += 1
+        navigationCancellation.cancel()
         isNavigating = false
         navigatingSession?.find.cancelLogReveal()
         navigatingSession = nil
     }
 
     private func beginSearch() {
+        guard AppSettings.shared.isCommandEnabled(.searchTerminalLogs), manager != nil else { close(); return }
         generation += 1
         // The rows a pending navigation came from are about to be replaced.
         cancelNavigation()
@@ -225,7 +245,9 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
         _ sources: [Source], at index: Int, query: String, generation: Int,
         cancellation: WorkspaceLogCancellation
     ) {
-        guard self.generation == generation, !cancellation.isCancelled() else { return }
+        guard AppSettings.shared.isCommandEnabled(.searchTerminalLogs),
+            self.generation == generation, !cancellation.isCancelled()
+        else { return }
         guard index < sources.count else {
             isScanning = false
             reselect = nil
@@ -260,7 +282,9 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
                     isCancelled: { cancellation.isCancelled() })
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.generation == generation, !cancellation.isCancelled() else { return }
+                guard let self, AppSettings.shared.isCommandEnabled(.searchTerminalLogs),
+                    self.generation == generation, !cancellation.isCancelled()
+                else { return }
                 self.scannedRevisions[sessionID] = revision
                 if let text, let result, !result.cancelled {
                     let bytes = text.utf8.count
@@ -292,19 +316,20 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
 
     @objc private func openSelection(_ sender: Any?) {
         let index = sender == nil ? table.selectedRow : table.clickedRow
-        guard rows.indices.contains(index), let manager else { return }
+        guard AppSettings.shared.isCommandEnabled(.searchTerminalLogs), rows.indices.contains(index), let manager else { return }
         let row = rows[index]
         guard let session = manager.projects.flatMap(\.sessions).first(where: { $0.id == row.sessionID }) else {
             beginSearch(); return
         }
         cancelNavigation()
+        let navigationCancellation = WorkspaceLogCancellation()
+        self.navigationCancellation = navigationCancellation
         isNavigating = true
-        navigatingSession = session
         manager.revealSession(session)
         status.stringValue = String(localized: "Searching…")
         let currentNavigation = navigation
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, weak session] in
-            guard let self, self.navigation == currentNavigation else { return }
+            guard let self, AppSettings.shared.isCommandEnabled(.searchTerminalLogs), self.navigation == currentNavigation else { return }
             guard let session, self.manager?.projects.flatMap(\.sessions).contains(where: { $0 === session }) == true,
                 let capture = TerminalHistorySerializer.takeLogCapture(from: session.surface)
             else {
@@ -313,26 +338,35 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
                 return
             }
             self.worker.async { [weak self, weak session] in
+                if navigationCancellation.isCancelled() { capture.discard(); return }
                 // Busy panes keep appending output, so validate only the picked
                 // match: it must still be the same occurrence with the same line.
                 let total = capture.read().flatMap { text -> Int? in
-                    let fresh = WorkspaceLogSearchIndex.search(text: text, query: row.query, limit: row.occurrence + 1)
+                    guard !navigationCancellation.isCancelled() else { return nil }
+                    let fresh = WorkspaceLogSearchIndex.search(
+                        text: text, query: row.query, limit: row.occurrence + 1,
+                        isCancelled: { navigationCancellation.isCancelled() })
                     guard let match = fresh.matches.last, match.occurrence == row.occurrence,
                         match.snippet == row.snippet
                     else { return nil }
                     return fresh.total
                 }
                 DispatchQueue.main.async { [weak self, weak session] in
-                    guard let self, self.navigation == currentNavigation else { return }
+                    guard let self, AppSettings.shared.isCommandEnabled(.searchTerminalLogs),
+                        self.navigation == currentNavigation, !navigationCancellation.isCancelled()
+                    else { return }
                     guard let session else { self.isNavigating = false; return }
                     guard let total else {
                         self.isNavigating = false
                         self.beginSearch()
                         return
                     }
+                    self.navigatingSession = session
                     session.find.revealLogMatch(needle: row.query, occurrence: row.occurrence, total: total) {
                         [weak self, weak session] success in
-                        guard let self, self.navigation == currentNavigation else { return }
+                        guard let self, AppSettings.shared.isCommandEnabled(.searchTerminalLogs),
+                            self.navigation == currentNavigation, !navigationCancellation.isCancelled()
+                        else { return }
                         self.isNavigating = false
                         self.navigatingSession = nil
                         if success {
@@ -352,6 +386,7 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
 
 extension WorkspaceLogSearchController: NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     func controlTextDidChange(_ notification: Notification) {
+        guard AppSettings.shared.isCommandEnabled(.searchTerminalLogs), manager != nil else { close(); return }
         generation += 1
         cancellation.cancel()
         cancelNavigation()

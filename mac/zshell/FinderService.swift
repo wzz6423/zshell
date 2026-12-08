@@ -53,6 +53,12 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
     func restoreTerminalMenus() {
         installTerminalEnvironmentMenu()
         installEndAllSessionsMenu()
+        if let menu = NSApp.mainMenu,
+            let search = AppMenuController.submenu(.terminal, in: menu)?.items.first(where: { $0.action == #selector(searchTerminalLogs) })
+        {
+            AppSettings.shared.configureCommandMenuItem(
+                search, for: .searchTerminalLogs, available: TerminalManager.activeWindowManager != nil)
+        }
     }
 
     private func installTerminalEnvironmentMenu() {
@@ -70,9 +76,8 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
             keyEquivalent: ""
         )
         let search = NSMenuItem(
-            title: String(localized: "Search Terminal Logs"),
-            action: #selector(searchTerminalLogs), keyEquivalent: "f")
-        search.keyEquivalentModifierMask = [.command, .shift]
+            title: AppCommand.searchTerminalLogs.title,
+            action: #selector(searchTerminalLogs), keyEquivalent: "")
         let projectEnvironment = NSMenuItem(
             title: String(localized: "Project Terminal Environment…"),
             action: #selector(editProjectTerminalEnvironment),
@@ -150,7 +155,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
     }
 
     @objc private func searchTerminalLogs() {
-        guard let manager = TerminalManager.activeWindowManager else { return }
+        guard AppSettings.shared.isCommandEnabled(.searchTerminalLogs), let manager = TerminalManager.activeWindowManager else { return }
         WorkspaceLogSearchController.shared.show(for: manager)
     }
 
@@ -175,7 +180,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
         case #selector(editProjectTerminalEnvironment):
             TerminalManager.activeWindowManager?.selectedProject != nil
         case #selector(searchTerminalLogs):
-            TerminalManager.activeWindowManager != nil
+            AppSettings.shared.isCommandEnabled(.searchTerminalLogs) && TerminalManager.activeWindowManager != nil
         case #selector(editTabTerminalEnvironment):
             TerminalManager.activeWindowManager?.selectedProject?.selectedTab != nil
         default:
