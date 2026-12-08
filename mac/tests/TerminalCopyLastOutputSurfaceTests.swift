@@ -68,6 +68,13 @@ struct TerminalCopyLastOutputSurfaceTests {
         RPROMPT=''
         PS2=''
         """.write(to: home.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        if ProcessInfo.processInfo.environment["ZSHELL_TEST_SOURCE_SHELL_INTEGRATION"] == "1" {
+            let integration = home.appendingPathComponent("boundary-integration", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: integration.appendingPathComponent("command-tasks"), withIntermediateDirectories: true)
+            try TerminalCommandTaskShellIntegration.script(in: integration)
+                .write(to: home.appendingPathComponent(".zlogin"), atomically: true, encoding: .utf8)
+        }
         let root = CommandLine.arguments[1]
         let backend = CommandLine.arguments[2]
         let settings = AppSettings.shared
@@ -115,6 +122,28 @@ struct TerminalCopyLastOutputSurfaceTests {
         try focus(surface, in: window)
         try wait("initial shell prompt becomes ready") { session.terminalPromptQueueIsReady }
         try unavailable(item, "new shell has no completed command")
+        for (command, expected, status) in [
+            ("printf 'hello'", "hello", 0),
+            ("printf 'hello%%'", "hello%", 0),
+            ("printf 'hello\\n'", "hello", 0),
+            ("printf 'failed%%'; false", "failed%", 1),
+        ] {
+            let record = try run(command, in: session)
+            try check(record.exitCode == status, "output boundary preserves the command exit code")
+            try copy(item, expected: expected)
+            try check(surface.commandRegion(at: record.outputLocation!) != nil, "prompt decoration retains a navigable command region")
+        }
+        let fullWidth = surface.commandOutputColumns!
+        let fullWidthRecord = try run("printf '%*s' \(fullWidth) '' | tr ' ' Z", in: session)
+        let fullWidthText = surface.commandText(at: fullWidthRecord.outputLocation!, part: .output)
+        try check(
+            fullWidthText?.count == fullWidth,
+            "full-width output retains all \(fullWidth) characters; extracted \(fullWidthText?.count ?? -1)")
+        try copy(item, expected: String(repeating: "Z", count: fullWidth))
+        try check(surface.selectCommand(at: fullWidthRecord.outputLocation!), "full-width output can be selected")
+        try check(
+            surface.readSelectedText(maxBytes: fullWidth * 4) == String(repeating: "Z", count: fullWidth),
+            "full-width selection retains the last output character")
         let first = try run("for n in {1..70}; do printf 'OLDER_%s\\n' \"$n\"; done", in: session)
         let latest = try run("printf '\\033[31m你好 café 👩🏽‍💻\\033[0m\\n第二行\\n'", in: session)
         let expected = surface.commandText(at: latest.outputLocation!, part: .output)!

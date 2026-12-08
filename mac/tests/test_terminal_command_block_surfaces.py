@@ -1,8 +1,14 @@
 """Exercise command-block menus through a compiled Debug app and native zsh PTYs.
 
 Build Debug first, then pass --derived-data. Each backend uses a disposable HOME,
-preferences, and PTY fixture. The probe restores the clipboard and removes its
-temporary bundles and module cache.
+preferences, and PTY fixture. The copy-last-output suite uses a named pasteboard;
+the other suites restore the clipboard. Temporary bundles and module caches are removed.
+
+Final validation: python3 -B mac/tests/test_terminal_command_block_surfaces.py
+  --derived-data <build-directory> --suite copy-last-output
+Use --backend ghostty or --backend alacritty for separate runs. The optional
+--source-shell-integration flag loads the current zsh shim into an older app;
+it does not replace native libraries and must be omitted for final validation.
 """
 
 import argparse
@@ -21,7 +27,10 @@ parser.add_argument("--derived-data", type=Path, default=os.environ.get("ZSHELL_
 parser.add_argument("--backend", choices=("ghostty", "alacritty"), action="append")
 parser.add_argument("--suite", choices=("command-block", "command-navigation", "copy-last-output"), default="command-block")
 parser.add_argument("--gui", action="store_true", help="Use actual native window focus; acquire the GUI lease first")
+parser.add_argument("--source-shell-integration", action="store_true", help="Test current zsh integration through an existing copy-last-output app build")
 options = parser.parse_args()
+if options.source_shell_integration and options.suite != "copy-last-output":
+    parser.error("--source-shell-integration requires --suite copy-last-output")
 if not options.derived_data:
     parser.error("--derived-data must point to a completed Debug app build")
 build = options.derived_data.resolve() / "Build"
@@ -71,6 +80,8 @@ with tempfile.TemporaryDirectory(prefix="zshell-command-block-tests-", dir="/tmp
         }[options.suite]),
         str(ROOT / "mac/tests/QuickTerminalOffscreen.swift"), "-o", str(binary),
     ]
+    if options.source_shell_integration:
+        arguments += [str(ROOT / "mac/zshell/TerminalCommandTaskShellIntegration.swift")]
     subprocess.run(arguments, cwd=ROOT, check=True)
     try:
         for backend in options.backend or ("alacritty", "ghostty"):
@@ -87,6 +98,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-command-block-tests-", dir="/tmp
                 "XDG_CONFIG_HOME": str(home / ".config"), "XDG_DATA_HOME": str(home / ".local/share"),
                 "TMPDIR": str(home / "tmp") + "/", "ZSHELL_PTY_MUX_DIRECTORY": str(home / "pty-mux"),
                 "ZSHELL_TEST_COMMAND_BLOCK_GUI": "1" if options.gui else "0",
+                "ZSHELL_TEST_SOURCE_SHELL_INTEGRATION": "1" if options.source_shell_integration else "0",
             })
             subprocess.run([str(binary), str(home / "fixture"), backend], cwd=ROOT,
                            env=environment, check=True, timeout=120)
