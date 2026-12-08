@@ -191,6 +191,7 @@ final class GitPanelNSView: NSView {
         .openDiff, .openFile, .openFileToSide, .openWorktree, .gitMarkReviewed, .gitLoadMoreCommits,
         .copyPath, .copyRelativePath, .revealInFinder, .insertFilePathInTerminal,
         .openCommitDiff, .gitCopyCommitHash, .gitCopyCommitMessage,
+        .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,
     ]
 
     static func performCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
@@ -222,12 +223,15 @@ final class GitPanelNSView: NSView {
         let readCommands: [AppCommand] = [
             .openDiff, .openFile, .openFileToSide, .gitMarkReviewed, .copyPath, .copyRelativePath,
             .revealInFinder, .insertFilePathInTerminal, .gitCopyRepositoryPath, .gitRevealRepository,
+            .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,
         ]
         guard !model.isBusy || readCommands.contains(command) else { return false }
         let lists = [mergeList, stagedList, changesList]
         let focusedList = lists.first { list in (window?.firstResponder as? NSView).map { $0.isDescendant(of: list) } == true }
         let selected = focusedList?.selectedEntry ?? lists.first(where: { !$0.isHidden && $0.selectedEntry != nil })?.selectedEntry
         switch command {
+        case .gitOpenPullRequest, .gitOpenPullRequestChecks: return !pullRequest.isHidden && pullRequest.canPerformCommand(command)
+        case .gitReviewChanges: return model.isRepo && !model.repositoryIdentity.isEmpty
         case .gitInitialize: return !panel.model.isRepo && !model.rootPath.isEmpty
         case .gitFetch: return !panel.model.remotes.isEmpty
         case .gitPull: return panel.model.hasUpstream
@@ -294,6 +298,8 @@ final class GitPanelNSView: NSView {
         let selected = focusedList?.selectedEntry ?? lists.first { !$0.isHidden && $0.selectedEntry != nil }?.selectedEntry
         switch command {
         case .gitRefresh: model.refresh()
+        case .gitOpenPullRequest, .gitOpenPullRequestChecks: return pullRequest.performCommand(command)
+        case .gitReviewChanges: openReview(); return true
         case .gitInitialize: performOperation(.initializeRepository, command: command) { model.initializeRepository() }
         case .gitFetch: performOperation(.moreMenu, command: command, model.fetch)
         case .gitPull: performOperation(.moreMenu, command: command, model.pull)
@@ -536,6 +542,7 @@ final class GitPanelNSView: NSView {
                 reviewSummary.update(
                     reviewedCount: DiffReviewStore.shared.reviewedCount(in: snapshots),
                     totalCount: snapshots.count, fontScale: scale, repositoryRoot: model.repositoryIdentity)
+                configureReviewAction()
                 addPageItem(reviewSummary, inset: 10, gap: 4) { [weak self] _ in 25 * (self?.metrics.growthScale ?? 1) }
             }
             fileFilter.update(text: filterText, placeholder: String(localized: "Filter changed files"), fontScale: scale)
@@ -551,6 +558,29 @@ final class GitPanelNSView: NSView {
         addPageItem(repositoryState, inset: 18) { [weak self, weak repositoryState] width in
             max(repositoryState?.height(for: width) ?? 0, (self?.scrollView.contentSize.height ?? 0) - (self?.header.requiredHeight ?? 0))
         }
+    }
+
+    private func configureReviewAction() {
+        guard let button = reviewSummary.subviews.compactMap({ $0 as? NSButton }).first else { return }
+        button.target = self
+        button.action = #selector(openReview)
+        button.isEnabled = canPerformCommand(.gitReviewChanges)
+        let repository = model.repositoryIdentity
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(
+            GitPanelMenuItem(title: AppCommand.gitReviewChanges.title, command: .gitReviewChanges, enabled: button.isEnabled) {
+                [weak self] in
+                guard let self, self.boundModel != nil, self.model.repositoryIdentity == repository else { return }
+                self.openReview()
+            })
+        reviewSummary.menu = menu
+        button.menu = menu
+    }
+
+    @objc private func openReview() {
+        guard canPerformCommand(.gitReviewChanges) else { return }
+        AgentReviewWindowController.show(repositoryRoot: model.repositoryIdentity)
     }
 
     override func layout() {

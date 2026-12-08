@@ -32,6 +32,8 @@ def main():
     manager = source("mac/zshell/TerminalManager.swift")
     profile = source("mac/zshell/BrowserProfileImportController.swift")
     project = source("mac/zshell/Project.swift")
+    pull_request = source("mac/zshell/AppKitGitPullRequestView.swift")
+    imported_history = source("mac/zshell/BrowserImportedHistory.swift")
 
     for panel, name in ((files, "AppKitFileTreePanel"), (git, "GitPanelNSView"), (info, "SessionInfoPanelView")):
         require(panel, "static let commands: [AppCommand]", name)
@@ -59,6 +61,13 @@ def main():
     require(profile, "guard AppSettings.shared.isCommandEnabled(.importBrowserData)", "browser import gate")
     require(sections, "AppSettings.shared.isCommandEnabled(.gitRemoveWorktree)", "worktree menu gate")
     require(project, "func openFileToSide(_ path: String) {\n        guard AppSettings.shared.isCommandEnabled(.openFileToSide)", "Project side-open gate")
+    require(git, ".gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,", "PR actions in global panel routing")
+    require(git, "button.action = #selector(openReview)", "Review native button retargeted to panel gate")
+    require(git, "guard canPerformCommand(.gitReviewChanges) else { return }", "Review direct invocation gate")
+    require(pull_request, "guard AppSettings.shared.isCommandEnabled(.gitOpenPullRequest) else { return }", "PR async external open gate")
+    require(pull_request, "guard AppSettings.shared.isCommandEnabled(.gitOpenPullRequestChecks) else { return }", "Checks async external open gate")
+    require(imported_history, "guard AppSettings.shared.isCommandEnabled(.importedBrowserHistory)", "Direct history presentation gate")
+    require(imported_history, "AppSettings.shared.isCommandEnabled(.newBrowserTab)", "History page creation gate")
     print(f"Panel action settings: {len(CHECKS)} source boundary checks passed")
 
 
