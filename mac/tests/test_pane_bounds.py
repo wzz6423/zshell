@@ -69,6 +69,10 @@ final class PaneTab: ObservableObject {
 final class TerminalSession: ObservableObject {
     let title = "wzz@MacBook-Pro:~/a-very-long-project-path"
     let agentRollup: ZshellAgentRollup? = nil
+    let nextCommandNotification: Bool? = nil
+}
+enum TerminalCopyModeController {
+    static func isPresented(in window: NSWindow?) -> Bool { false }
 }
 final class FileTab: ObservableObject {
     let name = "long-file-name.swift"

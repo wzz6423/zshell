@@ -1,6 +1,116 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Swap Pane": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Swap Pane" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "交换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "交換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを入れ替え" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "창 맞바꾸기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échanger le volet" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereich tauschen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Intercambiar panel" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Trocar painel" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scambia pannello" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvenster wisselen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поменять панели" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تبديل الجزء" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สลับช่อง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tukar panel" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hoán đổi ô" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeyi değiştir" } }
+      }
+    },
+    "Swap Pane Left": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Swap Pane Left" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向左交换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向左交換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを左と入れ替え" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "창을 왼쪽과 맞바꾸기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échanger le volet à gauche" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereich nach links tauschen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Intercambiar panel a la izquierda" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Trocar painel à esquerda" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scambia pannello a sinistra" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvenster naar links wisselen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поменять панель слева" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تبديل الجزء يساراً" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สลับช่องไปซ้าย" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tukar panel ke kiri" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hoán đổi ô sang trái" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeyi sola değiştir" } }
+      }
+    },
+    "Swap Pane Right": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Swap Pane Right" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向右交换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向右交換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを右と入れ替え" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "창을 오른쪽과 맞바꾸기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échanger le volet à droite" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereich nach rechts tauschen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Intercambiar panel a la derecha" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Trocar painel à direita" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scambia pannello a destra" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvenster naar rechts wisselen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поменять панель справа" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تبديل الجزء يميناً" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สลับช่องไปขวา" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tukar panel ke kanan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hoán đổi ô sang phải" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeyi sağa değiştir" } }
+      }
+    },
+    "Swap Pane Up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Swap Pane Up" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向上交换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向上交換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを上と入れ替え" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "창을 위와 맞바꾸기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échanger le volet en haut" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereich nach oben tauschen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Intercambiar panel arriba" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Trocar painel acima" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scambia pannello in alto" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvenster naar boven wisselen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поменять панель сверху" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تبديل الجزء لأعلى" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สลับช่องขึ้นบน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tukar panel ke atas" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hoán đổi ô lên trên" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeyi yukarı değiştir" } }
+      }
+    },
+    "Swap Pane Down": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Swap Pane Down" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向下交换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向下交換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを下と入れ替え" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "창을 아래와 맞바꾸기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échanger le volet en bas" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereich nach unten tauschen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Intercambiar panel abajo" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Trocar painel abaixo" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scambia pannello in basso" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvenster naar beneden wisselen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поменять панель снизу" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تبديل الجزء لأسفل" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สลับช่องลงล่าง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tukar panel ke bawah" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hoán đổi ô xuống dưới" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeyi aşağı değiştir" } }
+      }
+    },
     "File not found": {
       "extractionState": "manual",
       "localizations": {
