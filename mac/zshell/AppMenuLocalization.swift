@@ -11,15 +11,17 @@ final class AppMenuLocalization: NSObject {
 
     func start(applicationDelegate: ZshellApplicationDelegate) {
         self.applicationDelegate = applicationDelegate
-        shortcutObservation = Publishers.CombineLatest4(
-            AppSettings.shared.$commandShortcuts,
-            AppSettings.shared.$terminalTextHints.removeDuplicates(),
-            AppSettings.shared.$commandPaletteEnabled.removeDuplicates(),
-            Publishers.CombineLatest(
-                AppSettings.shared.$quickTerminalEnabled.removeDuplicates(),
-                AppSettings.shared.$quickTerminalShortcut.removeDuplicates()
-            )
-        ).receive(on: DispatchQueue.main)
+        let settings = AppSettings.shared
+        shortcutObservation = Publishers.MergeMany([
+            settings.$commandShortcuts.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$unboundCommandShortcuts.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$disabledCommands.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$terminalTextHints.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$promptQueueEnabled.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$commandPaletteEnabled.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$quickTerminalEnabled.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$quickTerminalShortcut.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+        ]).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
         for name in [AppLocalization.didChange, NSMenu.didBeginTrackingNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: name, object: nil)
@@ -61,9 +63,7 @@ final class AppMenuLocalization: NSObject {
                 switch NSStringFromSelector(action) {
                 case "newSessionInWorktree":
                     title = AppCommand.newSessionInWorktree.title
-                    let shortcut = AppSettings.shared.commandShortcut(for: .newSessionInWorktree)
-                    if item.keyEquivalent != String(shortcut.character) { item.keyEquivalent = String(shortcut.character) }
-                    if item.keyEquivalentModifierMask != shortcut.modifiers { item.keyEquivalentModifierMask = shortcut.modifiers }
+                    AppSettings.shared.applyCommandShortcut(to: item, for: .newSessionInWorktree)
                 case "orderFrontStandardAboutPanel:": title = String(localized: "About \(appName)")
                 case "hide:": title = String(localized: "Hide \(appName)")
                 case "hideOtherApplications:": title = String(localized: "Hide Others")

@@ -22,7 +22,7 @@ CATEGORIES = (
     "permissions", "recommendations", "updates",
 )
 CONFIGURATION_ITEMS = {
-    "command-palette.enabled": ("shortcuts", "Enable Command Palette", "Shortcuts"),
+    "command-palette.enabled": ("shortcuts", "Command Palette…", "Find"),
     "app-presence": ("general", "Show Zshell in", ""),
     "keep-awake": ("general", "Keep computer awake", ""),
     "browser.content-blocking": ("browser", "Block ads and trackers", ""),
@@ -103,7 +103,7 @@ CONFIGURATION_ITEMS = {
 }
 DESCRIPTION_ITEMS = {
     "Search commands, files, and sessions. Use the shortcut below to open the command palette.":
-        ("shortcuts", "Enable Command Palette", "Shortcuts"),
+        ("shortcuts", "Command Palette…", "Find"),
     "Turn these off to stop automatic uploads. You can still choose Upload Files… from a remote terminal’s context menu.":
         ("terminal", "Upload copied files and images", "Remote files"),
     "Applies to Git panel actions, pull request status, and Git in terminals opened afterwards.":
@@ -223,7 +223,8 @@ struct SearchHarness {
                 "queries": sample.queries.map { query in
                     SettingsSearchIndex.results(for: query, visibility: visibility).map { result in
                         ["category": result.category.rawValue, "title": result.title,
-                         "section": result.section ?? "", "searchText": result.searchText]
+                         "section": result.section ?? "", "searchText": result.searchText,
+                         "rowIdentifier": result.rowIdentifier ?? ""]
                     }
                 },
             ]
@@ -511,7 +512,7 @@ class SettingsSearchTests(unittest.TestCase):
             for category, rows in zip(CATEGORIES, sample["queries"]):
                 with self.subTest(language=language, category=category):
                     self.assertTrue(rows)
-                    ids = [(row["category"], row["section"], row["title"]) for row in rows]
+                    ids = [(row["category"], row["section"], row["rowIdentifier"] or row["title"]) for row in rows]
                     self.assertEqual(len(ids), len(set(ids)))
 
     def test_permissions_are_discoverable_without_starting_app_services(self):

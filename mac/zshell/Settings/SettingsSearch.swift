@@ -5,6 +5,7 @@ struct SettingsSearchResult: Equatable {
     let title: String
     let section: String?
     let searchText: String
+    var rowIdentifier: String? = nil
 }
 
 enum SettingsSearchIndex {
@@ -293,10 +294,6 @@ enum SettingsSearchIndex {
             item(.updates, String(localized: "Automatically check for updates")),
             item(.updates, String(localized: "Check for Updates…")),
             item(.shortcuts, String(localized: "Restore Default Shortcuts")),
-            item(
-                .shortcuts, String(localized: "Enable Command Palette"), section: shortcuts,
-                description: String(localized: "Search commands, files, and sessions. Use the shortcut below to open the command palette."),
-                keywords: "command-palette.enabled commands files sessions ⌘P Cmd+P"),
         ]
 
         if visibility.recommendations.installMissing {
@@ -406,7 +403,19 @@ enum SettingsSearchIndex {
                     description: String(localized: "Changes apply only to new terminals. Open shells keep their current backend."),
                     keywords: "terminal.backend Ghostty Alacritty"))
         }
-        result += AppCommand.allCases.map { item(.shortcuts, $0.title, section: shortcuts, keywords: $0.rawValue) }
+        result += AppCommand.allCases.map { command in
+            var entry = item(.shortcuts, command.title, section: command.category.title,
+                description: command.usageDescription ?? "", keywords: command.rawValue)
+            if command == .commandPalette {
+                entry = item(.shortcuts, command.title, section: command.category.title,
+                    description: command.usageDescription ?? "", keywords: "command-palette.enabled commands files sessions ⌘P Cmd+P")
+            }
+            if command == .terminalOutputTriggers {
+                entry = item(.shortcuts, command.title, section: command.category.title, keywords: "terminal.output-triggers.enabled terminal-output-triggers pattern label")
+            }
+            entry.rowIdentifier = command.rawValue
+            return entry
+        }
         result += RecommendedTool.allCases.map {
             item(.recommendations, $0.name, section: $0.group.title, description: $0.purpose, keywords: $0.executableName)
         }

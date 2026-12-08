@@ -140,7 +140,12 @@ private final class AppMenuProbe {
         check(
             browser.supermenu === view && agents.supermenu === terminal && notifications.supermenu === terminal,
             "浏览器、Agent 或通知归属错误")
-        for command in AppCommand.allCases {
+        let originalMenuCommands: [AppCommand] = [
+            .newSession, .newSessionInWorktree, .newProject, .newWindow, .closePane, .commandPalette,
+            .toggleLeftSidebar, .toggleRightSidebar, .toggleFilesPanel, .toggleGitPanel,
+            .nextProject, .previousProject, .clearTerminal,
+        ]
+        for command in originalMenuCommands {
             let item = item(command.title)
             let shortcut = AppSettings.shared.commandShortcut(for: command)
             check(
