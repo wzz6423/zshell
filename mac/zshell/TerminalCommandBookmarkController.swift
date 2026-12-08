@@ -11,7 +11,7 @@ final class TerminalCommandBookmarkController: NSObject, NSMenuDelegate, NSMenuI
             let record = surface.commandRecords.first(where: { $0.outputLocation == location }),
             let bookmark = TerminalCommandBookmark(record: record), surface.commandRegion(at: location) != nil
         else { return nil }
-        return TerminalCommandBookmarkMenuTarget(session: session, bookmark: bookmark).toggleItem(hasShortcut: true)
+        return TerminalCommandBookmarkMenuTarget(session: session, bookmark: bookmark).toggleItem()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -45,46 +45,50 @@ final class TerminalCommandBookmarkController: NSObject, NSMenuDelegate, NSMenuI
 
     func installMenu(in mainMenu: NSMenu) {
         guard let terminal = AppMenuController.submenu(.terminal, in: mainMenu) else { return }
-        guard let bookmarks = AppMenuController.submenu(.bookmarkedCommands, in: mainMenu),
-            let parent = bookmarks.supermenu?.items.first(where: { $0.submenu === bookmarks })
-        else { return }
-        let hidesBookmarks = !AppSettings.shared.isCommandEnabled(.bookmarkedCommands)
-        if parent.isHidden != hidesBookmarks { parent.isHidden = hidesBookmarks }
-        if parent.target !== self { parent.target = self }
-        if parent.action != #selector(showBookmarks(_:)) { parent.action = #selector(showBookmarks(_:)) }
-        AppSettings.shared.applyCommandShortcut(to: parent, for: .bookmarkedCommands)
-        let identifier = NSUserInterfaceItemIdentifier("zshell-bookmark-current-command")
-        let item =
-            terminal.items.first(where: { $0.identifier == identifier })
-            ?? NSMenuItem(title: String(localized: "Bookmark Command"), action: #selector(toggleFocusedCommand(_:)), keyEquivalent: "")
-        if item.identifier != identifier { item.identifier = identifier }
-        if item.target !== self { item.target = self }
-        AppSettings.shared.applyCommandShortcut(to: item, for: .bookmarkCommand)
-        let hidesCommand = !AppSettings.shared.isCommandEnabled(.bookmarkCommand)
-        if item.isHidden != hidesCommand { item.isHidden = hidesCommand }
-        let available = validateMenuItem(item)
-        if item.isEnabled != available { item.isEnabled = available }
-        if item.menu == nil { terminal.addItem(item) }
+        if let parent = terminal.items.first(where: { $0.identifier?.rawValue == AppMenuController.Menu.bookmarkedCommands.rawValue }) {
+            let hidden = !AppSettings.shared.isCommandEnabled(.bookmarkedCommands)
+            if parent.isHidden != hidden { parent.isHidden = hidden }
+        }
+        for (command, id, action) in [
+            (AppCommand.bookmarkedCommands, "zshell-show-command-bookmarks", #selector(showBookmarks(_:))),
+            (.bookmarkCommand, "zshell-bookmark-current-command", #selector(toggleFocusedCommand(_:))),
+        ] {
+            let item =
+                terminal.items.first(where: { $0.identifier?.rawValue == id })
+                ?? NSMenuItem(title: command.title, action: action, keyEquivalent: "")
+            if item.menu == nil {
+                item.identifier = .init(id)
+                item.target = self
+                item.allowsKeyEquivalentWhenHidden = command == .bookmarkedCommands
+                terminal.addItem(item)
+            }
+            let hidden = command == .bookmarkedCommands || !AppSettings.shared.isCommandEnabled(command)
+            if item.isHidden != hidden { item.isHidden = hidden }
+            AppSettings.shared.applyCommandShortcut(to: item, for: command)
+            let available = validateMenuItem(item)
+            if item.isEnabled != available { item.isEnabled = available }
+        }
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(showBookmarks(_:)) {
             return AppSettings.shared.isCommandEnabled(.bookmarkedCommands) && focusedSession() != nil
         }
-        guard let (session, bookmark) = currentCommand() else { return false }
+        let current = currentCommand()
         let title =
-            session.commandBookmarks.contains(bookmark)
+            current.map { session, bookmark in session.commandBookmarks.contains(bookmark) } == true
             ? String(localized: "Remove Bookmark") : String(localized: "Bookmark Command")
         if menuItem.title != title { menuItem.title = title }
-        return true
+        return current != nil
     }
 
     private func currentCommand() -> (TerminalSession, TerminalCommandBookmark)? {
         guard AppSettings.shared.isCommandEnabled(.bookmarkCommand), let session = focusedSession(),
             NSApp.keyWindow?.firstResponder === session.surface,
             !session.isTerminating, !session.surface.commandRouting.blocksCommands,
-            let record = session.surface.commandRecords.last,
-            let bookmark = TerminalCommandBookmark(record: record), session.surface.commandRegion(at: bookmark.location) != nil
+            let bookmark = session.surface.commandRecords.reversed().lazy.compactMap(TerminalCommandBookmark.init(record:)).first(where: {
+                session.surface.commandRegion(at: $0.location) != nil
+            })
         else { return nil }
         return (session, bookmark)
     }
@@ -96,9 +100,8 @@ final class TerminalCommandBookmarkController: NSObject, NSMenuDelegate, NSMenuI
     }
 
     @objc private func showBookmarks(_ sender: NSMenuItem) {
-        guard AppSettings.shared.isCommandEnabled(.bookmarkedCommands), let session = focusedSession(),
-            let menu = sender.submenu
-        else { return }
+        guard AppSettings.shared.isCommandEnabled(.bookmarkedCommands), let session = focusedSession() else { return }
+        let menu = NSMenu(title: AppCommand.bookmarkedCommands.title)
         menuNeedsUpdate(menu)
         menu.popUp(positioning: nil, at: NSPoint(x: 12, y: session.surface.bounds.maxY - 12), in: session.surface)
     }
@@ -130,10 +133,10 @@ private final class TerminalCommandBookmarkMenuTarget: NSObject, NSMenuItemValid
         self.bookmark = bookmark
     }
 
-    func toggleItem(hasShortcut: Bool = false) -> NSMenuItem {
+    func toggleItem() -> NSMenuItem {
         let result = item(
             "zshell-toggle-command-bookmark", title: String(localized: "Bookmark Command"), action: #selector(toggleBookmark(_:)))
-        if hasShortcut { AppSettings.shared.applyCommandShortcut(to: result, for: .bookmarkCommand) }
+        AppSettings.shared.applyCommandShortcut(to: result, for: .bookmarkCommand)
         return result
     }
 

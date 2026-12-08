@@ -54,15 +54,16 @@ final class TerminalProfileMenuTarget: NSObject, NSMenuItemValidation {
             ?? NSMenuItem(title: String(localized: "Manage Terminal Profiles…"), action: #selector(manageProfiles), keyEquivalent: "")
         if item.identifier != identifier { item.identifier = identifier }
         if item.target !== settingsMenuTarget { item.target = settingsMenuTarget }
-        AppSettings.shared.applyCommandShortcut(to: item, for: .terminalProfiles)
+        AppSettings.shared.configureCommandMenuItem(item, for: .terminalProfiles, available: settingsMenuTarget.validateMenuItem(item))
         let hidden = !AppSettings.shared.isCommandEnabled(.terminalProfiles)
         if item.isHidden != hidden { item.isHidden = hidden }
-        let available = settingsMenuTarget.validateMenuItem(item)
-        if item.isEnabled != available { item.isEnabled = available }
         if item.menu == nil { terminal.addItem(item) }
     }
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { AppSettings.shared.isCommandEnabled(.terminalProfiles) }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(.terminalProfiles) else { return false }
+        return self !== Self.settingsMenuTarget || AppWindowPresentation.hostWindow() != nil
+    }
 
     func menuItem() -> NSMenuItem {
         let profiles = AppSettings.shared.terminalProfiles

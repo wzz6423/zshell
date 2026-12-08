@@ -127,8 +127,8 @@ import Carbon
             gated.isRequested && gated.isActive && gatedMenu.keyEquivalent.isEmpty,
             "disabling the command preserves the requested protection without consuming its shortcut")
         check(gated.validateMenuItem(gatedMenu), "active secure input keeps its release action available")
-        gated.setRequested(false)
-        check(!gated.isRequested && !gated.isActive, "disabled command still permits explicit release")
+        _ = gated.perform(gatedMenu.action!, with: gatedMenu)
+        check(!gated.isRequested && !gated.isActive, "the disabled command's menu still permits explicit release")
         gated.setRequested(true)
         check(!gated.isRequested && !gated.isActive, "disabled command cannot acquire secure input")
         settings.disabledCommands.remove(.secureKeyboardEntry)

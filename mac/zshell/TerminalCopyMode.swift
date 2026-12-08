@@ -35,7 +35,7 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
 
     func menuItem(for surface: any TerminalBackendSurface) -> NSMenuItem {
         let item = NSMenuItem(
-            title: String(localized: "Copy Mode"), action: #selector(toggleFromMenu(_:)), keyEquivalent: "")
+            title: String(localized: "Copy Mode"), action: #selector(openFromMenu(_:)), keyEquivalent: "")
         item.identifier = .init("zshell-terminal-copy-mode")
         item.target = self
         item.representedObject = surface
@@ -44,17 +44,11 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let surface = menuItem.representedObject as? any TerminalBackendSurface else { return false }
-        if Self.isPresented(in: surface.window) { return true }
-        return AppSettings.shared.isCommandEnabled(.copyMode) && canOpen(from: surface)
+        return canOpen(from: surface)
     }
 
-    @objc private func toggleFromMenu(_ sender: NSMenuItem) {
-        guard let surface = sender.representedObject as? any TerminalBackendSurface else { return }
-        if Self.isPresented(in: surface.window) {
-            close(restoringFocus: true)
-        } else if AppSettings.shared.isCommandEnabled(.copyMode) {
-            open(from: surface)
-        }
+    @objc private func openFromMenu(_ sender: NSMenuItem) {
+        if let surface = sender.representedObject as? any TerminalBackendSurface { open(from: surface) }
     }
 
     func canOpen(in manager: TerminalManager?) -> Bool {
@@ -77,7 +71,7 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
     }
 
     func open(from surface: any TerminalBackendSurface) {
-        guard AppSettings.shared.isCommandEnabled(.copyMode), canOpen(from: surface), let host = surface.window else { return }
+        guard canOpen(from: surface), let host = surface.window else { return }
         let manager = TerminalManager.activeWindowManager.flatMap { $0.presentationWindow === host ? $0 : nil }
         let selectedSurface = manager.flatMap { focusedSurface(in: $0) }
         let view = TerminalCopyModeView(frame: surface.bounds)

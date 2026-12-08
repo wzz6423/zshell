@@ -34,7 +34,11 @@ final class QuickCommandStore {
 
 @MainActor
 final class QuickCommandMenuTarget: NSObject, NSMenuItemValidation {
-    private static let settingsMenuTarget = QuickCommandMenuTarget()
+    private static let settingsMenuTarget: QuickCommandMenuTarget = {
+        let target = QuickCommandMenuTarget()
+        target.onManagePresets = { QuickCommandEditor.show(relativeTo: NSApp.keyWindow) }
+        return target
+    }()
     var onInsertPreset: ((QuickCommandPreset) -> Void)?
     var onRunPreset: ((QuickCommandPreset) -> Void)?
     var onManagePresets: (() -> Void)?
@@ -47,16 +51,16 @@ final class QuickCommandMenuTarget: NSObject, NSMenuItemValidation {
             ?? NSMenuItem(title: String(localized: "Manage Quick Commands…"), action: #selector(managePresets), keyEquivalent: "")
         if item.identifier != identifier { item.identifier = identifier }
         if item.target !== settingsMenuTarget { item.target = settingsMenuTarget }
-        settingsMenuTarget.onManagePresets = { QuickCommandEditor.show(relativeTo: NSApp.keyWindow) }
-        AppSettings.shared.applyCommandShortcut(to: item, for: .quickCommands)
+        AppSettings.shared.configureCommandMenuItem(item, for: .quickCommands, available: settingsMenuTarget.validateMenuItem(item))
         let hidden = !AppSettings.shared.isCommandEnabled(.quickCommands)
         if item.isHidden != hidden { item.isHidden = hidden }
-        let available = settingsMenuTarget.validateMenuItem(item)
-        if item.isEnabled != available { item.isEnabled = available }
         if item.menu == nil { terminal.addItem(item) }
     }
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { AppSettings.shared.isCommandEnabled(.quickCommands) }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(.quickCommands) else { return false }
+        return self !== Self.settingsMenuTarget || AppWindowPresentation.hostWindow() != nil
+    }
 
     func menuItems() -> [NSMenuItem] {
         let store = QuickCommandStore.shared

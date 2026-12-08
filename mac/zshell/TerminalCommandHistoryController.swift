@@ -52,23 +52,23 @@ final class TerminalCommandHistoryController: NSObject, NSWindowDelegate, NSMenu
             .store(in: &observations)
         AppSettings.shared.$disabledCommands.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                if !AppSettings.shared.isCommandEnabled(.terminalCommandHistory) { self?.close() }
+                if self?.panel?.isVisible == true, !AppSettings.shared.isCommandEnabled(.terminalCommandHistory) { self?.close() }
             }.store(in: &observations)
     }
 
     func installMenu(in mainMenu: NSMenu) {
-        if !AppSettings.shared.isCommandEnabled(.terminalCommandHistory) { close() }
         guard let terminalMenu = AppMenuController.submenu(.terminal, in: mainMenu) else { return }
         let id = NSUserInterfaceItemIdentifier("terminal-command-history")
         let title = String(localized: "Command History…")
         let item =
             terminalMenu.items.first { $0.identifier == id }
             ?? NSMenuItem(title: title, action: #selector(showFromMenu(_:)), keyEquivalent: "")
-        item.identifier = id
+        if item.identifier != id { item.identifier = id }
         if item.title != title { item.title = title }
         if item.target !== self { item.target = self }
         AppSettings.shared.applyCommandShortcut(to: item, for: .terminalCommandHistory)
-        item.isHidden = !AppSettings.shared.isCommandEnabled(.terminalCommandHistory)
+        let hidden = !AppSettings.shared.isCommandEnabled(.terminalCommandHistory)
+        if item.isHidden != hidden { item.isHidden = hidden }
         if item.menu == nil { terminalMenu.addItem(item) }
     }
 

@@ -4,6 +4,7 @@ import AppKit
 final class TerminalReadOnlyController: NSObject, NSMenuItemValidation {
     static let shared = TerminalReadOnlyController()
     static let didChange = Notification.Name("zshell.terminalReadOnlyDidChange")
+    private static let menuIdentifier = NSUserInterfaceItemIdentifier("terminal-read-only")
 
     static var rejectionMessage: String {
         String(localized: "This terminal is read only. Unlock it before sending input.")
@@ -11,17 +12,24 @@ final class TerminalReadOnlyController: NSObject, NSMenuItemValidation {
 
     func menuItem(for surface: (any TerminalBackendSurface)? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: String(localized: "Read Only"), action: #selector(toggleReadOnly(_:)), keyEquivalent: "")
-        item.identifier = .init("terminal-read-only")
+        item.identifier = Self.menuIdentifier
         item.target = self
         item.representedObject = surface
         item.isEnabled = validateMenuItem(item)
         return item
     }
 
+    func refreshMenu(in menu: NSMenu) {
+        guard let item = menu.items.first(where: { $0.identifier == Self.menuIdentifier && $0.target === self }) else { return }
+        let available = validateMenuItem(item)
+        if item.isEnabled != available { item.isEnabled = available }
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let surface = surface(for: menuItem)
         if menuItem.representedObject == nil { AppSettings.shared.applyCommandShortcut(to: menuItem, for: .readOnly) }
-        menuItem.state = surface?.isReadOnly == true ? .on : .off
+        let state: NSControl.StateValue = surface?.isReadOnly == true ? .on : .off
+        if menuItem.state != state { menuItem.state = state }
         return surface != nil && (surface?.isReadOnly == true || AppSettings.shared.isCommandEnabled(.readOnly))
     }
 

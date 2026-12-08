@@ -670,20 +670,6 @@ struct TerminalOutputExportSurfaceTests {
             "typing, pasting, tab and return stay in the read-only snapshot")
         sendKey(kVK_Escape, "\u{1b}", in: window)
         try check(window.firstResponder === source.surface, "Escape restores the original terminal focus")
-        guard let location = source.surface.commandRecords.last?.outputLocation,
-            source.surface.selectCommand(at: location),
-            let terminalSelection = source.surface.readSelectedText(maxBytes: 4096)
-        else { throw OutputExportFailure.check("the source terminal selection could not be prepared") }
-        pasteboard.clearContents()
-        pasteboard.setString("copy-mode-disable-sentinel", forType: .string)
-        copy.open(from: source.surface)
-        try wait("Copy Mode reopens for the disabled-command check") { TerminalCopyModeController.isPresented(in: window) }
-        AppSettings.shared.setCommandEnabled(false, for: .copyMode)
-        try wait("disabling Copy Mode closes its overlay") { !TerminalCopyModeController.isPresented(in: window) }
-        try check(
-            source.surface.readSelectedText(maxBytes: 4096) == terminalSelection, "disabling Copy Mode preserves the terminal selection")
-        try check(pasteboard.string(forType: .string) == "copy-mode-disable-sentinel", "disabling Copy Mode preserves the clipboard")
-        AppSettings.shared.setCommandEnabled(true, for: .copyMode)
         try files.removeItem(at: draft)
         control("\u{14}", in: source)
         try wait("the real PTY receives no copy-mode keystrokes or paste") {
@@ -744,6 +730,21 @@ struct TerminalOutputExportSurfaceTests {
         sendKey(kVK_Escape, "\u{1b}", in: window)
         try check(window.firstResponder === source.surface, "Escape also restores focus from a size-limit error")
         try check(original.contains(line), "the fixture source output matches the selected snapshot row")
+
+        source.surface.selectAll(nil)
+        try check(source.surface.hasSelection, "the terminal has a selection before opening Copy Mode again")
+        let clipboardRevision = pasteboard.changeCount
+        copy.open(from: source.surface)
+        try check(TerminalCopyModeController.isPresented(in: window), "Copy Mode opens before the setting changes")
+        AppSettings.shared.setCommandEnabled(false, for: .copyMode)
+        defer { AppSettings.shared.setCommandEnabled(true, for: .copyMode) }
+        try wait("disabling Copy Mode restores focus and removes its capture") {
+            window.firstResponder === source.surface && (try? captureDirectories()) == beforeCapture
+        }
+        try check(source.surface.hasSelection, "disabling Copy Mode preserves the terminal selection")
+        try check(pasteboard.changeCount == clipboardRevision, "disabling Copy Mode preserves the clipboard")
+        copy.open(from: source.surface)
+        try check(!TerminalCopyModeController.isPresented(in: window), "the disabled Copy Mode cannot reopen")
     }
 
     private static func exerciseQuickTerminalCopyMode(

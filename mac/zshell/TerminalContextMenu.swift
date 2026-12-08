@@ -10,10 +10,12 @@ enum TerminalContextMenu {
             ?? NSMenuItem(
                 title: AppCommand.commandBlock.title, action: #selector(TerminalCommandBlockShortcutController.showActions(_:)),
                 keyEquivalent: "")
-        item.identifier = identifier
+        if item.identifier != identifier { item.identifier = identifier }
         if item.target !== TerminalCommandBlockShortcutController.shared { item.target = TerminalCommandBlockShortcutController.shared }
         AppSettings.shared.configureCommandMenuItem(
-            item, for: .commandBlock, available: TerminalCommandBlockShortcutController.shared.hasTarget())
+            item, for: .commandBlock, available: TerminalCommandBlockShortcutController.shared.validateMenuItem(item))
+        let hidden = !AppSettings.shared.isCommandEnabled(.commandBlock)
+        if item.isHidden != hidden { item.isHidden = hidden }
         if item.menu == nil { terminal.addItem(item) }
     }
 
@@ -61,17 +63,16 @@ enum TerminalContextMenu {
             item.target = surface
             menu.addItem(item)
         }
-        if AppSettings.shared.isCommandEnabled(.copyMode) || TerminalCopyModeController.isPresented(in: surface.window) {
+        if AppSettings.shared.isCommandEnabled(.copyMode) {
             menu.addItem(TerminalCopyModeController.shared.menuItem(for: surface))
         }
         if let upload = surface.events?.terminalFileUploadMenuItem { menu.addItem(upload) }
-        if AppSettings.shared.isCommandEnabled(.saveRedactedOutput) {
-            menu.addItem(TerminalSharingMenuTarget.item(for: surface))
-            menu.addItem(TerminalSharingMenuTarget.item(for: surface, savesFile: true))
-        }
+        let redactionEnabled = AppSettings.shared.isCommandEnabled(.saveRedactedOutput)
+        if redactionEnabled { menu.addItem(TerminalSharingMenuTarget.item(for: surface)) }
         if AppSettings.shared.isCommandEnabled(.saveTerminalOutput) {
             menu.addItem(TerminalOutputExportController.shared.menuItem(for: surface))
         }
+        if redactionEnabled { menu.addItem(TerminalSharingMenuTarget.item(for: surface, savesFile: true)) }
         menu.addItem(AgentContextDraftMenuTarget.item(for: surface))
         if let event, let location = surface.commandLocation(for: event),
             surface.commandRegion(at: location) != nil
@@ -80,9 +81,7 @@ enum TerminalContextMenu {
             if AppSettings.shared.isCommandEnabled(.commandBlock) {
                 TerminalCommandBlockMenuTarget(surface: surface, location: location).items().forEach(menu.addItem)
             }
-            if AppSettings.shared.isCommandEnabled(.saveRedactedOutput) {
-                menu.addItem(TerminalSharingMenuTarget.item(for: surface, location: location))
-            }
+            if redactionEnabled { menu.addItem(TerminalSharingMenuTarget.item(for: surface, location: location)) }
             menu.addItem(AgentContextDraftMenuTarget.item(for: surface, location: location))
             if let bookmark = TerminalCommandBookmarkController.shared.menuItem(for: surface, location: location) {
                 menu.addItem(bookmark)
@@ -99,9 +98,13 @@ enum TerminalContextMenu {
             menu.addItem(TerminalNextCommandNotificationController.shared.menuItem(for: surface))
         }
         TerminalHintMenu.shared.items(for: surface).forEach(menu.addItem)
-        menu.addItem(.separator())
-        if AppSettings.shared.isCommandEnabled(.quickCommands) { menu.addItem(surface.splitTarget.quickCommandMenuItem()) }
-        if AppSettings.shared.isCommandEnabled(.terminalProfiles) { menu.addItem(surface.splitTarget.profileMenuTarget.menuItem()) }
+        let quickCommandsEnabled = AppSettings.shared.isCommandEnabled(.quickCommands)
+        let profilesEnabled = AppSettings.shared.isCommandEnabled(.terminalProfiles)
+        if quickCommandsEnabled || profilesEnabled {
+            menu.addItem(.separator())
+            if quickCommandsEnabled { menu.addItem(surface.splitTarget.quickCommandMenuItem()) }
+            if profilesEnabled { menu.addItem(surface.splitTarget.profileMenuTarget.menuItem()) }
+        }
         if let linkTarget {
             menu.addItem(.separator())
             switch linkTarget {
@@ -121,24 +124,24 @@ enum TerminalContextMenu {
 private final class TerminalCommandBlockShortcutController: NSObject, NSMenuItemValidation {
     static let shared = TerminalCommandBlockShortcutController()
 
-    func hasTarget() -> Bool { target() != nil }
-
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        AppSettings.shared.isCommandEnabled(.commandBlock) && hasTarget()
+        target() != nil
     }
 
     @objc func showActions(_ sender: Any?) {
-        guard AppSettings.shared.isCommandEnabled(.commandBlock), let (surface, location) = target() else { return }
+        guard let (surface, location) = target() else { return }
         let menu = NSMenu()
         TerminalCommandBlockMenuTarget(surface: surface, location: location).items().forEach(menu.addItem)
         menu.popUp(positioning: nil, at: NSPoint(x: 12, y: surface.bounds.maxY - 12), in: surface)
     }
 
     private func target() -> ((any TerminalBackendSurface), TerminalCommandOutputLocation)? {
-        guard let surface = TerminalOutputExportController.shared.focusedSurface(in: TerminalManager.activeWindowManager),
-            surface.window === NSApp.keyWindow, surface.window?.firstResponder === surface,
-            !surface.commandRouting.blocksCommands,
-            let location = surface.commandRecords.reversed().compactMap(\.outputLocation).first(where: {
+        guard AppSettings.shared.isCommandEnabled(.commandBlock),
+            NSApp.modalWindow == nil, let window = NSApp.keyWindow, window.attachedSheet == nil,
+            let surface = window.firstResponder as? any TerminalBackendSurface, surface.window === window,
+            let session = surface.events as? TerminalSession, session.surface === surface,
+            !session.hasExited, !session.isTerminating, !surface.commandRouting.blocksCommands,
+            let location = surface.commandRecords.reversed().lazy.compactMap(\.outputLocation).first(where: {
                 surface.commandRegion(at: $0) != nil
             })
         else { return nil }

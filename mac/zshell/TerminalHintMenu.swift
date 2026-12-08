@@ -12,6 +12,7 @@ final class TerminalHintMenu: NSObject, NSMenuItemValidation {
         TerminalContextMenu.installCommandBlockShortcut(in: mainMenu)
         dismissDisabledHints()
         guard let menu = AppMenuController.submenu(.terminal, in: mainMenu) else { return }
+        TerminalReadOnlyController.shared.refreshMenu(in: menu)
         let updated = items(for: nil)
         for item in menu.items
         where ["zshell-copy-terminal-hint", "zshell-open-terminal-hint"].contains(item.identifier?.rawValue ?? "")
@@ -37,7 +38,7 @@ final class TerminalHintMenu: NSObject, NSMenuItemValidation {
         guard !AppSettings.shared.isCommandEnabled(.copyTerminalHint) || !AppSettings.shared.isCommandEnabled(.openTerminalHint) else {
             return
         }
-        for window in NSApp.windows {
+        for window in NSApp.windows where TerminalHintMode.isPresented(in: window) {
             var view = window.firstResponder as? NSView
             while let current = view {
                 if let surface = current as? any TerminalBackendSurface {

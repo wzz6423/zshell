@@ -80,7 +80,7 @@ final class SecureKeyboardEntryController: NSObject, NSMenuItemValidation {
 
     @objc private func toggle(_ sender: NSMenuItem) {
         guard validateMenuItem(sender) else { return }
-        setRequested(!isActive && (!isRequested || lastError != nil))
+        setRequested(AppSettings.shared.isCommandEnabled(.secureKeyboardEntry) && !isActive && (!isRequested || lastError != nil))
         _ = validateMenuItem(sender)
         if lastError != nil {
             let alert = NSAlert()
