@@ -5,10 +5,10 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 pub struct Pty {
-    master: File,
+    master: RwLock<Option<File>>,
     pid: i32,
 }
 
@@ -77,7 +77,7 @@ impl Pty {
         }
         let child = launch.spawn()?;
         let pty = Arc::new(Self {
-            master,
+            master: RwLock::new(Some(master)),
             pid: child.id() as i32,
         });
         Ok((pty, PtyChild(child)))
@@ -86,19 +86,26 @@ impl Pty {
         self.pid
     }
     pub fn foreground_pid(&self) -> Option<i32> {
-        let pid = unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) };
+        let master = self.master.read().unwrap();
+        let pid = unsafe { libc::tcgetpgrp(master.as_ref()?.as_raw_fd()) };
         (pid > 1).then_some(pid)
     }
     pub fn owns_process(&self, _pid: i32) -> bool {
         true
     }
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        write_pty(self.master.as_raw_fd(), bytes)
+        let master = self.master.read().unwrap();
+        let master = master.as_ref().ok_or_else(|| invalid("PTY has closed"))?;
+        write_pty(master.as_raw_fd(), bytes)
     }
     pub fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {
+        let master = self.master.read().unwrap();
+        let Some(master) = master.as_ref() else {
+            return Ok(0);
+        };
         loop {
             let mut descriptor = libc::pollfd {
-                fd: self.master.as_raw_fd(),
+                fd: master.as_raw_fd(),
                 events: libc::POLLIN,
                 revents: 0,
             };
@@ -117,14 +124,19 @@ impl Pty {
             };
         }
     }
+    pub fn close(&self) {
+        self.master.write().unwrap().take();
+    }
     pub fn resize(&self, columns: u16, rows: u16) -> io::Result<()> {
+        let master = self.master.read().unwrap();
+        let master = master.as_ref().ok_or_else(|| invalid("PTY has closed"))?;
         let size = libc::winsize {
             ws_col: columns,
             ws_row: rows,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
-        if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) } == 0 {
+        if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) } == 0 {
             Ok(())
         } else {
             Err(io::Error::last_os_error())

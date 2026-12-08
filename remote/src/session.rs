@@ -138,6 +138,7 @@ struct Client {
 }
 struct State {
     info: SessionInfo,
+    output_drained: bool,
     terminal: Terminal,
     clients: HashMap<String, Client>,
     next_order: u64,
@@ -165,7 +166,7 @@ struct PendingInterrupt {
 pub struct Session {
     state: Mutex<State>,
     pty: Arc<Pty>,
-    input_sender: mpsc::SyncSender<Vec<u8>>,
+    input_sender: Mutex<Option<mpsc::SyncSender<Vec<u8>>>>,
     input_pending: Arc<AtomicUsize>,
     terminating: AtomicBool,
     hook_token: String,
@@ -326,6 +327,7 @@ impl Session {
         let session = Arc::new(Self {
             state: Mutex::new(State {
                 info,
+                output_drained: false,
                 terminal,
                 clients: HashMap::new(),
                 next_order: 0,
@@ -342,7 +344,7 @@ impl Session {
                 pending_interrupt: None,
             }),
             pty,
-            input_sender,
+            input_sender: Mutex::new(Some(input_sender)),
             input_pending: input_pending.clone(),
             terminating: AtomicBool::new(false),
             hook_token,
@@ -358,7 +360,9 @@ impl Session {
                 input_pending.fetch_sub(bytes.len(), Ordering::AcqRel);
                 if result.is_err() {
                     if let Some(session) = input_session.upgrade() {
-                        session.disconnect_clients();
+                        if session.state.lock().unwrap().info.running {
+                            session.disconnect_clients();
+                        }
                     }
                 }
             }
@@ -367,6 +371,9 @@ impl Session {
         let output_session = session.clone();
         thread::spawn(move || {
             output_session.read_output();
+            let mut state = output_session.state.lock().unwrap();
+            state.output_drained = true;
+            output_session.release_exited_resources(&state);
             let _ = drained_sender.send(());
         });
         let reaper_session = session.clone();
@@ -385,6 +392,7 @@ impl Session {
                     .ended(&identity, &state.info.session_id);
             }
             state.agent_owner = None;
+            reaper_session.release_exited_resources(&state);
             let mut frame = Frame::new("exited");
             frame.exit_code = Some(code);
             frame.result = Some(serde_json::to_value(&state.info).unwrap());
@@ -851,7 +859,9 @@ impl Session {
         if state.info.columns == client.columns && state.info.rows == client.rows {
             return;
         }
-        if self.pty.resize(client.columns, client.rows).is_ok() {
+        if (!state.info.running && state.output_drained)
+            || self.pty.resize(client.columns, client.rows).is_ok()
+        {
             state.info.columns = client.columns;
             state.info.rows = client.rows;
             state.terminal.resize(client.columns, client.rows);
@@ -862,16 +872,27 @@ impl Session {
         if bytes.is_empty() {
             return Ok(());
         }
+        let sender = self.input_sender.lock().unwrap();
+        let Some(sender) = sender.as_ref() else {
+            return Ok(());
+        };
         let length = bytes.len();
         if self.input_pending.fetch_add(length, Ordering::AcqRel) + length > MAX_INPUT {
             self.input_pending.fetch_sub(length, Ordering::AcqRel);
             return Err(invalid("Remote terminal input backlog exceeds 256 KiB"));
         }
-        if self.input_sender.try_send(bytes).is_err() {
+        if sender.try_send(bytes).is_err() {
             self.input_pending.fetch_sub(length, Ordering::AcqRel);
             return Err(invalid("Remote terminal input queue is full"));
         }
         Ok(())
+    }
+
+    fn release_exited_resources(&self, state: &State) {
+        if !state.info.running && state.output_drained {
+            self.input_sender.lock().unwrap().take();
+            self.pty.close();
+        }
     }
 
     fn refresh_agent_interrupt(&self, state: &mut State) {
