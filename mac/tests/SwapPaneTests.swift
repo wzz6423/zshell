@@ -6,8 +6,8 @@ import SwiftUI
 @MainActor
 private final class SwapPaneApplication: NSApplication {
     weak var fixtureWindow: NSWindow?
-    override var keyWindow: NSWindow? { fixtureWindow }
-    override var isActive: Bool { true }
+    override var keyWindow: NSWindow? { SwapPaneTests.gui ? super.keyWindow : fixtureWindow }
+    override var isActive: Bool { SwapPaneTests.gui ? super.isActive : true }
     override func sendEvent(_ event: NSEvent) {
         if [.keyDown, .keyUp, .flagsChanged].contains(event.type) { return }
         super.sendEvent(event)
@@ -24,14 +24,18 @@ extension NSWindow {
 @MainActor
 struct SwapPaneTests {
     static var checks = 0
+    static let gui = ProcessInfo.processInfo.environment["ZSHELL_SWAP_PANE_GUI"] == "1"
     static let directions: [PaneDirection] = [.left, .right, .up, .down]
 
     static func main() {
         if PTYMuxCommandLine.shouldRunChild { PTYMuxCommandLine.runChild() }
         if PTYMuxCommandLine.shouldRunRelay { PTYMuxRelay.run() }
         if PTYMuxCommandLine.shouldRunDaemon { PTYMuxCommandLine.runDaemon() }
+        try! String(getpid()).write(
+            to: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("probe.pid"),
+            atomically: true, encoding: .utf8)
         let app = SwapPaneApplication.shared as! SwapPaneApplication
-        app.setActivationPolicy(.prohibited)
+        app.setActivationPolicy(gui ? .regular : .prohibited)
         app.finishLaunching()
         Timer.scheduledTimer(withTimeInterval: 0.05, repeats: false) { _ in
             MainActor.assumeIsolated {
@@ -44,10 +48,12 @@ struct SwapPaneTests {
 
     static func run() {
         setbuf(stdout, nil)
-        QuickTerminalOffscreen.install()
-        method_exchangeImplementations(
-            class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow))!,
-            class_getInstanceMethod(NSWindow.self, #selector(NSWindow.swapPane_isKeyWindow))!)
+        if !gui {
+            QuickTerminalOffscreen.install()
+            method_exchangeImplementations(
+                class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow))!,
+                class_getInstanceMethod(NSWindow.self, #selector(NSWindow.swapPane_isKeyWindow))!)
+        }
         let app = NSApp as! SwapPaneApplication
         let settings = AppSettings.shared
         AppLocalization.apply(.english)
@@ -60,6 +66,10 @@ struct SwapPaneTests {
         settings.focusFollowsMouse = false
         settings.quickTerminalEnabled = false
         AppMenuController.shared.install()
+        if gui {
+            runGUI()
+            return
+        }
         let manager = TerminalManager()
         let project = manager.selectedProject!
         project.newSession(commandArguments: ["/bin/cat"])
@@ -155,6 +165,86 @@ struct SwapPaneTests {
         verifyQuickTerminal(menu, app: app, mainTab: tab)
         check(NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid(), "offscreen fixture never takes desktop focus")
         print("PASS \(CommandLine.arguments[1]): \(checks) pane-swap model, native responder, mixed-content and Quick Terminal checks")
+    }
+
+    private static func runGUI() {
+        let previousApplication = NSWorkspace.shared.frontmostApplication
+        let manager = TerminalManager()
+        let project = manager.selectedProject!
+        project.newSession(commandArguments: ["/bin/cat"])
+        let tab = project.selectedTab!
+        let first = tab.focusedPane!
+        project.splitRight()
+        let second = tab.focusedPane!
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 1200, height: 700),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.title = "Zshell pane swap GUI — \(getpid())"
+        window.isReleasedWhenClosed = false
+        manager.attach(to: window)
+        window.contentView = NSHostingView(rootView: ContentView(manager: manager))
+        defer {
+            GlobalTerminalOverlay.shared.stop()
+            TerminalManager.prepareForApplicationQuit(endAll: true)
+            _ = try? PTYMuxCommandLine.exchange(method: "shutdown", timeout: 0.5)
+            NSApp.windows.forEach { $0.orderOut(nil) }
+            previousApplication?.activate(options: [])
+        }
+        activate(window)
+        wait("native GUI terminals mount") {
+            tab.sessions.allSatisfy { $0.surface.window === window && $0.surface.bounds.width > 20 }
+        }
+        let tabsMenu = AppMenuController.submenu(.tabs, in: NSApp.mainMenu!)!
+        let menu = tabsMenu.items.first { $0.title == "Swap Pane" }!.submenu!
+        focus(first, in: tab, window: window)
+        let session = tab.sessions.first { $0.id == first.content.id }!
+        let surfaceID = ObjectIdentifier(session.surface)
+        invoke(menu.items[1])
+        check(tab.allPanes.map(\.id) == [second.id, first.id], "native GUI main-window swap exchanges leaves")
+        check(tab.focusedPaneID == first.id && window.firstResponder === session.surface, "native GUI swap keeps original responder")
+        check(NSApp.keyWindow === window && window.isKeyWindow && NSApp.isActive, "main-window GUI routing uses actual key state")
+        check(ObjectIdentifier(session.surface) == surfaceID && !session.isTerminating, "native GUI main-window swap preserves session")
+        check(!available(menu.items[1]), "native GUI edge action disables")
+        invoke(menu.items[0])
+        check(tab.allPanes.map(\.id) == [first.id, second.id], "native GUI main-window reverse swap")
+        let overlay = GlobalTerminalOverlay.shared
+        AppSettings.shared.quickTerminalMode = .reuse
+        AppSettings.shared.quickTerminalEnabled = true
+        overlay.toggle()
+        let quickTab = overlay.workspace!
+        let quickWindow = quickTab.sessions[0].surface.window!
+        activate(quickWindow)
+        let quickFirst = quickTab.focusedPane!
+        let split = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: quickWindow.windowNumber, context: nil, characters: "d",
+            charactersIgnoringModifiers: "d", isARepeat: false, keyCode: 2)!
+        check(quickWindow.performKeyEquivalent(with: split), "native GUI Quick Terminal split")
+        settle()
+        let quickSecond = quickTab.focusedPane!
+        focus(quickFirst, in: quickTab, window: quickWindow)
+        let quickSurface = surface(quickFirst)
+        check(TerminalManager.paneCommandTarget === quickTab, "native GUI routes swap to foreground Quick Terminal")
+        invoke(menu.items[1])
+        check(quickTab.allPanes.map(\.id) == [quickSecond.id, quickFirst.id], "native GUI Quick Terminal exchanges leaves")
+        check(
+            quickTab.focusedPaneID == quickFirst.id && quickWindow.firstResponder === quickSurface,
+            "native GUI Quick Terminal rebuild restores original responder")
+        check(
+            NSApp.keyWindow === quickWindow && quickWindow.isKeyWindow && NSApp.isActive, "Quick Terminal GUI routing uses actual key state"
+        )
+        check(tab.allPanes.map(\.id) == [first.id, second.id], "native GUI Quick Terminal leaves main layout unchanged")
+        print("PASS GUI \(CommandLine.arguments[1]): \(checks) native main-window and Quick Terminal swap checks")
+    }
+
+    private static func activate(_ window: NSWindow) {
+        print("GUI target pid=\(getpid()) windowNumber=\(window.windowNumber) title=\(window.title)")
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        wait("exact GUI window receives native key status") {
+            NSApp.keyWindow === window && window.isKeyWindow && NSApp.isActive
+                && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+        }
     }
 
     static func verifyModel(_ panes: [Pane]) {

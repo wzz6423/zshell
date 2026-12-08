@@ -14,6 +14,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, required=True)
+parser.add_argument("--gui", action="store_true", help="Requires the GUI lease; verify real foreground window routing")
 options = parser.parse_args()
 build = options.derived_data.resolve() / "Build"
 products = build / "Products/Debug"
@@ -64,10 +65,28 @@ with tempfile.TemporaryDirectory(prefix="zshell-swap-panes-", dir="/tmp") as dir
             environment.update(HOME=str(home), CFFIXED_USER_HOME=str(home), ZDOTDIR=str(home),
                                XDG_CONFIG_HOME=str(home / ".config"), TMPDIR=str(home / "tmp"),
                                ZSHELL_PTY_MUX_DIRECTORY=str(home / "mux"), ZSHELL_SSH_AGENT_RESOLVED="1")
-            process = subprocess.Popen([str(binary), backend, str(home)], cwd=home,
+            command = [str(binary), backend, str(home)]
+            output = home / "stdout.log"
+            errors = home / "stderr.log"
+            if options.gui:
+                environment["ZSHELL_SWAP_PANE_GUI"] = "1"
+                command = ["/usr/bin/open", "-n", "-W", "--stdout", str(output), "--stderr", str(errors)]
+                for key in ("HOME", "CFFIXED_USER_HOME", "ZDOTDIR", "XDG_CONFIG_HOME", "TMPDIR",
+                            "ZSHELL_PTY_MUX_DIRECTORY", "ZSHELL_SSH_AGENT_RESOLVED", "ZSHELL_SWAP_PANE_GUI"):
+                    command += ["--env", f"{key}={environment[key]}"]
+                command += ["--env", "ZSHELL_CLI_STATE=", "--env", "ZSHELL_CLI_TOKEN=",
+                            str(contents.parent), "--args", backend, str(home)]
+            process = subprocess.Popen(command, cwd=home,
                                        env=environment, start_new_session=True)
             try:
                 result = process.wait(timeout=120)
+                if options.gui:
+                    text = output.read_text() if output.exists() else ""
+                    diagnostic = errors.read_text() if errors.exists() else ""
+                    print(text, end="", flush=True)
+                    print(diagnostic, end="", flush=True)
+                    if f"PASS GUI {backend}:" not in text:
+                        raise RuntimeError(f"Native GUI probe failed for {backend}: {diagnostic}")
                 if result:
                     raise subprocess.CalledProcessError(result, process.args)
             finally:
@@ -76,6 +95,12 @@ with tempfile.TemporaryDirectory(prefix="zshell-swap-panes-", dir="/tmp") as dir
                 except ProcessLookupError:
                     pass
                 process.wait()
+                pid_file = home / "probe.pid"
+                if options.gui and pid_file.exists():
+                    pid = int(pid_file.read_text())
+                    running = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True)
+                    if running.stdout.strip() == str(binary):
+                        os.kill(pid, signal.SIGTERM)
     finally:
         subprocess.run(["defaults", "delete", domain], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=False)
