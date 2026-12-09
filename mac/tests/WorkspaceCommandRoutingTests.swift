@@ -20,6 +20,7 @@ struct WorkspaceCommandRoutingTests {
         verifyNativeSpecialKeys()
         verifyButtons()
         verifyProjectRequests()
+        verifySSHFinalSubmission()
         print("\(failures == 0 ? "PASS" : "FAIL"): \(checks) workspace command routing checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -49,6 +50,59 @@ struct WorkspaceCommandRoutingTests {
         settings.setCommandEnabled(true, for: .newSSHProject)
         manager.promptForSSHProject()
         check(SSHProjectController.shared.presentations == presentations + 1, "enabled SSH creation keeps the existing presentation path")
+    }
+
+    private static func verifySSHFinalSubmission() {
+        let settings = AppSettings.shared
+        settings.setCommandEnabled(true, for: .newSSHProject)
+        let manager = TerminalManager()
+        let controller = SSHProjectController()
+        let entry = SSHProjectEntry()
+        let window = NSWindow(
+            contentRect: NSRect(x: -100_000, y: -100_000, width: 200, height: 100),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        controller.window = window
+        controller.hostWindow = window
+        controller.manager = manager
+        controller.selectedEntry = entry
+        window.orderFront(nil)
+        defer { window.close() }
+        controller.refreshConnect()
+        check(controller.connectButton.isEnabled, "selected SSH entry enables Connect before the feature is disabled")
+        let reads = SSHCredentialStore.shared.reads
+        let hides = AppWindowPresentation.hides
+        settings.setCommandEnabled(false, for: .newSSHProject)
+        let deadline = Date().addingTimeInterval(1)
+        while controller.connectButton.isEnabled && Date() < deadline {
+            _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        check(!controller.connectButton.isEnabled, "disabling SSH creation updates the already-open native Connect button")
+        controller.invokeConnect(entry)
+        _ = NSApp.sendAction(controller.connectButton.action!, to: controller, from: controller.connectButton)
+        check(
+            SSHCredentialStore.shared.reads == reads && AppWindowPresentation.hides == hides,
+            "disabled final Connect does not read credentials or hide the existing creation window")
+        let endpoint = try! SSHEndpoint(host: entry.host)
+        manager.newSSHProject(
+            endpoint: endpoint, remoteDirectory: entry.directory,
+            authentication: entry.authentication, credentialID: entry.id)
+        check(
+            manager.createdSSHProjects == 0 && manager.insertedSSHProjects == 0 && manager.sshProbes == 0,
+            "disabled direct SSH creation does not allocate a project, insert it or start connectivity probing")
+        check(
+            controller.selectedEntry?.id == entry.id && controller.hostWindow === window,
+            "disabling SSH creation preserves the selected saved entry and host window")
+        settings.setCommandEnabled(true, for: .newSSHProject)
+        let enableDeadline = Date().addingTimeInterval(1)
+        while !controller.connectButton.isEnabled && Date() < enableDeadline {
+            _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        check(controller.connectButton.isEnabled, "re-enabling SSH creation restores the existing native Connect button")
+        controller.connectButton.performClick(nil)
+        check(
+            manager.createdSSHProjects == 1 && manager.insertedSSHProjects == 1 && manager.sshProbes == 1,
+            "enabled final Connect preserves the original creation and probing path")
     }
 
     private static func verifySwitcher() {

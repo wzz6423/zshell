@@ -588,6 +588,7 @@ final class TerminalManager: nonisolated ObservableObject {
         authentication: SSHAuthentication = .agent,
         credentialID: UUID? = nil
     ) {
+        guard AppSettings.shared.isCommandEnabled(.newSSHProject) else { return }
         let location = ProjectLocation.ssh(
             endpoint: endpoint,
             remoteDirectory: remoteDirectory,

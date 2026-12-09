@@ -43,6 +43,13 @@ manager_actions = (section(manager, "    func splitRight()", "    static var las
                    + section(manager, "    func togglePaneZoom()", "    func selectNextTab()"))
 manager_actions += section(manager, "    func requestNewProject(", "    @discardableResult\n    func newProject()")
 manager_actions += section(manager, "    func promptForSSHProject()", "    func promptForRemoteHosts()")
+manager_actions += section(manager, "    func newSSHProject(", "    /// Verifies connectivity once at creation")
+ssh_controller = source("SSHProjectController.swift")
+ssh_actions = section(ssh_controller, "    @objc private func connectSelectedClicked()", "    private func editEntry(")
+ssh_actions += section(ssh_controller, "    private func updateConnectButton()", "    private func reloadList()")
+ssh_settings = ""
+if "        AppSettings.shared.$disabledCommands" in ssh_controller:
+    ssh_settings = section(ssh_controller, "        AppSettings.shared.$disabledCommands", "    }\n\n    private var lifetime")
 header = source("AppKitPaneHeaderView.swift").split("private final class PaneHeaderTitleNSView:", 1)[0]
 titlebar = section(source("GlobalTerminalOverlay.swift"), "@MainActor\nprivate final class GlobalTerminalTitlebarView:",
                    "@MainActor\nprivate final class GlobalTerminalResizeHandle:").replace("private final class", "final class", 1)
@@ -116,6 +123,7 @@ final class PaneTab {
     func swapPane(toward direction: PaneDirection) { actions.append("swap-\(direction)") }
 }
 final class Project {
+    var customName: String?
     var tabs = [PaneTab(), PaneTab(), PaneTab()]
     var selectedTabID: UUID?
     var tabsByRecency: [PaneTab] { tabs }
@@ -125,15 +133,70 @@ final class Project {
     init() { selectedTabID = tabs[0].id }
 }
 final class ProjectGroup {}
-final class SSHProjectController {
+enum SSHAuthentication {
+    case agent, password
+    var requiresCredential: Bool { self == .password }
+    enum Error: Swift.Error { case missingCredential }
+}
+struct SSHEndpoint {
+    let host: String
+    init(host: String, user: String? = nil, port: Int? = nil) throws { self.host = host }
+    var destination: String { host }
+}
+struct SSHProjectEntry {
+    let id = UUID()
+    var host = "fixture.invalid"
+    var user: String?
+    var port: Int?
+    var directory: String?
+    var authentication = SSHAuthentication.password
+}
+enum ProjectLocation {
+    case ssh(endpoint: SSHEndpoint, remoteDirectory: String?, authentication: SSHAuthentication, credentialID: UUID?)
+}
+final class SSHCredentialStore {
+    static let shared = SSHCredentialStore()
+    var reads = 0
+    func load(_ id: UUID) throws -> String? { reads += 1; return "fixture" }
+}
+enum AppWindowPresentation {
+    static var hides = 0
+    static func hideChild(_ window: NSWindow) { hides += 1; window.orderOut(nil) }
+}
+final class SSHProjectController: NSObject {
     static let shared = SSHProjectController()
     var presentations = 0
+    var window: NSWindow?
+    var hostWindow: NSWindow?
+    var manager: TerminalManager?
+    var selectedEntry: SSHProjectEntry?
+    var lifetime: [AnyCancellable] = []
+    let hostField = NSTextField()
+    let connectButton = NSButton()
+    override init() {
+        super.init()
+        connectButton.target = self
+        connectButton.action = #selector(connectSelectedClicked)
+        __SSH_SETTINGS_OBSERVER__
+    }
     func present(for manager: TerminalManager) { presentations += 1 }
+    func refreshConnect() { updateConnectButton() }
+    func invokeConnect(_ entry: SSHProjectEntry) { connect(entry) }
+    func fillForm(from entry: SSHProjectEntry) {}
+    func showForm() {}
+    func showError(_ message: String) { preconditionFailure(message) }
+    __SSH_ACTIONS__
 }
 final class TerminalManager {
     var selectedProject: Project? = Project()
     var createdProjects = 0
     var createdGroupedProjects = 0
+    var createdSSHProjects = 0
+    var insertedSSHProjects = 0
+    var sshProbes = 0
+    func makeProject(location: ProjectLocation) -> Project { createdSSHProjects += 1; return Project() }
+    func insert(_ project: Project) { insertedSSHProjects += 1 }
+    func probeRemoteConnection(_ project: Project, endpoint: SSHEndpoint, authentication: SSHAuthentication, credentialID: UUID?) { sshProbes += 1 }
     func newProject() { createdProjects += 1 }
     func newProject(in group: ProjectGroup) { createdGroupedProjects += 1 }
     __MANAGER_ACTIONS__
@@ -165,7 +228,7 @@ final class QuickTerminalWorkspaceView: NSView {
     func invokeMenuSplit(_ edge: PaneDropEdge, paneID: UUID) { splitFromMenu(edge, paneID: paneID) }
     __QUICK_HANDLER__
 }
-'''.replace("__QUICK_HANDLER__", quick).replace("__MANAGER_ACTIONS__", manager_actions)
+'''.replace("__QUICK_HANDLER__", quick).replace("__MANAGER_ACTIONS__", manager_actions).replace("__SSH_ACTIONS__", ssh_actions).replace("__SSH_SETTINGS_OBSERVER__", ssh_settings)
 
 with tempfile.TemporaryDirectory(prefix="zshell-workspace-routing-", dir="/tmp") as directory:
     temporary = Path(directory)
