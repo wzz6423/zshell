@@ -42,6 +42,14 @@ La navigazione scorre soltanto l’output; non compila il prompt e non esegue co
 
 Porta il focus sul terminale e scegli **Terminale → Copia output dell’ultimo comando** per copiare come testo semplice l’output dell’ultimo comando completato, senza cambiare selezione o scorrimento. Funziona con entrambi i backend, i pannelli di sola lettura e Quick Terminal. I comandi in esecuzione vengono ignorati. Se l’ultimo comando completato non ha output o non è disponibile, gli appunti restano invariati; non viene usato un output precedente. L’azione è disabilitata senza focus sul terminale, durante un foglio o una finestra modale, nella schermata alternativa, dopo la cancellazione o la scadenza dell’output e quando **Blocca comandi Zshell** è attivo. L’integrazione della shell deve conservare un blocco di comando completato. Non è prevista una scorciatoia predefinita.
 
+## Incolla selezione [#paste-selection]
+
+Non ha una scorciatoia predefinita. Configura l’azione in **Impostazioni → Scorciatoie**, disabilitala con `commands.terminal-paste-selection = false` o assegna una combinazione con `shortcuts.terminal-paste-selection`.
+
+Seleziona testo nel terminale e scegli **Modifica → Incolla selezione** oppure la stessa azione nel menu contestuale. Il testo selezionato viene incollato nello stesso terminale, senza leggere o modificare gli appunti di sistema e senza aggiungere Return.
+
+Il testo su più righe usa la consueta conferma di incollaggio pericoloso; annullare lascia invariato l’input. Sono supportati entrambi i motori e Quick Terminal. Senza selezione, in sola lettura, con **Blocca comandi Zshell** o senza focus sul terminale, l’azione è disabilitata. Una destinazione chiusa, spostata in un’altra finestra o senza focus non riceve l’incollaggio approvato. Le selezioni oltre 256 KiB non vengono incollate.
+
 ## Comandi nei segnalibri [#command-bookmarks]
 
 Fai clic destro su un blocco di comando e scegli **Aggiungi comando ai segnalibri**. In **Terminale → Comandi nei segnalibri**, scegli un comando e mostrane l’output. I segnalibri appartengono alla sessione attuale e spariscono cancellando il terminale, chiudendo la sessione o riavviando. L’output rimosso dallo scorrimento non è più visibile. Supporta entrambi i motori, riquadri in sola lettura e Quick Terminal.

@@ -42,6 +42,14 @@ A navegação apenas rola a saída; não preenche o prompt nem executa comandos.
 
 Foque um terminal e escolha **Terminal → Copiar saída do último comando** para copiar como texto simples a saída do último comando concluído, sem alterar a seleção ou a rolagem. Funciona com os dois backends, painéis somente leitura e Quick Terminal. Comandos em execução são ignorados. Se o último comando concluído não tiver saída ou ela estiver indisponível, a área de transferência permanece intacta; nenhuma saída anterior a substitui. A ação fica desativada sem foco no terminal, durante uma folha ou caixa de diálogo modal, na tela alternativa, após limpar ou expirar a saída e com **Bloquear comandos do Zshell** ativado. A integração do shell deve manter um bloco de comando concluído. Não há atalho padrão.
 
+## Colar seleção [#paste-selection]
+
+Não há atalho padrão. Configure a ação em **Ajustes → Atalhos**, desative com `commands.terminal-paste-selection = false` ou atribua uma combinação com `shortcuts.terminal-paste-selection`.
+
+Selecione texto do terminal e escolha **Editar → Colar seleção** ou a mesma ação no menu de contexto. O texto selecionado é colado no mesmo terminal, sem ler nem alterar a área de transferência do sistema e sem acrescentar Return.
+
+Texto com várias linhas usa a confirmação habitual de colagem perigosa; cancelar mantém a entrada intacta. Ambos os motores e Quick Terminal são compatíveis. Sem seleção, no modo somente leitura, com **Bloquear comandos do Zshell** ou sem foco no terminal, a ação fica desativada. Um destino fechado, movido para outra janela ou sem foco não recebe a colagem aprovada. Seleções maiores que 256 KiB não são coladas.
+
 ## Comandos favoritos [#command-bookmarks]
 
 Clique com o botão direito em um bloco de comando e escolha **Adicionar comando aos favoritos**. Em **Terminal → Comandos favoritos**, selecione um comando para mostrar a saída. Marcadores pertencem à sessão atual e somem ao limpar o terminal, fechar a sessão ou reiniciar. Saídas removidas do histórico não podem mais ser mostradas. Compatível com os dois motores, painéis somente leitura e Quick Terminal.

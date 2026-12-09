@@ -42,6 +42,14 @@ Navigatie scrolt alleen de uitvoer; ze vult de prompt niet en voert geen opdrach
 
 Geef een terminal de focus en kies **Terminal → Uitvoer van laatste opdracht kopiëren** om de uitvoer van de laatst voltooide opdracht als platte tekst te kopiëren. Selectie en schuifpositie blijven gelijk. Beide backends, alleen-lezenpanelen en Quick Terminal worden ondersteund. Een lopende opdracht wordt overgeslagen. Als de laatst voltooide opdracht geen uitvoer heeft of die niet beschikbaar is, blijft het klembord ongewijzigd; oudere uitvoer wordt niet gebruikt. De actie is uitgeschakeld zonder terminalfocus, tijdens een sheet of modaal dialoogvenster, in het alternatieve scherm, na wissen of verlopen van uitvoer en wanneer **Zshell-opdrachten blokkeren** actief is. De shellintegratie moet een voltooid opdrachtblok bewaren. Er is geen standaardsneltoets.
 
+## Selectie plakken [#paste-selection]
+
+Er is geen standaardsneltoets. Configureer de actie via **Instellingen → Sneltoetsen**, schakel haar uit met `commands.terminal-paste-selection = false` of wijs een toets toe met `shortcuts.terminal-paste-selection`.
+
+Selecteer terminaltekst en kies **Bewerken → Selectie plakken** of dezelfde actie in het contextmenu. De geselecteerde tekst wordt in dezelfde terminal geplakt, zonder het systeemklembord te lezen of te wijzigen en zonder Return toe te voegen.
+
+Tekst met meerdere regels gebruikt de gebruikelijke veiligheidsbevestiging; annuleren laat de invoer ongemoeid. Beide backends en Quick Terminal werken hiermee. Zonder selectie, in alleen-lezenmodus, met **Zshell-opdrachten blokkeren** of zonder terminalfocus is de actie uitgeschakeld. Een gesloten doel, een doel in een ander venster of een doel zonder focus ontvangt de bevestigde plakactie niet. Selecties groter dan 256 KiB worden niet geplakt.
+
 ## Opdrachten met bladwijzer [#command-bookmarks]
 
 Klik rechts op een opdrachtblok en kies **Opdracht als bladwijzer opslaan**. Selecteer onder **Terminal → Opdrachten met bladwijzer** een opdracht om de uitvoer te tonen. Bladwijzers horen bij de huidige sessie en verdwijnen bij wissen van de terminal, sluiten van de sessie of herstarten. Uit scrollback verwijderde uitvoer is niet meer beschikbaar. Beide engines, alleen-lezen panelen en Quick Terminal worden ondersteund.

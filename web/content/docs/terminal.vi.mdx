@@ -42,6 +42,14 @@ Từ dấu nhắc hiện tại, thao tác lùi bắt đầu ở lệnh mới nh�
 
 Đặt tiêu điểm vào terminal rồi chọn **Terminal → Sao chép đầu ra lệnh gần nhất** để sao chép đầu ra của lệnh hoàn tất gần nhất dưới dạng văn bản thuần mà không đổi vùng chọn hay vị trí cuộn. Hỗ trợ cả hai backend, ngăn chỉ đọc và Quick Terminal. Lệnh đang chạy được bỏ qua. Nếu lệnh hoàn tất gần nhất không có đầu ra hoặc đầu ra không còn khả dụng, bảng nhớ tạm giữ nguyên; không thay bằng đầu ra cũ hơn. Thao tác bị tắt khi terminal không có tiêu điểm, khi mở sheet hoặc hộp thoại modal, trong màn hình thay thế, sau khi xóa hoặc hết hạn đầu ra và khi bật **Chặn lệnh Zshell**. Tích hợp shell phải giữ lại khối lệnh đã hoàn tất. Không có phím tắt mặc định.
 
+## Dán vùng chọn [#paste-selection]
+
+Không có phím tắt mặc định. Cấu hình trong **Cài đặt → Phím tắt**, tắt bằng `commands.terminal-paste-selection = false` hoặc gán phím qua `shortcuts.terminal-paste-selection`.
+
+Chọn văn bản trong terminal rồi chọn **Sửa → Dán vùng chọn** hoặc mục tương tự trong menu ngữ cảnh. Văn bản đã chọn được dán vào cùng terminal, không đọc hay thay đổi bảng nhớ tạm của hệ thống và không thêm Return.
+
+Văn bản nhiều dòng dùng xác nhận dán nguy hiểm hiện có; hủy giữ nguyên đầu vào. Hỗ trợ hai backend và Quick Terminal. Không có vùng chọn, chế độ chỉ đọc, **Chặn lệnh Zshell** hoặc terminal mất tiêu điểm sẽ vô hiệu hóa thao tác. Đích đã đóng, chuyển sang cửa sổ khác hoặc mất tiêu điểm không nhận nội dung dù được xác nhận. Vùng chọn lớn hơn 256 KiB không được dán.
+
 ## Lệnh đã đánh dấu [#command-bookmarks]
 
 Nhấp phải khối lệnh và chọn **Đánh dấu lệnh**, rồi chọn lệnh trong **Terminal → Lệnh đã đánh dấu** để xem đầu ra. Dấu trang thuộc phiên hiện tại và mất khi xóa terminal, đóng phiên hoặc khởi động lại. Không thể xem đầu ra đã mất khỏi lịch sử cuộn. Hỗ trợ hai bộ máy, ngăn chỉ đọc và Quick Terminal.

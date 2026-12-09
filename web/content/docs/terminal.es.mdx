@@ -42,6 +42,14 @@ La navegación solo desplaza la salida; no rellena el prompt ni ejecuta comandos
 
 Enfoca un terminal y elige **Terminal → Copiar la salida del último comando** para copiar como texto sin formato la salida del último comando terminado, sin cambiar la selección ni el desplazamiento. Funciona con ambos motores, paneles de solo lectura y Quick Terminal. Los comandos en ejecución se omiten. Si el último comando terminado no tiene salida o esta no está disponible, el portapapeles no cambia; no se sustituye por una salida anterior. La acción se desactiva sin foco en el terminal, durante una hoja o diálogo modal, en la pantalla alternativa, tras borrar o caducar la salida y cuando **Bloquear comandos de Zshell** está activado. La integración del shell debe conservar un bloque de comando terminado. No tiene atajo predeterminado.
 
+## Pegar selección [#paste-selection]
+
+No tiene atajo predeterminado. Configúralo en **Ajustes → Atajos**, desactívalo con `commands.terminal-paste-selection = false` o asigna una combinación con `shortcuts.terminal-paste-selection`.
+
+Selecciona texto del terminal y elige **Editar → Pegar selección** o la misma acción en su menú contextual. Pega el texto seleccionado en ese mismo terminal sin leer ni modificar el portapapeles del sistema y sin añadir Return.
+
+El texto multilínea usa la confirmación habitual de pegado peligroso; cancelar no cambia la entrada. Funciona con ambos motores y Quick Terminal. Se desactiva sin selección, en modo de solo lectura, con **Bloquear comandos de Zshell** o sin foco del terminal. Si el destino se cierra, pasa a otra ventana o pierde el foco, no recibe el pegado aprobado. Las selecciones de más de 256 KiB no se pegan.
+
 ## Comandos marcados [#command-bookmarks]
 
 Haz clic derecho en un bloque de comando y elige **Añadir comando a marcadores**. En **Terminal → Comandos marcados**, selecciona un comando para mostrar su salida. Los marcadores pertenecen a la sesión actual y desaparecen al limpiar el terminal, cerrar la sesión o reiniciar. La salida eliminada del historial ya no se puede mostrar. Compatible con ambos motores, paneles de solo lectura y Quick Terminal.

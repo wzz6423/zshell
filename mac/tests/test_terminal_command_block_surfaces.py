@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, default=os.environ.get("ZSHELL_TEST_DERIVED_DATA"))
 parser.add_argument("--backend", choices=("ghostty", "alacritty"), action="append")
-parser.add_argument("--suite", choices=("command-block", "command-navigation", "copy-last-output"), default="command-block")
+parser.add_argument("--suite", choices=("command-block", "command-navigation", "copy-last-output", "paste-selection"), default="command-block")
 parser.add_argument("--gui", action="store_true", help="Use actual native window focus; acquire the GUI lease first")
 parser.add_argument("--source-shell-integration", action="store_true", help="Test current zsh integration through an existing copy-last-output app build")
 options = parser.parse_args()
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-command-block-tests-", dir="/tmp
     information = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     information.update({
         "CFBundleIdentifier": domain, "CFBundleExecutable": binary.name,
-        "CFBundlePackageType": "APPL", "CFBundleDevelopmentRegion": "en", "LSUIElement": True,
+        "CFBundlePackageType": "APPL", "CFBundleDevelopmentRegion": "en", "LSUIElement": not options.gui,
         "SUEnableAutomaticChecks": False,
     })
     (contents / "Info.plist").write_bytes(plistlib.dumps(information))
@@ -77,6 +77,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-command-block-tests-", dir="/tmp
             "command-block": "TerminalCommandBlockSurfaceTests.swift",
             "command-navigation": "TerminalCommandNavigationSurfaceTests.swift",
             "copy-last-output": "TerminalCopyLastOutputSurfaceTests.swift",
+            "paste-selection": "TerminalPasteSelectionSurfaceTests.swift",
         }[options.suite]),
         str(ROOT / "mac/tests/QuickTerminalOffscreen.swift"), "-o", str(binary),
     ]
@@ -100,8 +101,25 @@ with tempfile.TemporaryDirectory(prefix="zshell-command-block-tests-", dir="/tmp
                 "ZSHELL_TEST_COMMAND_BLOCK_GUI": "1" if options.gui else "0",
                 "ZSHELL_TEST_SOURCE_SHELL_INTEGRATION": "1" if options.source_shell_integration else "0",
             })
-            subprocess.run([str(binary), str(home / "fixture"), backend], cwd=ROOT,
-                           env=environment, check=True, timeout=120)
+            if options.suite == "paste-selection" and options.gui:
+                output = home / "stdout.log"
+                errors = home / "stderr.log"
+                command = ["/usr/bin/open", "-n", "-W", "--stdout", str(output), "--stderr", str(errors)]
+                for key in ("HOME", "CFFIXED_USER_HOME", "ZDOTDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                            "TMPDIR", "ZSHELL_PTY_MUX_DIRECTORY", "ZSHELL_TEST_COMMAND_BLOCK_GUI"):
+                    command += ["--env", f"{key}={environment[key]}"]
+                command += ["--env", "ZSHELL_CLI_STATE=", "--env", "ZSHELL_CLI_TOKEN=",
+                            str(contents.parent), "--args", str(home / "fixture"), backend]
+                subprocess.run(command, cwd=ROOT, env=environment, check=True, timeout=120)
+                text = output.read_text() if output.exists() else ""
+                diagnostic = errors.read_text() if errors.exists() else ""
+                print(text, end="", flush=True)
+                print(diagnostic, end="", flush=True)
+                if f"Paste Selection {backend}:" not in text or "checks passed" not in text:
+                    raise RuntimeError(f"GUI Paste Selection failed for {backend}; stdout={output}; stderr={errors}")
+            else:
+                subprocess.run([str(binary), str(home / "fixture"), backend], cwd=ROOT,
+                               env=environment, check=True, timeout=120)
     finally:
         subprocess.run(["/usr/bin/defaults", "delete", domain], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=False)

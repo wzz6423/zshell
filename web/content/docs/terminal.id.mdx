@@ -42,6 +42,14 @@ Navigasi hanya menggulir keluaran; tidak mengisi prompt atau menjalankan perinta
 
 Fokuskan terminal dan pilih **Terminal → Salin Keluaran Perintah Terakhir** untuk menyalin keluaran perintah yang terakhir selesai sebagai teks biasa tanpa mengubah pilihan atau posisi gulir. Kedua backend, panel hanya baca, dan Quick Terminal didukung. Perintah yang masih berjalan dilewati. Jika perintah yang terakhir selesai tidak memiliki keluaran atau keluarannya tidak tersedia, papan klip tetap sama; keluaran lama tidak digunakan sebagai pengganti. Tindakan dinonaktifkan tanpa fokus terminal, selama lembar atau dialog modal terbuka, di layar alternatif, setelah keluaran dihapus atau kedaluwarsa, dan saat **Blokir Perintah Zshell** aktif. Integrasi shell harus menyimpan blok perintah yang selesai. Tidak ada pintasan bawaan.
 
+## Tempel Pilihan [#paste-selection]
+
+Tidak ada pintasan bawaan. Atur tindakan di **Pengaturan → Pintasan**, nonaktifkan dengan `commands.terminal-paste-selection = false`, atau tetapkan tombol melalui `shortcuts.terminal-paste-selection`.
+
+Pilih teks terminal lalu pilih **Edit → Tempel Pilihan** atau tindakan yang sama di menu konteks. Teks terpilih ditempel ke terminal yang sama tanpa membaca atau mengubah papan klip sistem dan tanpa menambahkan Return.
+
+Teks multibaris memakai konfirmasi penempelan berbahaya yang biasa; pembatalan tidak mengubah input. Kedua backend dan Quick Terminal didukung. Tindakan nonaktif tanpa pilihan, dalam mode hanya-baca, dengan **Blokir Perintah Zshell**, atau tanpa fokus terminal. Target yang ditutup, dipindah ke jendela lain, atau kehilangan fokus tidak menerima penempelan yang disetujui. Pilihan lebih dari 256 KiB tidak ditempel.
+
 ## Perintah yang Ditandai [#command-bookmarks]
 
 Klik kanan blok perintah lalu pilih **Tandai Perintah**. Pilih perintah di **Terminal → Perintah yang Ditandai** untuk menampilkan keluarannya. Bookmark milik sesi saat ini dan hilang saat terminal dibersihkan, sesi ditutup, atau aplikasi dimulai ulang. Keluaran yang hilang dari scrollback tidak dapat ditampilkan. Mendukung kedua mesin, panel hanya-baca, dan Quick Terminal.

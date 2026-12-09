@@ -66,6 +66,14 @@ or modal dialog, in the alternate screen, after clearing or expiring the output,
 and while **Block Zshell Commands** is enabled. Shell integration must retain a
 completed command block. This action has no default shortcut.
 
+## Paste Selection [#paste-selection]
+
+There is no default shortcut. Configure the action in **Settings → Shortcuts**, or use `commands.terminal-paste-selection = false` to disable it and `shortcuts.terminal-paste-selection` to assign a binding.
+
+Select terminal text and choose **Edit → Paste Selection** or **Paste Selection** in the terminal context menu. It pastes the selected text into the same terminal, even when the clipboard contains something else. It leaves the system clipboard unchanged and does not add Return.
+
+Multiline text uses the usual unsafe-paste confirmation. Cancel leaves the input unchanged. It works with both backends and Quick Terminal; no selection, read-only mode, **Block Zshell Commands**, or missing terminal focus disables it. A closed, moved, or no-longer-focused target cannot receive an approved paste. Selections larger than 256 KiB are not pasted.
+
 ## Command bookmarks [#command-bookmarks]
 
 Right-click a command block and choose **Bookmark Command**. Choose **Terminal → Bookmarked Commands**, select a command, and use **Show Output** to return to that block. **Remove Bookmark** removes one entry; **Clear Bookmarks** clears the current terminal's list.
