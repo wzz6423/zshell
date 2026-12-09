@@ -259,14 +259,14 @@ final class GitPanelNSView: NSView {
         case .gitDiscardFile: return selected.map { $0.1 == .unstaged && model.isCurrent($0.0) } == true
         case .openDiff, .openFile, .openFileToSide, .gitMarkReviewed, .copyPath, .copyRelativePath,
             .revealInFinder, .insertFilePathInTerminal:
+            if command == .copyRelativePath, (window?.firstResponder as? NSView).map({ $0.isDescendant(of: history) }) == true {
+                return history.canPerformCommand(command)
+            }
             guard let selected, panel.model.isCurrent(selected.0) else { return false }
             if command == .openFile || command == .openFileToSide {
                 return FileManager.default.fileExists(atPath: model.absolutePath(for: selected.0))
             }
             if command == .insertFilePathInTerminal { return session != nil }
-            if command == .copyRelativePath, (window?.firstResponder as? NSView).map({ $0.isDescendant(of: history) }) == true {
-                return history.canPerformCommand(command)
-            }
             return command != .gitMarkReviewed || selected.0.reviewSnapshot(staged: selected.1 == .staged) != nil
         default: return false
         }
