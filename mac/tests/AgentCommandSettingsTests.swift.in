@@ -1,0 +1,452 @@
+import AppKit
+import Carbon.HIToolbox
+import Combine
+import Foundation
+import Synchronization
+
+__QUICK_TERMINAL_TYPE__
+
+@MainActor final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+    static var configURL: URL {
+        URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).appendingPathComponent("config.toml")
+    }
+    @Published var disabledCommands = Set<AppCommand>()
+    @Published var commandShortcuts: [AppCommand: CommandShortcut] = [:]
+    @Published var unboundCommandShortcuts = Set<AppCommand>()
+    @Published var aiEnabled = true
+    var quickTerminalEnabled = true
+    var quickTerminalShortcut = QuickTerminalShortcut.defaultValue
+    var commandPaletteEnabled = true
+    var promptQueueEnabled = true
+    var terminalTextHints = true
+    var terminalOutputTriggers = TriggerConfiguration()
+    struct TriggerConfiguration { var enabled = true }
+__SETTINGS_METHODS__
+}
+
+enum ZshellAgentKind: String { case codex }
+enum ZshellAgentPhase: String { case created, working, blocked, done, idle, unknown }
+enum ZshellAgentAttention { case input; var displayName: String { "Input" } }
+enum AgentAuthority { case report; var displayName: String { "Report" } }
+struct AgentStatus {
+    var alias = "Fixture"
+    var kind = ZshellAgentKind.codex
+    var displayName = "Codex"
+    var phase = ZshellAgentPhase.working
+    var detail = "Working"
+    var authority = AgentAuthority.report
+    var reason = ""
+    var progress: Int?
+    var attention: ZshellAgentAttention?
+}
+final class AgentStatusBadgeView: NSView {
+    func apply(phase: ZshellAgentPhase, count: Int, detail: String, progress: Int?) {}
+}
+@MainActor final class TerminalSession {
+    let id = UUID()
+    var title = "Fixture"
+    var agentStatus: AgentStatus? = AgentStatus()
+    var foregroundDirectoryPath: String? = "/tmp"
+    var currentDirectoryPath = "/tmp"
+    let surface = NSView()
+    var remoteConnection: RemoteConnection?
+    var agentConversationForkSource: ConversationIdentity?
+    func markAutomationAgentSeen() {}
+    static func shellQuote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+}
+@MainActor final class Project {
+    let name = "Fixture project"
+    var sessions = [TerminalSession()]
+    var sharedHost: RemoteHost?
+    var remoteDirectory = "/tmp"
+    var selectedTabID = UUID()
+    func attachRemoteSession(_ info: RemoteSessionInfo, countingUsage: Bool) {
+        sessions[0].remoteConnection = .init(sessionID: UUID(uuidString: info.sessionId)!)
+    }
+    func selectTab(_ id: UUID, countingUsage: Bool) { selectedTabID = id }
+}
+@MainActor enum TerminalCommandRouting {
+    static var blocked = false
+    static func isBlockingCommands(in window: NSWindow?) -> Bool { blocked }
+}
+@MainActor enum Theme {
+    final class Changes: ObservableObject {}
+    static let changes = Changes()
+    static let background = NSColor.windowBackgroundColor
+    static let divider = NSColor.separatorColor
+}
+struct SSHEndpoint {
+    let host: String
+    let user: String?
+    let port: Int?
+    init(host: String, user: String?, port: Int?) throws {
+        self.host = host
+        self.user = user
+        self.port = port
+    }
+}
+@MainActor enum AppLocalization {
+    static let didChange = Notification.Name("FixtureLocalization")
+    struct Language { var locale = Locale(identifier: "en_US") }
+    static let current = Language()
+}
+@MainActor enum AppMenuController {
+    enum Menu { case agents, notifications }
+    static func submenu(_ kind: Menu, in menu: NSMenu) -> NSMenu? { menu.items.first?.submenu }
+}
+@MainActor enum AgentRecognitionRulesController {
+    static let shared = AgentRecognitionRulesControllerInstance()
+    final class AgentRecognitionRulesControllerInstance { func show() {} }
+}
+nonisolated struct ConversationIdentity: Equatable, Sendable {
+    struct Provider: Equatable, Sendable { var displayName = "Codex" }
+    var provider = Provider()
+    var sessionID = "fixture"
+    var workingDirectory = "/tmp"
+    var configDirectory: String?
+    var sessionFile: String?
+    var remoteHostID: UUID?
+    var remoteProjectDirectory: String? = "/tmp"
+}
+nonisolated struct AgentConversationHistoryRecord: Sendable {
+    let id = UUID()
+    var identity = ConversationIdentity()
+    var isArchived = false
+    var displayTitle = "Fixture conversation"
+    var projectName = "Fixture project"
+    var updatedAt = Date()
+}
+nonisolated struct RemoteHost: Sendable { let id = UUID() }
+nonisolated struct RemoteSessionInfo: Sendable { let project: String; let sessionId: String }
+struct RemoteConnection { let sessionID: UUID }
+@MainActor final class RemoteHostStore {
+    static let shared = RemoteHostStore()
+    let hosts = [RemoteHost()]
+}
+enum AgentConversationHistoryError: Error { case notFound, differentProject, unavailableConfiguration }
+nonisolated enum RemoteHostClient {
+    struct State { var process: Process?; var terminations = 0 }
+    static let state = Mutex(State())
+    static let reply = DispatchSemaphore(value: 0)
+    static func fork(host: RemoteHost, identity: ConversationIdentity) throws -> RemoteSessionInfo {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = ["15"]
+        try process.run()
+        state.withLock { $0.process = process }
+        precondition(reply.wait(timeout: .now() + 5) == .success, "fixture did not release remote reply")
+        return .init(project: "/tmp", sessionId: UUID().uuidString)
+    }
+    static func terminate(host: RemoteHost, directory: String, sessionID: UUID) throws {
+        state.withLock { state in
+            state.terminations += 1
+            state.process?.terminate()
+        }
+    }
+}
+struct TerminalNotificationTarget { var projectName = "Fixture"; var tabName: String?; var remoteHostName: String? }
+struct TerminalNotificationRecord {
+    let id = UUID()
+    var message = "Fixture notification"
+    var target = TerminalNotificationTarget()
+    var createdAt = Date()
+    var isRead = false
+    var isFailure = false
+    var isPending = false
+}
+@MainActor final class TerminalNotificationHistoryStore: ObservableObject {
+    enum Filter: Int, CaseIterable { case all, unread, failed, pending }
+    @Published var records = [TerminalNotificationRecord()]
+    var persistenceError: String?
+    var isLoading = false
+    var waiter: CheckedContinuation<Void, Never>?
+    func filtered(_ filter: Filter) -> [TerminalNotificationRecord] { records }
+    func waitUntilLoaded() async {
+        if isLoading { await withCheckedContinuation { waiter = $0 } }
+    }
+}
+@MainActor final class TerminalNotificationService {
+    static let shared = TerminalNotificationService()
+    let history = TerminalNotificationHistoryStore()
+    var reveals = 0
+    func revealLatestUnread() async -> Bool { reveals += 1; return false }
+    func open(id: UUID) -> Bool { false }
+    func markRead(id: UUID) {}
+    func markAllRead() {}
+    func remove(id: UUID) { history.records.removeAll { $0.id == id } }
+    func clear() { history.records.removeAll() }
+}
+@MainActor final class AgentConversationHistoryStore: ObservableObject {
+    static let shared = AgentConversationHistoryStore()
+    enum Filter: Int, CaseIterable { case recent, all, archived }
+    var persistenceError: String?
+    @Published var records = [AgentConversationHistoryRecord()]
+    func search(_ query: String, filter: Filter) -> [AgentConversationHistoryRecord] { records }
+    func setArchived(_ archived: Bool, id: UUID) throws {}
+    func delete(id: UUID) throws { records.removeAll { $0.id == id } }
+}
+@MainActor final class TerminalManager: ObservableObject {
+    struct ConversationContext { let manager: TerminalManager; let project: Project; let session: TerminalSession }
+    static var activeWindowManager: TerminalManager?
+    @Published var projects = [Project()]
+    let agentPalette = AgentPaletteController()
+    var window: NSWindow?
+    var presentationWindow: NSWindow? { window }
+    var agentPaletteKeyMonitor: Any?
+    var forwardedAgentEvents = 0
+    var isCommandPaletteVisible = false
+    var commandPalettePreviousResponder: NSResponder?
+    var hasAgentAttention = true
+    var quickLaunches = 0
+    var historyProcess: Process?
+    var cancellations = 0
+    static func notificationContext(for target: TerminalNotificationTarget, requiringWindow: Bool) -> (manager: TerminalManager, session: TerminalSession)? { nil }
+    static func notificationAvailable(for target: TerminalNotificationTarget) -> Bool { false }
+    func sharedProject(host: RemoteHost, directory: String, focus: Bool) -> Project {
+        let project = Project()
+        projects.append(project)
+        return project
+    }
+    static func revealSession(id: UUID) {}
+    func confirmConversationFork(_ context: ConversationContext, source: ConversationIdentity, timeout: TimeInterval) async throws {}
+    func remoteFork(_ record: AgentConversationHistoryRecord) async throws {
+        _ = try await forkRemoteConversation(record, in: nil, focus: false, timeout: 1)
+    }
+__REMOTE_FORK__
+    func attach(to window: NSWindow) {
+        self.window = window
+__AGENT_MONITOR__
+    }
+
+    func installAgentPaletteKeyMonitor(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> NSEvent?) -> Any? {
+        NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            let result = handler(event)
+            if result === event { self?.forwardedAgentEvents += 1 }
+            return result
+        }
+    }
+
+__AGENT_TOGGLE__
+    func dismissCommandPalette() { isCommandPaletteVisible = false }
+    static func isStableWorkspaceResponder(_ responder: NSResponder) -> Bool { true }
+    func revealSession(_ session: TerminalSession) {}
+    func runQuickLaunchEntry(_ entry: QuickLaunchEntry) { quickLaunches += 1 }
+    func showConversationHistory(all: Bool = false) {
+        AgentConversationHistoryController.shared.show(for: self, filter: all ? .all : .recent)
+    }
+    func focusNextAgentAttention() {}
+    static func openConversation(_ record: AgentConversationHistoryRecord) -> Bool? { nil }
+    func resumeConversation(id: UUID, focus: Bool) throws {}
+    func resumeRemoteConversation(id: UUID, focus: Bool) async throws { try await forkConversation(id: id, focus: focus) }
+    func forkConversation(id: UUID, focus: Bool) async throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = ["15"]
+        try process.run()
+        historyProcess = process
+        do { try await Task.sleep(for: .seconds(10)) } catch { cancellations += 1; throw error }
+    }
+}
+@MainActor final class GlobalTerminalOverlay {
+    static let shared = GlobalTerminalOverlay()
+    var hotkeyHandlerRef: Bool? = true
+    var isRecordingHotkey = false
+    var registered: QuickTerminalShortcut?
+    var failing: QuickTerminalShortcut?
+    var registrations = 0
+    func reloadHotkey() {}
+    func unregisterHotkey() { registered = nil }
+    func registerHotkey(_ shortcut: QuickTerminalShortcut) -> Bool {
+        registrations += 1
+        if shortcut == failing { return false }
+        registered = shortcut
+        return true
+    }
+__HOTKEY_METHODS__
+}
+
+@main @MainActor struct AgentCommandSettingsTests {
+    static func check(_ condition: Bool, _ message: String) { precondition(condition, message) }
+    static func settle() async { try? await Task.sleep(for: .milliseconds(50)) }
+    static func waitFor(_ message: String, until condition: () -> Bool) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(4))
+        while !condition(), clock.now < deadline { await settle() }
+        check(condition(), message)
+    }
+
+    static func descendants(of view: NSView) -> [NSView] {
+        view.subviews + view.subviews.flatMap { descendants(of: $0) }
+    }
+
+    static func event(_ character: String, _ flags: NSEvent.ModifierFlags, window: NSWindow) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: character,
+            charactersIgnoringModifiers: character, isARepeat: false, keyCode: 0)!
+    }
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let settings = AppSettings.shared
+        let manager = TerminalManager()
+        TerminalManager.activeWindowManager = manager
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.identifier = .init("main-fixture")
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        manager.attach(to: window)
+        defer {
+            if let monitor = manager.agentPaletteKeyMonitor { NSEvent.removeMonitor(monitor) }
+            if let process = manager.historyProcess, process.isRunning { process.terminate(); process.waitUntilExit() }
+            let remoteProcess = RemoteHostClient.state.withLock { $0.process }
+            if let process = remoteProcess, process.isRunning { process.terminate(); process.waitUntilExit() }
+            window.close()
+        }
+        manager.toggleAgentPalette()
+        check(manager.agentPalette.isPresented, "enabled agent palette presents")
+        settings.disabledCommands.insert(.agentPalette)
+        check(!settings.matches(event("a", [.command, .option], window: window), command: .agentPalette),
+            "disabled shortcut immediately falls through before observers run")
+        NSApp.sendEvent(event("a", [.command, .option], window: window))
+        check(manager.forwardedAgentEvents == 1, "the monitor passes through the disabled shortcut")
+        await waitFor("post-set settings observation removes agent palette") { !manager.agentPalette.isPresented }
+        check(manager.projects[0].sessions.count == 1, "palette disable retains running session")
+        settings.disabledCommands.remove(.agentPalette)
+        settings.commandShortcuts[.agentPalette] = CommandShortcut(character: "j", modifiers: [.command, .option])
+        check(!settings.matches(event("a", [.command, .option], window: window), command: .agentPalette), "old binding falls through")
+        check(settings.matches(event("j", [.command, .option], window: window), command: .agentPalette), "new binding matches immediately")
+        NSApp.sendEvent(event("a", [.command, .option], window: window))
+        check(!manager.agentPalette.isPresented && manager.forwardedAgentEvents == 2, "local monitor does not consume the old binding")
+        NSApp.sendEvent(event("j", [.command, .option], window: window))
+        check(manager.agentPalette.isPresented, "local monitor opens the palette with the new binding")
+        NSApp.sendEvent(event("j", [.command, .option], window: window))
+        check(!manager.agentPalette.isPresented, "local monitor toggles the palette closed")
+        TerminalCommandRouting.blocked = true
+        NSApp.sendEvent(event("j", [.command, .option], window: window))
+        check(!manager.agentPalette.isPresented && manager.forwardedAgentEvents == 3, "blocked terminal input keeps its shortcut")
+        TerminalCommandRouting.blocked = false
+        settings.unboundCommandShortcuts.insert(.agentPalette)
+        check(!settings.matches(event("j", [.command, .option], window: window), command: .agentPalette), "unbound chord falls through")
+        NSApp.sendEvent(event("j", [.command, .option], window: window))
+        check(!manager.agentPalette.isPresented && manager.forwardedAgentEvents == 4, "the monitor passes through the unbound chord")
+        settings.unboundCommandShortcuts.remove(.agentPalette)
+
+        let history = AgentConversationHistoryController.shared
+        let menu = NSMenu()
+        let agents = NSMenu()
+        let root = NSMenuItem()
+        root.submenu = agents
+        menu.addItem(root)
+        settings.commandShortcuts[.agentAttention] = .init(character: "j", modifiers: [.control, .option])
+        history.installMenu(in: menu)
+        let count = agents.items.count
+        history.installMenu(in: menu)
+        check(agents.items.count == count, "menu reinstall reuses existing items")
+        let attention = agents.items.first { $0.identifier?.rawValue == "agent-attention" }!
+        check(attention.keyEquivalent == "j", "menu installer retains configured binding")
+        settings.disabledCommands.insert(.agentAttention)
+        history.installMenu(in: menu)
+        check(attention.keyEquivalent.isEmpty && !history.validateMenuItem(attention), "disabled menu clears shortcut and action")
+
+        history.show(for: manager, filter: .recent)
+        history.perform(NSSelectorFromString("forkSelection:"), with: nil)
+        await waitFor("fork fixture owns a real process") { manager.historyProcess?.isRunning == true }
+        settings.disabledCommands.insert(.agentConversationHistory)
+        await waitFor("history disable cancels pending fork") { manager.cancellations == 1 }
+        check(manager.historyProcess?.isRunning == true, "cancel preserves launched process")
+        check(AgentConversationHistoryStore.shared.records.count == 1, "history disable preserves records")
+        settings.disabledCommands.remove(.agentConversationHistory)
+        history.show(for: manager, filter: .all)
+        settings.disabledCommands.insert(.searchAgentConversations)
+        await settle()
+        let historyPanel = NSApp.windows.first { $0.identifier?.rawValue == "agent-conversation-history" }!
+        check(!historyPanel.isVisible, "search entry disable closes its history panel")
+
+        var remoteRecord = AgentConversationHistoryRecord()
+        remoteRecord.identity.remoteHostID = RemoteHostStore.shared.hosts[0].id
+        let projectCount = manager.projects.count
+        let remoteFork = Task { try await manager.remoteFork(remoteRecord) }
+        await waitFor("fork launched before the remote response") { RemoteHostClient.state.withLock { $0.process != nil } }
+        remoteFork.cancel()
+        RemoteHostClient.reply.signal()
+        do { try await remoteFork.value; preconditionFailure("cancelled remote fork must throw") } catch is CancellationError {}
+        let remoteState = RemoteHostClient.state.withLock { ($0.process?.isRunning, $0.terminations) }
+        check(remoteState.0 == true && remoteState.1 == 0, "production remote cancellation preserves created process")
+        check(manager.projects.count == projectCount, "cancelled remote response cannot insert a local project")
+
+        let notifications = TerminalNotificationCenterController.shared
+        notifications.show(filter: .unread)
+        settings.disabledCommands.insert(.notificationUnread)
+        await settle()
+        check(notifications.windowController?.window?.isVisible == false, "unread disable closes notification panel")
+        check(TerminalNotificationService.shared.history.records.count == 1, "notification panel disable preserves records")
+        notifications.installMenu(in: menu)
+        let unread = agents.items.first { $0.identifier?.rawValue == "notification-unread" }!
+        check(!unread.isEnabled && unread.keyEquivalent.isEmpty, "disabled unread menu has no executable shortcut")
+        settings.commandShortcuts[.jumpToLatestNotification] = .init(character: "j", modifiers: [.command, .control, .option])
+        notifications.installMenu(in: menu)
+        let jump = agents.items.first { $0.identifier?.rawValue == "notification-jump-unread" }!
+        check(jump.keyEquivalent == "j", "notification reinstall retains configured shortcut")
+        TerminalNotificationService.shared.history.isLoading = true
+        notifications.perform(NSSelectorFromString("jumpToUnread:"), with: nil)
+        await waitFor("notification query is waiting for its history") { TerminalNotificationService.shared.history.waiter != nil }
+        settings.disabledCommands.insert(.jumpToLatestNotification)
+        await settle()
+        TerminalNotificationService.shared.history.isLoading = false
+        TerminalNotificationService.shared.history.waiter?.resume()
+        await settle()
+        check(TerminalNotificationService.shared.reveals == 0, "disabled jump cancels waiting query before revealing a pane")
+        TerminalNotificationService.shared.clear()
+        check(TerminalNotificationService.shared.history.records.isEmpty, "disabled notifications retain cleanup")
+
+        let entry = QuickLaunchEntry(name: "Saved fixture", kind: .command(command: "true", directory: nil))
+        QuickLaunchStore.shared.add(entry)
+        let saved = try Data(contentsOf: QuickLaunchStore.fileURL)
+        let quick = QuickLaunchPanelController.shared
+        quick.show(manager: manager)
+        let quickPanel = NSApp.windows.compactMap { $0 as? QuickLaunchPanel }.first!
+        check(quickPanel.isVisible, "quick launch opens when enabled")
+        quick.editSelectedEntry()
+        let editorWindow = NSApp.windows.first { $0.delegate is QuickLaunchEditorController }!
+        settings.disabledCommands.insert(.quickLaunch)
+        quick.perform(NSSelectorFromString("launchClicked"), with: nil)
+        await waitFor("settings change hides the quick launch panel") { !quickPanel.isVisible }
+        check(QuickLaunchStore.shared.entries.count == 1 && manager.quickLaunches == 0,
+            "quick launch disable preserves saved entries and launches nothing")
+        check(try Data(contentsOf: QuickLaunchStore.fileURL) == saved, "disable leaves saved data unchanged on disk")
+        let editorViews = descendants(of: editorWindow.contentView!)
+        let nameField = editorViews.compactMap { $0 as? NSTextField }.first { $0.isEditable && $0.stringValue == entry.name }!
+        nameField.stringValue = "Renamed fixture"
+        editorViews.compactMap { $0 as? NSButton }.first { $0.action == NSSelectorFromString("save") }!.performClick(nil)
+        let entries = try JSONDecoder().decode([QuickLaunchEntry].self, from: Data(contentsOf: QuickLaunchStore.fileURL))
+        check(entries.first?.name == "Renamed fixture" && entries.first?.id == entry.id, "existing editor still saves after disable")
+        quick.show(manager: manager)
+        check(!quickPanel.isVisible, "disabled quick launch cannot reopen")
+        settings.disabledCommands.remove(.quickLaunch)
+        quick.show(manager: manager)
+        quick.deleteSelectedEntry()
+        await waitFor("entry deletion confirmation is presented") { quickPanel.attachedSheet != nil }
+        let deleteSheet = quickPanel.attachedSheet!
+        settings.disabledCommands.insert(.quickLaunch)
+        await waitFor("launcher closes during entry deletion") { !quickPanel.isVisible }
+        check(QuickLaunchStore.shared.entries.count == 1, "disable does not confirm entry deletion")
+        quickPanel.endSheet(deleteSheet, returnCode: .alertFirstButtonReturn)
+        await waitFor("the pending delete operation can still finish") { QuickLaunchStore.shared.entries.isEmpty }
+
+        let overlay = GlobalTerminalOverlay.shared
+        let original = settings.quickTerminalShortcut
+        overlay.refreshHotkeyRegistration()
+        let conflict = QuickTerminalShortcut(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(cmdKey | optionKey))
+        check(!overlay.setHotkey(conflict) && settings.quickTerminalShortcut == original,
+            "global conflict returns false and preserves previous binding")
+        let unavailable = QuickTerminalShortcut(keyCode: UInt32(kVK_ANSI_B), modifiers: UInt32(cmdKey | controlKey | optionKey))
+        overlay.failing = unavailable
+        check(!overlay.setHotkey(unavailable) && settings.quickTerminalShortcut == original && overlay.registered == original,
+            "Carbon failure returns false and restores previous registered binding")
+        settings.quickTerminalEnabled = false
+        check(!overlay.setHotkey(conflict) && settings.quickTerminalShortcut == original,
+            "disabled quick terminal still rejects conflicting binding")
+        print("Agent command settings: local monitor, palette, history/remote cancellation, notification waiting, quick launch retention, menus and global conflicts passed")
+    }
+}

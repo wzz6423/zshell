@@ -26,6 +26,7 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
     private var managerObservation: AnyCancellable?
     private var forkTask: Task<Void, Never>?
     private var forkTaskID: UUID?
+    private var presentationCommand: AppCommand = .agentConversationHistory
 
     private override init() {
         super.init()
@@ -34,27 +35,47 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
         NotificationCenter.default.publisher(for: AppLocalization.didChange)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.localize() }
             .store(in: &observations)
+        let settings = AppSettings.shared
+        settings.$disabledCommands.removeDuplicates().combineLatest(settings.$aiEnabled.removeDuplicates())
+            .receive(on: DispatchQueue.main).sink { [weak self] _, _ in
+                guard let self, self.manager != nil else { return }
+                if !settings.isCommandEnabled(self.presentationCommand) {
+                    self.close()
+                    return
+                }
+                if !settings.aiEnabled { self.cancelConversationTask() }
+                self.updateSelection()
+            }.store(in: &observations)
     }
 
     func installMenu(in mainMenu: NSMenu) {
         guard let menu = AppMenuController.submenu(.agents, in: mainMenu) else { return }
-        let commands: [(String, String, Selector)] = [
-            ("agent-attention", String(localized: "Next Agent Needing Attention"), #selector(focusNextAgent(_:))),
-            ("agent-conversation-history", String(localized: "Agent Conversation History"), #selector(showHistoryFromMenu(_:))),
-            ("agent-conversation-history-search", String(localized: "Search All Agent Conversations"), #selector(searchAllFromMenu(_:))),
-            ("agent-recognition-rules", String(localized: "Manage Agent Rules…"), #selector(showRecognitionRulesFromMenu(_:))),
+        let commands: [(String, String, Selector, AppCommand)] = [
+            ("agent-attention", String(localized: "Next Agent Needing Attention"), #selector(focusNextAgent(_:)), .agentAttention),
+            (
+                "agent-conversation-history", String(localized: "Agent Conversation History"), #selector(showHistoryFromMenu(_:)),
+                .agentConversationHistory
+            ),
+            (
+                "agent-conversation-history-search", String(localized: "Search All Agent Conversations"), #selector(searchAllFromMenu(_:)),
+                .searchAgentConversations
+            ),
+            (
+                "agent-recognition-rules", String(localized: "Manage Agent Rules…"), #selector(showRecognitionRulesFromMenu(_:)),
+                .agentRecognitionRules
+            ),
         ]
-        for (id, title, action) in commands {
+        for (id, title, action, appCommand) in commands {
             let identifier = NSUserInterfaceItemIdentifier(id)
             let command =
                 menu.items.first { $0.identifier == identifier }
-                ?? NSMenuItem(title: title, action: action, keyEquivalent: id == "agent-attention" ? "a" : "")
+                ?? NSMenuItem(title: title, action: action, keyEquivalent: "")
             if command.identifier != identifier { command.identifier = identifier }
             if command.target !== self { command.target = self }
             if command.action != action { command.action = action }
-            if id == "agent-attention", command.keyEquivalentModifierMask != [.command, .shift] {
-                command.keyEquivalentModifierMask = [.command, .shift]
-            }
+            AppSettings.shared.applyCommandShortcut(to: command, for: appCommand)
+            let enabled = validateMenuItem(command)
+            if command.isEnabled != enabled { command.isEnabled = enabled }
             if command.title != title { command.title = title }
             if command.menu == nil { menu.addItem(command) }
         }
@@ -63,11 +84,14 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
     @objc private func showRecognitionRulesFromMenu(_ sender: Any?) { AgentRecognitionRulesController.shared.show() }
 
     func show(for manager: TerminalManager, filter: AgentConversationHistoryStore.Filter) {
+        let command: AppCommand = filter == .all ? .searchAgentConversations : .agentConversationHistory
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
         guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
         if panel == nil { configure() }
         guard let panel else { return }
         hostWindow?.removeChildWindow(panel)
-        if self.manager !== manager { forkTask?.cancel(); forkTask = nil; forkTaskID = nil }
+        if self.manager !== manager || presentationCommand != command { cancelConversationTask() }
+        presentationCommand = command
         self.manager = manager
         hostWindow = host
         managerObservation = manager.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
@@ -88,19 +112,17 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
 
     func close(ifOwnedBy manager: TerminalManager? = nil) {
         if let manager, self.manager !== manager { return }
+        panel?.close()
+    }
+
+    private func cancelConversationTask() {
         forkTask?.cancel()
         forkTask = nil
         forkTaskID = nil
-        if let panel { hostWindow?.removeChildWindow(panel); panel.close() }
-        self.manager = nil
-        hostWindow = nil
-        managerObservation = nil
     }
 
     func windowWillClose(_ notification: Notification) {
-        forkTask?.cancel()
-        forkTask = nil
-        forkTaskID = nil
+        cancelConversationTask()
         if let panel { hostWindow?.removeChildWindow(panel) }
         managerObservation = nil
         manager = nil
@@ -260,8 +282,9 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
 
     private func updateSelection() {
         let record = selected
-        resumeButton.isEnabled = record != nil && forkTask == nil
-        forkButton.isEnabled = record != nil && forkTask == nil
+        let enabled = AppSettings.shared.isCommandEnabled(presentationCommand)
+        resumeButton.isEnabled = enabled && record != nil && forkTask == nil
+        forkButton.isEnabled = enabled && AppSettings.shared.aiEnabled && record != nil && forkTask == nil
         archiveButton.isEnabled = record != nil && forkTask == nil
         deleteButton.isEnabled = record != nil && forkTask == nil
         resumeButton.title =
@@ -298,15 +321,25 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem === forkMenuItem {
             let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
-            return entries.indices.contains(row) && forkTask == nil && manager != nil
+            return AppSettings.shared.isCommandEnabled(presentationCommand)
+                && AppSettings.shared.aiEnabled && entries.indices.contains(row) && forkTask == nil && manager != nil
         }
         if menuItem.action == #selector(focusNextAgent(_:)) {
-            return TerminalManager.activeWindowManager?.hasAgentAttention == true
+            return AppSettings.shared.isCommandEnabled(.agentAttention)
+                && TerminalManager.activeWindowManager?.hasAgentAttention == true
         }
-        return TerminalManager.activeWindowManager != nil
+        let command: AppCommand
+        switch menuItem.action {
+        case #selector(showHistoryFromMenu(_:)): command = .agentConversationHistory
+        case #selector(searchAllFromMenu(_:)): command = .searchAgentConversations
+        case #selector(showRecognitionRulesFromMenu(_:)): command = .agentRecognitionRules
+        default: return false
+        }
+        return AppSettings.shared.isCommandEnabled(command) && TerminalManager.activeWindowManager != nil
     }
 
     @objc private func forkSelection(_ sender: Any?) {
+        guard AppSettings.shared.isCommandEnabled(presentationCommand), AppSettings.shared.aiEnabled else { return }
         if sender as? NSMenuItem === forkMenuItem, entries.indices.contains(table.clickedRow) {
             table.selectRowIndexes(IndexSet(integer: table.clickedRow), byExtendingSelection: false)
         }
@@ -333,15 +366,28 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
     }
 
     @objc private func resumeSelection(_ sender: Any?) {
+        guard AppSettings.shared.isCommandEnabled(presentationCommand) else { return }
         guard forkTask == nil, let record = selected, let manager else { return }
         if record.identity.remoteHostID != nil {
             statusLabel.stringValue = String(localized: "Connecting…")
-            Task { @MainActor [weak self] in
+            let taskID = UUID()
+            forkTaskID = taskID
+            forkTask = Task { @MainActor [weak self] in
                 do {
                     _ = try await manager.resumeRemoteConversation(id: record.id, focus: true)
+                    guard !Task.isCancelled, self?.forkTaskID == taskID else { return }
                     self?.close()
-                } catch { self?.statusLabel.stringValue = error.localizedDescription }
+                } catch is CancellationError {
+                } catch {
+                    guard !Task.isCancelled, self?.forkTaskID == taskID else { return }
+                    self?.statusLabel.stringValue = error.localizedDescription
+                }
+                guard let self, self.forkTaskID == taskID else { return }
+                self.forkTaskID = nil
+                self.forkTask = nil
+                self.updateSelection()
             }
+            updateSelection()
             return
         }
         do {

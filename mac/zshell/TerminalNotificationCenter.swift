@@ -2,56 +2,64 @@ import AppKit
 import Combine
 
 @MainActor
-final class TerminalNotificationCenterController: NSObject {
+final class TerminalNotificationCenterController: NSObject, NSMenuItemValidation, NSWindowDelegate {
     static let shared = TerminalNotificationCenterController()
     private let service: TerminalNotificationService
     private(set) var windowController: NSWindowController?
+    private var settingsObservation: AnyCancellable?
+    private var jumpTask: Task<Void, Never>?
+    private var presentationCommand: AppCommand = .notificationHistory
 
     init(service: TerminalNotificationService? = nil) {
         self.service = service ?? .shared
         super.init()
+        settingsObservation = AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self else { return }
+            if !AppSettings.shared.isCommandEnabled(.jumpToLatestNotification) { self.jumpTask?.cancel() }
+            if self.windowController?.window?.isVisible == true,
+                !AppSettings.shared.isCommandEnabled(self.presentationCommand)
+            {
+                self.close()
+            }
+        }
     }
 
     func installMenu(in mainMenu: NSMenu) {
         guard let menu = AppMenuController.submenu(.notifications, in: mainMenu) else { return }
-        let settings = AppSettings.shared
-        let jumpShortcut = CommandShortcut(character: "u", modifiers: [.command, .shift])
-        let quickShortcut = settings.quickTerminalShortcut
-        let hasConflict =
-            AppCommand.allCases.contains { settings.commandShortcut(for: $0) == jumpShortcut }
-            || (settings.quickTerminalEnabled && QuickTerminalShortcut.keyCode(for: jumpShortcut.character) == quickShortcut.keyCode
-                && jumpShortcut.carbonModifiers == quickShortcut.modifiers)
-        let commands: [(String, String, Selector, CommandShortcut?)] = [
-            ("notification-history", String(localized: "Notification History…"), #selector(showHistory(_:)), nil),
-            ("notification-unread", String(localized: "Show Unread Notifications"), #selector(showUnread(_:)), nil),
+        let commands: [(String, String, Selector, AppCommand)] = [
+            ("notification-history", String(localized: "Notification History…"), #selector(showHistory(_:)), .notificationHistory),
+            ("notification-unread", String(localized: "Show Unread Notifications"), #selector(showUnread(_:)), .notificationUnread),
             (
                 "notification-jump-unread", String(localized: "Jump to Latest Unread Notification"), #selector(jumpToUnread(_:)),
-                hasConflict ? nil : jumpShortcut
+                .jumpToLatestNotification
             ),
         ]
-        for (id, title, action, shortcut) in commands {
+        for (id, title, action, appCommand) in commands {
             let id = NSUserInterfaceItemIdentifier(id)
-            let key = shortcut.map { String($0.character) } ?? ""
-            let modifiers = shortcut?.modifiers ?? []
             let command =
                 menu.items.first { $0.identifier == id }
-                ?? NSMenuItem(title: title, action: action, keyEquivalent: key)
+                ?? NSMenuItem(title: title, action: action, keyEquivalent: "")
             if command.identifier != id { command.identifier = id }
             if command.title != title { command.title = title }
             if command.target !== self { command.target = self }
             if command.action != action { command.action = action }
-            if command.keyEquivalent != key { command.keyEquivalent = key }
-            if command.keyEquivalentModifierMask != modifiers { command.keyEquivalentModifierMask = modifiers }
+            AppSettings.shared.applyCommandShortcut(to: command, for: appCommand)
+            let enabled = validateMenuItem(command)
+            if command.isEnabled != enabled { command.isEnabled = enabled }
             if command.menu == nil { menu.addItem(command) }
         }
     }
 
     func show(filter: TerminalNotificationHistoryStore.Filter = .all) {
+        let command: AppCommand = filter == .unread ? .notificationUnread : .notificationHistory
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
+        presentationCommand = command
         if windowController == nil {
             let panel = NSPanel(
                 contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),
                 styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
+            panel.delegate = self
             panel.minSize = NSSize(width: 680, height: 420)
             panel.level = .normal
             panel.identifier = NSUserInterfaceItemIdentifier("notification-history")
@@ -75,13 +83,39 @@ final class TerminalNotificationCenterController: NSObject {
     @objc private func showUnread(_ sender: Any?) { show(filter: .unread) }
 
     @objc private func jumpToUnread(_ sender: Any?) {
-        Task { [weak self] in
+        guard AppSettings.shared.isCommandEnabled(.jumpToLatestNotification) else { return }
+        jumpTask?.cancel()
+        jumpTask = Task { [weak self] in
             guard let self else { return }
+            await service.history.waitUntilLoaded()
+            guard !Task.isCancelled, AppSettings.shared.isCommandEnabled(.jumpToLatestNotification) else { return }
             if await service.revealLatestUnread() {
+                guard !Task.isCancelled else { return }
                 windowController?.window?.orderOut(nil)
             } else {
+                guard !Task.isCancelled else { return }
                 show(filter: .unread)
             }
+        }
+    }
+
+    func close() {
+        jumpTask?.cancel()
+        jumpTask = nil
+        windowController?.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        jumpTask?.cancel()
+        jumpTask = nil
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(showHistory(_:)): AppSettings.shared.isCommandEnabled(.notificationHistory)
+        case #selector(showUnread(_:)): AppSettings.shared.isCommandEnabled(.notificationUnread)
+        case #selector(jumpToUnread(_:)): AppSettings.shared.isCommandEnabled(.jumpToLatestNotification)
+        default: false
         }
     }
 }

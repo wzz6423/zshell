@@ -20,6 +20,7 @@ extension TerminalManager {
     }
 
     func showConversationHistory(all: Bool = false) {
+        guard AppSettings.shared.isCommandEnabled(all ? .searchAgentConversations : .agentConversationHistory) else { return }
         if isCommandPaletteVisible { dismissCommandPalette() }
         AgentConversationHistoryController.shared.show(for: self, filter: all ? .all : .recent)
     }
@@ -221,11 +222,12 @@ extension TerminalManager {
         guard info.project == directory, let remoteID = UUID(uuidString: info.sessionId) else {
             throw AgentConversationHistoryError.notFound
         }
-        if Task.isCancelled || requestedProject.map({ project in !projects.contains(where: { $0 === project }) }) == true {
+        if let requestedProject, Task.isCancelled || !projects.contains(where: { $0 === requestedProject }) {
             try? await Task.detached { try RemoteHostClient.terminate(host: host, directory: directory, sessionID: remoteID) }.value
             try Task.checkCancellation()
             throw AgentConversationHistoryError.differentProject
         }
+        try Task.checkCancellation()
         let project = requestedProject ?? sharedProject(host: host, directory: directory, focus: false)
         let previousTab = project.selectedTabID
         project.attachRemoteSession(info, countingUsage: focus)
@@ -240,6 +242,7 @@ extension TerminalManager {
     }
 
     func resumeRemoteConversation(id: UUID, in requestedProject: Project? = nil, focus: Bool) async throws -> ConversationContext {
+        try Task.checkCancellation()
         let store = AgentConversationHistoryStore.shared
         guard let record = store.record(id: id, projectID: requestedProject?.conversationHistoryProjectID),
             let hostID = record.identity.remoteHostID,
@@ -267,6 +270,8 @@ extension TerminalManager {
         let info = try await Task.detached(priority: .userInitiated) {
             try RemoteHostClient.resume(host: host, identity: record.identity)
         }.value
+        try Task.checkCancellation()
+        guard AppSettings.shared.aiEnabled else { throw AgentConversationHistoryError.disabled }
         guard store.record(id: id)?.identity == record.identity,
             info.project == directory, let remoteID = UUID(uuidString: info.sessionId)
         else {

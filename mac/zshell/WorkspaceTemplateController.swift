@@ -33,6 +33,9 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
     private var observations: [AnyCancellable] = []
     private var managerObservation: AnyCancellable?
     private var editor: WorkspaceTemplateEditorController?
+    private var presentationCommand: AppCommand = .workspaceTemplates
+    private var applyTask: Task<Void, Never>?
+    private var applyTaskID: UUID?
 
     init(store: WorkspaceTemplateStore? = nil) {
         let store = store ?? .shared
@@ -42,6 +45,15 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
             .store(in: &observations)
         NotificationCenter.default.publisher(for: AppLocalization.didChange).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.localize() }.store(in: &observations)
+        AppSettings.shared.$disabledCommands.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, self.panel?.isVisible == true else { return }
+            if !AppSettings.shared.isCommandEnabled(self.presentationCommand) {
+                self.close()
+            } else {
+                self.updateSaveAvailability()
+                self.updateApplyAvailability()
+            }
+        }.store(in: &observations)
     }
 
     func installMenu(in mainMenu: NSMenu) {
@@ -56,9 +68,15 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
         let menu = item.submenu ?? NSMenu(title: title)
         if item.submenu == nil { item.submenu = menu }
         if menu.title != title { menu.title = title }
-        for (id, title, action) in [
-            ("workspace-template-save", String(localized: "Save Project as Template"), #selector(saveFromMenu(_:))),
-            ("workspace-template-manage", String(localized: "Workspace Templates…"), #selector(showFromMenu(_:))),
+        for (id, title, action, appCommand) in [
+            (
+                "workspace-template-save", String(localized: "Save Project as Template"), #selector(saveFromMenu(_:)),
+                AppCommand.saveWorkspaceTemplate
+            ),
+            (
+                "workspace-template-manage", String(localized: "Workspace Templates…"), #selector(showFromMenu(_:)),
+                AppCommand.workspaceTemplates
+            ),
         ] {
             let identifier = NSUserInterfaceItemIdentifier(id)
             let command =
@@ -68,15 +86,21 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
             if command.title != title { command.title = title }
             if command.target !== self { command.target = self }
             if command.action != action { command.action = action }
+            AppSettings.shared.applyCommandShortcut(to: command, for: appCommand)
+            let enabled = validateMenuItem(command)
+            if command.isEnabled != enabled { command.isEnabled = enabled }
             if command.menu == nil { menu.addItem(command) }
         }
         if item.menu == nil { fileMenu.addItem(item) }
     }
 
-    func show(for manager: TerminalManager) {
+    func show(for manager: TerminalManager, command: AppCommand = .workspaceTemplates) {
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
         guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
         if panel == nil { configure() }
         guard let panel else { return }
+        if self.manager !== manager || presentationCommand != command { cancelApply() }
+        presentationCommand = command
         self.manager = manager
         let project = manager.selectedProject
         let directory = project?.selectedSession?.currentDirectoryPath ?? NSHomeDirectory()
@@ -98,6 +122,7 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
     }
 
     func windowWillClose(_ notification: Notification) {
+        cancelApply()
         editor?.close()
         if let panel {
             if let sheet = panel.attachedSheet {
@@ -111,12 +136,20 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
         manager = nil
     }
 
+    private func cancelApply() {
+        applyTask?.cancel()
+        applyTask = nil
+        applyTaskID = nil
+        applying = false
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let manager = TerminalManager.activeWindowManager else { return false }
         if menuItem.action == #selector(saveFromMenu(_:)) {
-            return manager.selectedProject.map(WorkspaceTemplate.canCapture) ?? false
+            return AppSettings.shared.isCommandEnabled(.saveWorkspaceTemplate)
+                && (manager.selectedProject.map(WorkspaceTemplate.canCapture) ?? false)
         }
-        return true
+        return AppSettings.shared.isCommandEnabled(.workspaceTemplates)
     }
 
     @objc private func showFromMenu(_ sender: Any?) {
@@ -125,7 +158,8 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
     }
 
     @objc private func saveFromMenu(_ sender: Any?) {
-        showFromMenu(sender)
+        guard AppSettings.shared.isCommandEnabled(.saveWorkspaceTemplate), let manager = TerminalManager.activeWindowManager else { return }
+        show(for: manager, command: .saveWorkspaceTemplate)
         saveCurrentProject(sender)
     }
 
@@ -267,9 +301,9 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
 
     private func updateSelection() {
         let template = selected?.template
-        for button in [renameButton, editButton, exportButton, deleteButton, applyButton] { button.isEnabled = template != nil }
+        for button in [renameButton, editButton, exportButton, deleteButton] { button.isEnabled = template != nil }
         updateSaveAvailability()
-        applyButton.isEnabled = template != nil && manager != nil && !applying
+        updateApplyAvailability()
         details.string = template.map(preview) ?? String(localized: "Save a project or import a template to get started.")
         let remote = template?.remote
         localBox?.isHidden = remote != nil
@@ -308,8 +342,16 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
     }
 
     private func updateSaveAvailability() {
-        let enabled = manager?.selectedProject.map(WorkspaceTemplate.canCapture) ?? false
+        let enabled =
+            AppSettings.shared.isCommandEnabled(.saveWorkspaceTemplate)
+            && (manager?.selectedProject.map(WorkspaceTemplate.canCapture) ?? false)
         if saveButton.isEnabled != enabled { saveButton.isEnabled = enabled }
+    }
+
+    private func updateApplyAvailability() {
+        applyButton.isEnabled =
+            AppSettings.shared.isCommandEnabled(.workspaceTemplates)
+            && selected != nil && manager != nil && !applying
     }
 
     private func preview(_ template: WorkspaceTemplate) -> String {
@@ -357,6 +399,7 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
     }
 
     @objc private func saveCurrentProject(_ sender: Any?) {
+        guard AppSettings.shared.isCommandEnabled(.saveWorkspaceTemplate) else { return }
         guard let project = manager?.selectedProject, let panel else { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "Save Project as Template")
@@ -367,7 +410,7 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
         alert.addButton(withTitle: String(localized: "Save"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: panel) { [weak self] response in
-            guard response == .alertFirstButtonReturn, let self else { return }
+            guard response == .alertFirstButtonReturn, let self, AppSettings.shared.isCommandEnabled(.saveWorkspaceTemplate) else { return }
             do {
                 let template = try WorkspaceTemplate.capture(
                     project: project, name: name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -462,6 +505,7 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
     }
 
     @objc private func applyTemplate(_ sender: Any?) {
+        guard AppSettings.shared.isCommandEnabled(.workspaceTemplates) else { return }
         guard let selected, let manager, !applying else { return }
         if let remote = selected.template.remote {
             guard let id = hostPopup.selectedItem?.representedObject as? UUID,
@@ -475,16 +519,21 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
             statusLabel.textColor = .secondaryLabelColor
             statusLabel.stringValue = String(localized: "Connecting…")
             let directory = remoteDirectoryField.stringValue
-            Task { @MainActor [weak self] in
+            let taskID = UUID()
+            applyTaskID = taskID
+            applyTask = Task { @MainActor [weak self] in
+                guard !Task.isCancelled else { return }
                 var failure: Error?
                 do { try await manager.applyRemoteWorkspaceTemplate(selected.template, host: host, directory: directory) } catch {
                     failure = error
                 }
-                guard let self else { return }
+                guard let self, !Task.isCancelled, self.applyTaskID == taskID else { return }
+                self.applyTask = nil
+                self.applyTaskID = nil
                 self.applying = false
                 self.statusLabel.textColor = .systemRed
                 self.statusLabel.stringValue = failure?.localizedDescription ?? ""
-                self.applyButton.isEnabled = self.selected != nil && self.manager != nil
+                self.updateApplyAvailability()
                 if failure == nil { self.close() }
             }
             return

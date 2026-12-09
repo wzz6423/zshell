@@ -144,6 +144,7 @@ final class GlobalTerminalOverlay: NSObject {
     private var isPinned = false
     private var isRecordingHotkey = false
     private var hotkeyRefreshScheduled = false
+    private var settingsObservation: AnyCancellable?
     private var pendingSnapshot: QuickTerminalWorkspaceSnapshot.Snapshot?
     private var isQuitting = false
 
@@ -180,6 +181,12 @@ final class GlobalTerminalOverlay: NSObject {
             return
         }
         hotkeyHandlerRef = handler
+        let settings = AppSettings.shared
+        settingsObservation = settings.$commandShortcuts.removeDuplicates()
+            .combineLatest(settings.$unboundCommandShortcuts.removeDuplicates())
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.scheduleHotkeyRegistrationRefresh() }
 
         contrastObservation = AppSettings.shared.$terminalMinimumContrast
             .removeDuplicates()
@@ -198,6 +205,7 @@ final class GlobalTerminalOverlay: NSObject {
         unregisterHotkey()
         if let hotkeyHandlerRef { RemoveEventHandler(hotkeyHandlerRef) }
         hotkeyHandlerRef = nil
+        settingsObservation = nil
         backdropWindow?.close()
         terminalWindow?.close()
         reusableWindow?.close()
@@ -297,6 +305,7 @@ final class GlobalTerminalOverlay: NSObject {
         if !AppSettings.shared.quickTerminalEnabled || isRecordingHotkey
             || (NSApp.keyWindow?.isKeyWindow == true
                 && TerminalCommandRouting.isBlockingCommands(in: NSApp.keyWindow))
+            || AppSettings.shared.quickTerminalShortcutConflict(AppSettings.shared.quickTerminalShortcut) != nil
         {
             unregisterHotkey()
         } else {
@@ -305,6 +314,7 @@ final class GlobalTerminalOverlay: NSObject {
     }
 
     func setHotkey(_ shortcut: QuickTerminalShortcut) -> Bool {
+        guard AppSettings.shared.quickTerminalShortcutConflict(shortcut) == nil else { return false }
         guard hotkeyHandlerRef != nil, AppSettings.shared.quickTerminalEnabled else {
             AppSettings.shared.quickTerminalShortcut = shortcut
             return true

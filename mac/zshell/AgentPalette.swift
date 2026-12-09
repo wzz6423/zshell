@@ -50,6 +50,7 @@ final class AgentPaletteController: NSObject {
     private weak var window: NSWindow?
     private weak var previousResponder: NSResponder?
     private var managerObservation: AnyCancellable?
+    private var settingsObservation: AnyCancellable?
     private var refreshScheduled = false
     private var entries: [Entry] = []
     private var filteredEntries: [Entry] = []
@@ -66,6 +67,10 @@ final class AgentPaletteController: NSObject {
     override init() {
         super.init()
         configureViews()
+        settingsObservation = AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                if !AppSettings.shared.isCommandEnabled(.agentPalette) { self?.dismiss(restoreFocus: true) }
+            }
     }
 
     func present(
@@ -77,6 +82,7 @@ final class AgentPaletteController: NSObject {
             dismiss(restoreFocus: true)
             return
         }
+        guard AppSettings.shared.isCommandEnabled(.agentPalette) else { return }
         guard let contentView = window.contentView else { return }
 
         self.manager = manager
@@ -183,7 +189,7 @@ final class AgentPaletteController: NSObject {
     }
 
     private func scheduleRefresh() {
-        guard !refreshScheduled else { return }
+        guard isPresented, !refreshScheduled else { return }
         refreshScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -304,6 +310,7 @@ final class AgentPaletteController: NSObject {
     }
 
     @objc private func revealSelection() {
+        guard AppSettings.shared.isCommandEnabled(.agentPalette) else { return }
         guard let manager, let entry = selectedEntry,
             let session = manager.projects.lazy.flatMap(\.sessions).first(where: {
                 $0.id == entry.sessionID
