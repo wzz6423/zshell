@@ -194,6 +194,8 @@ struct GitBranchDeletionTests {
 
     private static func confirmation(_ root: URL) {
         let repo = repository(root, "confirmation")
+        AppSettings.shared.setCommandEnabled(false, for: .gitCreateBranch)
+        defer { AppSettings.shared.setCommandEnabled(true, for: .gitCreateBranch) }
         _ = git(repo, "switch", "-qc", "confirm-me")
         _ = git(repo, "commit", "--allow-empty", "-qm", "unmerged")
         _ = git(repo, "switch", "-q", "main")
@@ -219,6 +221,7 @@ struct GitBranchDeletionTests {
         let item = button.menu!.item(withTitle: String(localized: "Delete Branch…"))!
         func request() { NSApplication.shared.sendAction(item.action!, to: item.target, from: item) }
         request()
+        check(window.attachedSheet != nil, "branch deletion confirmation works while branch creation is disabled")
         wait("native deletion confirmation appears") { window.attachedSheet != nil }
         check(model.operation == nil && backups(repo).isEmpty, "opening confirmation never mutates Git")
         window.endSheet(window.attachedSheet!, returnCode: .alertSecondButtonReturn)
