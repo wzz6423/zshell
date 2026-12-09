@@ -12,10 +12,12 @@ use alacritty_terminal::vte::ansi::{
 use alacritty_terminal::vte::{Parser, Perform};
 use unicode_width::UnicodeWidthChar;
 
-use crate::{push_hyperlink, push_sgr, serialize_vt, style_for, unpack, TermSize, ZshellTheme};
+use crate::vt_snapshot::serialize_vt_bounded;
+use crate::{push_hyperlink, push_sgr, style_for, unpack, TermSize, ZshellTheme};
 
 const MAX_REPLIES: usize = 64 * 1024;
 const MAX_SCROLLBACK_CELLS: usize = 512 * 1024;
+const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CONTROL_BYTES: usize = 64 * 1024;
 const MAX_COMBINING_MARKS: usize = 16;
 const MAX_HYPERLINK_BYTES: usize = 4096;
@@ -541,31 +543,7 @@ impl ZshellPersistentTerminal {
     fn snapshot(&mut self) -> &[u8] {
         let mode = *self.term.mode();
         let alternate = mode.contains(TermMode::ALT_SCREEN);
-        let mut output = b"\x1bc".to_vec();
-        if alternate {
-            let grid = self.term.grid().clone();
-            let keyboard = (mode & TermMode::KITTY_KEYBOARD_PROTOCOL).bits() >> 18;
-            // Swapping out of the alternate screen exposes the primary
-            // scrollback. Restore the alternate grid after the return swap,
-            // whose normal entry semantics clear that screen.
-            self.term.swap_alt();
-            append_grid(&mut output, &self.term, &self.theme);
-            append_saved_cursor(&mut output, &self.term, &self.theme);
-            append_cursor(&mut output, &self.term, &self.theme, 0);
-            append_keyboard_modes(
-                &mut output,
-                &self.state.inactive_keyboard_modes,
-                *self.term.mode(),
-            );
-            output.extend_from_slice(b"\x1b[?1049h\x1b[H");
-            self.term.swap_alt();
-            *self.term.grid_mut() = grid;
-            // A mode set with CSI = u is absent from Alacritty's stack; swap_alt
-            // otherwise discards it while producing a read-only snapshot.
-            self.processor
-                .advance(&mut self.term, format!("\x1b[={keyboard}u").as_bytes());
-        }
-        append_grid(&mut output, &self.term, &self.theme);
+        let mut output = Vec::new();
         append_saved_cursor(&mut output, &self.term, &self.theme);
         let mut origin = 0;
         if let Some((top, bottom)) = self.state.scroll_region {
@@ -589,19 +567,61 @@ impl ZshellPersistentTerminal {
             output.extend_from_slice(format!("\x1b]9;{progress}\x1b\\").as_bytes());
         }
         output.extend_from_slice(&self.boundary.pending);
+        let tail = output;
+        let mut output = b"\x1bc".to_vec();
+        if alternate {
+            let grid = self.term.grid().clone();
+            let keyboard = (mode & TermMode::KITTY_KEYBOARD_PROTOCOL).bits() >> 18;
+            self.term.swap_alt();
+            let mut primary_tail = Vec::new();
+            append_saved_cursor(&mut primary_tail, &self.term, &self.theme);
+            append_cursor(&mut primary_tail, &self.term, &self.theme, 0);
+            append_keyboard_modes(
+                &mut primary_tail,
+                &self.state.inactive_keyboard_modes,
+                *self.term.mode(),
+            );
+            primary_tail.extend_from_slice(b"\x1b[?1049h\x1b[H");
+            self.term.swap_alt();
+            *self.term.grid_mut() = grid;
+            // A mode set with CSI = u is absent from Alacritty's stack; swap_alt
+            // otherwise discards it while producing a read-only snapshot.
+            self.processor
+                .advance(&mut self.term, format!("\x1b[={keyboard}u").as_bytes());
+            let budget = MAX_SNAPSHOT_BYTES
+                .saturating_sub(output.len())
+                .saturating_sub(tail.len())
+                .saturating_sub(primary_tail.len());
+            let active = serialize_vt_bounded(&self.term, &self.theme, budget);
+            let grid = self.term.grid().clone();
+            self.term.swap_alt();
+            output.extend(serialize_vt_bounded(
+                &self.term,
+                &self.theme,
+                budget.saturating_sub(active.len()),
+            ));
+            self.term.swap_alt();
+            *self.term.grid_mut() = grid;
+            self.processor
+                .advance(&mut self.term, format!("\x1b[={keyboard}u").as_bytes());
+            output.extend(primary_tail);
+            output.extend(active);
+        } else {
+            output.extend(serialize_vt_bounded(
+                &self.term,
+                &self.theme,
+                MAX_SNAPSHOT_BYTES
+                    .saturating_sub(output.len())
+                    .saturating_sub(tail.len()),
+            ));
+        }
+        output.extend(tail);
+        debug_assert!(output.len() <= MAX_SNAPSHOT_BYTES);
         // Snapshot consists only of cells and current modes. BEL, OSC 52,
         // desktop notifications and query requests never run a second time.
         self.snapshot = output;
         &self.snapshot
     }
-}
-
-fn append_grid(output: &mut Vec<u8>, term: &Term<HeadlessEvents>, theme: &ZshellTheme) {
-    let mut bytes = serialize_vt(term, theme, false);
-    if bytes.ends_with(b"\r\n") {
-        bytes.truncate(bytes.len() - 2);
-    }
-    output.extend_from_slice(&bytes);
 }
 
 fn append_saved_cursor(output: &mut Vec<u8>, term: &Term<HeadlessEvents>, theme: &ZshellTheme) {
@@ -1034,6 +1054,149 @@ mod tests {
         original.resize(240, 6, 10, 20);
         assert!(original.term.history_size() * original.term.columns() <= MAX_SCROLLBACK_CELLS);
         assert!(original.snapshot().len() <= 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn snapshot_caps_colored_history_and_preserves_both_screens_and_pending_state() {
+        let mut original = terminal();
+        original.resize(512, 6, 8, 16);
+        let line = format!(
+            "{}\r\n",
+            "\x1b[38;2;101;102;103mX\x1b[38;2;201;202;203mY".repeat(256)
+        );
+        for _ in 0..1100 {
+            original.feed(line.as_bytes(), false);
+        }
+        original.feed(b"\x1b[0mLATEST PRIMARY\x1b[>1u\x1b[>3u", false);
+        assert!(
+            crate::vt_snapshot::serialize_vt(&original.term, &original.theme, false).len()
+                > MAX_SNAPSHOT_BYTES
+        );
+        for alternate in [false, true] {
+            if alternate {
+                original.feed(b"\x1b[?1049h\x1b[HLATEST ALTERNATE\x1b[>8u\x1b[>16u", false);
+            }
+            original.feed(b"\x1b[2;5r\x1b[?6h\x1b[?2004h\x1b[?1003h\x1b[?25l\x1b[3;7H\x1b7\x1b[5 q\x1b]22;pointer\x1b\\\x1b]9;4;1;50\x1b\\\x1b[38;2;", false);
+            let history = original.term.history_size();
+            let snapshot = original.snapshot().to_vec();
+            assert!(snapshot.len() <= MAX_SNAPSHOT_BYTES, "{}", snapshot.len());
+            assert_eq!(history, original.term.history_size());
+            assert_eq!(snapshot, original.snapshot());
+            assert!(snapshot.ends_with(b"\x1b[38;2;"));
+            assert!(snapshot.windows(14).any(|bytes| bytes == b"LATEST PRIMARY"));
+            let mut restored = ZshellPersistentTerminal::new(512, 6, original.theme);
+            restored.feed(&snapshot, false);
+            equal_screen(&original, &restored);
+            assert_eq!(original.state.mouse_shape, restored.state.mouse_shape);
+            assert_eq!(original.state.progress, restored.state.progress);
+            for bytes in [
+                b"123;124;125mcontinued".as_slice(),
+                b"\x1b8saved",
+                b"\x1b[<u",
+                b"\x1b[?6l\x1b[r",
+            ] {
+                original.feed(bytes, false);
+                restored.feed(bytes, false);
+                equal_screen(&original, &restored);
+            }
+            if alternate {
+                original.feed(b"\x1b[?1049l\x1b[<u", false);
+                restored.feed(b"\x1b[?1049l\x1b[<u", false);
+                equal_screen(&original, &restored);
+            } else {
+                assert!(restored.term.history_size() < original.term.history_size());
+            }
+        }
+    }
+
+    #[test]
+    fn snapshot_caps_combining_history_and_extreme_visible_rows() {
+        let mut original = terminal();
+        original.resize(512, 6, 8, 16);
+        let cell = format!("e{}", "\u{301}".repeat(MAX_COMBINING_MARKS));
+        let line = format!("{}\r\n", cell.repeat(512));
+        for _ in 0..1100 {
+            original.feed(line.as_bytes(), false);
+        }
+        original.feed(b"LATEST COMBINING", false);
+        assert!(
+            crate::vt_snapshot::serialize_vt(&original.term, &original.theme, false).len()
+                > MAX_SNAPSHOT_BYTES
+        );
+        let snapshot = original.snapshot().to_vec();
+        assert!(snapshot.len() <= MAX_SNAPSHOT_BYTES);
+        let mut restored = ZshellPersistentTerminal::new(512, 6, original.theme);
+        restored.feed(&snapshot, false);
+        equal_screen(&original, &restored);
+
+        for alternate in [false, true] {
+            let mut original = terminal();
+            original.resize(16384, 2, 8, 16);
+            if alternate {
+                original.feed(b"primary\x1b[?1049h\x1b[H", false);
+            }
+            let uri = "a".repeat(2048);
+            let cells =
+                format!("\x1b]8;;https://1/{uri}\x1b\\{cell}\x1b]8;;https://2/{uri}\x1b\\{cell}");
+            original.feed(cells.repeat(8192).as_bytes(), false);
+            original.feed(
+                b"\x1b]8;;\x1b\\\r\nLATEST SCREEN\x1b[?2004h\x1b[>3u\x1b[6 q\x1b[38;2;",
+                false,
+            );
+            let raw =
+                crate::vt_snapshot::serialize_vt(&original.term, &original.theme, false).len();
+            assert!(raw > MAX_SNAPSHOT_BYTES, "alternate={alternate} raw={raw}");
+            let snapshot = original.snapshot().to_vec();
+            assert!(snapshot.len() <= MAX_SNAPSHOT_BYTES);
+            assert!(snapshot.windows(13).any(|bytes| bytes == b"LATEST SCREEN"));
+            let mut restored = ZshellPersistentTerminal::new(16384, 2, original.theme);
+            restored.feed(&snapshot, false);
+            assert_eq!(original.term.mode(), restored.term.mode());
+            assert_eq!(
+                original.term.grid().cursor.point,
+                restored.term.grid().cursor.point
+            );
+            assert_eq!(original.term.cursor_style(), restored.term.cursor_style());
+            assert_eq!(original.boundary.pending, restored.boundary.pending);
+            assert_eq!(original.state.keyboard_modes, restored.state.keyboard_modes);
+            for column in [16382, 16383] {
+                let point = alacritty_terminal::index::Point::new(
+                    alacritty_terminal::index::Line(0),
+                    alacritty_terminal::index::Column(column),
+                );
+                assert_eq!(original.term.grid()[point].c, restored.term.grid()[point].c);
+                assert_eq!(
+                    original.term.grid()[point].zerowidth(),
+                    restored.term.grid()[point].zerowidth()
+                );
+                assert_eq!(
+                    style_for(
+                        &original.term.grid()[point],
+                        original.term.colors(),
+                        &original.theme
+                    ),
+                    style_for(
+                        &restored.term.grid()[point],
+                        restored.term.colors(),
+                        &restored.theme
+                    )
+                );
+            }
+            original.feed(b"101;102;103mcontinued", false);
+            restored.feed(b"101;102;103mcontinued", false);
+            assert_eq!(
+                original.term.grid().cursor.point,
+                restored.term.grid().cursor.point
+            );
+            for column in 0..16384 {
+                let point = alacritty_terminal::index::Point::new(
+                    alacritty_terminal::index::Line(1),
+                    alacritty_terminal::index::Column(column),
+                );
+                assert_eq!(original.term.grid()[point].c, restored.term.grid()[point].c);
+            }
+            assert!(restored.boundary.pending.is_empty());
+        }
     }
 
     #[test]

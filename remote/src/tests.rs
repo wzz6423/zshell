@@ -276,6 +276,84 @@ fn real_pty_survives_disconnect_replays_and_accepts_input() {
 }
 
 #[test]
+fn attach_caps_colored_scrollback_and_finishes_snapshot_on_both_screens() {
+    let fixture = Fixture::new();
+    let line = format!(
+        "{}\r\n",
+        "\x1b[38;2;101;102;103mX\x1b[38;2;201;202;203mY".repeat(256)
+    );
+    for alternate in [false, true] {
+        let id = new_id().unwrap();
+        let path = fixture.root.join("colored-output");
+        let mut bytes = line.repeat(1100).into_bytes();
+        bytes.extend_from_slice(b"\x1b[0mLATEST PRIMARY");
+        if alternate {
+            bytes.extend_from_slice(b"\x1b[?1049h\x1b[HLATEST ALTERNATE");
+        }
+        bytes.extend_from_slice(
+            b"\x1b[?2004h\x1b[?1003h\x1b[?25l\x1b[>1u\x1b[>3u\x1b[=31u\x1b[3;7H\x1b[38;2;",
+        );
+        fs::write(&path, &bytes).unwrap();
+        let mut create = fixture.request("create", &id);
+        create.columns = Some(512);
+        create.rows = Some(6);
+        create.command = Some(vec!["/bin/cat".into(), path.to_str().unwrap().into()]);
+        fixture.daemon.request(&create).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let info = fixture.get(&id);
+            if info["running"] == false
+                && info["totalOutputBytes"].as_u64().unwrap() >= bytes.len() as u64
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "Colored output did not drain");
+            thread::sleep(Duration::from_millis(20));
+        }
+        let (stream, snapshot, client_id) = fixture.attach(&id, 512, 6);
+        assert!(snapshot.len() <= MAX_SNAPSHOT, "{}", snapshot.len());
+        assert!(snapshot.windows(14).any(|bytes| bytes == b"LATEST PRIMARY"));
+        assert!(snapshot.ends_with(b"\x1b[38;2;"));
+        assert_eq!(fixture.get(&id)["clientCount"], 1);
+        assert_eq!(fixture.get(&id)["activeClientId"], client_id);
+        let mut restored = crate::terminal::Terminal::new(512, 6).unwrap();
+        restored.feed(&snapshot, false);
+        assert!(restored.viewport_footer().contains(if alternate {
+            "LATEST ALTERNATE"
+        } else {
+            "LATEST PRIMARY"
+        }));
+        let replies = restored.feed(
+            b"100;101;102mZ\x1b[6n\x1b[?2004$p\x1b[?1003$p\x1b[?25$p\x1b[?u",
+            true,
+        );
+        for reply in [
+            b"\x1b[3;8R".as_slice(),
+            b"\x1b[?2004;1$y",
+            b"\x1b[?1003;1$y",
+            b"\x1b[?25;2$y",
+            b"\x1b[?3u",
+        ] {
+            assert!(
+                replies.windows(reply.len()).any(|bytes| bytes == reply),
+                "{replies:?}"
+            );
+        }
+        if alternate {
+            restored.feed(b"\x1b[?1049l", false);
+            assert!(restored.viewport_footer().contains("LATEST PRIMARY"));
+        }
+        stream.shutdown();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while fixture.get(&id)["clientCount"] != 0 {
+            assert!(Instant::now() < deadline, "Attachment was not removed");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(fixture.get(&id)["activeClientId"].is_null());
+    }
+}
+
+#[test]
 fn two_clients_share_output_and_only_active_client_resizes_or_types() {
     let fixture = Fixture::new();
     let id = new_id().unwrap();

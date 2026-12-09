@@ -704,7 +704,13 @@ impl Session {
         }
         state.info.client_count = state.clients.len();
         self.resize_active(&mut state);
-        let snapshot = state.terminal.snapshot()?;
+        let snapshot = match state.terminal.snapshot() {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                self.remove_client(&mut state, &attachment.id);
+                return Err(error);
+            }
+        };
         let mut attached = Frame::new("attached");
         attached.request_id = request.request_id.clone();
         attached.result = Some(serde_json::to_value(&state.info).unwrap());
@@ -746,17 +752,21 @@ impl Session {
         {
             return;
         }
-        state.clients.remove(&attachment.id);
+        self.remove_client(&mut state, &attachment.id);
+    }
+
+    fn remove_client(&self, state: &mut State, id: &str) {
+        state.clients.remove(id);
         state.info.client_count = state.clients.len();
-        if state.info.active_client_id.as_deref() == Some(&attachment.id) {
+        if state.info.active_client_id.as_deref() == Some(id) {
             state.info.active_client_id = state
                 .clients
                 .iter()
                 .min_by_key(|(_, client)| client.order)
                 .map(|(id, _)| id.clone());
-            self.resize_active(&mut state);
+            self.resize_active(state);
         }
-        broadcast_state(&state);
+        broadcast_state(state);
     }
 
     pub fn handle(&self, attachment: &Arc<Attachment>, request: &Frame) -> io::Result<()> {

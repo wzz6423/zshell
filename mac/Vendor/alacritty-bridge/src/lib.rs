@@ -35,5 +35,5 @@ pub use vt_snapshot::{
 };
 
 pub(crate) use vt_snapshot::{
-    color_for_index, push_hyperlink, push_sgr, serialize_vt, style_for, unpack, TermSize,
+    color_for_index, push_hyperlink, push_sgr, style_for, unpack, TermSize,
 };
