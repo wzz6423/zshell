@@ -136,6 +136,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         standard(edit, title: { String(localized: "Cut") }, action: #selector(NSText.cut(_:)), key: "x")
         standard(edit, title: { String(localized: "Copy") }, action: #selector(NSText.copy(_:)), key: "c")
         standard(edit, title: { String(localized: "Paste") }, action: #selector(NSText.paste(_:)), key: "v")
+        let pasteSelection = TerminalPasteSelectionController.shared.menuItem()
+        edit.addItem(pasteSelection)
+        titleUpdates.append { TerminalPasteSelectionController.shared.refresh(pasteSelection) }
         standard(edit, title: { String(localized: "Delete") }, action: #selector(NSText.delete(_:)))
         standard(edit, title: { String(localized: "Select All") }, action: #selector(NSText.selectAll(_:)), key: "a")
         standard(

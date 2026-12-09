@@ -63,6 +63,9 @@ enum TerminalContextMenu {
             item.target = surface
             menu.addItem(item)
         }
+        if AppSettings.shared.isCommandEnabled(.pasteSelection) {
+            menu.addItem(TerminalPasteSelectionController.shared.menuItem(for: surface))
+        }
         if AppSettings.shared.isCommandEnabled(.copyMode) {
             menu.addItem(TerminalCopyModeController.shared.menuItem(for: surface))
         }

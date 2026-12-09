@@ -42,6 +42,14 @@ La navigation fait uniquement défiler la sortie ; elle ne remplit pas l’invit
 
 Placez le focus dans le terminal et choisissez **Terminal → Copier la sortie de la dernière commande** pour copier en texte brut la sortie de la dernière commande terminée, sans modifier la sélection ni le défilement. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge. Une commande en cours est ignorée. Si la dernière commande terminée n’a pas de sortie ou si celle-ci est indisponible, le presse-papiers reste inchangé, sans reprendre une sortie plus ancienne. L’action est désactivée sans focus dans le terminal, pendant une feuille ou une boîte de dialogue modale, dans l’écran alternatif, après effacement ou expiration de la sortie et lorsque **Bloquer les commandes Zshell** est activé. L’intégration du shell doit conserver un bloc de commande terminé. Aucun raccourci n’est attribué par défaut.
 
+## Coller la sélection [#paste-selection]
+
+Aucun raccourci n’est défini par défaut. Configurez l’action dans **Réglages → Raccourcis**, désactivez-la avec `commands.terminal-paste-selection = false` ou attribuez un raccourci avec `shortcuts.terminal-paste-selection`.
+
+Sélectionnez du texte dans le terminal, puis choisissez **Édition → Coller la sélection** ou la même action dans son menu contextuel. Le texte sélectionné est collé dans ce même terminal, sans lire ni modifier le presse-papiers système et sans ajouter Retour.
+
+Le texte multiligne utilise la confirmation habituelle de collage dangereux ; annuler laisse la saisie intacte. Les deux moteurs et Quick Terminal sont pris en charge. Sans sélection, en lecture seule, avec **Bloquer les commandes Zshell** ou sans focus terminal, l’action est désactivée. Une cible fermée, déplacée vers une autre fenêtre ou sans focus ne reçoit pas le collage approuvé. Les sélections de plus de 256 KiB ne sont pas collées.
+
 ## Commandes favorites [#command-bookmarks]
 
 Faites un clic droit sur un bloc de commande puis **Ajouter la commande aux favoris**. Dans **Terminal → Commandes favorites**, sélectionnez une commande pour afficher sa sortie. Les signets appartiennent à la session actuelle et disparaissent en effaçant le terminal, en fermant la session ou en redémarrant. Une sortie supprimée du défilement ne peut plus être affichée. Les deux moteurs, les volets en lecture seule et Quick Terminal sont pris en charge.

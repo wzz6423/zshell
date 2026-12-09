@@ -42,6 +42,14 @@ Gezinme yalnızca çıktıyı kaydırır; istemi doldurmaz veya komut çalışt�
 
 Terminale odaklanıp **Terminal → Son Komut Çıktısını Kopyala** seçeneğini kullanarak en son tamamlanan komutun çıktısını düz metin olarak kopyalayın. Seçim ve kaydırma konumu değişmez. İki arka uç, salt okunur paneller ve Quick Terminal desteklenir. Çalışan komut atlanır. En son tamamlanan komutun çıktısı boşsa veya kullanılamıyorsa pano değişmez; eski bir çıktı kullanılmaz. Terminal odağı yokken, bir sheet veya modal iletişim kutusu açıkken, alternatif ekranda, çıktı temizlendiğinde veya saklama süresi dolduğunda ve **Zshell Komutlarını Engelle** etkin olduğunda işlem devre dışıdır. Kabuk entegrasyonu tamamlanmış bir komut bloğunu korumalıdır. Varsayılan kısayol yoktur.
 
+## Seçimi Yapıştır [#paste-selection]
+
+Varsayılan kısayol yoktur. **Ayarlar → Kısayollar** bölümünden yapılandırın, `commands.terminal-paste-selection = false` ile kapatın veya `shortcuts.terminal-paste-selection` ile tuş atayın.
+
+Terminal metnini seçip **Düzenle → Seçimi Yapıştır** veya bağlam menüsündeki aynı işlemi seçin. Seçilen metin aynı terminale yapıştırılır; sistem panosu okunmaz veya değiştirilmez ve Return eklenmez.
+
+Çok satırlı metin, mevcut tehlikeli yapıştırma onayını kullanır; iptal girdiyi değiştirmez. Her iki arka uç ve Quick Terminal desteklenir. Seçim yoksa, salt okunur modda, **Zshell Komutlarını Engelle** açıkken veya terminal odağı yokken işlem devre dışıdır. Kapatılan, başka pencereye taşınan veya odağını kaybeden hedefe onaydan sonra da metin gönderilmez. 256 KiB üzerindeki seçimler yapıştırılmaz.
+
 ## Yer İmlerindeki Komutlar [#command-bookmarks]
 
 Komut bloğuna sağ tıklayıp **Komutu Yer İmlerine Ekle** seçin; ardından **Terminal → Yer İmlerindeki Komutlar** içinden komutu seçerek çıktıyı gösterin. Yer imleri geçerli oturuma aittir; terminal temizlenince, oturum kapanınca veya yeniden başlatılınca silinir. Kaydırma geçmişinden çıkan çıktı gösterilemez. İki motor, salt okunur bölmeler ve Quick Terminal desteklenir.

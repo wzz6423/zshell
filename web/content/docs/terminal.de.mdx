@@ -42,6 +42,14 @@ Die Navigation scrollt nur die Ausgabe; sie füllt die Eingabeaufforderung nicht
 
 Fokussieren Sie ein Terminal und wählen Sie **Terminal → Letzte Befehlsausgabe kopieren**, um die Ausgabe des zuletzt abgeschlossenen Befehls als reinen Text zu kopieren. Auswahl und Scrollposition bleiben erhalten. Beide Backends, schreibgeschützte Bereiche und Quick Terminal werden unterstützt. Laufende Befehle werden übersprungen. Ist die letzte abgeschlossene Ausgabe leer oder nicht verfügbar, bleibt die Zwischenablage unverändert; ältere Ausgaben werden nicht ersatzweise kopiert. Ohne Terminalfokus, bei einem Sheet oder modalen Dialog, im alternativen Bildschirm, nach dem Löschen oder Verfallen der Ausgabe und bei aktiviertem **Zshell-Befehle blockieren** ist die Aktion deaktiviert. Die Shell-Integration muss einen abgeschlossenen Befehlsblock aufbewahren. Es gibt keinen Standardkurzbefehl.
 
+## Auswahl einsetzen [#paste-selection]
+
+Es gibt keinen Standardkurzbefehl. Konfigurieren Sie die Aktion unter **Einstellungen → Tastaturkurzbefehle**, deaktivieren Sie sie mit `commands.terminal-paste-selection = false` oder weisen Sie mit `shortcuts.terminal-paste-selection` eine Taste zu.
+
+Wählen Sie Terminaltext aus und dann **Bearbeiten → Auswahl einsetzen** oder dieselbe Aktion im Kontextmenü. Der ausgewählte Text wird in dasselbe Terminal eingefügt. Die Systemzwischenablage wird weder gelesen noch geändert; Return wird nicht angehängt.
+
+Mehrzeiliger Text nutzt die übliche Sicherheitsbestätigung; Abbrechen lässt die Eingabe unverändert. Beide Backends und Quick Terminal werden unterstützt. Ohne Auswahl, im Schreibschutz, mit **Zshell-Befehle blockieren** oder ohne Terminalfokus ist die Aktion deaktiviert. Geschlossene, in ein anderes Fenster verschobene oder nicht mehr fokussierte Ziele erhalten auch nach Bestätigung keine Eingabe. Auswahlen über 256 KiB werden nicht eingefügt.
+
 ## Befehlslesezeichen [#command-bookmarks]
 
 Klicken Sie einen Befehlsblock rechts an und wählen Sie **Befehl als Lesezeichen speichern**. Unter **Terminal → Befehlslesezeichen** wählen Sie einen Befehl und zeigen seine Ausgabe. Lesezeichen gelten nur für die aktuelle Terminalsitzung und verschwinden beim Leeren, Schließen oder Neustart. Aus dem Scrollback entfernte Ausgabe ist nicht mehr erreichbar. Beide Backends, schreibgeschützte Bereiche und Schnellterminal werden unterstützt.
