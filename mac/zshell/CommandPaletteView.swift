@@ -79,13 +79,13 @@ struct PaletteCommand: Identifiable {
         guard case .session(let session)? = manager.selectedProject?.focusedContent,
             session.surface.window != nil, !session.surface.commandRouting.blocksCommands
         else { return [] }
-        return TerminalFontZoomController.commands.map { command in
+        return TerminalFontZoomController.commands.compactMap { command in
             PaletteCommand(
                 id: command.rawValue, verbatimTitle: command.title, systemImage: "textformat.size",
                 shortcut: AppSettings.shared.commandShortcut(for: command).displayString
             ) {
                 TerminalFontZoomController.perform(command, on: session.surface)
-            }
+            }.configured(using: AppSettings.shared)
         }
     }
 

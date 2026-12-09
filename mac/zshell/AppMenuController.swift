@@ -227,14 +227,13 @@ final class AppMenuController: NSObject, NSMenuDelegate {
 
         let terminal = addMenu(to: menu, identifier: .terminal, title: { String(localized: "Terminal") })
         for fontCommand in TerminalFontZoomController.commands {
-            let item = command(
-                terminal, title: { fontCommand.title },
+            command(
+                terminal, fontCommand,
                 enabled: { TerminalFontZoomController.focusedSurface != nil }
             ) {
                 guard let surface = TerminalFontZoomController.focusedSurface else { return }
                 TerminalFontZoomController.perform(fontCommand, on: surface)
             }
-            shortcutUpdates.append { item.apply(AppSettings.shared.commandShortcut(for: fontCommand)) }
         }
         terminal.addItem(.separator())
         for forward in [false, true] {

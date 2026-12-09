@@ -14,7 +14,7 @@ enum TerminalFontZoomController {
     }
 
     static func perform(_ command: AppCommand, on surface: any TerminalBackendSurface) {
-        guard !surface.commandRouting.blocksCommands else { return }
+        guard AppSettings.shared.isCommandEnabled(command), !surface.commandRouting.blocksCommands else { return }
         let previous = surface.fontZoom
         switch command {
         case .increaseTerminalFontSize:
