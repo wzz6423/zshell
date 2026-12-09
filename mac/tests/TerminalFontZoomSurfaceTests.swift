@@ -23,6 +23,8 @@ private final class FontZoomApplication: NSApplication {
 @main
 @MainActor
 struct TerminalFontZoomSurfaceTests {
+    private static var lastInputContext: String?
+
     static func main() {
         if PTYMuxCommandLine.shouldRunChild { PTYMuxCommandLine.runChild() }
         if PTYMuxCommandLine.shouldRunRelay { PTYMuxRelay.run() }
@@ -48,8 +50,11 @@ struct TerminalFontZoomSurfaceTests {
         }
     }
 
-    private static func check(_ condition: Bool, _ message: String) throws {
-        guard condition else { throw NSError(domain: message, code: 1) }
+    private static func check(_ condition: Bool, _ message: String, failureContext: String? = nil) throws {
+        guard condition else {
+            let context = (failureContext ?? lastInputContext).map { " (\($0))" } ?? ""
+            throw NSError(domain: "\(message)\(context)", code: 1)
+        }
         print("PASS \(CommandLine.arguments[1]): \(message)")
     }
 
@@ -111,24 +116,68 @@ struct TerminalFontZoomSurfaceTests {
             app.fixtureWindow = nil
         }
         pump(1)
-        if gui { try check(NSApp.isActive && NSApp.keyWindow === window, "real foreground window owns command routing") }
         surface.sendText("ZOOM_READY 中文\n")
         pump(0.5)
         func snapshot() throws -> TerminalViewportSnapshot {
             guard let value = surface.readVisibleSnapshot() else { throw NSError(domain: "missing live snapshot", code: 1) }
             return value
         }
+        func focusState(_ makeFirstResponderAccepted: Bool? = nil) -> String {
+            let responder = window.firstResponder.map { String(reflecting: type(of: $0)) } ?? "nil"
+            let keyWindow = NSApp.keyWindow?.title ?? "nil"
+            let modalWindow = NSApp.modalWindow?.title ?? "nil"
+            let sheet = window.attachedSheet?.title ?? "nil"
+            let accepted = makeFirstResponderAccepted.map { $0 ? "true" : "false" } ?? "not requested"
+            return "active=\(NSApp.isActive), keyWindow=\(keyWindow), appKeyIsFixture=\(NSApp.keyWindow === window), "
+                + "fixtureKey=\(window.isKeyWindow), "
+                + "visible=\(window.isVisible), responder=\(responder), surfaceFocused=\(window.firstResponder === surface), "
+                + "surfaceMounted=\(surface.window === window), modal=\(modalWindow), sheet=\(sheet), "
+                + "commandsBlocked=\(surface.commandRouting.blocksCommands), makeFirstResponderAccepted=\(accepted)"
+        }
+        func activateFixtureWindow() throws {
+            let responder = window.firstResponder
+            if gui {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+            let deadline = Date().addingTimeInterval(1)
+            while Date() < deadline {
+                let appWindowIsKey = !gui || (NSApp.isActive && NSApp.keyWindow === window && window.isKeyWindow)
+                if appWindowIsKey, window.firstResponder === responder {
+                    return
+                }
+                pump(0.05)
+            }
+            throw NSError(domain: "fixture window not ready for keyboard input (\(focusState()))", code: 1)
+        }
+        func focusTerminalForCommand(_ command: AppCommand) throws {
+            let accepted = window.makeFirstResponder(surface)
+            try activateFixtureWindow()
+            guard accepted, window.firstResponder === surface, surface.window === window,
+                NSApp.modalWindow == nil, window.attachedSheet == nil,
+                !surface.commandRouting.blocksCommands
+            else {
+                throw NSError(
+                    domain: "terminal focus not ready for \(command.rawValue) (\(focusState(accepted)), "
+                        + "commandEnabled=\(settings.isCommandEnabled(command)))", code: 1)
+            }
+        }
         func invoke(_ command: AppCommand) throws {
-            window.makeFirstResponder(surface)
+            try focusTerminalForCommand(command)
             guard let terminal = AppMenuController.submenu(.terminal, in: NSApp.mainMenu!),
                 let item = terminal.items.first(where: { $0.title == command.title }), let action = item.action,
                 let validator = item.target as? NSMenuItemValidation
             else { throw NSError(domain: "missing native font command", code: 1) }
-            try check(validator.validateMenuItem(item), "native menu admits \(command.rawValue)")
+            try check(
+                validator.validateMenuItem(item), "native menu admits \(command.rawValue)",
+                failureContext: "\(focusState()), commandEnabled=\(settings.isCommandEnabled(command))")
             try check(NSApp.sendAction(action, to: item.target, from: item), "native menu executes \(command.rawValue)")
             pump()
         }
-        func press(_ shortcut: CommandShortcut, code: UInt16) {
+        func press(_ shortcut: CommandShortcut, code: UInt16) throws {
+            try activateFixtureWindow()
+            let before = surface.fontZoom.adjustment
+            let beforeFocus = focusState()
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 let event = NSEvent.keyEvent(
                     with: type, location: .zero, modifierFlags: shortcut.modifiers,
@@ -140,6 +189,15 @@ struct TerminalFontZoomSurfaceTests {
                 NSApp.postEvent(NSEvent(cgEvent: native)!, atStart: false)
             }
             pump(0.4)
+            lastInputContext =
+                "lastKey=\(shortcut.displayString), code=\(code), before=\(before), "
+                + "after=\(surface.fontZoom.adjustment), beforeFocus=[\(beforeFocus)], afterFocus=[\(focusState())]"
+        }
+        try activateFixtureWindow()
+        if gui {
+            try check(
+                NSApp.isActive && NSApp.keyWindow === window, "real foreground window owns command routing",
+                failureContext: focusState())
         }
         let baseline = try snapshot()
         try check(baseline.rows.contains { $0.text.contains("ZOOM_READY 中文") }, "real PTY output reaches the viewport")
@@ -151,11 +209,11 @@ struct TerminalFontZoomSurfaceTests {
             increased.cellSize.height > baseline.cellSize.height && increased.columns <= baseline.columns,
             "increase changes native glyph geometry while respecting rounded cell widths")
         try check(settings.serializedConfig() == config && settings.fontSize == 13, "zoom never writes global settings")
-        press(AppCommand.decreaseTerminalFontSize.defaultShortcut!, code: 27)
+        try press(AppCommand.decreaseTerminalFontSize.defaultShortcut!, code: 27)
         try check(surface.fontZoom.adjustment == 0, "posted default decrease passes through the application and surface")
-        press(AppCommand.increaseTerminalFontSize.defaultShortcut!, code: 24)
+        try press(AppCommand.increaseTerminalFontSize.defaultShortcut!, code: 24)
         try check(surface.fontZoom.adjustment == 1, "posted default increase passes through the application and surface")
-        press(AppCommand.resetTerminalFontSize.defaultShortcut!, code: 29)
+        try press(AppCommand.resetTerminalFontSize.defaultShortcut!, code: 29)
         try check(surface.fontZoom.adjustment == 0, "posted default reset passes through the application and surface")
         try invoke(.increaseTerminalFontSize)
         settings.theme = .dark
@@ -195,22 +253,22 @@ struct TerminalFontZoomSurfaceTests {
             settings.setCommandShortcut(custom, for: .increaseTerminalFontSize) == nil,
             "font shortcut can be remapped")
         AppMenuController.shared.refresh()
-        press(custom, code: 38)
+        try press(custom, code: 38)
         try check(surface.fontZoom.adjustment == 1, "remapped shortcut changes only the current terminal")
         surface.isReadOnly = true
-        press(custom, code: 38)
+        try press(custom, code: 38)
         try check(surface.isReadOnly && surface.fontZoom.adjustment == 2, "read-only panes still permit display zoom")
         let blocking = surface.commandRouting.contextMenuItem()
         NSApp.sendAction(blocking.action!, to: blocking.target, from: blocking)
-        press(custom, code: 38)
-        press(AppCommand.decreaseTerminalFontSize.defaultShortcut!, code: 27)
-        press(AppCommand.resetTerminalFontSize.defaultShortcut!, code: 29)
+        try press(custom, code: 38)
+        try press(AppCommand.decreaseTerminalFontSize.defaultShortcut!, code: 27)
+        try press(AppCommand.resetTerminalFontSize.defaultShortcut!, code: 29)
         try check(surface.fontZoom.adjustment == 2, "blocked commands cannot zoom a read-only terminal through posted events")
         surface.isReadOnly = false
-        press(custom, code: 38)
+        try press(custom, code: 38)
         try check(surface.fontZoom.adjustment == 2, "blocking routes a remapped key to the terminal without zooming")
         NSApp.sendAction(blocking.action!, to: blocking.target, from: blocking)
-        press(custom, code: 38)
+        try press(custom, code: 38)
         try check(surface.fontZoom.adjustment == 3, "unblocking restores the posted remapped shortcut")
         let retainedCommand = PaletteCommand.terminalFontZoomCommands(for: manager).first!
         settings.setCommandEnabled(false, for: .increaseTerminalFontSize)
@@ -227,7 +285,7 @@ struct TerminalFontZoomSurfaceTests {
         try check(
             !PaletteCommand.terminalFontZoomCommands(for: manager).contains { $0.id == AppCommand.increaseTerminalFontSize.rawValue },
             "disabled font command disappears from the palette")
-        press(custom, code: 38)
+        try press(custom, code: 38)
         retainedCommand.action()
         try check(surface.fontZoom.adjustment == 3, "disabled shortcut and retained palette action cannot change zoom")
         settings.setCommandEnabled(true, for: .increaseTerminalFontSize)
@@ -237,7 +295,7 @@ struct TerminalFontZoomSurfaceTests {
             "re-enabling retains the user's recorded shortcut")
         settings.setCommandShortcut(nil, for: .increaseTerminalFontSize)
         AppMenuController.shared.refresh()
-        press(custom, code: 38)
+        try press(custom, code: 38)
         try check(
             surface.fontZoom.adjustment == 3 && disabledItem.keyEquivalent.isEmpty,
             "clearing the shortcut removes the event binding without disabling the command")
@@ -245,7 +303,7 @@ struct TerminalFontZoomSurfaceTests {
             settings.restoreDefaultCommandShortcut(for: .increaseTerminalFontSize) == nil,
             "reset restores the default font shortcut")
         AppMenuController.shared.refresh()
-        press(AppCommand.increaseTerminalFontSize.defaultShortcut!, code: 24)
+        try press(AppCommand.increaseTerminalFontSize.defaultShortcut!, code: 24)
         try check(surface.fontZoom.adjustment == 4, "restored default shortcut reaches the terminal")
         settings.setCommandShortcut(custom, for: .increaseTerminalFontSize)
         AppMenuController.shared.refresh()
@@ -284,14 +342,14 @@ struct TerminalFontZoomSurfaceTests {
         content.addSubview(editor)
         window.makeFirstResponder(editor)
         try check(surface.window === window && session.find.isPresented, "terminal stays mounted with its find UI open")
-        press(custom, code: 38)
+        try press(custom, code: 38)
         try check(
             TerminalFontZoomController.focusedSurface == nil && surface.fontZoom.adjustment == 0,
             "editor focus cannot zoom the mounted terminal while find remains open")
         let search = NSSearchField(frame: NSRect(x: 100, y: 0, width: 200, height: 30))
         content.addSubview(search)
         window.makeFirstResponder(search)
-        press(custom, code: 38)
+        try press(custom, code: 38)
         try check(
             TerminalFontZoomController.focusedSurface == nil && surface.fontZoom.adjustment == 0,
             "command-palette-style search focus cannot use the open-find fallback")
