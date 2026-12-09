@@ -405,9 +405,9 @@ Toutes les clés sont facultatives. Supprimez une clé pour rétablir sa valeur 
 
 ## Raccourcis clavier [#keyboard-shortcuts]
 
-Ouvrez **Réglages → Raccourcis** pour enregistrer une combinaison pour une commande principale. Zshell refuse les conflits et indique la commande qui utilise déjà la combinaison. **Rétablir les raccourcis par défaut** efface toutes les personnalisations. Le [guide des raccourcis](/fr/docs/shortcuts) répertorie les valeurs livrées avec l'application.
+Ouvrez **Réglages → Raccourcis** pour parcourir les fonctions et actions par catégorie ou les rechercher, activer ou désactiver des entrées, enregistrer des raccourcis, effacer des affectations ou rétablir les valeurs par défaut. Zshell refuse les conflits et indique la commande qui utilise déjà la combinaison. **Rétablir les raccourcis par défaut** restaure toutes les affectations sans changer les entrées activées. La désactivation conserve le raccourci et les données utilisateur. Le raccourci global du terminal rapide reste dans `quick-terminal.shortcut`, les actions standard de macOS conservent leurs raccourcis système et les options d’arrière-plan sans action déclenchable n’ont pas de clé de raccourci. Le [guide des raccourcis](/fr/docs/shortcuts) répertorie les valeurs livrées avec l'application.
 
-La valeur par défaut de `command-palette.enabled` est `true`. Passez-la à `false` ou désactivez **Activer la palette de commandes** dans **Réglages → Raccourcis** pour désactiver la palette dans tous les espaces de travail sans effacer son raccourci.
+Les affectations personnalisées sont enregistrées sous `shortcuts.<id> = "u<hex>:<mods>"`, les affectations par défaut effacées sous `shortcuts.<id> = false` et les commandes désactivées sous `commands.<id> = false`. Les clés dédiées existantes comme `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` et `terminal.output-triggers.enabled` restent inchangées et ne sont pas migrées.
 
 ## Réglages enregistrés ailleurs [#settings-outside-this-file]
 

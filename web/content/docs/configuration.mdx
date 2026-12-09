@@ -528,14 +528,9 @@ Every key is optional. Delete a key to return that setting to its default.
 
 ## Keyboard shortcuts
 
-Open **Settings → Shortcuts** to record a new shortcut for a core command.
-Zshell rejects conflicting combinations and names the command already using
-them. **Restore Default Shortcuts** resets all overrides. The
-[keyboard reference](/en/docs/shortcuts) lists the shipped defaults.
+Open **Settings → Shortcuts** to browse features and actions by category or search for them, enable or disable entries, record shortcuts, clear bindings, or reset them to their defaults. Zshell rejects conflicting combinations and names the command already using them. **Restore Default Shortcuts** restores all bindings without changing which entries are enabled. Disabling an entry keeps its shortcut and user data. The Quick Terminal's global hotkey stays under `quick-terminal.shortcut`, standard macOS actions keep system shortcuts, and background switches without a triggerable action have no shortcut key. The [keyboard reference](/en/docs/shortcuts) lists the shipped defaults.
 
-`command-palette.enabled` defaults to `true`. Set it to `false`, or turn off
-**Enable Command Palette** in **Settings → Shortcuts**, to disable the palette
-in every workspace without clearing its shortcut.
+Custom bindings are stored as `shortcuts.<id> = "u<hex>:<mods>"`, cleared default bindings as `shortcuts.<id> = false`, and disabled commands as `commands.<id> = false`. Existing dedicated keys such as `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints`, and `terminal.output-triggers.enabled` remain as-is and are not migrated.
 
 ## Settings outside this file
 
