@@ -1,11 +1,15 @@
 """Exercise the native Git page, including long-list scrolling and file actions.
 
 Run: python3 mac/tests/test_git_panel_controls.py
-All probe binaries and module caches live in a temporary directory.
+Production controls and command settings methods compile unchanged against
+in-memory Git and PR models. Binaries, caches, and preferences are temporary.
 """
 from pathlib import Path
+import os
 import subprocess
 import tempfile
+
+from test_panel_action_targets import declaration
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -22,17 +26,25 @@ indicator = review[review.index("@MainActor\nfinal class DiffReviewIndicatorButt
                    review.index("/// Native summary")]
 summary = review[review.index("final class DiffReviewSummaryNSView:"):]
 chrome = source("mac/zshell/WorkspaceChromeViews.swift")
-chrome = chrome[chrome.index("final class WorkspaceChromeButton:"):chrome.index("final class WorkspaceWindowDragView:")]
-# The command-shortcut overload is unrelated to the Git panel fixture.
-start = chrome.index("    func configure(symbol: String, command:")
-end = chrome.index("    override func updateTrackingAreas", start)
-chrome = chrome[:start] + chrome[end:]
+chrome = declaration(chrome, "class WorkspaceChromeButton:")
+settings = source("mac/zshell/AppSettings.swift")
+settings_methods = "\n".join(declaration(settings, marker) for marker in (
+    "func commandShortcut(for command:", "func resolvedCommandShortcut(for command:",
+    "func matches(_ event: NSEvent, command:", "func applyCommandShortcut(to item:",
+    "func configureCommandMenuItem(_ item:", "func isCommandEnabled(_ command:",
+))
+pull_request = source("mac/zshell/ProjectPullRequest.swift")
+pull_request_types = "\n".join(declaration(pull_request, marker) for marker in (
+    "nonisolated struct ProjectPullRequest:", "nonisolated struct ProjectPullRequestCheck:",
+    "nonisolated enum ProjectPullRequestChecks:", "nonisolated enum ProjectPullRequestState:",
+))
 
 support = r'''
 import AppKit
 import Combine
 import CryptoKit
 import SwiftUI
+enum QuickTerminalShortcut { static func keyCode(for character: Character) -> UInt32? { nil } }
 final class FixtureChanges: ObservableObject {}
 enum Theme {
     static let accent = NSColor.systemBlue
@@ -44,6 +56,15 @@ final class AppSettings: ObservableObject {
     static let defaultSidebarFontSize = 14.0
     static let interfaceScaleRange = 0.9...1.5
     @Published var showPullRequestStatus = true
+    var disabledCommands = Set<AppCommand>()
+    var commandShortcuts: [AppCommand: CommandShortcut] = [:]
+    var unboundCommandShortcuts = Set<AppCommand>()
+    var commandPaletteEnabled = true
+    var promptQueueEnabled = true
+    var terminalTextHints = true
+    struct Triggers { var enabled = true }
+    var terminalOutputTriggers = Triggers()
+    SETTINGS_METHODS
 }
 enum AppLocalization {
     static let didChange = Notification.Name("fixture-language")
@@ -69,16 +90,14 @@ final class TerminalSession {
     var commands: [String] = []
     func sendCommand(_ command: String) { commands.append(command) }
 }
+final class TerminalManager {
+    var presentationWindow: NSWindow?
+}
 enum AppWindowPresentation {
     static func hostWindow(relativeTo window: NSWindow? = nil) -> NSWindow? { window ?? NSApp.windows.first }
 }
 final class ProjectPullRequestModel: ObservableObject {
-    enum State: Equatable {
-        case hidden, loading, pullRequest, failed, none
-        var label: String { "PR fixture" }
-        var help: String { "Pull request" }
-    }
-    @Published var state: State = .hidden
+    @Published var state: ProjectPullRequestState = .hidden
     static var queriedDirectories: [String] = []
     static var detachCount = 0
     func sync(directory: String?) {
@@ -88,7 +107,8 @@ final class ProjectPullRequestModel: ObservableObject {
     }
     func refresh() {}
     func detach() { state = .hidden; Self.detachCount += 1 }
-    func open(_ action: (URL) -> Void) {}
+    func open(_ action: @escaping (URL) -> Void) {}
+    func openCheck(_ url: URL, for pr: ProjectPullRequest, using action: @escaping (URL) -> Void) {}
 }
 @MainActor final class GitStatusModel: ObservableObject {
     MODEL_TYPES
@@ -344,7 +364,7 @@ import AppKit
         }
         editCommit("first draft")
         let commandReturn = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, characters: "\\r", charactersIgnoringModifiers: "\\r", isARepeat: false, keyCode: 36)!
+            windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
         commitText.keyDown(with: commandReturn)
         check(model.lastCommit?.message == "first draft" && model.lastCommit?.includeAll == false && model.lastCommit?.amend == false,
               "command-return commits staged changes without implicit stage-all")
@@ -446,7 +466,9 @@ import AppKit
 with tempfile.TemporaryDirectory(prefix="zshell-git-panel-controls-") as directory:
     temporary = Path(directory)
     support_file = temporary / "Support.swift"
-    support_file.write_text(support.replace("MODEL_TYPES", types) + review_types + indicator + summary + chrome)
+    support_file.write_text(support.replace("MODEL_TYPES", types).replace("SETTINGS_METHODS", settings_methods)
+                            + source("mac/zshell/CommandShortcuts.swift") + pull_request_types + "\n"
+                            + review_types + indicator + summary + chrome)
     probe_file = temporary / "Probe.swift"
     probe_file.write_text(source("mac/zshell/AppKitGitPanelView.swift") + probe)
     executable = temporary / "git-panel-controls-tests"
@@ -455,4 +477,5 @@ with tempfile.TemporaryDirectory(prefix="zshell-git-panel-controls-") as directo
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-default-isolation", "MainActor",
                     "-module-cache-path", str(temporary / "modules"), str(support_file), str(probe_file),
                     *[str(ROOT / "mac/zshell" / file) for file in files], "-o", str(executable)], check=True, cwd=ROOT)
-    subprocess.run([str(executable), str(temporary)], check=True, cwd=ROOT, timeout=45)
+    environment = dict(os.environ, HOME=str(temporary), CFFIXED_USER_HOME=str(temporary))
+    subprocess.run([str(executable), str(temporary)], env=environment, check=True, cwd=ROOT, timeout=45)
