@@ -1,11 +1,12 @@
 import AppKit
 
 @MainActor
-final class TerminalCommandBookmarkController: NSObject, NSMenuDelegate {
+final class TerminalCommandBookmarkController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     static let shared = TerminalCommandBookmarkController()
 
     func menuItem(for surface: any TerminalBackendSurface, location: TerminalCommandOutputLocation) -> NSMenuItem? {
-        guard let session = surface.events as? TerminalSession, session.surface === surface,
+        guard AppSettings.shared.isCommandEnabled(.bookmarkCommand),
+            let session = surface.events as? TerminalSession, session.surface === surface,
             !session.hasExited, !session.commandBookmarks.isClosed,
             let record = surface.commandRecords.first(where: { $0.outputLocation == location }),
             let bookmark = TerminalCommandBookmark(record: record), surface.commandRegion(at: location) != nil
@@ -15,6 +16,7 @@ final class TerminalCommandBookmarkController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        guard AppSettings.shared.isCommandEnabled(.bookmarkedCommands) else { return }
         let session = focusedSession()
         let records = session?.surface.commandRecords ?? []
         session?.commandBookmarks.reconcile(records)
@@ -39,6 +41,69 @@ final class TerminalCommandBookmarkController: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(TerminalCommandBookmarkMenuTarget(session: session).clearItem())
+    }
+
+    func installMenu(in mainMenu: NSMenu) {
+        guard let terminal = AppMenuController.submenu(.terminal, in: mainMenu) else { return }
+        if let parent = terminal.items.first(where: { $0.identifier?.rawValue == AppMenuController.Menu.bookmarkedCommands.rawValue }) {
+            let hidden = !AppSettings.shared.isCommandEnabled(.bookmarkedCommands)
+            if parent.isHidden != hidden { parent.isHidden = hidden }
+        }
+        for (command, id, action) in [
+            (AppCommand.bookmarkedCommands, "zshell-show-command-bookmarks", #selector(showBookmarks(_:))),
+            (.bookmarkCommand, "zshell-bookmark-current-command", #selector(toggleFocusedCommand(_:))),
+        ] {
+            let item =
+                terminal.items.first(where: { $0.identifier?.rawValue == id })
+                ?? NSMenuItem(title: command.title, action: action, keyEquivalent: "")
+            if item.menu == nil {
+                item.identifier = .init(id)
+                item.target = self
+                item.allowsKeyEquivalentWhenHidden = command == .bookmarkedCommands
+                terminal.addItem(item)
+            }
+            let hidden = command == .bookmarkedCommands || !AppSettings.shared.isCommandEnabled(command)
+            if item.isHidden != hidden { item.isHidden = hidden }
+            AppSettings.shared.applyCommandShortcut(to: item, for: command)
+            let available = validateMenuItem(item)
+            if item.isEnabled != available { item.isEnabled = available }
+        }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(showBookmarks(_:)) {
+            return AppSettings.shared.isCommandEnabled(.bookmarkedCommands) && focusedSession() != nil
+        }
+        let current = currentCommand()
+        let title =
+            current.map { session, bookmark in session.commandBookmarks.contains(bookmark) } == true
+            ? String(localized: "Remove Bookmark") : String(localized: "Bookmark Command")
+        if menuItem.title != title { menuItem.title = title }
+        return current != nil
+    }
+
+    private func currentCommand() -> (TerminalSession, TerminalCommandBookmark)? {
+        guard AppSettings.shared.isCommandEnabled(.bookmarkCommand), let session = focusedSession(),
+            NSApp.keyWindow?.firstResponder === session.surface,
+            !session.isTerminating, !session.surface.commandRouting.blocksCommands,
+            let bookmark = session.surface.commandRecords.reversed().lazy.compactMap(TerminalCommandBookmark.init(record:)).first(where: {
+                session.surface.commandRegion(at: $0.location) != nil
+            })
+        else { return nil }
+        return (session, bookmark)
+    }
+
+    @objc private func toggleFocusedCommand(_ sender: NSMenuItem) {
+        guard let (session, bookmark) = currentCommand() else { return }
+        session.commandBookmarks.toggle(bookmark)
+        _ = validateMenuItem(sender)
+    }
+
+    @objc private func showBookmarks(_ sender: NSMenuItem) {
+        guard AppSettings.shared.isCommandEnabled(.bookmarkedCommands), let session = focusedSession() else { return }
+        let menu = NSMenu(title: AppCommand.bookmarkedCommands.title)
+        menuNeedsUpdate(menu)
+        menu.popUp(positioning: nil, at: NSPoint(x: 12, y: session.surface.bounds.maxY - 12), in: session.surface)
     }
 
     private func focusedSession() -> TerminalSession? {
@@ -69,7 +134,10 @@ private final class TerminalCommandBookmarkMenuTarget: NSObject, NSMenuItemValid
     }
 
     func toggleItem() -> NSMenuItem {
-        item("zshell-toggle-command-bookmark", title: String(localized: "Bookmark Command"), action: #selector(toggleBookmark(_:)))
+        let result = item(
+            "zshell-toggle-command-bookmark", title: String(localized: "Bookmark Command"), action: #selector(toggleBookmark(_:)))
+        AppSettings.shared.applyCommandShortcut(to: result, for: .bookmarkCommand)
+        return result
     }
 
     func navigationItems() -> [NSMenuItem] {
@@ -95,6 +163,8 @@ private final class TerminalCommandBookmarkMenuTarget: NSObject, NSMenuItemValid
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(menuItem.action == #selector(toggleBookmark(_:)) ? .bookmarkCommand : .bookmarkedCommands)
+        else { return false }
         guard let session = liveSession() else { return false }
         switch menuItem.action {
         case #selector(clearBookmarks(_:)):
@@ -134,7 +204,7 @@ private final class TerminalCommandBookmarkMenuTarget: NSObject, NSMenuItemValid
     }
 
     @objc private func toggleBookmark(_ sender: NSMenuItem) {
-        guard let session = liveSession(), liveRecord(in: session) != nil, let bookmark else { return }
+        guard validateMenuItem(sender), let session = liveSession(), liveRecord(in: session) != nil, let bookmark else { return }
         session.commandBookmarks.toggle(bookmark)
         _ = validateMenuItem(sender)
     }
@@ -151,7 +221,8 @@ private final class TerminalCommandBookmarkMenuTarget: NSObject, NSMenuItemValid
         // Showing a parked pane can resize its grid and restore the live
         // viewport. Resolve the token only after that presentation pass.
         DispatchQueue.main.async { [weak session, sessionID] in
-            guard let session, session.id == sessionID, !session.hasExited,
+            guard AppSettings.shared.isCommandEnabled(.bookmarkedCommands),
+                let session, session.id == sessionID, !session.hasExited,
                 !session.commandBookmarks.isClosed, session.commandBookmarks.contains(bookmark),
                 let window = session.surface.window, window.isVisible,
                 session.surface.commandRecords.contains(where: { $0.id == bookmark.id && $0.outputLocation == bookmark.location })
@@ -173,9 +244,12 @@ private final class TerminalCommandBookmarkMenuTarget: NSObject, NSMenuItemValid
     }
 
     @objc private func removeBookmark(_ sender: NSMenuItem) {
-        guard let session = liveSession(), let bookmark else { return }
+        guard validateMenuItem(sender), let session = liveSession(), let bookmark else { return }
         session.commandBookmarks.remove(bookmark)
     }
 
-    @objc private func clearBookmarks(_ sender: NSMenuItem) { liveSession()?.commandBookmarks.clear() }
+    @objc private func clearBookmarks(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender) else { return }
+        liveSession()?.commandBookmarks.clear()
+    }
 }

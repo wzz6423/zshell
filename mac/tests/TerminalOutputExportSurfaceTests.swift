@@ -730,6 +730,21 @@ struct TerminalOutputExportSurfaceTests {
         sendKey(kVK_Escape, "\u{1b}", in: window)
         try check(window.firstResponder === source.surface, "Escape also restores focus from a size-limit error")
         try check(original.contains(line), "the fixture source output matches the selected snapshot row")
+
+        source.surface.selectAll(nil)
+        try check(source.surface.hasSelection, "the terminal has a selection before opening Copy Mode again")
+        let clipboardRevision = pasteboard.changeCount
+        copy.open(from: source.surface)
+        try check(TerminalCopyModeController.isPresented(in: window), "Copy Mode opens before the setting changes")
+        AppSettings.shared.setCommandEnabled(false, for: .copyMode)
+        defer { AppSettings.shared.setCommandEnabled(true, for: .copyMode) }
+        try wait("disabling Copy Mode restores focus and removes its capture") {
+            window.firstResponder === source.surface && (try? captureDirectories()) == beforeCapture
+        }
+        try check(source.surface.hasSelection, "disabling Copy Mode preserves the terminal selection")
+        try check(pasteboard.changeCount == clipboardRevision, "disabling Copy Mode preserves the clipboard")
+        copy.open(from: source.surface)
+        try check(!TerminalCopyModeController.isPresented(in: window), "the disabled Copy Mode cannot reopen")
     }
 
     private static func exerciseQuickTerminalCopyMode(

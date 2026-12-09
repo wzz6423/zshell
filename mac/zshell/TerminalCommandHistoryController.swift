@@ -50,6 +50,10 @@ final class TerminalCommandHistoryController: NSObject, NSWindowDelegate, NSMenu
         NotificationCenter.default.publisher(for: AppLocalization.didChange)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.localize() }
             .store(in: &observations)
+        AppSettings.shared.$disabledCommands.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                if self?.panel?.isVisible == true, !AppSettings.shared.isCommandEnabled(.terminalCommandHistory) { self?.close() }
+            }.store(in: &observations)
     }
 
     func installMenu(in mainMenu: NSMenu) {
@@ -59,14 +63,19 @@ final class TerminalCommandHistoryController: NSObject, NSWindowDelegate, NSMenu
         let item =
             terminalMenu.items.first { $0.identifier == id }
             ?? NSMenuItem(title: title, action: #selector(showFromMenu(_:)), keyEquivalent: "")
-        item.identifier = id
+        if item.identifier != id { item.identifier = id }
         if item.title != title { item.title = title }
         if item.target !== self { item.target = self }
+        AppSettings.shared.applyCommandShortcut(to: item, for: .terminalCommandHistory)
+        let hidden = !AppSettings.shared.isCommandEnabled(.terminalCommandHistory)
+        if item.isHidden != hidden { item.isHidden = hidden }
         if item.menu == nil { terminalMenu.addItem(item) }
     }
 
     func show(for manager: TerminalManager) {
-        guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
+        guard AppSettings.shared.isCommandEnabled(.terminalCommandHistory),
+            let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow)
+        else { return }
         if manager.isCommandPaletteVisible { manager.dismissCommandPalette() }
         if panel == nil { configure() }
         guard let panel else { return }
@@ -115,7 +124,7 @@ final class TerminalCommandHistoryController: NSObject, NSWindowDelegate, NSMenu
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        TerminalManager.activeWindowManager != nil
+        AppSettings.shared.isCommandEnabled(.terminalCommandHistory) && TerminalManager.activeWindowManager != nil
     }
 
     @objc private func showFromMenu(_ sender: Any?) {
@@ -323,29 +332,30 @@ final class TerminalCommandHistoryController: NSObject, NSWindowDelegate, NSMenu
     }
 
     @objc private func showSelection(_ sender: Any?) {
+        guard AppSettings.shared.isCommandEnabled(.terminalCommandHistory) else { return }
         if let clickedTable = sender as? NSTableView, clickedTable.clickedRow < 0 { return }
         guard let entry = selected else { return }
         if reveal(entry) { close(restoreFocus: false) } else { updateSelection() }
     }
 
     @objc private func copySelection(_ sender: Any?) {
-        guard let entry = selected else { return }
+        guard AppSettings.shared.isCommandEnabled(.terminalCommandHistory), let entry = selected else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(entry.command, forType: .string)
     }
 
     @objc private func insertSelection(_ sender: Any?) {
-        guard let entry = selected else { return }
+        guard AppSettings.shared.isCommandEnabled(.terminalCommandHistory), let entry = selected else { return }
         if insert(entry) { close(restoreFocus: false) } else { updateSelection() }
     }
 
     @objc private func deleteSelection(_ sender: Any?) {
-        guard let entry = selected else { return }
+        guard AppSettings.shared.isCommandEnabled(.terminalCommandHistory), let entry = selected else { return }
         store.delete(id: entry.id)
     }
 
     @objc private func clearHistory(_ sender: Any?) {
-        guard let panel else { return }
+        guard AppSettings.shared.isCommandEnabled(.terminalCommandHistory), let panel else { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "Clear Command History?")
         alert.informativeText = String(
@@ -353,7 +363,7 @@ final class TerminalCommandHistoryController: NSObject, NSWindowDelegate, NSMenu
         alert.addButton(withTitle: String(localized: "Clear History"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: panel) { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
+            guard AppSettings.shared.isCommandEnabled(.terminalCommandHistory), response == .alertFirstButtonReturn else { return }
             self?.store.clear()
         }
     }
