@@ -39,11 +39,10 @@ class FileContentSearchPanelTests(unittest.TestCase):
             bundle = temporary / "Search Panel Probe.app/Contents"
             cls.helper = bundle / "MacOS/probe"
             cls.helper.parent.mkdir(parents=True)
-            (bundle / "Info.plist").write_bytes(plistlib.dumps({
-                "CFBundleIdentifier": f"sh.zshell.test.search-panel.{uuid.uuid4().hex}",
-                "CFBundleExecutable": "probe", "CFBundlePackageType": "APPL",
-                "CFBundleDevelopmentRegion": "en", "LSBackgroundOnly": True,
-            }))
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+            info.update(CFBundleIdentifier=f"sh.zshell.test.search-panel.{uuid.uuid4().hex}",
+                        CFBundleExecutable="probe", LSBackgroundOnly=True, SUEnableAutomaticChecks=False)
+            (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
             (bundle / "Resources").symlink_to(app / "Contents/Resources")
             command += ["-D", "ZSHELL_BUILT_APP", "-target", f"{platform.machine()}-apple-macos15.6",
                         "-I", str(products), "-I", str(products / "include"), "-F", str(products)]
@@ -88,7 +87,9 @@ class FileContentSearchPanelTests(unittest.TestCase):
         if replacement is not None:
             args.append(replacement)
         completed = subprocess.run(args, env=self.environment, cwd=self.root,
-                                   text=True, capture_output=True, check=True, timeout=12)
+                                   text=True, capture_output=True, timeout=12)
+        self.assertEqual(completed.returncode, 0,
+                         f"{mode} probe failed\nstdout:\n{completed.stdout}\nstderr:\n{completed.stderr}")
         result = json.loads(completed.stdout)
         self.assertFalse(result["failed"], "grep failed")
         self.assertTrue(result["offscreenSafe"], "test process became visible or active")

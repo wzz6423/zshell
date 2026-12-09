@@ -19,8 +19,36 @@ struct WorkspaceCommandRoutingTests {
         verifyCancellationEvents()
         verifyNativeSpecialKeys()
         verifyButtons()
+        verifyProjectRequests()
         print("\(failures == 0 ? "PASS" : "FAIL"): \(checks) workspace command routing checks, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    private static func verifyProjectRequests() {
+        let settings = AppSettings.shared
+        let manager = TerminalManager()
+        let group = ProjectGroup()
+        settings.setCommandEnabled(false, for: .newProject)
+        manager.requestNewProject()
+        manager.requestNewProject(in: group)
+        check(
+            manager.createdProjects == 0 && manager.createdGroupedProjects == 0,
+            "disabled new-project requests create no local or grouped project")
+        settings.setCommandEnabled(true, for: .newProject)
+        manager.requestNewProject()
+        manager.requestNewProject(in: group)
+        check(
+            manager.createdProjects == 1 && manager.createdGroupedProjects == 1,
+            "enabled new-project requests preserve plain and grouped creation")
+        let presentations = SSHProjectController.shared.presentations
+        settings.setCommandEnabled(false, for: .newSSHProject)
+        manager.promptForSSHProject()
+        check(
+            SSHProjectController.shared.presentations == presentations,
+            "disabled new-SSH-project calls cannot present the creation controller")
+        settings.setCommandEnabled(true, for: .newSSHProject)
+        manager.promptForSSHProject()
+        check(SSHProjectController.shared.presentations == presentations + 1, "enabled SSH creation keeps the existing presentation path")
     }
 
     private static func verifySwitcher() {

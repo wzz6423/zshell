@@ -338,7 +338,7 @@ struct CommandPaletteView: View {
                 id: "new-project", title: "New Project", systemImage: "folder.badge.plus",
                 shortcut: settings.commandShortcut(for: .newProject).displayString
             ) {
-                manager.newProject()
+                manager.requestNewProject()
             },
             PaletteCommand(id: "new-ssh-project", title: "New SSH Project…", systemImage: "network") {
                 manager.promptForSSHProject()

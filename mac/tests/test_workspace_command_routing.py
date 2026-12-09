@@ -41,6 +41,8 @@ quick += section(source("QuickTerminalWorkspaceView.swift"), "    private func s
 manager = source("TerminalManager.swift")
 manager_actions = (section(manager, "    func splitRight()", "    static var lastActivePaneTarget:")
                    + section(manager, "    func togglePaneZoom()", "    func selectNextTab()"))
+manager_actions += section(manager, "    func requestNewProject(", "    @discardableResult\n    func newProject()")
+manager_actions += section(manager, "    func promptForSSHProject()", "    func promptForRemoteHosts()")
 header = source("AppKitPaneHeaderView.swift").split("private final class PaneHeaderTitleNSView:", 1)[0]
 titlebar = section(source("GlobalTerminalOverlay.swift"), "@MainActor\nprivate final class GlobalTerminalTitlebarView:",
                    "@MainActor\nprivate final class GlobalTerminalResizeHandle:").replace("private final class", "final class", 1)
@@ -122,8 +124,18 @@ final class Project {
     func split(toward edge: PaneDropEdge) { selectedTab?.actions.append("split-\(edge)") }
     init() { selectedTabID = tabs[0].id }
 }
+final class ProjectGroup {}
+final class SSHProjectController {
+    static let shared = SSHProjectController()
+    var presentations = 0
+    func present(for manager: TerminalManager) { presentations += 1 }
+}
 final class TerminalManager {
     var selectedProject: Project? = Project()
+    var createdProjects = 0
+    var createdGroupedProjects = 0
+    func newProject() { createdProjects += 1 }
+    func newProject(in group: ProjectGroup) { createdGroupedProjects += 1 }
     __MANAGER_ACTIONS__
 }
 final class GlobalTerminalOverlay {

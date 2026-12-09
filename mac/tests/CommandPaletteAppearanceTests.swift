@@ -165,6 +165,7 @@ final class TerminalManager: ObservableObject {
     func resizePaneLeft() {}
     func resizePaneRight() {}
     func newProject() {}
+    func requestNewProject() {}
     func promptForSSHProject() {}
     func closeSelectedTab() {}
     func saveSelectedFile() {}

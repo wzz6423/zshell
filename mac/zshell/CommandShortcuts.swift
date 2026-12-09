@@ -590,7 +590,7 @@ enum AppCommand: String, CaseIterable {
     /// The shortcut the menu ships with, which also serves as the value a
     /// restored binding returns to.
     var supportsShortcut: Bool {
-        ![.terminalTextHints, .terminalOutputTriggers].contains(self)
+        ![.terminalTextHints, .terminalOutputTriggers, .switchProject, .switchTab].contains(self)
     }
 
     var usageDescription: String? {
@@ -601,6 +601,10 @@ enum AppCommand: String, CaseIterable {
             String(localized: "Hold the shortcut modifiers to preview tabs; release to switch.")
         case .searchTerminalLogs:
             String(localized: "Search the current terminal buffers.")
+        case .switchProject:
+            String(localized: "Use ⌘1–⌘9 to select projects.")
+        case .switchTab:
+            String(localized: "Use ⌃1–⌃9 to select tabs.")
         default: nil
         }
     }

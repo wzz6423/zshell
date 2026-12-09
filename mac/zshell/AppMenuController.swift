@@ -87,7 +87,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         standard(application, title: { String(localized: "Quit \(appName)") }, action: #selector(NSApplication.terminate(_:)), key: "q")
 
         let file = addMenu(to: menu, identifier: .file, title: { String(localized: "File") })
-        managed(file, .newProject) { $0.newProject() }
+        managed(file, .newProject) { $0.requestNewProject() }
         managed(file, .newSSHProject) { $0.promptForSSHProject() }
         managed(file, .newSession) { $0.newSession() }
         managed(

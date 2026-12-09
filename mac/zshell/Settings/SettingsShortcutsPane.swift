@@ -42,7 +42,10 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
                 clearButtons[command] = clear
 
                 let restore = SettingsActionButton(title: String(localized: "Reset")) { [weak self] in
-                    self?.settings.restoreDefaultCommandShortcut(for: command)
+                    if let conflict = self?.settings.restoreDefaultCommandShortcut(for: command) {
+                        self?.rows[command]?.setDescription(Self.conflictDescription(for: conflict))
+                        return
+                    }
                     self?.rows[command]?.setDescription(command.usageDescription ?? "")
                 }
                 restore.toolTip = String(localized: "Restore Default Shortcuts")

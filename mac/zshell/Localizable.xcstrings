@@ -331,6 +331,50 @@
         "tr": { "stringUnit": { "state": "translated", "value": "Komut Paletini Etkinleştir" } }
       }
     },
+    "Use ⌘1–⌘9 to select projects.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Use ⌘1–⌘9 to select projects." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "使用 ⌘1–⌘9 选择项目。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "使用 ⌘1–⌘9 選擇專案。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "⌘1–⌘9 でプロジェクトを選択します。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "⌘1–⌘9로 프로젝트를 선택합니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utilisez ⌘1–⌘9 pour sélectionner les projets." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Projekte mit ⌘1–⌘9 auswählen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usa ⌘1–⌘9 para seleccionar proyectos." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Use ⌘1–⌘9 para selecionar projetos." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Usa ⌘1–⌘9 per selezionare i progetti." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Selecteer projecten met ⌘1–⌘9." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выбирайте проекты с помощью ⌘1–⌘9." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "استخدم ⌘1–⌘9 لاختيار المشاريع." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ใช้ ⌘1–⌘9 เพื่อเลือกโปรเจกต์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gunakan ⌘1–⌘9 untuk memilih proyek." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Dùng ⌘1–⌘9 để chọn dự án." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Projeleri seçmek için ⌘1–⌘9 kullanın." } }
+      }
+    },
+    "Use ⌃1–⌃9 to select tabs.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Use ⌃1–⌃9 to select tabs." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "使用 ⌃1–⌃9 选择标签页。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "使用 ⌃1–⌃9 選擇分頁。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "⌃1–⌃9 でタブを選択します。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "⌃1–⌃9로 탭을 선택합니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utilisez ⌃1–⌃9 pour sélectionner les onglets." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Tabs mit ⌃1–⌃9 auswählen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usa ⌃1–⌃9 para seleccionar pestañas." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Use ⌃1–⌃9 para selecionar abas." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Usa ⌃1–⌃9 per selezionare le schede." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Selecteer tabbladen met ⌃1–⌃9." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выбирайте вкладки с помощью ⌃1–⌃9." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "استخدم ⌃1–⌃9 لاختيار علامات التبويب." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ใช้ ⌃1–⌃9 เพื่อเลือกแท็บ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gunakan ⌃1–⌃9 untuk memilih tab." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Dùng ⌃1–⌃9 để chọn tab." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sekmeleri seçmek için ⌃1–⌃9 kullanın." } }
+      }
+    },
     "Search commands, files, and sessions. Use the shortcut below to open the command palette.": {
       "extractionState": "manual",
       "localizations": {

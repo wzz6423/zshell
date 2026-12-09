@@ -70,6 +70,62 @@ enum FeatureCommandSettingsTests {
                 "settings locates the precise command row: \(command.rawValue)")
         }
 
+        check(settings.setCommandShortcut(nil, for: .newSession) == nil, "default restoration fixture releases the session shortcut")
+        let sessionDefault = AppCommand.newSession.defaultShortcut!
+        check(settings.setCommandShortcut(sessionDefault, for: .clearTerminal) == nil, "another command can use a released default")
+        let sessionRow = rows.first { $0.identifier?.rawValue == AppCommand.newSession.rawValue }!
+        let resetButton = descendants(sessionRow).compactMap { $0 as? SettingsActionButton }
+            .first { $0.title == String(localized: "Reset") }!
+        pane.syncFromSettings()
+        resetButton.performClick(nil)
+        check(
+            settings.resolvedCommandShortcut(for: .newSession) == nil,
+            "the native reset button preserves the unbound value when the default belongs to another command")
+        check(
+            descendants(sessionRow).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue == SettingsShortcutsPane.conflictDescription(for: .command(.clearTerminal))
+            }, "native reset displays the command that owns the default")
+        check(
+            settings.setCommandShortcut(sessionDefault, for: .newSession) == .command(.clearTerminal),
+            "recording a default cannot bypass another command's configured binding")
+        settings.resetCommandShortcuts()
+        check(settings.setCommandShortcut(nil, for: .newSession) == nil, "quick terminal default fixture clears the session binding")
+        let originalQuick = settings.quickTerminalShortcut
+        settings.quickTerminalShortcut = .init(keyCode: UInt32(sessionDefault.ansiKeyCode!), modifiers: sessionDefault.carbonModifiers)
+        check(
+            settings.setCommandShortcut(sessionDefault, for: .newSession) == .quickTerminal
+                && settings.resolvedCommandShortcut(for: .newSession) == nil,
+            "restoring a default cannot shadow the global Quick Terminal shortcut")
+        settings.quickTerminalShortcut = originalQuick
+        settings.resetCommandShortcuts()
+        for fixedCommand in [AppCommand.switchProject, .switchTab] {
+            check(!fixedCommand.supportsShortcut, "fixed numeric families have no shortcut recorder")
+            let fixedRow = rows.first { $0.identifier?.rawValue == fixedCommand.rawValue }!
+            check(!descendants(fixedRow).contains { $0 is CommandShortcutRecorder }, "fixed numeric rows only expose the feature switch")
+            check(
+                settings.setCommandShortcut(CommandShortcut(character: "y", modifiers: [.command, .option]), for: fixedCommand) == .invalid,
+                "fixed numeric families reject a custom shortcut instead of silently ignoring it")
+        }
+        let reservedContextMenu = CommandShortcut(character: "\u{f70d}", modifiers: .shift)
+        check(
+            settings.setCommandShortcut(reservedContextMenu, for: .newSession)
+                == .reserved(String(localized: "Show Terminal Context Menu")),
+            "Shift-F10 remains reserved for the native terminal context menu")
+        check(
+            settings.quickTerminalShortcutConflict(
+                .init(
+                    keyCode: UInt32(reservedContextMenu.ansiKeyCode!),
+                    modifiers: reservedContextMenu.carbonModifiers)) == .reserved(String(localized: "Show Terminal Context Menu")),
+            "reverse global conflict checking also reserves Shift-F10")
+        settings.applyImported([
+            "shortcuts.switch-project": .string("u79:cmd+opt"),
+            "shortcuts.switch-tab": .string("u79:cmd+opt"),
+        ])
+        check(
+            settings.resolvedCommandShortcut(for: .switchProject) == nil && settings.resolvedCommandShortcut(for: .switchTab) == nil,
+            "import rejects shortcuts for fixed numeric families")
+        settings.applyImported(snapshot)
+
         let command = AppCommand.newSession
         settings.setCommandEnabled(false, for: command)
         pane.syncFromSettings()

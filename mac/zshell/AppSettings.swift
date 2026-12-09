@@ -1233,8 +1233,7 @@ final class AppSettings: nonisolated ObservableObject {
     ) -> CommandShortcutConflict? {
         guard command.supportsShortcut else { return shortcut == nil ? nil : .invalid }
         if shortcut == command.defaultShortcut {
-            restoreDefaultCommandShortcut(for: command)
-            return nil
+            return restoreDefaultCommandShortcut(for: command)
         }
         if let shortcut, let conflict = commandShortcutConflict(shortcut, excluding: command) { return conflict }
         if let shortcut {
@@ -1315,12 +1314,21 @@ final class AppSettings: nonisolated ObservableObject {
             (.init(character: "a", modifiers: .command), String(localized: "Select All")),
             (.init(character: "f", modifiers: [.command, .control]), String(localized: "Enter Full Screen")),
             (.init(character: "?", modifiers: .command), String(localized: "Help")),
+            (.init(character: "\u{f70d}", modifiers: .shift), String(localized: "Show Terminal Context Menu")),
         ]
     }
 
-    func restoreDefaultCommandShortcut(for command: AppCommand) {
+    @discardableResult
+    func restoreDefaultCommandShortcut(for command: AppCommand) -> CommandShortcutConflict? {
+        if let shortcut = command.defaultShortcut, let conflict = commandShortcutConflict(shortcut, excluding: command) {
+            switch conflict {
+            case .reserved: break
+            default: return conflict
+            }
+        }
         commandShortcuts[command] = nil
         unboundCommandShortcuts.remove(command)
+        return nil
     }
 
     /// Clears every override, restoring all menu shortcuts to their shipped

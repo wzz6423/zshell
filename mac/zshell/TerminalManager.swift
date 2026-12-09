@@ -423,6 +423,11 @@ final class TerminalManager: nonisolated ObservableObject {
 
     // MARK: - Projects
 
+    func requestNewProject(in group: ProjectGroup? = nil) {
+        guard AppSettings.shared.isCommandEnabled(.newProject) else { return }
+        if let group { newProject(in: group) } else { newProject() }
+    }
+
     @discardableResult
     func newProject() -> Project {
         let context = selectedProject?.newSessionDirectoryContext
@@ -536,6 +541,7 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func promptForSSHProject() {
+        guard AppSettings.shared.isCommandEnabled(.newSSHProject) else { return }
         SSHProjectController.shared.present(for: self)
     }
 
