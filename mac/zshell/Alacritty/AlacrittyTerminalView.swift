@@ -72,6 +72,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     private var metrics: AlacrittyMetrics
     private var backgroundOpacity: CGFloat = 1
     var profileAppearance = TerminalProfileAppearance()
+    var fontZoom = TerminalFontZoom()
     private var gridGeometry = GridGeometry(
         columns: 0, rows: 0, cellWidth: 0, cellHeight: 0
     )
@@ -178,12 +179,14 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// and a per-pane device would duplicate the glyph atlas too.
     private static let sharedDevice = MTLCreateSystemDefaultDevice()
 
-    private static func currentMetrics(_ appearance: TerminalProfileAppearance = .init()) -> AlacrittyMetrics {
+    private static func currentMetrics(
+        _ appearance: TerminalProfileAppearance = .init(), fontZoom: TerminalFontZoom = .init()
+    ) -> AlacrittyMetrics {
         let settings = AppSettings.shared
         return AlacrittyMetrics(
             family: appearance.effectiveFontFamily,
             fallbackFamily: settings.fontFallbackFamily,
-            size: CGFloat(appearance.effectiveFontSize),
+            size: CGFloat(fontZoom.size(basedOn: appearance.effectiveFontSize)),
             fontThicken: settings.fontThicken,
             fontThickenStrength: settings.fontThickenStrength,
             lineHeight: CGFloat(settings.terminalLineHeight),
@@ -533,7 +536,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     func applyAppearance() {
         let oldCellSize = CGSize(width: metrics.cellWidth, height: metrics.cellHeight)
-        metrics = Self.currentMetrics(profileAppearance)
+        metrics = Self.currentMetrics(profileAppearance, fontZoom: fontZoom)
         minimumContrast = AppSettings.shared.terminalMinimumContrast
         metalRenderer?.setMinimumContrast(minimumContrast)
         presentationCoverLayer.backgroundColor = terminalBackgroundColor

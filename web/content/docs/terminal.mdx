@@ -490,6 +490,17 @@ it and Escape restores the previous theme.
 
 ## Fonts
 
+Choose **Terminal → Increase Terminal Font Size**, **Decrease Terminal Font Size**,
+or **Reset Terminal Font Size**, or search for these commands in the command palette.
+The defaults are <kbd>Cmd</kbd>+<kbd>=</kbd>, <kbd>Cmd</kbd>+<kbd>-</kbd>, and
+<kbd>Cmd</kbd>+<kbd>0</kbd>; change them in **Settings → Shortcuts**.
+
+Each step changes only the current pane by 1 pt, within 8–72 pt, on either backend.
+The temporary adjustment survives theme refreshes, profile changes, and hiding or
+moving the pane. Reset returns to the current profile's configured size, or the
+global size when the profile does not specify one. Global settings stay unchanged;
+new panes and panes restored after restarting Zshell start without the adjustment.
+
 Zshell bundles JetBrains Mono plus Nerd Font symbols. Any installed monospace
 family can replace the Latin face, and an installed CJK family can be inserted
 before the symbol and system fallbacks. See

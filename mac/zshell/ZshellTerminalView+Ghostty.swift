@@ -115,7 +115,7 @@ extension ZshellTerminalView {
             // chain. The leading reset prevents the wrapper base config from
             // contributing an implicit family before the user's ordered list.
             builder.withCustom("font-family", "Symbols Nerd Font Mono")
-            builder.withFontSize(Float(profileAppearance.effectiveFontSize))
+            builder.withFontSize(Float(fontZoom.size(basedOn: profileAppearance.effectiveFontSize)))
             builder.withCustom("font-feature", "")
             for feature in TerminalFontFeatures(settings.fontFeatures, ligatures: settings.fontLigatures).features {
                 builder.withCustom("font-feature", feature.ghosttyValue)

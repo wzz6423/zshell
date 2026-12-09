@@ -110,6 +110,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     var reportsLocalWorkingDirectory = true
     private(set) var backgroundOpacity = 1.0
     var profileAppearance = TerminalProfileAppearance()
+    var fontZoom = TerminalFontZoom()
     private let paddingBackground = TerminalPaddingBackground()
     var reportedBackgroundColor: NSColor?
 
