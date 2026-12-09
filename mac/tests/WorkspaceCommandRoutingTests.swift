@@ -65,14 +65,21 @@ struct WorkspaceCommandRoutingTests {
         controller.window = window
         controller.hostWindow = window
         controller.manager = manager
-        controller.selectedEntry = entry
         window.orderFront(nil)
         defer { window.close() }
+        controller.refreshConnect()
+        check(!controller.connectButton.isEnabled, "enabled SSH creation still requires a selected entry")
+        controller.selectedEntry = entry
         controller.refreshConnect()
         check(controller.connectButton.isEnabled, "selected SSH entry enables Connect before the feature is disabled")
         let reads = SSHCredentialStore.shared.reads
         let hides = AppWindowPresentation.hides
         settings.setCommandEnabled(false, for: .newSSHProject)
+        controller.invokeConnect(entry)
+        _ = NSApp.sendAction(controller.connectButton.action!, to: controller, from: controller.connectButton)
+        check(
+            manager.createdSSHProjects == 0 && SSHCredentialStore.shared.reads == reads && AppWindowPresentation.hides == hides,
+            "pending settings notification cannot allow final Connect to create a project, read credentials or hide the window")
         let deadline = Date().addingTimeInterval(1)
         while controller.connectButton.isEnabled && Date() < deadline {
             _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
