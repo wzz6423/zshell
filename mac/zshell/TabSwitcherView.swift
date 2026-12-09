@@ -4,12 +4,12 @@
 //
 
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import SwiftUI
 
-/// Owns the press-and-hold Ctrl-Tab interaction for one window. Repeated Tab
-/// presses move only the highlighted card; the project's real selection stays
-/// untouched until Control is released. Escape cancels the provisional choice.
+/// Keeps keyboard selection provisional until the starting chord's modifiers
+/// are released. Escape cancels without changing the project's selection.
 @MainActor
 final class TabSwitcherController: ObservableObject {
     @Published private(set) var isPresented = false
@@ -22,12 +22,32 @@ final class TabSwitcherController: ObservableObject {
     private weak var activeProject: Project?
     private var originalTabID: UUID?
     private var previewTask: Task<Void, Never>?
-    private var isConsumingTabKey = false
-    private var isConsumingEscapeKey = false
+    private var consumedKeyCodes: Set<UInt16> = []
+    private var gesture: (command: AppCommand, shortcut: CommandShortcut, keyCode: UInt16, modifiers: NSEvent.ModifierFlags)?
+    private var lastCycleCommand: AppCommand?
+    private var lastCycleShortcut: CommandShortcut?
+    private var settingsObservation: AnyCancellable?
     private var acceptsPointerHighlight = false
+
+    init() {
+        settingsObservation = AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.cancelIfBindingChanged() }
+    }
+
+    private func cancelIfBindingChanged() {
+        guard isPresented, let gesture else { return }
+        let settings = AppSettings.shared
+        guard settings.isCommandEnabled(gesture.command),
+            settings.resolvedCommandShortcut(for: gesture.command) == gesture.shortcut,
+            let lastCycleCommand, settings.isCommandEnabled(lastCycleCommand),
+            settings.resolvedCommandShortcut(for: lastCycleCommand) == lastCycleShortcut
+        else { cancel(); return }
+    }
 
     /// Returns nil for an event consumed by the switcher.
     func handle(_ event: NSEvent, manager: TerminalManager) -> NSEvent? {
+        cancelIfBindingChanged()
+        if isPresented, activeProject !== manager.selectedProject { cancel() }
         switch event.type {
         case .mouseMoved:
             // AppKit sends mouseEntered when a tracking area is created under
@@ -37,45 +57,43 @@ final class TabSwitcherController: ObservableObject {
             return event
 
         case .flagsChanged:
-            guard isPresented, !event.modifierFlags.contains(.control) else {
-                return event
-            }
+            guard let gesture, !event.modifierFlags.isSuperset(of: gesture.modifiers) else { return event }
             finish()
             return nil
 
         case .keyUp:
-            if event.keyCode == 48, isConsumingTabKey {
-                isConsumingTabKey = false
-                return nil
-            }
-            if event.keyCode == 53, isConsumingEscapeKey {
-                isConsumingEscapeKey = false
-                return nil
-            }
-            return event
+            guard consumedKeyCodes.remove(event.keyCode) != nil else { return event }
+            if let gesture, gesture.modifiers.isEmpty, gesture.keyCode == event.keyCode { finish() }
+            return nil
 
         case .keyDown:
-            if isPresented, event.keyCode == 53 {
-                isConsumingEscapeKey = true
-                cancel()
-                return nil
-            }
-
-            guard event.keyCode == 48 else { return event }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard flags.contains(.control),
-                flags.isDisjoint(with: [.command, .option])
-            else {
-                // Do not let a missed key-up from an interrupted switcher
-                // consume a later ordinary Tab press.
-                isConsumingTabKey = false
+            if !event.isARepeat { consumedKeyCodes.remove(event.keyCode) }
+            let settings = AppSettings.shared
+            let command: AppCommand
+            if settings.matches(event, command: .tabSwitcherForward) {
+                command = .tabSwitcherForward
+            } else if settings.matches(event, command: .tabSwitcherBackward) {
+                command = .tabSwitcherBackward
+            } else {
+                if isPresented, event.keyCode == UInt16(kVK_Escape) {
+                    consumedKeyCodes.insert(event.keyCode)
+                    cancel()
+                    return nil
+                }
                 return event
             }
-
-            guard cycle(in: manager, reverse: flags.contains(.shift)) else {
-                return event
+            guard let shortcut = settings.resolvedCommandShortcut(for: command),
+                cycle(in: manager, reverse: command == .tabSwitcherBackward)
+            else { return event }
+            if gesture == nil {
+                let modifiers =
+                    command == .tabSwitcherBackward && shortcut == command.defaultShortcut
+                    ? shortcut.modifiers.subtracting(.shift) : shortcut.modifiers
+                gesture = (command, shortcut, event.keyCode, modifiers)
             }
-            isConsumingTabKey = true
+            lastCycleCommand = command
+            lastCycleShortcut = shortcut
+            consumedKeyCodes.insert(event.keyCode)
             return nil
 
         default:
@@ -83,8 +101,10 @@ final class TabSwitcherController: ObservableObject {
         }
     }
 
-    /// Commit the highlighted tab on Control release and close the overlay.
+    /// Commit on release only while the gesture's bindings are valid.
     func finish() {
+        cancelIfBindingChanged()
+        guard isPresented else { return }
         dismiss(commitSelection: true)
     }
 
@@ -110,11 +130,17 @@ final class TabSwitcherController: ObservableObject {
         highlightedTabID = nil
         originalTabID = nil
         activeProject = nil
+        gesture = nil
+        lastCycleCommand = nil
+        lastCycleShortcut = nil
         acceptsPointerHighlight = false
     }
 
     func select(_ tabID: UUID, in project: Project) {
-        guard project.tabs.contains(where: { $0.id == tabID }) else { return }
+        cancelIfBindingChanged()
+        guard isPresented, activeProject === project, project.selectedTabID == originalTabID,
+            project.tabs.contains(where: { $0.id == tabID })
+        else { return }
         project.selectedTabID = tabID
         dismiss(commitSelection: false)
     }
@@ -143,7 +169,7 @@ final class TabSwitcherController: ObservableObject {
             let selectedID = project.selectedTabID
         else { return false }
 
-        if !isPresented || activeProject !== project {
+        if !isPresented {
             previewTask?.cancel()
             activeProject = project
             originalTabID = selectedID

@@ -130,35 +130,66 @@ final class QuickTerminalWorkspaceView: NSView {
 
     func handleKeyEquivalent(_ event: NSEvent) -> Bool {
         guard !TerminalCommandRouting.isBlockingCommands(in: window) else { return false }
-        let flags = event.modifierFlags.intersection(CommandShortcut.allowedModifiers)
-        let character = event.charactersIgnoringModifiers?.lowercased()
-        if character == "m", flags == [.command, .shift] {
+        let settings = AppSettings.shared
+        if matches(event, .focusPaneLeft) {
+            tab.focusLeft()
+        } else if matches(event, .focusPaneRight) {
+            tab.focusRight()
+        } else if matches(event, .focusPaneUp) {
+            tab.focusUp()
+        } else if matches(event, .focusPaneDown) {
+            tab.focusDown()
+        } else if matches(event, .focusPreviousPane) {
+            tab.focusPrevious()
+        } else if matches(event, .focusNextPane) {
+            tab.focusNext()
+        } else if matches(event, .focusLastActivePane) {
+            tab.focusLastActivePane()
+        } else if matches(event, .splitRight) {
+            splitAction(.right)
+        } else if matches(event, .splitDown) {
+            splitAction(.bottom)
+        } else if matches(event, .splitLeft) {
+            splitAction(.left)
+        } else if matches(event, .splitUp) {
+            splitAction(.top)
+        } else if matches(event, .swapPaneLeft) {
+            tab.swapPane(toward: .left)
+        } else if matches(event, .swapPaneRight) {
+            tab.swapPane(toward: .right)
+        } else if matches(event, .swapPaneUp) {
+            tab.swapPane(toward: .up)
+        } else if matches(event, .swapPaneDown) {
+            tab.swapPane(toward: .down)
+        } else if matches(event, .closePane) {
+            closeAction()
+        } else if matches(event, .togglePaneZoom) {
+            tab.toggleZoom()
+        } else if matches(event, .equalizePanes) {
+            tab.equalize()
+        } else if matches(event, .resizePaneLeft) {
+            tab.resizeLeft()
+        } else if matches(event, .resizePaneRight) {
+            tab.resizeRight()
+        } else if matches(event, .resizePaneUp) {
+            tab.resizeUp()
+        } else if matches(event, .resizePaneDown) {
+            tab.resizeDown()
+        } else if matches(event, .togglePromptQueue) {
             guard case .session(let session)? = tab.focusedContent else { return false }
-            if AppSettings.shared.promptQueueEnabled {
+            if settings.promptQueueEnabled {
                 session.promptQueue.togglePresentation()
             } else {
                 SettingsWindowController.shared.show(category: .terminal, section: String(localized: "Prompt Queue"))
             }
-        } else if character == "d", flags == .command || flags == [.command, .shift] {
-            splitAction(flags.contains(.shift) ? .bottom : .right)
-        } else if CommandShortcut(event: event) == AppSettings.shared.commandShortcut(for: .closePane) {
-            closeAction()
-        } else if flags == .command, character == "[" || character == "]" {
-            if character == "[" { tab.focusPrevious() } else { tab.focusNext() }
-        } else if flags == [.command, .option] {
-            switch Int(event.keyCode) {
-            case kVK_LeftArrow: tab.focusLeft()
-            case kVK_RightArrow: tab.focusRight()
-            case kVK_UpArrow: tab.focusUp()
-            case kVK_DownArrow: tab.focusDown()
-            default: return false
-            }
-        } else if flags == [.command, .control], character == "=" {
-            tab.equalize()
         } else {
             return false
         }
         return true
+    }
+
+    private func matches(_ event: NSEvent, _ command: AppCommand) -> Bool {
+        AppSettings.shared.matches(event, command: command)
     }
 
     private func updateLayout() {
@@ -211,8 +242,7 @@ final class QuickTerminalWorkspaceView: NSView {
                 tab.focusedPaneID = paneID
             }
             session.surface.splitTarget.onSplit = { [weak self] edge in
-                self?.tab.focusedPaneID = paneID
-                self?.splitAction(edge)
+                self?.splitFromMenu(edge, paneID: paneID)
             }
             return container
         case .split(let split):
@@ -226,6 +256,19 @@ final class QuickTerminalWorkspaceView: NSView {
             splits[split.id] = view
             return view
         }
+    }
+
+    private func splitFromMenu(_ edge: PaneDropEdge, paneID: UUID) {
+        let command: AppCommand
+        switch edge {
+        case .right: command = .splitRight
+        case .left: command = .splitLeft
+        case .top: command = .splitUp
+        case .bottom: command = .splitDown
+        }
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
+        tab.focusedPaneID = paneID
+        splitAction(edge)
     }
 
     private func updateFocus() {

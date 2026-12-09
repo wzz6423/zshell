@@ -483,7 +483,10 @@ private struct PaneView: View {
                         onMove: onMove,
                         onMoveEnded: onMoveEnded,
                         onSplit: splitFromMenu,
-                        onClose: { project.closeContent(pane.content) }
+                        onClose: {
+                            guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
+                            project.closeContent(pane.content)
+                        }
                     )
                     .frame(height: 30)
                     content
@@ -512,16 +515,26 @@ private struct PaneView: View {
     /// Focuses this pane, then splits it — the context menu acts on the pane it
     /// was opened over, not whatever held focus before.
     private func splitFromMenu(_ edge: PaneDropEdge) {
+        let command: AppCommand
+        switch edge {
+        case .right: command = .splitRight
+        case .left: command = .splitLeft
+        case .top: command = .splitUp
+        case .bottom: command = .splitDown
+        }
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
         focus()
         onSplit(edge)
     }
 
     private func newBrowserTabFromMenu(initialURL: String?) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserTab) else { return }
         focus()
         onNewBrowserTab(initialURL)
     }
 
     private func newBrowserPaneFromMenu(initialURL: String?) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserPane) else { return }
         focus()
         onNewBrowserPane(initialURL)
     }
