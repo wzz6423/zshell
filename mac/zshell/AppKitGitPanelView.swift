@@ -1062,7 +1062,7 @@ private extension GitPanelNSView {
     }
 
     func confirm(title: String, message: String = "", actionTitle: String, action: @escaping () -> Void) {
-        guard !model.isBusy, !isRemote, AppSettings.shared.isCommandEnabled(.gitCreateBranch) else { return }
+        guard !model.isBusy, !isRemote else { return }
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
