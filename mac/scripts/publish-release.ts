@@ -172,11 +172,12 @@ export class ReleaseAPI {
     }
     if (old.length === 1 && uploaded) return;
     // GitHub forbids duplicate names. Stage the replacement before deleting the old asset.
-    const uploadName = this.host === "github" && old.length ? `${local.name}.pending-${local.sha256.slice(0, 12)}` : local.name;
-    if (!uploaded && uploadName !== local.name) {
-      const staged = all.find(value => value.name === uploadName);
+    const stagedName = `${local.name}.pending-${local.sha256.slice(0, 12)}`;
+    if (!uploaded && this.host === "github") {
+      const staged = all.find(value => value.name === stagedName);
       if (staged && await this.remoteDigest(release, staged) === local.sha256) uploaded = staged;
     }
+    const uploadName = this.host === "github" && (old.length > 0 || uploaded?.name === stagedName) ? stagedName : local.name;
     if (!uploaded) {
       const bytes = await readFile(local.path);
       if (digest(bytes) !== local.sha256) throw new Error(`Local release asset changed after validation: ${local.name}`);

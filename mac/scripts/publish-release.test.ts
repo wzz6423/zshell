@@ -138,6 +138,63 @@ test("matching existing assets are not uploaded or deleted", async () => {
   expect(calls).toEqual(["GET"]);
 });
 
+test.each(["HTTP 503", "rename timeout"])("resumes a staged GitHub asset after deleting the old asset and %s", async (failure) => {
+  const content = Buffer.from("replacement attachment");
+  const sha256 = hash(content);
+  const stagedName = `appcast.xml.pending-${sha256.slice(0, 12)}`;
+  const assets = [
+    { id: 1, name: "appcast.xml", digest: `sha256:${"b".repeat(64)}` },
+  ];
+  const calls: string[] = [];
+  let renameFailures = 2;
+  let nextID = 2;
+  const directory = (await fixture()).directory;
+  const path = join(directory, "appcast.xml");
+  await writeFile(path, content);
+  const api = new ReleaseAPI("github", "stub", async (input, init) => {
+    const url = new URL(input);
+    const method = init?.method ?? "GET";
+    calls.push(`${method} ${url.pathname}`);
+    if (url.pathname.endsWith("/assets") && method === "GET") return Response.json(assets);
+    if (url.hostname === "uploads.github.com" && method === "POST") {
+      const name = url.searchParams.get("name")!;
+      assets.push({ id: nextID++, name, digest: `sha256:${sha256}` });
+      return Response.json(assets.at(-1));
+    }
+    if (url.pathname.endsWith("/releases/assets/1") && method === "DELETE") {
+      assets.splice(assets.findIndex(asset => asset.id === 1), 1);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith(`/releases/assets/${nextID - 1}`) && method === "PATCH") {
+      if (renameFailures > 0) {
+        renameFailures--;
+        if (failure === "rename timeout") throw new Error(failure);
+        return new Response(null, { status: 503 });
+      }
+      assets.at(-1)!.name = "appcast.xml";
+      return Response.json(assets.at(-1));
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  });
+  const release = { id: 42, tag_name: "v0.1.0" };
+  const local = { name: "appcast.xml", path, sha256, size: content.length };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(api.upload(release, local)).rejects.toThrow(failure);
+    expect(assets.map(asset => asset.name)).toEqual([stagedName]);
+    expect(calls.filter(value => value.startsWith("POST"))).toHaveLength(1);
+  }
+
+  await api.upload(release, local);
+
+  expect(calls.filter(value => value.startsWith("POST"))).toHaveLength(1);
+  expect(assets.map(asset => asset.name)).toEqual(["appcast.xml"]);
+  expect(calls.filter(value => value.startsWith("DELETE"))).toHaveLength(1);
+  const completedCalls = calls.length;
+  await api.upload(release, local);
+  expect(calls.slice(completedCalls)).toEqual(["GET /repos/wzz6423/zshell/releases/42/assets"]);
+});
+
 test("resumes a verified GitHub staged upload without uploading or touching legacy assets", async () => {
   const calls: string[] = [];
   const sha256 = "a".repeat(64);
