@@ -144,15 +144,33 @@ final class BrowserWebView: WKWebView {
         item.identifier = identifier
         item.target = self
         item.representedObject = linkURL.absoluteString
+        let command: AppCommand = identifier == Self.openLinkInNewTabIdentifier ? .newBrowserTab : .newBrowserPane
+        AppSettings.shared.applyCommandShortcut(to: item, for: command)
+        item.isEnabled = AppSettings.shared.isCommandEnabled(command)
         return item
     }
 
     @objc private func openLinkInNewTab(_ sender: NSMenuItem) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserTab) else { return }
         onNewBrowserTab?(sender.representedObject as? String)
     }
 
     @objc private func openLinkInNewPane(_ sender: NSMenuItem) {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserPane) else { return }
         onNewBrowserPane?(sender.representedObject as? String)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let browserTab, let responder = window?.firstResponder as? NSView, responder.isDescendant(of: self)
+        else { return super.performKeyEquivalent(with: event) }
+        let settings = AppSettings.shared
+        if settings.matches(event, command: .focusBrowserAddressBar) { browserTab.requestAddressFocus(); return true }
+        if settings.matches(event, command: .browserBack) { browserTab.goBack(); return true }
+        if settings.matches(event, command: .browserForward) { browserTab.goForward(); return true }
+        if settings.matches(event, command: .reloadBrowser) { browserTab.reload(); return true }
+        if settings.matches(event, command: .stopBrowserLoading) { browserTab.stopLoading(); return true }
+        if settings.matches(event, command: .openInDefaultBrowser) { browserTab.openInDefaultBrowser(); return true }
+        return super.performKeyEquivalent(with: event)
     }
 }
 
@@ -306,6 +324,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     private func attachWebView() {
+        AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &observations)
         observeRouting()
         webView.customUserAgent = Self.userAgent
         webView.browserTab = self
@@ -336,7 +357,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             return
         }
         let url = (pendingURL ?? webView.url).map(displayed)
-        stopLoading()
+        cancelLoading()
         observations.removeAll()
         contentRulesObservation = nil
         routingObservation = nil
@@ -392,30 +413,41 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func requestAddressFocus() {
+        guard AppSettings.shared.isCommandEnabled(.focusBrowserAddressBar) else { return }
         focusAddressRequest &+= 1
     }
 
     func navigate(to address: String) {
+        guard AppSettings.shared.isCommandEnabled(.navigateBrowser) else { return }
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let url = Self.destination(for: trimmed) else { return }
         automation.releaseNavigationRestriction()
         load(URLRequest(url: url))
     }
 
+    static func canSubmitAddress(in window: NSWindow?) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(.navigateBrowser), let window else { return false }
+        return BrowserAddressTextField.fields.allObjects.contains { $0.window === window && $0.isActivelyEditing }
+    }
+
+    static func submitAddress(in window: NSWindow?) {
+        guard canSubmitAddress(in: window), let window else { return }
+        BrowserAddressTextField.fields.allObjects.first { $0.window === window && $0.isActivelyEditing }?.submitAction?()
+    }
+
     func goBack() {
-        guard webView.canGoBack else { return }
+        guard AppSettings.shared.isCommandEnabled(.browserBack), webView.canGoBack else { return }
         automation.releaseNavigationRestriction()
         performNavigation(to: webView.backForwardList.backItem?.url) { [webView] in webView.goBack() }
     }
 
     func goForward() {
-        guard webView.canGoForward else { return }
+        guard AppSettings.shared.isCommandEnabled(.browserForward), webView.canGoForward else { return }
         automation.releaseNavigationRestriction()
         performNavigation(to: webView.backForwardList.forwardItem?.url) { [webView] in webView.goForward() }
     }
 
     func reloadOrStop() {
-        automation.releaseNavigationRestriction()
         if navigationIsLoading {
             stopLoading()
         } else if !isBlank {
@@ -424,7 +456,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func reload() {
-        guard let url = pendingURL ?? webView.url else { return }
+        guard AppSettings.shared.isCommandEnabled(.reloadBrowser), let url = pendingURL ?? webView.url else { return }
         automation.releaseNavigationRestriction()
         if pendingURL != nil {
             load(URLRequest(url: url))
@@ -448,7 +480,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             } else {
                 performNavigation(to: webView.url) { [webView] in webView.reload() }
             }
-        case "stop": stopLoading()
+        case "stop": cancelLoading()
         default: break
         }
     }
@@ -458,7 +490,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         contentRulesObservation = nil
         faviconTask?.cancel()
         automation.invalidateDocument()
-        stopLoading()
+        cancelLoading()
         routingObservation = nil
         remoteRouting?.release(id)
         webExtensions.remove(self)
@@ -471,6 +503,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func stopLoading() {
+        guard AppSettings.shared.isCommandEnabled(.stopBrowserLoading) else { return }
+        automation.releaseNavigationRestriction()
+        cancelLoading()
+    }
+
+    private func cancelLoading() {
         navigationRevision &+= 1
         navigationTask?.cancel()
         navigationTask = nil
@@ -529,7 +567,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                     guard let url = self.pendingURL ?? self.webView.url,
                         BrowserRemoteRouting.isLoopback(url)
                     else { return }
-                    self.stopLoading()
+                    self.cancelLoading()
                     self.errorMessage = String(localized: "Reconnect the remote session to preview localhost.")
                 case .idle:
                     self.invalidateLoopbackRouting()
@@ -547,7 +585,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func openInDefaultBrowser() {
-        guard let shareURL else { return }
+        guard AppSettings.shared.isCommandEnabled(.openInDefaultBrowser), let shareURL else { return }
         NSWorkspace.shared.open(shareURL)
     }
 
@@ -1127,13 +1165,13 @@ struct BrowserView: View {
                 toolbarButton(
                     "chevron.left",
                     help: String(localized: "Back"),
-                    disabled: !browser.canGoBack,
+                    disabled: !browser.canGoBack || !AppSettings.shared.isCommandEnabled(.browserBack),
                     action: browser.goBack
                 )
                 toolbarButton(
                     "chevron.right",
                     help: String(localized: "Forward"),
-                    disabled: !browser.canGoForward,
+                    disabled: !browser.canGoForward || !AppSettings.shared.isCommandEnabled(.browserForward),
                     action: browser.goForward
                 )
                 toolbarButton(
@@ -1141,7 +1179,9 @@ struct BrowserView: View {
                     help: browser.isLoading
                         ? String(localized: "Stop")
                         : String(localized: "Reload Page (⌘R)"),
-                    disabled: browser.isBlank && !browser.isLoading,
+                    disabled: (browser.isLoading
+                        ? !AppSettings.shared.isCommandEnabled(.stopBrowserLoading)
+                        : !AppSettings.shared.isCommandEnabled(.reloadBrowser)) || (browser.isBlank && !browser.isLoading),
                     action: browser.reloadOrStop
                 )
             }
@@ -1170,7 +1210,7 @@ struct BrowserView: View {
                 toolbarButton(
                     "arrow.up.right.square",
                     help: String(localized: "Open in Default Browser"),
-                    disabled: browser.shareURL == nil,
+                    disabled: browser.shareURL == nil || !AppSettings.shared.isCommandEnabled(.openInDefaultBrowser),
                     action: browser.openInDefaultBrowser
                 )
             }
@@ -1332,7 +1372,17 @@ struct BrowserView: View {
 /// the selection again on mouse-up. Consume the inactive field's first click
 /// and select through the native editor; subsequent clicks can place the caret.
 private final class BrowserAddressTextField: NSTextField {
+    static let fields = NSHashTable<BrowserAddressTextField>.weakObjects()
     var isActivelyEditing = false
+    var submitAction: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard isActivelyEditing, AppSettings.shared.matches(event, command: .navigateBrowser) else {
+            return super.performKeyEquivalent(with: event)
+        }
+        submitAction?()
+        return true
+    }
 
     override func mouseDown(with event: NSEvent) {
         guard isActivelyEditing else {
@@ -1373,6 +1423,7 @@ private struct BrowserAddressField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> BrowserAddressTextField {
         let field = BrowserAddressTextField()
+        BrowserAddressTextField.fields.add(field)
         field.delegate = context.coordinator
         field.isBezeled = false
         field.drawsBackground = false
@@ -1388,6 +1439,10 @@ private struct BrowserAddressField: NSViewRepresentable {
 
     func updateNSView(_ field: BrowserAddressTextField, context: Context) {
         context.coordinator.update(from: self)
+        field.submitAction = { [weak field, weak coordinator = context.coordinator] in
+            guard let field else { return }
+            coordinator?.submit(field)
+        }
         if field.stringValue != text {
             field.stringValue = text
             field.currentEditor()?.string = text
@@ -1469,6 +1524,13 @@ private struct BrowserAddressField: NSViewRepresentable {
             text.wrappedValue = field.stringValue
         }
 
+        func submit(_ field: BrowserAddressTextField) {
+            guard AppSettings.shared.isCommandEnabled(.navigateBrowser) else { return }
+            text.wrappedValue = field.currentEditor()?.string ?? field.stringValue
+            onSubmit()
+            field.window?.makeFirstResponder(nil)
+        }
+
         func control(
             _ control: NSControl,
             textView: NSTextView,
@@ -1476,6 +1538,7 @@ private struct BrowserAddressField: NSViewRepresentable {
         ) -> Bool {
             switch commandSelector {
             case #selector(NSResponder.insertNewline(_:)):
+                guard AppSettings.shared.isCommandEnabled(.navigateBrowser) else { return true }
                 text.wrappedValue = textView.string
                 onSubmit()
                 control.window?.makeFirstResponder(nil)

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 @MainActor
@@ -54,14 +55,20 @@ final class BrowserImportedHistoryController: NSObject, NSWindowDelegate, NSTabl
     private let openButton = NSButton()
     private var allPages: [BrowserImportedPage] = []
     private var pages: [BrowserImportedPage] = []
+    private var settingsObservation: AnyCancellable?
 
     private override init() {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(localize), name: AppLocalization.didChange, object: nil)
+        settingsObservation = AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.updateOpenButton()
+        }
     }
 
     func show(manager: TerminalManager) {
-        guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
+        guard AppSettings.shared.isCommandEnabled(.importedBrowserHistory),
+            let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow)
+        else { return }
         if panel == nil { configure() }
         guard let panel else { return }
         self.manager = manager
@@ -171,10 +178,17 @@ final class BrowserImportedHistoryController: NSObject, NSWindowDelegate, NSTabl
         cell.textField?.stringValue = page.title.isEmpty ? page.url : "\(page.title) — \(page.url)"
         return cell
     }
-    func tableViewSelectionDidChange(_ notification: Notification) { openButton.isEnabled = pages.indices.contains(table.selectedRow) }
+    private func updateOpenButton() {
+        openButton.isEnabled =
+            AppSettings.shared.isCommandEnabled(.importedBrowserHistory)
+            && AppSettings.shared.isCommandEnabled(.newBrowserTab) && pages.indices.contains(table.selectedRow) && manager != nil
+    }
+    func tableViewSelectionDidChange(_ notification: Notification) { updateOpenButton() }
     func controlTextDidChange(_ notification: Notification) { reload() }
     @objc private func openSelection(_ sender: Any?) {
-        guard pages.indices.contains(table.selectedRow), let manager else { return }
+        guard AppSettings.shared.isCommandEnabled(.importedBrowserHistory), AppSettings.shared.isCommandEnabled(.newBrowserTab),
+            pages.indices.contains(table.selectedRow), let manager
+        else { return }
         manager.newBrowserTab(initialURL: pages[table.selectedRow].url)
         panel?.close()
     }

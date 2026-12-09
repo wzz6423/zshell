@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import WebKit
 
 @MainActor
@@ -29,10 +30,17 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
     private var discoveryTask: Task<(profiles: [BrowserProfile], blocked: [BrowserProfile.Kind]), Never>?
     private var incorrectAccessFolder: BrowserProfile.Kind?
     private var lastSummary: String?
+    private var settingsObservation: AnyCancellable?
 
     private override init() {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(localize), name: AppLocalization.didChange, object: nil)
+        settingsObservation = AppSettings.shared.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.setBusy(self.busy)
+            }
+        }
     }
 
     func installMenu(in mainMenu: NSMenu) {
@@ -48,6 +56,9 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
             if item.title != title { item.title = title }
             if item.action != action { item.action = action }
             if item.target !== self { item.target = self }
+            AppSettings.shared.configureCommandMenuItem(
+                item, for: id == "browser-profile-import" ? .importBrowserData : .importedBrowserHistory,
+                available: TerminalManager.activeWindowManager != nil)
             if item.menu == nil { browser.addItem(item) }
         }
     }
@@ -58,7 +69,9 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
     }
 
     func show(for manager: TerminalManager) {
-        guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
+        guard AppSettings.shared.isCommandEnabled(.importBrowserData),
+            let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow)
+        else { return }
         if panel == nil { configure() }
         guard let panel else { return }
         if panel.isVisible && busy {
@@ -191,16 +204,22 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
     }
 
     @objc private func refreshProfiles(_ sender: Any?) {
-        guard !busy else { return }
+        guard !busy, AppSettings.shared.isCommandEnabled(.importBrowserData) else { return }
         reloadProfiles()
     }
 
     @objc private func showHistory(_ sender: Any?) {
-        guard let manager = TerminalManager.activeWindowManager else { return }
+        guard AppSettings.shared.isCommandEnabled(.importedBrowserHistory), let manager = TerminalManager.activeWindowManager else {
+            return
+        }
         BrowserImportedHistoryController.shared.show(manager: manager)
     }
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { TerminalManager.activeWindowManager != nil }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        TerminalManager.activeWindowManager != nil
+            && AppSettings.shared.isCommandEnabled(
+                menuItem.action == #selector(showHistory(_:)) ? .importedBrowserHistory : .importBrowserData)
+    }
 
     private func configure() {
         let panel = NSPanel(
@@ -335,10 +354,11 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
         accessButton.isEnabled = !value
         accessSettingsButton.isEnabled = !value
         accessActions.isHidden = blocked.isEmpty
-        refreshButton.isEnabled = !value
+        let enabled = AppSettings.shared.isCommandEnabled(.importBrowserData)
+        refreshButton.isEnabled = !value && enabled
         for button in [cookiesButton, historyButton, sessionsButton] { button.isEnabled = !value }
-        previewButton.isEnabled = !value && selectedProfile != nil && !selection.isEmpty
-        importButton.isEnabled = !value && prepared != nil && selectedProfile != nil && !selection.isEmpty
+        previewButton.isEnabled = !value && enabled && selectedProfile != nil && !selection.isEmpty
+        importButton.isEnabled = !value && enabled && prepared != nil && selectedProfile != nil && !selection.isEmpty
     }
 
     @objc private func selectionChanged(_ sender: Any?) {
@@ -351,7 +371,7 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
     }
 
     @objc private func preview(_ sender: Any?) {
-        guard !busy, let profile = selectedProfile else { return }
+        guard !busy, AppSettings.shared.isCommandEnabled(.importBrowserData), let profile = selectedProfile else { return }
         revision += 1
         let current = revision
         let categories = selection
@@ -399,7 +419,8 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
     }
 
     @objc private func importSelected(_ sender: Any?) {
-        guard let profile = selectedProfile, let prepared, let manager else { return }
+        guard !busy, AppSettings.shared.isCommandEnabled(.importBrowserData), let profile = selectedProfile, let prepared, let manager
+        else { return }
         revision += 1
         let current = revision
         let categories = selection
@@ -419,6 +440,10 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
             var results: [String] = []
             @MainActor func hasDestination() -> Bool {
                 guard self.revision == current else { return false }
+                guard AppSettings.shared.isCommandEnabled(.importBrowserData) else {
+                    self.finishImport(prepared, results: results)
+                    return false
+                }
                 guard let projectID, manager?.projects.contains(where: { $0.id == projectID }) == true else {
                     self.finishImport(prepared, results: results + [String(localized: "The destination project is no longer available.")])
                     return false
@@ -477,6 +502,7 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
             }
             guard self.revision == current, let manager else { return }
             if categories.contains(.history) {
+                guard AppSettings.shared.isCommandEnabled(.importBrowserData) else { self.finishImport(prepared, results: results); return }
                 if let error = prepared.history.error { results.append(error) }
                 if prepared.history.error == nil || !prepared.history.values.isEmpty {
                     do {
@@ -492,8 +518,14 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
                 if !pages.isEmpty {
                     guard hasDestination() else { return }
                     if let destination = manager.projects.first(where: { $0.id == projectID }) {
-                        for page in pages.reversed() { destination.newBrowserTab(initialURL: page.url, initialFocus: .none, focus: false) }
-                        let count = pages.count
+                        var count = 0
+                        for page in pages.reversed() {
+                            guard AppSettings.shared.isCommandEnabled(.importBrowserData),
+                                AppSettings.shared.isCommandEnabled(.newBrowserTab)
+                            else { break }
+                            destination.newBrowserTab(initialURL: page.url, initialFocus: .none, focus: false)
+                            count += 1
+                        }
                         let skipped = prepared.sessions.values.count - count + prepared.sessions.skipped
                         results.append(String(localized: "Tabs opened: \(count), skipped: \(skipped)"))
                     } else {

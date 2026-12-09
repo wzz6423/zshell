@@ -807,6 +807,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         behavior: FileOpenBehavior = .pinned,
         editorState: EditorState? = nil
     ) {
+        guard AppSettings.shared.isCommandEnabled(.openFile) else { return }
         if behavior != .newPinned,
             let (tab, paneID) = behavior == .pinned
                 ? findFilePreviewPane(path: path) ?? findFilePane(path: path)
@@ -852,6 +853,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     /// ("Open to the Side"). Falls back to a fresh tab when the current tab
     /// can't take a split (e.g. it's a diff) or none is selected.
     func openFileToSide(_ path: String) {
+        guard AppSettings.shared.isCommandEnabled(.openFileToSide) else { return }
         guard let tab = selectedTab, tab.canSplit else {
             openFile(path, behavior: .pinned)
             return
@@ -921,6 +923,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         beside targetPaneID: UUID? = nil,
         focus: Bool = true
     ) -> BrowserTab? {
+        guard AppSettings.shared.isCommandEnabled(.newBrowserPane) else { return nil }
         let tab =
             targetPaneID.flatMap { id in
                 tabs.first(where: { $0.layout.contains(id) })
@@ -980,6 +983,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     func openDiff(
         repoRoot: String, path: String, staged: Bool, untracked: Bool, origPath: String?
     ) {
+        guard AppSettings.shared.isCommandEnabled(.openDiff) else { return }
         if let (tab, pane) = findDiffPane(
             repoRoot: repoRoot, path: path, staged: staged, commitHash: nil
         ),
@@ -1013,6 +1017,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         status: Character,
         origPath: String?
     ) {
+        guard AppSettings.shared.isCommandEnabled(.openCommitDiff) else { return }
         if let (tab, pane) = findDiffPane(
             repoRoot: repoRoot, path: path, staged: false, commitHash: commitHash
         ), case .diff(let diff) = pane.content {

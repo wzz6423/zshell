@@ -56,6 +56,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
     private var activeEdit: (item: FileTreeModel.Item, field: NSTextField)?
     private var editFocusScheduled = false
     private var updatingSelection = false
+    private static let panels = NSHashTable<AppKitFileTreePanel>.weakObjects()
 
     private var model: FileTreeModel? { manager?.fileTree }
     private var isRemote: Bool { model?.isRemote == true || manager?.selectedProject?.isRemote == true }
@@ -137,6 +138,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
     func configure(manager: TerminalManager, git: GitStatusModel) {
         self.manager = manager
         self.git = git
+        Self.panels.add(self)
         observations = [
             manager.fileTree.objectWillChange.sink { [weak self] _ in self?.scheduleSync() },
             manager.fileContentSearch.$isActive.removeDuplicates().sink { [weak self] _ in self?.scheduleSync() },
@@ -199,6 +201,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         searchButton.isHidden = isRemote
         revealButton.isHidden = isRemote
         importButton.isHidden = isRemote
+        revealButton.isEnabled = AppSettings.shared.isCommandEnabled(.revealInFinder)
         importButton.isEnabled = manager.canImportFiles && !model.rootPath.isEmpty
         retryButton.font = .systemFont(ofSize: 10.5 * metrics.fontScale, weight: .medium)
         noticeLabel.font = .systemFont(ofSize: 10.5 * metrics.fontScale)
@@ -408,6 +411,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         if item.isDirectory {
             model?.toggle(item)
         } else if !isRemote, NSApp.currentEvent?.modifierFlags.contains(.command) == true {
+            guard AppSettings.shared.isCommandEnabled(.openFileInDefaultApp) else { return }
             NSWorkspace.shared.open(URL(fileURLWithPath: item.path))
         } else {
             manager?.previewFile(item.path)
@@ -419,12 +423,98 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         if !item.isDirectory { manager?.openFile(item.path) }
     }
 
-    private func handleKey(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .command, event.charactersIgnoringModifiers == "c", let item = item(at: table.selectedRow) {
-            copyPath(item.path)
-            return true
+    static let commands: [AppCommand] = [
+        .newFile, .newFolder, .renameFile, .trashFile, .openFile, .openFileToSide,
+        .importFiles, .openFileInExternalEditor, .openFileInDefaultApp, .revealInFinder,
+        .copyPath, .changeTerminalDirectory,
+    ]
+
+    static func performCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
+        guard canPerformCommand(command, for: manager),
+            let panel = panels.allObjects.first(where: { $0.manager === manager && $0.window != nil })
+        else { return false }
+        return panel.performCommand(command)
+    }
+
+    static func canPerformCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command),
+            let panel = panels.allObjects.first(where: { $0.manager === manager && $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }),
+            panel.model != nil, panel.activeEdit == nil
+        else { return false }
+        let item = panel.item(at: panel.table.selectedRow).flatMap { $0.isDraft ? nil : $0 }
+        if let item, panel.model?.items.contains(where: { $0.path == item.path }) != true { return false }
+        switch command {
+        case .newFile, .newFolder:
+            return panel.canMutate && panel.model?.rootPath.isEmpty == false && (!panel.isRemote || panel.model?.canCreateRemote == true)
+        case .renameFile: return item != nil && panel.canMutate && (!panel.isRemote || panel.model?.canRenameRemote == true)
+        case .trashFile: return item != nil && panel.canMutate && (!panel.isRemote || panel.model?.canTrashRemote == true)
+        case .openFile, .openFileToSide: return item.map { !$0.isDirectory } == true
+        case .importFiles: return manager.canImportFiles
+        case .copyPath: return item != nil
+        case .changeTerminalDirectory: return item?.isDirectory == true
+        case .openFileInExternalEditor: return item != nil && !panel.isRemote && AppSettings.shared.externalEditor.isAvailable
+        case .openFileInDefaultApp: return item != nil && !panel.isRemote
+        case .revealInFinder: return !panel.isRemote && panel.model?.rootPath.isEmpty == false
+        default: return false
         }
+    }
+
+    @discardableResult
+    private func performCommand(_ command: AppCommand) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command), let model, activeEdit == nil else { return false }
+        let selected = item(at: table.selectedRow).flatMap { $0.isDraft ? nil : $0 }
+        let directory = selected.map { $0.isDirectory ? $0.path : ($0.path as NSString).deletingLastPathComponent } ?? model.rootPath
+        switch command {
+        case .newFile, .newFolder:
+            guard canMutate, !directory.isEmpty, !isRemote || model.canCreateRemote else { return false }
+            if command == .newFile { model.beginNewFile(in: directory) } else { model.beginNewFolder(in: directory) }
+        case .renameFile:
+            guard canMutate, let selected, !isRemote || model.canRenameRemote else { return false }
+            model.beginRename(selected)
+        case .trashFile:
+            guard canMutate, let selected else { return false }
+            if isRemote {
+                guard model.canTrashRemote else { return false }
+                Task {
+                    guard AppSettings.shared.isCommandEnabled(.trashFile) else { return }; await model.trashRemote(selected)
+                }
+            } else {
+                model.moveToTrash(selected)
+                git?.refresh()
+            }
+        case .openFile, .openFileToSide:
+            guard let selected, !selected.isDirectory else { return false }
+            if command == .openFile { manager?.openFile(selected.path) } else { manager?.openFileToSide(selected.path) }
+        case .importFiles:
+            guard manager?.canImportFiles == true else { return false }
+            manager?.importFiles(into: directory)
+        case .copyPath:
+            guard let selected else { return false }
+            copyPath(selected.path)
+        case .changeTerminalDirectory:
+            guard let selected, selected.isDirectory else { return false }
+            cd(to: selected.path)
+        case .openFileInExternalEditor, .openFileInDefaultApp, .revealInFinder:
+            guard !isRemote else { return false }
+            let url = URL(fileURLWithPath: selected?.path ?? model.rootPath)
+            if command == .openFileInExternalEditor {
+                guard AppSettings.shared.externalEditor.isAvailable else { return false }
+                AppSettings.shared.externalEditor.open(url)
+            } else if command == .openFileInDefaultApp {
+                NSWorkspace.shared.open(url)
+            } else {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        default: return false
+        }
+        return true
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        for command in Self.commands where AppSettings.shared.matches(event, command: command) {
+            return performCommand(command)
+        }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !flags.contains(.command), !flags.contains(.control), !flags.contains(.option),
             let item = item(at: table.selectedRow), !item.isDraft
         else { return false }
@@ -446,9 +536,6 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
                 table.selectRowIndexes(IndexSet(integer: parent), byExtendingSelection: false)
                 table.scrollRowToVisible(parent)
             }
-        case 120:
-            guard canMutate else { return false }
-            model?.beginRename(item)
         default: return false
         }
         return true
@@ -459,30 +546,41 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         menu.autoenablesItems = false
         guard let model else { return menu }
         let item = item(at: row)
+        let root = model.rootPath
         let directory = item.map { $0.isDirectory ? $0.path : ($0.path as NSString).deletingLastPathComponent } ?? model.rootPath
-        func add(_ title: String, enabled: Bool = true, action: @escaping () -> Void) {
-            let item = FileTreeMenuItem(title: title, action: action)
-            item.isEnabled = enabled
+        func add(_ title: String, command: AppCommand? = nil, enabled: Bool = true, action: @escaping () -> Void) {
+            let item = FileTreeMenuItem(title: title, command: command) { [weak self] in
+                guard let self, self.model === model, model.rootPath == root else { return }
+                if let command, [.newFile, .newFolder, .renameFile, .trashFile].contains(command), !self.canMutate { return }
+                action()
+            }
+            item.isEnabled = enabled && command.map { AppSettings.shared.isCommandEnabled($0) } != false
             menu.addItem(item)
         }
         if isRemote {
             if let item, !item.isDirectory, !item.isDraft {
-                add(String(localized: "Open")) { [weak self] in self?.manager?.openFile(item.path) }
-                add(String(localized: "Open to the Side")) { [weak self] in self?.manager?.openFileToSide(item.path) }
+                add(String(localized: "Open"), command: .openFile) { [weak self] in self?.manager?.openFile(item.path) }
+                add(String(localized: "Open to the Side"), command: .openFileToSide) { [weak self] in
+                    self?.manager?.openFileToSide(item.path)
+                }
             }
             if let item, item.isDirectory {
-                add(String(localized: "cd Here")) { [weak self] in self?.cd(to: item.path) }
+                add(String(localized: "cd Here"), command: .changeTerminalDirectory) { [weak self] in self?.cd(to: item.path) }
             }
-            if let item { add(String(localized: "Copy Path")) { self.copyPath(item.path) } }
+            if let item { add(String(localized: "Copy Path"), command: .copyPath) { self.copyPath(item.path) } }
             menu.addItem(.separator())
             if item == nil || item?.isDirectory == true {
-                add(String(localized: "New File…"), enabled: model.canCreateRemote) { model.beginNewFile(in: directory) }
-                add(String(localized: "New Folder…"), enabled: model.canCreateRemote) { model.beginNewFolder(in: directory) }
+                add(String(localized: "New File…"), command: .newFile, enabled: model.canCreateRemote) { model.beginNewFile(in: directory) }
+                add(String(localized: "New Folder…"), command: .newFolder, enabled: model.canCreateRemote) {
+                    model.beginNewFolder(in: directory)
+                }
             }
             if let item, !item.isDraft {
-                add(String(localized: "Rename"), enabled: model.canRenameRemote) { model.beginRename(item) }
-                add(String(localized: "Move to Remote Trash"), enabled: model.canTrashRemote) {
-                    Task { await model.trashRemote(item) }
+                add(String(localized: "Rename"), command: .renameFile, enabled: model.canRenameRemote) { model.beginRename(item) }
+                add(String(localized: "Move to Remote Trash"), command: .trashFile, enabled: model.canTrashRemote) {
+                    Task {
+                        guard AppSettings.shared.isCommandEnabled(.trashFile) else { return }; await model.trashRemote(item)
+                    }
                 }
             }
             add(String(localized: "Restore Last Remote Item"), enabled: model.canRestoreRemote) {
@@ -494,29 +592,40 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         }
         if let item, !item.isDraft {
             if !item.isDirectory {
-                add(String(localized: "Open")) { [weak self] in self?.manager?.openFile(item.path) }
-                add(String(localized: "Open to the Side")) { [weak self] in self?.manager?.openFileToSide(item.path) }
+                add(String(localized: "Open"), command: .openFile) { [weak self] in self?.manager?.openFile(item.path) }
+                add(String(localized: "Open to the Side"), command: .openFileToSide) { [weak self] in
+                    self?.manager?.openFileToSide(item.path)
+                }
             }
             let editor = AppSettings.shared.externalEditor
-            add(editor.openTitle, enabled: editor.isAvailable) { editor.open(URL(fileURLWithPath: item.path)) }
-            add(String(localized: "Open in Default App")) { NSWorkspace.shared.open(URL(fileURLWithPath: item.path)) }
-            add(String(localized: "Reveal in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
-            add(String(localized: "Copy Path")) { self.copyPath(item.path) }
-            if item.isDirectory { add(String(localized: "cd Here")) { [weak self] in self?.cd(to: item.path) } }
+            add(editor.openTitle, command: .openFileInExternalEditor, enabled: editor.isAvailable) {
+                editor.open(URL(fileURLWithPath: item.path))
+            }
+            add(String(localized: "Open in Default App"), command: .openFileInDefaultApp) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: item.path))
+            }
+            add(String(localized: "Reveal in Finder"), command: .revealInFinder) {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
+            }
+            add(String(localized: "Copy Path"), command: .copyPath) { self.copyPath(item.path) }
+            if item.isDirectory {
+                add(String(localized: "cd Here"), command: .changeTerminalDirectory) { [weak self] in self?.cd(to: item.path) }
+            }
             menu.addItem(.separator())
         }
-        add(String(localized: "Import Files…"), enabled: manager?.canImportFiles == true && !model.rootPath.isEmpty) { [weak self] in
+        add(String(localized: "Import Files…"), command: .importFiles, enabled: manager?.canImportFiles == true && !model.rootPath.isEmpty)
+        { [weak self] in
             guard let manager = self?.manager else { return }
             manager.importFiles(into: directory)
         }
         if item == nil || item?.isDirectory == true {
-            add(String(localized: "New File…"), enabled: canMutate) { model.beginNewFile(in: directory) }
-            add(String(localized: "New Folder…"), enabled: canMutate) { model.beginNewFolder(in: directory) }
+            add(String(localized: "New File…"), command: .newFile, enabled: canMutate) { model.beginNewFile(in: directory) }
+            add(String(localized: "New Folder…"), command: .newFolder, enabled: canMutate) { model.beginNewFolder(in: directory) }
         }
         if let item, !item.isDraft {
             menu.addItem(.separator())
-            add(String(localized: "Rename"), enabled: canMutate) { model.beginRename(item) }
-            add(String(localized: "Move to Trash"), enabled: canMutate) { [weak self] in
+            add(String(localized: "Rename"), command: .renameFile, enabled: canMutate) { model.beginRename(item) }
+            add(String(localized: "Move to Trash"), command: .trashFile, enabled: canMutate) { [weak self] in
                 model.moveToTrash(item)
                 self?.git?.refresh()
             }
@@ -525,17 +634,19 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func copyPath(_ path: String) {
+        guard AppSettings.shared.isCommandEnabled(.copyPath) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(path, forType: .string)
     }
 
     private func cd(to path: String) {
+        guard AppSettings.shared.isCommandEnabled(.changeTerminalDirectory) else { return }
         manager?.selectedSession?.sendCommand("cd " + TerminalSession.shellQuote(path) + "\n")
     }
 
     @objc private func toggleSearch() { manager?.fileContentSearch.toggle() }
     @objc private func revealRoot() {
-        guard let model else { return }
+        guard AppSettings.shared.isCommandEnabled(.revealInFinder), let model else { return }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.rootPath)])
     }
     @objc private func chooseFiles() { manager?.importFiles() }
@@ -563,6 +674,8 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
 
     private func endEditing(commit: Bool) {
         guard let edit = activeEdit, let model else { return }
+        let command: AppCommand = edit.item.isDraft ? (edit.item.isDirectory ? .newFolder : .newFile) : .renameFile
+        guard !commit || AppSettings.shared.isCommandEnabled(command) else { return }
         let name = edit.field.currentEditor()?.string ?? edit.field.stringValue
         activeEdit = nil
         edit.field.delegate = nil
@@ -571,6 +684,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
             if isRemote {
                 let project = manager?.selectedProject
                 Task { [weak self] in
+                    guard AppSettings.shared.isCommandEnabled(command) else { return }
                     if edit.item.isDraft {
                         if let created = await model.commitRemoteDraft(name: name) { project?.openFile(created) }
                     } else if let destination = await model.renameRemote(edit.item, to: name) {
@@ -605,7 +719,8 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         _ tableView: NSTableView, validateDrop info: NSDraggingInfo,
         proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation
     ) -> NSDragOperation {
-        guard AppSettings.shared.fileTreeDragImport, manager?.canImportFiles == true, model?.rootPath.isEmpty == false,
+        guard AppSettings.shared.isCommandEnabled(.importFiles), AppSettings.shared.fileTreeDragImport,
+            manager?.canImportFiles == true, model?.rootPath.isEmpty == false,
             canMutate, !items.contains(where: \.isDraft),
             activeEdit == nil, !draggedURLs(info).isEmpty,
             info.draggingSource as? NSTableView !== table
@@ -627,7 +742,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         row: Int, dropOperation: NSTableView.DropOperation
     ) -> Bool {
         defer { dropPath = nil; updateVisibleRows() }
-        guard AppSettings.shared.fileTreeDragImport, canMutate, let manager,
+        guard AppSettings.shared.isCommandEnabled(.importFiles), AppSettings.shared.fileTreeDragImport, canMutate, let manager,
             let directory = dropPath, info.draggingSource as? NSTableView !== table
         else { return false }
         let urls = draggedURLs(info)
@@ -892,13 +1007,22 @@ private final class FileTreeRowView: NSView {
 
 private final class FileTreeMenuItem: NSMenuItem {
     private let onAction: () -> Void
-    init(title: String, action: @escaping () -> Void) {
+    private let command: AppCommand?
+    init(title: String, command: AppCommand? = nil, action: @escaping () -> Void) {
         onAction = action
+        self.command = command
         super.init(title: title, action: #selector(invoke), keyEquivalent: "")
         target = self
+        if let command {
+            AppSettings.shared.applyCommandShortcut(to: self, for: command)
+            isEnabled = AppSettings.shared.isCommandEnabled(command)
+        }
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    @objc private func invoke() { if isEnabled { onAction() } }
+    @objc private func invoke() {
+        guard isEnabled, command.map({ AppSettings.shared.isCommandEnabled($0) }) != false else { return }
+        onAction()
+    }
 }
 
 private extension GitStatusModel.FileDecoration {

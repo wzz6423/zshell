@@ -113,6 +113,14 @@ final class GitRepositorySectionNSView: NSView, NSTableViewDataSource, NSTableVi
         }
     }
     private var rows: Rows = .worktrees([])
+    var selectedBranch: String? {
+        guard case .branches(let branches) = rows, branches.indices.contains(tableView.selectedRow) else { return nil }
+        return branches[tableView.selectedRow]
+    }
+    var selectedWorktree: GitStatusModel.Worktree? {
+        guard case .worktrees(let worktrees) = rows, worktrees.indices.contains(tableView.selectedRow) else { return nil }
+        return worktrees[tableView.selectedRow]
+    }
     private var repositoryID = ""
     private var isBusy = false
     private var metrics = GitRepositorySectionMetrics(fontScale: 1)
@@ -242,7 +250,7 @@ final class GitRepositorySectionNSView: NSView, NSTableViewDataSource, NSTableVi
         addButton.contentTintColor = .secondaryLabelColor
         addButton.toolTip = createTitle
         addButton.setAccessibilityLabel(createTitle)
-        addButton.isEnabled = !isBusy
+        addButton.isEnabled = !isBusy && AppSettings.shared.isCommandEnabled(rows.isBranches ? .gitCreateBranch : .gitCreateWorktree)
         countLabel.font = .monospacedDigitSystemFont(ofSize: 9 * scale, weight: .medium)
         countLabel.stringValue = String(rows.count)
         tableView.isHidden = isCollapsed || rows.count == 0
@@ -347,16 +355,19 @@ final class GitRepositorySectionNSView: NSView, NSTableViewDataSource, NSTableVi
 
     @objc private func toggleSection() { toggleCollapsed?() }
 
-    @objc private func createItemClicked() { if !isBusy { createItem?() } }
+    @objc private func createItemClicked() {
+        guard !isBusy, AppSettings.shared.isCommandEnabled(rows.isBranches ? .gitCreateBranch : .gitCreateWorktree) else { return }
+        createItem?()
+    }
 
     @objc private func activateSelectedRow() {
         let index = tableView.clickedRow >= 0 ? tableView.clickedRow : tableView.selectedRow
         guard index >= 0, index < rows.count else { return }
         switch rows {
         case .worktrees(let worktrees):
-            if !worktrees[index].isBare { openWorktree?(worktrees[index].path) }
+            if !worktrees[index].isBare, AppSettings.shared.isCommandEnabled(.openWorktree) { openWorktree?(worktrees[index].path) }
         case .branches(let branches):
-            if !isBusy { switchBranch?(branches[index]) }
+            if !isBusy, AppSettings.shared.isCommandEnabled(.gitSwitchBranch) { switchBranch?(branches[index]) }
         }
     }
 }
@@ -423,7 +434,7 @@ private final class GitRepositoryRowButton: NSButton {
         removeWorktree = remove
         self.deleteBranch = deleteBranch
         branch = worktree.branch
-        canDeleteBranch = !isBusy && worktree.isCurrent && worktree.branch != nil
+        canDeleteBranch = !isBusy && worktree.isCurrent && worktree.branch != nil && AppSettings.shared.isCommandEnabled(.gitDeleteBranch)
         let scale = metrics.sidebar.fontScale
         currentLabel.stringValue = String(localized: "Current")
         branchLabel.stringValue = worktree.branch ?? String(localized: "Detached HEAD")
@@ -441,7 +452,7 @@ private final class GitRepositoryRowButton: NSButton {
         openIcon.image = NSImage(systemSymbolName: "arrow.up.forward", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 9 * scale, weight: .medium))
         openIcon.contentTintColor = .tertiaryLabelColor
-        isEnabled = !worktree.isBare
+        isEnabled = !worktree.isBare && AppSettings.shared.isCommandEnabled(.openWorktree)
         alphaValue = worktree.isBare ? 0.55 : 1
         toolTip =
             worktree.isBare
@@ -462,7 +473,9 @@ private final class GitRepositoryRowButton: NSButton {
             action: #selector(removeWorktreeClicked), keyEquivalent: ""
         )
         removeItem.target = self
-        removeItem.isEnabled = !isBusy && !worktree.isCurrent && !worktree.isBare
+        AppSettings.shared.configureCommandMenuItem(
+            removeItem, for: .gitRemoveWorktree,
+            available: !isBusy && !worktree.isCurrent && !worktree.isBare)
         menu.addItem(removeItem)
         if worktree.branch != nil {
             let deleteItem = NSMenuItem(
@@ -471,6 +484,7 @@ private final class GitRepositoryRowButton: NSButton {
             )
             deleteItem.target = self
             deleteItem.isEnabled = canDeleteBranch
+            AppSettings.shared.applyCommandShortcut(to: deleteItem, for: .gitDeleteBranch)
             menu.addItem(deleteItem)
         }
         self.menu = menu
@@ -490,7 +504,7 @@ private final class GitRepositoryRowButton: NSButton {
         removeWorktree = nil
         self.createWorktree = createWorktree
         self.deleteBranch = deleteBranch
-        canDeleteBranch = !isBusy
+        canDeleteBranch = !isBusy && AppSettings.shared.isCommandEnabled(.gitDeleteBranch)
         let scale = metrics.sidebar.fontScale
         branchLabel.stringValue = branch
         branchLabel.font = .systemFont(ofSize: 11 * scale, weight: .medium)
@@ -503,7 +517,7 @@ private final class GitRepositoryRowButton: NSButton {
         openIcon.image = NSImage(systemSymbolName: "arrow.right", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 9 * scale, weight: .medium))
         openIcon.contentTintColor = .tertiaryLabelColor
-        isEnabled = !isBusy
+        isEnabled = !isBusy && AppSettings.shared.isCommandEnabled(.gitSwitchBranch)
         alphaValue = isBusy ? 0.55 : 1
         toolTip = String(localized: "Switch Branch") + "\n" + branch
         setAccessibilityLabel(branch)
@@ -515,13 +529,14 @@ private final class GitRepositoryRowButton: NSButton {
             title: String(localized: "Create Worktree…"),
             action: #selector(createWorktreeClicked), keyEquivalent: "")
         createItem.target = self
-        createItem.isEnabled = !isBusy
+        AppSettings.shared.configureCommandMenuItem(createItem, for: .gitCreateWorktree, available: !isBusy)
         menu.addItem(createItem)
         let deleteItem = NSMenuItem(
             title: String(localized: "Delete Branch…"),
             action: #selector(deleteBranchClicked), keyEquivalent: "")
         deleteItem.target = self
         deleteItem.isEnabled = canDeleteBranch
+        AppSettings.shared.applyCommandShortcut(to: deleteItem, for: .gitDeleteBranch)
         menu.addItem(deleteItem)
         self.menu = menu
         synchronizeHoverWithMouse()
@@ -600,14 +615,23 @@ private final class GitRepositoryRowButton: NSButton {
         }
         super.draw(dirtyRect)
     }
-    @objc private func activateClicked() { if isEnabled { activate?() } }
+    @objc private func activateClicked() {
+        guard isEnabled, AppSettings.shared.isCommandEnabled(isBranchRow ? .gitSwitchBranch : .openWorktree) else { return }
+        activate?()
+    }
 
-    @objc private func removeWorktreeClicked() { removeWorktree?() }
+    @objc private func removeWorktreeClicked() {
+        guard AppSettings.shared.isCommandEnabled(.gitRemoveWorktree) else { return }
+        removeWorktree?()
+    }
 
-    @objc private func createWorktreeClicked() { if isEnabled { createWorktree?() } }
+    @objc private func createWorktreeClicked() {
+        guard AppSettings.shared.isCommandEnabled(.gitCreateWorktree) else { return }
+        createWorktree?()
+    }
 
     @objc private func deleteBranchClicked() {
-        guard canDeleteBranch, let branch else { return }
+        guard canDeleteBranch, let branch, AppSettings.shared.isCommandEnabled(.gitDeleteBranch) else { return }
         deleteBranch?(branch)
     }
 }

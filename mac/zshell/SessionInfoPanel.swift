@@ -46,9 +46,67 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
     private var collapsed: Set<String> = []
     private var renderInformation: (() -> Void)?
     private var informationSignature = ""
+    private var settingsObservation: AnyCancellable?
+    private static let panels = NSHashTable<SessionInfoPanelView>.weakObjects()
+    private weak var model: SessionInfoModel?
+    private var selectedTarget: String?
+    private var rowActions: [String: [AppCommand: () -> Void]] = [:]
+
+    static let commands: [AppCommand] = [
+        .sessionInfoRefresh, .sessionInfoPortOpen, .copyURL, .terminateProcess, .forceKillProcess,
+        .copyProcessID, .copyExecutablePath, .copyPath, .revealInFinder, .openFileInExternalEditor,
+    ]
+
+    static func performCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
+        guard canPerformCommand(command, for: manager),
+            let panel = panels.allObjects.first(where: { $0.window != nil && $0.window === manager.presentationWindow })
+        else { return false }
+        return panel.performCommand(command)
+    }
+
+    static func canPerformCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command),
+            let panel = panels.allObjects.first(where: { $0.window != nil && $0.window === manager.presentationWindow }),
+            panel.model != nil
+        else { return false }
+        if command == .sessionInfoRefresh { return true }
+        guard let target = panel.selectedTarget, panel.rowActions[target]?[command] != nil, panel.targetIsCurrent(target) else {
+            return false
+        }
+        if command == .terminateProcess || command == .forceKillProcess { return panel.model?.remoteSource == nil }
+        return true
+    }
+
+    @discardableResult
+    private func performCommand(_ command: AppCommand) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command) else { return false }
+        if command == .sessionInfoRefresh { model?.refresh(); return model != nil }
+        var responder = window?.firstResponder as? NSView
+        while let view = responder, view !== self {
+            if let row = view as? InfoActionRow { selectedTarget = row.targetID; break }
+            responder = view.superview
+        }
+        guard let selectedTarget, targetIsCurrent(selectedTarget), let action = rowActions[selectedTarget]?[command] else { return false }
+        action()
+        return true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor,
+            let responder = window?.firstResponder as? NSView, responder.isDescendant(of: self)
+        else { return super.performKeyEquivalent(with: event) }
+        for command in Self.commands where AppSettings.shared.matches(event, command: command) {
+            if performCommand(command) { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        Self.panels.add(self)
+        settingsObservation = AppSettings.shared.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in self?.renderInformation?() }
+        }
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -120,10 +178,12 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
         let changedSession = self.session?.id != session?.id
         let changedStyle = self.fontScale != fontScale || accentColor != Theme.accent
         self.session = session
+        self.model = model
         self.fontScale = fontScale
         accentColor = Theme.accent
         self.showsVimHints = showsVimHints
         if changedSession {
+            selectedTarget = nil
             hintSearch.stringValue = ""
             foregroundPid = nil
             setMode(nil)
@@ -263,6 +323,7 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
     }
 
     private func rebuildInformation(model: SessionInfoModel, remoteProject: Project?, editor: ExternalEditor) {
+        rowActions.removeAll(keepingCapacity: true)
         clear(information)
         if let remoteProject {
             let remote = RemoteProjectInfoNSView()
@@ -278,7 +339,8 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
             size: 12, weight: .semibold)
         header.addArrangedSubview(title)
         header.addArrangedSubview(NSView())
-        let refresh = button("", symbol: "arrow.clockwise", help: String(localized: "Refresh")) { [weak model] in
+        let refresh = button("", symbol: "arrow.clockwise", help: String(localized: "Refresh"), command: .sessionInfoRefresh) {
+            [weak model] in
             model?.refresh()
         }
         header.addArrangedSubview(refresh)
@@ -316,15 +378,26 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
             }
             for port in model.ports {
                 let urlString = "http://localhost:\(port.port)"
-                let open = { if let url = port.url { NSWorkspace.shared.open(url) } }
-                let row = button(
+                let target = "port:\(port.id)"
+                let actions: [(String, AppCommand, () -> Void)] = [
+                    (
+                        String(localized: "Open in Browser"), .sessionInfoPortOpen,
+                        { if let url = port.url { NSWorkspace.shared.open(url) } }
+                    ),
+                    (String(localized: "Copy URL"), .copyURL, { Self.copy(urlString) }),
+                    (String(localized: "Kill Process (\(port.processName))"), .terminateProcess, { [weak model] in model?.kill(port.pid) }),
+                ]
+                let guarded = register(actions, target: target, model: model)
+                let row = InfoActionRow()
+                row.targetID = target
+                row.onSelect = { [weak self] in self?.selectedTarget = target }
+                let open = button(
                     "\(port.port)  \(port.processName)", symbol: "network",
-                    help: String(localized: "Open \(urlString)"), action: open)
-                row.menu = menu([
-                    (String(localized: "Open in Browser"), open),
-                    (String(localized: "Copy URL"), { Self.copy(urlString) }),
-                    (String(localized: "Kill Process (\(port.processName))"), { [weak model] in model?.kill(port.pid) }),
-                ])
+                    help: String(localized: "Open \(urlString)"), command: .sessionInfoPortOpen,
+                    action: guarded[.sessionInfoPortOpen] ?? {})
+                row.addArrangedSubview(open)
+                row.menu = menu(actions, handlers: guarded)
+                open.menu = row.menu
                 add(row, to: information)
             }
         }
@@ -344,6 +417,9 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
             }
             for process in model.processes {
                 let row = InfoActionRow()
+                let target = "process:\(process.pid):\(process.executable)"
+                row.targetID = target
+                row.onSelect = { [weak self] in self?.selectedTarget = target }
                 row.setAccessibilityLabel("\(process.name), pid \(process.pid)")
                 row.addArrangedSubview(label("●", size: 8, color: .systemGreen))
                 let name = label("\(process.name)  \(process.pid)", size: 11)
@@ -355,54 +431,65 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
                 let usage = label("\(Int(process.cpu))% · \(process.memoryLabel)", size: 10, color: .secondaryLabelColor)
                 usage.maximumNumberOfLines = 1
                 row.addArrangedSubview(usage)
-                let copies: [(String, () -> Void)] = [
-                    (String(localized: "Copy PID"), { Self.copy(String(process.pid)) }),
-                    (String(localized: "Copy Executable Path"), { Self.copy(process.executable) }),
+                let copies: [(String, AppCommand, () -> Void)] = [
+                    (String(localized: "Copy PID"), .copyProcessID, { Self.copy(String(process.pid)) }),
+                    (String(localized: "Copy Executable Path"), .copyExecutablePath, { Self.copy(process.executable) }),
                 ]
                 guard !isRemote else {
-                    row.menu = menu(copies)
+                    row.menu = menu(copies, handlers: register(copies, target: target, model: model))
                     add(row, to: information)
                     continue
                 }
-                row.menu = menu(
+                let actions: [(String, AppCommand, () -> Void)] =
                     [
-                        (String(localized: "Terminate"), { [weak model] in model?.kill(process.pid) }),
-                        (String(localized: "Force Kill"), { [weak model] in model?.kill(process.pid, force: true) }),
-                    ] + copies)
-                row.actionButton = button("", symbol: "xmark", help: String(localized: "Terminate Process")) { [weak model] in
-                    model?.kill(process.pid)
-                }
+                        (String(localized: "Terminate"), .terminateProcess, { [weak model] in model?.kill(process.pid) }),
+                        (String(localized: "Force Kill"), .forceKillProcess, { [weak model] in model?.kill(process.pid, force: true) }),
+                    ] + copies
+                let guarded = register(actions, target: target, model: model)
+                row.menu = menu(actions, handlers: guarded)
+                row.actionButton = button(
+                    "", symbol: "xmark", help: String(localized: "Terminate Process"), command: .terminateProcess,
+                    action: guarded[.terminateProcess] ?? {})
                 add(row, to: information)
             }
         }
     }
 
     private func directory(_ path: String, editor: ExternalEditor) {
+        let target = "directory:\(path)"
         let value = label(path, size: 11, color: .secondaryLabelColor)
         value.isSelectable = true
         value.maximumNumberOfLines = 2
         value.lineBreakMode = .byTruncatingHead
         value.toolTip = path
-        value.menu = menu([(String(localized: "Copy Path"), { Self.copy(path) })])
+        let url = URL(fileURLWithPath: path)
+        let entries: [(String, AppCommand, () -> Void)] = [
+            (String(localized: "Copy Path"), .copyPath, { Self.copy(path) }),
+            (String(localized: "Open in Finder"), .revealInFinder, { NSWorkspace.shared.activateFileViewerSelecting([url]) }),
+            (editor.openTitle, .openFileInExternalEditor, { if editor.isAvailable { editor.open(url) } }),
+        ]
+        let guarded = model.map { register(entries, target: target, model: $0) } ?? [:]
+        value.menu = menu(Array(entries.prefix(1)), handlers: guarded)
         add(value, to: information)
-        let actions = NSStackView()
+        let actions = InfoActionRow()
+        actions.targetID = target
+        actions.onSelect = { [weak self] in self?.selectedTarget = target }
         actions.distribution = .fillEqually
         actions.spacing = 4
-        let url = URL(fileURLWithPath: path)
         actions.addArrangedSubview(
-            button("Finder", symbol: "arrow.up.forward.app", help: String(localized: "Open in Finder")) {
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            })
+            button(
+                "Finder", symbol: "arrow.up.forward.app", help: String(localized: "Open in Finder"), command: .revealInFinder,
+                action: guarded[.revealInFinder] ?? {}))
         let openEditor = button(
             editor.title, symbol: "chevron.left.forwardslash.chevron.right",
-            help: String(localized: "Open in \(editor.title)")
-        ) { editor.open(url) }
-        openEditor.isEnabled = editor.isAvailable
+            help: String(localized: "Open in \(editor.title)"), command: .openFileInExternalEditor,
+            action: guarded[.openFileInExternalEditor] ?? {})
+        openEditor.isEnabled = editor.isAvailable && AppSettings.shared.isCommandEnabled(.openFileInExternalEditor)
         actions.addArrangedSubview(openEditor)
         actions.addArrangedSubview(
-            button(String(localized: "Copy"), symbol: "doc.on.doc", help: String(localized: "Copy Path")) {
-                Self.copy(path)
-            })
+            button(
+                String(localized: "Copy"), symbol: "doc.on.doc", help: String(localized: "Copy Path"), command: .copyPath,
+                action: guarded[.copyPath] ?? {}))
         add(actions, to: information)
     }
 
@@ -437,8 +524,13 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
         return field
     }
 
-    private func button(_ title: String, symbol: String, help: String, action: @escaping () -> Void) -> NSButton {
-        let button = SettingsActionButton(title: title, action: action)
+    private func button(_ title: String, symbol: String, help: String, command: AppCommand? = nil, action: @escaping () -> Void) -> NSButton
+    {
+        let button = SettingsActionButton(title: title) {
+            guard command.map({ AppSettings.shared.isCommandEnabled($0) }) != false else { return }
+            action()
+        }
+        button.isEnabled = command.map { AppSettings.shared.isCommandEnabled($0) } != false
         if title.isEmpty {
             let target = button.target
             let action = button.action
@@ -472,9 +564,41 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
         }
     }
 
-    private func menu(_ actions: [(String, () -> Void)]) -> NSMenu {
+    private func register(_ actions: [(String, AppCommand, () -> Void)], target: String, model: SessionInfoModel) -> [AppCommand: () ->
+        Void]
+    {
+        let source = model.remoteSource
+        let shellPID = model.shellPid
+        var handlers: [AppCommand: () -> Void] = [:]
+        for (_, command, action) in actions {
+            handlers[command] = { [weak self, weak model] in
+                guard let self, let model, self.model === model, model.remoteSource == source, model.shellPid == shellPID,
+                    AppSettings.shared.isCommandEnabled(command), self.targetIsCurrent(target)
+                else { return }
+                if command == .terminateProcess || command == .forceKillProcess {
+                    guard source == nil, self.rowActions[target] != nil else { return }
+                }
+                self.selectedTarget = target
+                action()
+            }
+        }
+        rowActions[target] = handlers
+        return handlers
+    }
+
+    private func targetIsCurrent(_ target: String) -> Bool {
+        guard let model else { return false }
+        return model.processes.contains { target == "process:\($0.pid):\($0.executable)" }
+            || model.ports.contains { target == "port:\($0.id)" }
+            || target == "directory:\(model.rootPath)" || target == "directory:\(model.projectRootPath)"
+    }
+
+    private func menu(_ actions: [(String, AppCommand, () -> Void)], handlers: [AppCommand: () -> Void]) -> NSMenu {
         let menu = NSMenu()
-        for (title, action) in actions { menu.addItem(InfoMenuItem(title: title, handler: action)) }
+        menu.autoenablesItems = false
+        for (title, command, _) in actions {
+            if let handler = handlers[command] { menu.addItem(InfoMenuItem(title: title, command: command, handler: handler)) }
+        }
         return menu
     }
 
@@ -486,16 +610,35 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
 
 private final class InfoMenuItem: NSMenuItem {
     private let handler: () -> Void
-    init(title: String, handler: @escaping () -> Void) {
+    private let command: AppCommand
+    init(title: String, command: AppCommand, handler: @escaping () -> Void) {
         self.handler = handler
+        self.command = command
         super.init(title: title, action: #selector(invoke), keyEquivalent: "")
         target = self
+        AppSettings.shared.applyCommandShortcut(to: self, for: command)
+        isEnabled = AppSettings.shared.isCommandEnabled(command)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    @objc private func invoke() { handler() }
+    @objc private func invoke() {
+        guard isEnabled, AppSettings.shared.isCommandEnabled(command) else { return }
+        handler()
+    }
 }
 
 private final class InfoActionRow: NSStackView {
+    var targetID: String?
+    var onSelect: (() -> Void)?
+    override var acceptsFirstResponder: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        onSelect?()
+        window?.makeFirstResponder(self)
+        super.mouseDown(with: event)
+    }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onSelect?()
+        return super.menu(for: event)
+    }
     var actionButton: NSButton? {
         didSet {
             oldValue?.removeFromSuperview()
