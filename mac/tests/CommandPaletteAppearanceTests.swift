@@ -165,6 +165,7 @@ final class TerminalManager: ObservableObject {
     func resizePaneLeft() {}
     func resizePaneRight() {}
     func newProject() {}
+    func requestNewProject() {}
     func promptForSSHProject() {}
     func closeSelectedTab() {}
     func saveSelectedFile() {}
@@ -207,16 +208,41 @@ struct TerminalSession {
     let foregroundDirectoryPath: String?
 }
 
+enum AppCommand: String {
+    case newSession = "new-session"
+    case clearTerminal = "clear-terminal"
+    case newProject = "new-project"
+    case closePane = "close-pane"
+    case toggleLeftSidebar = "toggle-left-sidebar"
+    case toggleRightSidebar = "toggle-right-sidebar"
+    case toggleFilesPanel = "toggle-files-panel"
+    case toggleGitPanel = "toggle-git-panel"
+    case nextProject = "next-project"
+    case previousProject = "previous-project"
+    case switchProject = "switch-project"
+
+    static func identified(by identifier: String) -> AppCommand? {
+        switch identifier {
+        case "close-tab": .closePane
+        case "toggle-sidebar": .toggleRightSidebar
+        case "toggle-files": .toggleFilesPanel
+        case "toggle-git": .toggleGitPanel
+        case "prev-project": .previousProject
+        default: AppCommand(rawValue: identifier)
+        }
+    }
+}
+
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
-    enum Command {
-        case newSession, clearTerminal, newProject, closePane, toggleLeftSidebar, toggleRightSidebar
-        case toggleFilesPanel, toggleGitPanel, nextProject, previousProject
-    }
     struct Shortcut { let displayString: String }
-    func commandShortcut(for command: Command) -> Shortcut {
+    func commandShortcut(for command: AppCommand) -> Shortcut {
         Shortcut(displayString: command == .newSession ? "⌘T" : "⌘K")
     }
+    func resolvedCommandShortcut(for command: AppCommand) -> Shortcut? {
+        commandShortcut(for: command)
+    }
+    func isCommandEnabled(_ command: AppCommand) -> Bool { true }
 }
 
 struct MarkdownViewPreferences {

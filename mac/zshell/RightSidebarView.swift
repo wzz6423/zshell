@@ -373,15 +373,23 @@ struct RightSidebarView: View {
     /// caret offset off the main thread first. A hit whose line can't be
     /// mapped (unreadable or oversized file) still opens the file.
     private func openSearchResult(_ match: FileContentSearchModel.Match) {
-        guard let project = manager.selectedProject,
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents),
+            AppSettings.shared.isCommandEnabled(.openFile), let project = manager.selectedProject,
             !manager.fileContentSearch.rootPath.isEmpty
         else { return }
         let root = manager.fileContentSearch.rootPath
+        let revision = manager.fileContentSearch.resultRevision
         let path = (root as NSString).appendingPathComponent(match.path)
         Task { @MainActor in
+            guard AppSettings.shared.isCommandEnabled(.searchFileContents), AppSettings.shared.isCommandEnabled(.openFile),
+                manager.fileContentSearch.resultRevision == revision
+            else { return }
             let location = await FileContentSearchModel.lineStartLocation(
                 line: match.line, filePath: path
             )
+            guard AppSettings.shared.isCommandEnabled(.searchFileContents), AppSettings.shared.isCommandEnabled(.openFile),
+                manager.fileContentSearch.resultRevision == revision, manager.selectedProject === project
+            else { return }
             if let location {
                 var state = EditorState()
                 state.selectionLocation = location

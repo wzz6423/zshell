@@ -99,7 +99,7 @@ struct WorkspaceLogSearchSurfaceTests {
             $0.action == NSSelectorFromString("searchTerminalLogs")
         }
         guard searchItems.count == 1, let searchItem = searchItems.first,
-            searchItem.menu?.title == String(localized: "Terminal"),
+            let terminalMenu = AppMenuController.submenu(.terminal, in: mainMenu), searchItem.menu === terminalMenu,
             searchItem.title == String(localized: "Search Terminal Logs"),
             searchItem.keyEquivalent == "f", searchItem.keyEquivalentModifierMask == [.command, .shift]
         else {
@@ -156,14 +156,31 @@ struct WorkspaceLogSearchSurfaceTests {
         }
         print("PASS \(backend): searches complete scrollback in three panes")
 
+        AppSettings.shared.setCommandEnabled(false, for: .find)
+        manager.performFindAction(.show)
+        try check(!a.find.isPresented, "disabled Find does not present the terminal search bar")
+        AppSettings.shared.setCommandEnabled(true, for: .find)
+        manager.performFindAction(.show)
+        try check(a.find.isPresented, "reenabled Find presents the terminal search bar")
+        AppSettings.shared.setCommandEnabled(false, for: .find)
+        manager.performFindAction(.hide)
+        try check(!a.find.isPresented, "closing Find stays available while the command is disabled")
+        AppSettings.shared.setCommandEnabled(true, for: .find)
+
         a.surface.selectAll(nil)
         try wait("terminal selection exists before scanning") { a.surface.hasSelection }
         let controller = WorkspaceLogSearchController.shared
-        guard let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: 3, keyDown: true) else {
-            throw Failure.check("could not create Command-Shift-F event")
+        func logShortcut(keyCode: CGKeyCode = 3) throws -> NSEvent {
+            guard let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) else {
+                throw Failure.check("could not create log shortcut event")
+            }
+            cgEvent.flags = [.maskCommand, .maskShift]
+            guard let event = NSEvent(cgEvent: cgEvent) else {
+                throw Failure.check("could not bridge log shortcut event")
+            }
+            return event
         }
-        cgEvent.flags = [.maskCommand, .maskShift]
-        guard let shortcut = NSEvent(cgEvent: cgEvent), mainMenu.performKeyEquivalent(with: shortcut), !find.fired else {
+        guard try mainMenu.performKeyEquivalent(with: logShortcut()), !find.fired else {
             throw Failure.check("Command-Shift-F did not run Search Terminal Logs")
         }
         withExtendedLifetime(delegate) {}
@@ -179,6 +196,41 @@ struct WorkspaceLogSearchSurfaceTests {
         try wait("panel lists all matching panes") { table.numberOfRows == 9 }
         guard a.surface.hasSelection else { throw Failure.check("scanning changed the terminal selection") }
         try check(offscreen(), "search panel and fixture window stay offscreen")
+        try check(AppSettings.shared.setCommandShortcut(nil, for: .searchTerminalLogs) == nil, "log shortcut can be unbound")
+        delegate.restoreTerminalMenus()
+        let oldShortcut = try logShortcut()
+        try check(
+            searchItem.keyEquivalent.isEmpty && !mainMenu.performKeyEquivalent(with: oldShortcut), "unbinding removes the old log shortcut")
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        _ = controller.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        AppSettings.shared.setCommandEnabled(false, for: .searchTerminalLogs)
+        delegate.restoreTerminalMenus()
+        controller.show(for: manager)
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        pump(0.5)
+        try check(!panel.isVisible && table.numberOfRows == 0, "disabling closes log search and cancels pending navigation")
+        try check([a, b, c].allSatisfy { !$0.find.isPresented }, "disabled navigation does not start terminal Find")
+        try check(!delegate.validateMenuItem(searchItem) && searchItem.keyEquivalent.isEmpty, "disabled log menu has no binding")
+        try check(project.tabs.count == 2 && project.sessions.count == 3, "disabling search preserves tabs and sessions")
+        _ = controller.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+        AppSettings.shared.setCommandEnabled(true, for: .searchTerminalLogs)
+        let remapped = CommandShortcut(character: "j", modifiers: [.command, .shift])
+        try check(AppSettings.shared.setCommandShortcut(remapped, for: .searchTerminalLogs) == nil, "log shortcut can be remapped")
+        delegate.restoreTerminalMenus()
+        let remappedEvent = try logShortcut(keyCode: 38)
+        try check(mainMenu.performKeyEquivalent(with: remappedEvent) && panel.isVisible, "remapped shortcut opens log search")
+        field.stringValue = "NEEDLE"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        AppSettings.shared.setCommandEnabled(false, for: .searchTerminalLogs)
+        AppSettings.shared.setCommandEnabled(true, for: .searchTerminalLogs)
+        pump(0.4)
+        try check(!panel.isVisible && table.numberOfRows == 0, "rapid disable and enable does not revive a queued search")
+        AppSettings.shared.restoreDefaultCommandShortcut(for: .searchTerminalLogs)
+        delegate.restoreTerminalMenus()
+        controller.show(for: manager)
+        field.stringValue = "NEEDLE"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        try wait("reenabling runs a fresh log search") { table.numberOfRows == 9 }
         field.stringValue = "filler"
         controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         try check(table.numberOfRows == 0, "editing the query leaves no old result clickable")
@@ -262,7 +314,7 @@ struct WorkspaceLogSearchSurfaceTests {
         // Pane A appends an unrelated line every 100 ms, so its buffer never
         // matches the indexed capture again; the unchanged match must still open.
         let busy = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-            MainActor.assumeIsolated { a.surface.sendText("busy\n") }
+            _ = MainActor.assumeIsolated { a.surface.sendText("busy\n") }
         }
         try wait("busy pane is producing output") { capture(a).contains("INPUT-A-busy") }
         var busyTarget: Int?

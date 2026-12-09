@@ -448,7 +448,7 @@ private final class SettingsContentViewController: NSViewController {
 
     func reveal(_ result: SettingsSearchResult) {
         guard category == result.category else { return }
-        _ = panes[result.category]?.revealSearchResult(result.title, in: result.section)
+        _ = panes[result.category]?.revealSearchResult(result.title, in: result.section, identifier: result.rowIdentifier)
     }
 
     func showSearchPrompt(hasResults: Bool) {

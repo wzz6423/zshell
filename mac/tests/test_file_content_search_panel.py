@@ -39,11 +39,10 @@ class FileContentSearchPanelTests(unittest.TestCase):
             bundle = temporary / "Search Panel Probe.app/Contents"
             cls.helper = bundle / "MacOS/probe"
             cls.helper.parent.mkdir(parents=True)
-            (bundle / "Info.plist").write_bytes(plistlib.dumps({
-                "CFBundleIdentifier": f"sh.zshell.test.search-panel.{uuid.uuid4().hex}",
-                "CFBundleExecutable": "probe", "CFBundlePackageType": "APPL",
-                "CFBundleDevelopmentRegion": "en", "LSBackgroundOnly": True,
-            }))
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+            info.update(CFBundleIdentifier=f"sh.zshell.test.search-panel.{uuid.uuid4().hex}",
+                        CFBundleExecutable="probe", LSBackgroundOnly=True, SUEnableAutomaticChecks=False)
+            (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
             (bundle / "Resources").symlink_to(app / "Contents/Resources")
             command += ["-D", "ZSHELL_BUILT_APP", "-target", f"{platform.machine()}-apple-macos15.6",
                         "-I", str(products), "-I", str(products / "include"), "-F", str(products)]
@@ -60,6 +59,7 @@ class FileContentSearchPanelTests(unittest.TestCase):
         else:
             command += [str(MAC / "zshell/FileContentSearchModel.swift"),
                         str(MAC / "zshell/FileContentSearchView.swift"),
+                        str(MAC / "tests/fixtures/SearchCommandSettingsFixture.swift"),
                         str(MAC / "zshell/CenteredIconButtonCell.swift"),
                         str(MAC / "zshell/MainActorIsolation.swift")]
         command += [str(MAC / "tests/FileContentSearchPanelTests.swift"),
@@ -87,11 +87,14 @@ class FileContentSearchPanelTests(unittest.TestCase):
         if replacement is not None:
             args.append(replacement)
         completed = subprocess.run(args, env=self.environment, cwd=self.root,
-                                   text=True, capture_output=True, check=True, timeout=12)
+                                   text=True, capture_output=True, timeout=12)
+        self.assertEqual(completed.returncode, 0,
+                         f"{mode} probe failed\nstdout:\n{completed.stdout}\nstderr:\n{completed.stderr}")
         result = json.loads(completed.stdout)
         self.assertFalse(result["failed"], "grep failed")
         self.assertTrue(result["offscreenSafe"], "test process became visible or active")
-        self.assertFalse(result["windowVisible"])
+        if mode != "workspace-settings":
+            self.assertFalse(result["windowVisible"])
         return result
 
     def assert_rows(self, result, expected):
@@ -136,6 +139,33 @@ class FileContentSearchPanelTests(unittest.TestCase):
     def test_return_and_single_click_open_the_selected_result(self):
         _, _, expected = self.write_matches()
         self.assert_actions(self.probe("actions"), expected)
+
+    def test_disabled_search_preserves_context_and_restarts_when_enabled(self):
+        _, _, expected = self.write_matches()
+        result = self.probe("settings")
+        self.assert_rows(result, expected)
+        self.assert_rows(result["disabled"], expected)
+        self.assert_rows(result["reenabled"], expected)
+        self.assertTrue(result["disabledInactive"])
+        self.assertFalse(result["disabledRunning"])
+        self.assertTrue(result["contextPreserved"])
+        self.assertTrue(result["revisionInvalidated"])
+        self.assertFalse(result["enabledAutoActivated"])
+
+    def test_disabling_a_running_search_discards_late_results_and_allows_restart(self):
+        _, _, expected = self.write_matches()
+        result = self.probe("settings-running")
+        self.assertTrue(result["startedRunning"])
+        self.assertTrue(result["disabledInactive"])
+        self.assertFalse(result["disabledRunning"])
+        self.assert_rows(result["disabled"], [])
+        self.assert_rows(result["reenabled"], expected)
+
+    @unittest.skipUnless(BUILT_APP, "Use --built-app or ZSHELL_TEST_DERIVED_DATA for the production workspace and menus")
+    def test_search_menus_follow_feature_settings_in_the_real_workspace(self):
+        result = self.probe("workspace-settings")
+        for key in ("hiddenSidebarMenu", "workspaceRemapping", "workspaceUnbinding", "fileMenuGuards", "workspacePreserved"):
+            self.assertTrue(result[key])
 
     @unittest.skipUnless(BUILT_APP, "Use --built-app or ZSHELL_TEST_DERIVED_DATA for the production editor")
     def test_return_and_click_reveal_the_matched_unicode_line_in_the_editor(self):

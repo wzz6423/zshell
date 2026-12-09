@@ -42,7 +42,8 @@ final class TerminalSharingPreviewController: NSObject, NSWindowDelegate, NSText
     }
 
     func canPreview(from surface: any TerminalBackendSurface) -> Bool {
-        panel?.isVisible != true && job == nil && !exporting && exporter.canSave(from: surface)
+        AppSettings.shared.isCommandEnabled(.saveRedactedOutput)
+            && panel?.isVisible != true && job == nil && !exporting && exporter.canSave(from: surface)
     }
 
     func save(from surface: any TerminalBackendSurface) {

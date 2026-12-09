@@ -426,11 +426,9 @@ ai.resume-conversations = true
 
 ## キーボードショートカット [#keyboard-shortcuts]
 
-<strong>設定 → ショートカット（Shortcuts）</strong>で主要コマンドの新しいショートカットを登録できます。
-競合する組み合わせは拒否し、すでに使っているコマンド名を表示します。
-<strong>標準ショートカットに戻す（Restore Default Shortcuts）</strong>で全変更をリセットできます。[キー操作一覧](/ja/docs/shortcuts)に標準の割り当てを掲載しています。
+<strong>設定 → ショートカット（Shortcuts）</strong>で機能や操作をカテゴリ別に確認・検索し、有効・無効の切り替え、ショートカットの登録、割り当て解除、標準値へのリセットができます。競合する組み合わせは拒否し、すでに使っているコマンド名を表示します。<strong>標準ショートカットに戻す（Restore Default Shortcuts）</strong>は有効・無効を変えずにすべての割り当てを戻します。無効にしてもショートカットとユーザーデータは保持されます。クイックターミナルのグローバルショートカットは `quick-terminal.shortcut` のままで、macOS の標準操作はシステムショートカットを使い、実行できる操作を持たないバックグラウンドのスイッチにはショートカットキーがありません。[キー操作一覧](/ja/docs/shortcuts)に標準の割り当てを掲載しています。
 
-`command-palette.enabled` の既定値は `true` です。`false` に設定するか、**設定 → ショートカット**の**コマンドパレットを有効にする**をオフにすると、すべてのワークスペースで無効になります。ショートカットの設定は保持されます。
+カスタム割り当ては `shortcuts.<id> = "u<hex>:<mods>"`、解除した標準割り当ては `shortcuts.<id> = false`、無効化したコマンドは `commands.<id> = false` として保存されます。`command-palette.enabled`、`terminal.prompt-queue-enabled`、`terminal.text-hints`、`terminal.output-triggers.enabled` のような既存の専用キーはそのまま維持され、移行されません。
 
 ## このファイル以外にある設定 [#settings-outside-this-file]
 

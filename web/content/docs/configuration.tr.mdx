@@ -405,9 +405,9 @@ Her anahtar isteğe bağlıdır. Varsayılana dönmek için anahtarı silin.
 
 ## Klavye kısayolları [#keyboard-shortcuts]
 
-Temel komuta yeni kısayol kaydetmek için **Ayarlar → Kısayollar**’ı açın. Zshell çakışan birleşimleri reddedip kullanan komutu belirtir. **Varsayılan Kısayolları Geri Yükle** tüm özel ayarları sıfırlar. Gelen varsayılanlar [klavye başvurusunda](/tr/docs/shortcuts) listelenir.
+Özellikleri ve eylemleri kategorilere göre görmek ya da aramak, öğeleri açıp kapatmak, kısayol kaydetmek, atamaları silmek veya varsayılanlara döndürmek için **Ayarlar → Kısayollar**’ı açın. Zshell çakışan birleşimleri reddedip kullanan komutu belirtir. **Varsayılan Kısayolları Geri Yükle**, hangi öğelerin etkin olduğunu değiştirmeden tüm atamaları geri yükler. Bir öğeyi devre dışı bırakmak kısayolunu ve kullanıcı verilerini korur. Hızlı Terminalin genel kısayolu `quick-terminal.shortcut` altında kalır, standart macOS eylemleri sistem kısayollarını korur ve tetiklenebilir eylemi olmayan arka plan anahtarlarının kısayol anahtarı yoktur. Gelen varsayılanlar [klavye başvurusunda](/tr/docs/shortcuts) listelenir.
 
-`command-palette.enabled` varsayılan olarak `true` değerindedir. Paleti tüm çalışma alanlarında devre dışı bırakmak için değeri `false` yapın veya **Ayarlar → Kısayollar** altında **Komut Paletini Etkinleştir** seçeneğini kapatın. Paletin kısayolu korunur.
+Özel atamalar `shortcuts.<id> = "u<hex>:<mods>"`, silinen varsayılan atamalar `shortcuts.<id> = false` ve devre dışı bırakılan komutlar `commands.<id> = false` olarak saklanır. `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` ve `terminal.output-triggers.enabled` gibi mevcut özel anahtarlar olduğu gibi kalır ve taşınmaz.
 
 ## Bu dosyanın dışındaki ayarlar [#settings-outside-this-file]
 

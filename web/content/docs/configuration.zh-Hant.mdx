@@ -421,11 +421,9 @@ ai.resume-conversations = true
 
 ## 自訂快速鍵 [#keyboard-shortcuts]
 
-打開 **設定 → 快速鍵**，可以為核心指令錄制新的組合鍵。若與其他指令衝突，
-Zshell 會拒絕此次修改並顯示佔用它的指令。點擊 **恢復預設快速鍵**可以清除全部自訂項。
-[快速鍵文檔](/zh-Hant/docs/shortcuts)列出的是出廠預設值。
+打開 **設定 → 快速鍵**，可以按分類瀏覽或搜尋功能與操作，啟用或停用項目，並錄製快速鍵、清除綁定或還原預設值。若與其他指令衝突，Zshell 會拒絕此次修改並顯示佔用它的指令。點擊 **恢復預設快速鍵**會還原全部綁定，不改變項目的啟用狀態。停用項目會保留快速鍵與使用者資料。快速終端機的全域熱鍵仍由 `quick-terminal.shortcut` 管理，macOS 標準操作保留系統快速鍵，沒有可觸發操作的背景開關不設快速鍵鍵名。[快速鍵文檔](/zh-Hant/docs/shortcuts)列出的是出廠預設值。
 
-`command-palette.enabled` 預設為 `true`。設為 `false` 或在 **設定 → 快速鍵**關閉**啟用命令面板**，即可停用所有工作區的命令面板，並保留自訂快速鍵。
+自訂綁定以 `shortcuts.<id> = "u<hex>:<mods>"` 儲存，清除的預設綁定記為 `shortcuts.<id> = false`，停用的指令記為 `commands.<id> = false`。既有的專用鍵（例如 `command-palette.enabled`、`terminal.prompt-queue-enabled`、`terminal.text-hints` 和 `terminal.output-triggers.enabled`）維持原狀，不會遷移。
 
 ## 不在這個檔案裡的設定 [#settings-outside-this-file]
 

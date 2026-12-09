@@ -253,6 +253,10 @@ final class SSHProjectController: NSObject {
             .receive(on: DispatchQueue.main).sink { [weak self] _ in
                 self?.configHostsButton.title = String(localized: "SSH Config Hosts")
             }.store(in: &lifetime)
+        AppSettings.shared.$disabledCommands
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                self?.updateConnectButton()
+            }.store(in: &lifetime)
     }
 
     private var lifetime: [AnyCancellable] = []
@@ -691,7 +695,7 @@ final class SSHProjectController: NSObject {
     }
 
     private func updateConnectButton() {
-        connectButton.isEnabled = selectedEntry != nil
+        connectButton.isEnabled = AppSettings.shared.isCommandEnabled(.newSSHProject) && selectedEntry != nil
     }
 
     // MARK: - List updates
@@ -978,7 +982,7 @@ final class SSHProjectController: NSObject {
     }
 
     private func connect(_ entry: SSHProjectEntry) {
-        guard let window, window.isVisible, let manager else { return }
+        guard AppSettings.shared.isCommandEnabled(.newSSHProject), let window, window.isVisible, let manager else { return }
         do {
             let endpoint = try SSHEndpoint(
                 host: entry.host, user: entry.user, port: entry.port

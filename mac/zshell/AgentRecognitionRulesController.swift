@@ -33,6 +33,7 @@ final class AgentRecognitionRulesController: NSWindowController, NSTableViewData
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func show() {
+        guard AppSettings.shared.isCommandEnabled(.agentRecognitionRules) else { return }
         guard let host = AppWindowPresentation.hostWindow() else { return }
         if window == nil { configure() }
         guard let window else { return }

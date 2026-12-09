@@ -168,7 +168,7 @@ final class ProjectSidebarNSView: NSView {
         sidebarButton.onAction = { [weak manager] in manager?.toggleLeftSidebar() }
         searchButton.onAction = { [weak self] in self?.toggleWorkspaceSearch() }
         footerButtons = [
-            WorkspaceChromeButton(symbol: "plus", label: AppCommand.newProject.title) { [weak manager] in manager?.newProject() },
+            WorkspaceChromeButton(symbol: "plus", label: AppCommand.newProject.title) { [weak manager] in manager?.requestNewProject() },
             WorkspaceChromeButton(symbol: "folder.badge.plus", label: String(localized: "New Group")) { [weak self] in
                 self?.showNewGroupMenu()
             },
@@ -218,6 +218,15 @@ final class ProjectSidebarNSView: NSView {
         guard searchButton.window != nil else { return }
         if let searchPopover, searchPopover.isShown {
             searchPopover.close()
+            return
+        }
+        showWorkspaceSearch()
+    }
+
+    private func showWorkspaceSearch() {
+        guard AppSettings.shared.isCommandEnabled(.searchWorkspace), searchButton.window != nil else { return }
+        if let searchPopover, searchPopover.isShown {
+            (searchPopover.contentViewController as? WorkspaceSearchViewController)?.focusSearch()
             return
         }
         let popover = NSPopover()
@@ -274,10 +283,22 @@ final class ProjectSidebarNSView: NSView {
         outline.needsDisplay = true
         sidebarButton.configure(symbol: "sidebar.left", command: .toggleLeftSidebar, pointSize: 12 * scale)
         searchButton.configure(symbol: "magnifyingglass", label: String(localized: "Search Projects and Tabs"), pointSize: 12 * scale)
+        searchButton.isEnabled = AppSettings.shared.isCommandEnabled(.searchWorkspace)
+        if !searchButton.isEnabled { searchPopover?.close() }
         if let searchPopover, searchPopover.isShown {
             (searchPopover.contentViewController as? WorkspaceSearchViewController)?.refresh()
         }
+        if manager.workspaceSearchRequested, window != nil, !isHiddenOrHasHiddenAncestor {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, !self.isHiddenOrHasHiddenAncestor,
+                    self.manager.consumeWorkspaceSearchRequest()
+                else { return }
+                self.window?.contentView?.layoutSubtreeIfNeeded()
+                self.showWorkspaceSearch()
+            }
+        }
         footerButtons[0].configure(symbol: "plus", command: .newProject, pointSize: 12 * scale)
+        footerButtons[0].isEnabled = AppSettings.shared.isCommandEnabled(.newProject)
         let footerItems = [
             ("folder.badge.plus", String(localized: "New Group")),
             ("network", String(localized: "Remote Connections")),
@@ -394,7 +415,9 @@ final class ProjectSidebarNSView: NSView {
         row.menuItems = { [weak self, weak row] in
             guard let self, let current = self.groupStore.group(id: group.id) else { return [] }
             var items: [AppKitContextMenuItem] = [
-                .action(title: String(localized: "New Project in Group")) { self.manager.newProject(in: current) },
+                .action(title: String(localized: "New Project in Group"), enabled: AppSettings.shared.isCommandEnabled(.newProject)) {
+                    self.manager.requestNewProject(in: current)
+                },
                 .action(title: String(localized: "Rename…")) { row?.onRename?() },
                 .action(title: String(localized: current.isCollapsed ? "Expand Group" : "Collapse Group")) { row?.onSelect?() },
             ]
@@ -727,7 +750,9 @@ final class ProjectSidebarNSView: NSView {
         menuPresenter.popUp(
             items: [
                 .action(title: String(localized: "Remote Hosts…")) { [weak manager] in manager?.promptForRemoteHosts() },
-                .action(title: String(localized: "New SSH Project")) { [weak manager] in manager?.promptForSSHProject() },
+                .action(title: String(localized: "New SSH Project"), enabled: AppSettings.shared.isCommandEnabled(.newSSHProject)) {
+                    [weak manager] in manager?.promptForSSHProject()
+                },
             ], at: NSPoint(x: 0, y: 0), in: footerButtons[2])
     }
 

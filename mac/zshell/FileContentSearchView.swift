@@ -180,6 +180,7 @@ final class FileContentSearchPanel: NSView {
         // because its tab came back into view must not steal focus.
         if model.consumeFocusRequest() {
             DispatchQueue.main.async {
+                guard AppSettings.shared.isCommandEnabled(.searchFileContents), model.isActive else { return }
                 self.window?.makeFirstResponder(self.searchField)
             }
         }
@@ -277,6 +278,7 @@ final class FileContentSearchPanel: NSView {
     // MARK: - Actions
 
     @objc private func caseToggled() {
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
         model?.isCaseSensitive = caseButton.state == .on
     }
 
@@ -303,7 +305,7 @@ final class FileContentSearchPanel: NSView {
     }
 
     private func openSelected() {
-        guard let model,
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents), let model,
             tableView.selectedRow >= 0,
             model.matches.indices.contains(tableView.selectedRow)
         else { return }

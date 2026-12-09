@@ -405,9 +405,9 @@ Ogni chiave è facoltativa. Elimina una chiave per ripristinarne il valore prede
 
 ## Scorciatoie da tastiera [#keyboard-shortcuts]
 
-Apri **Impostazioni → Scorciatoie** per registrare una nuova combinazione per un comando principale. Zshell rifiuta le combinazioni in conflitto e indica il comando che le usa già. **Ripristina scorciatoie predefinite** annulla tutte le personalizzazioni. La [guida alle scorciatoie](/it/docs/shortcuts) elenca quelle fornite con l'app.
+Apri **Impostazioni → Scorciatoie** per sfogliare funzioni e azioni per categoria o cercarle, attivare o disattivare voci, registrare scorciatoie, cancellare assegnazioni o ripristinare i valori predefiniti. Zshell rifiuta le combinazioni in conflitto e indica il comando che le usa già. **Ripristina scorciatoie predefinite** ripristina tutte le assegnazioni senza cambiare le voci attive. La disattivazione conserva la scorciatoia e i dati utente. La scorciatoia globale del terminale rapido resta in `quick-terminal.shortcut`, le azioni standard di macOS mantengono le scorciatoie di sistema e le opzioni in background senza un’azione eseguibile non hanno una chiave scorciatoia. La [guida alle scorciatoie](/it/docs/shortcuts) elenca quelle fornite con l'app.
 
-Il valore predefinito di `command-palette.enabled` è `true`. Impostalo su `false` o disattiva **Abilita la tavolozza dei comandi** in **Impostazioni → Scorciatoie** per disabilitare la tavolozza in tutti gli spazi di lavoro senza cancellarne la scorciatoia.
+Le assegnazioni personalizzate sono salvate come `shortcuts.<id> = "u<hex>:<mods>"`, le assegnazioni predefinite cancellate come `shortcuts.<id> = false` e i comandi disattivati come `commands.<id> = false`. Le chiavi dedicate esistenti come `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` e `terminal.output-triggers.enabled` restano invariate e non vengono migrate.
 
 ## Impostazioni salvate altrove [#settings-outside-this-file]
 

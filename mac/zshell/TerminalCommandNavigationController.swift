@@ -8,16 +8,16 @@ final class TerminalCommandNavigationController: NSObject, NSMenuItemValidation 
         let item = NSMenuItem(
             title: forward ? String(localized: "Next Command Output") : String(localized: "Previous Command Output"),
             action: forward ? #selector(nextCommand(_:)) : #selector(previousCommand(_:)),
-            keyEquivalent: forward ? "\u{f701}" : "\u{f700}")
+            keyEquivalent: "")
         item.identifier = .init(forward ? "terminal-next-command-output" : "terminal-previous-command-output")
-        item.keyEquivalentModifierMask = [.command, .shift]
         item.target = self
+        refresh(item)
         return item
     }
 
     func refresh(_ item: NSMenuItem) {
-        item.title = isForward(item) ? String(localized: "Next Command Output") : String(localized: "Previous Command Output")
-        item.isEnabled = validateMenuItem(item)
+        AppSettings.shared.configureCommandMenuItem(
+            item, for: isForward(item) ? .nextCommandOutput : .previousCommandOutput, available: validateMenuItem(item))
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -25,7 +25,9 @@ final class TerminalCommandNavigationController: NSObject, NSMenuItemValidation 
     }
 
     func canNavigate(forward: Bool) -> Bool {
-        guard let session = session() else { return false }
+        guard AppSettings.shared.isCommandEnabled(forward ? .nextCommandOutput : .previousCommandOutput),
+            let session = session()
+        else { return false }
         return target(in: session, forward: forward) != nil
     }
 
@@ -49,7 +51,8 @@ final class TerminalCommandNavigationController: NSObject, NSMenuItemValidation 
     }
 
     private func navigate(_ item: NSMenuItem, forward: Bool) {
-        guard let session = session(), let record = target(in: session, forward: forward),
+        guard AppSettings.shared.isCommandEnabled(forward ? .nextCommandOutput : .previousCommandOutput),
+            let session = session(), let record = target(in: session, forward: forward),
             let location = record.outputLocation, session.surface.revealCommand(at: location)
         else { return }
         // Several short commands can clamp to the same viewport. Keep their
@@ -64,13 +67,15 @@ final class TerminalCommandNavigationController: NSObject, NSMenuItemValidation 
 @MainActor
 final class TerminalCommandNavigationMenu: NSMenu {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown,
-            event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .shift],
-            [125, 126].contains(event.keyCode),
-            !TerminalCommandNavigationController.shared.canNavigate(forward: event.keyCode == 125)
-        {
-            // AppKit consumes disabled menu equivalents before text views can extend their selection.
-            return false
+        if event.type == .keyDown {
+            for (command, forward) in [(AppCommand.previousCommandOutput, false), (.nextCommandOutput, true)] {
+                if AppSettings.shared.resolvedCommandShortcut(for: command)?.matches(event) == true,
+                    !TerminalCommandNavigationController.shared.canNavigate(forward: forward)
+                {
+                    // AppKit consumes disabled menu equivalents before text views can extend their selection.
+                    return false
+                }
+            }
         }
         return super.performKeyEquivalent(with: event)
     }

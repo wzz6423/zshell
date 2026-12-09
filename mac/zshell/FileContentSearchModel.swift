@@ -80,11 +80,27 @@ final class FileContentSearchModel: ObservableObject {
     /// Guard against a replaced search's late termination handler touching
     /// the state of the run that replaced it.
     private var runID = 0
+    var resultRevision: Int { runID }
+    private var settingsObservation: AnyCancellable?
+
+    init() {
+        settingsObservation = AppSettings.shared.$disabledCommands
+            .map { $0.contains(.searchFileContents) }.removeDuplicates()
+            .sink { [weak self] disabled in
+                guard disabled, let self else { return }
+                self.runID += 1
+                self.deactivate()
+                self.buffer = nil
+                self.isRunning = false
+                self.flushScheduled = false
+            }
+    }
 
     // MARK: - Visibility
 
     /// Shows the search row in place of the file tree.
     func activate() {
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
         isActive = true
         needsFocus = true
     }
@@ -116,7 +132,8 @@ final class FileContentSearchModel: ObservableObject {
     /// query is empty — an empty pattern would match every line of every
     /// file.
     func run() {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents),
+            !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             !rootPath.isEmpty
         else { return }
         stopProcess()
@@ -138,6 +155,7 @@ final class FileContentSearchModel: ObservableObject {
         runID += 1
         stopProcess()
         buffer = nil
+        flushScheduled = false
         isRunning = false
         matches = []
         isTruncated = false
@@ -153,6 +171,7 @@ final class FileContentSearchModel: ObservableObject {
         wasStopped = false
         failureMessage = nil
         runID += 1
+        flushScheduled = false
         let runID = self.runID
         isRunning = true
 
@@ -242,7 +261,7 @@ final class FileContentSearchModel: ObservableObject {
     }
 
     private func processDidTerminate(exitStatus: Int32, ofRun runID: Int) {
-        guard runID == self.runID else { return }
+        guard runID == self.runID, AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
         isRunning = false
         process = nil
         buffer?.ingestFragmentEnd()
@@ -266,7 +285,7 @@ final class FileContentSearchModel: ObservableObject {
     private nonisolated func requestFlush(ofRun runID: Int) {
         DispatchQueue.main.async {
             assumeMainActor {
-                guard runID == self.runID else { return }
+                guard runID == self.runID, AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
                 self.scheduleFlush()
             }
         }
@@ -275,8 +294,12 @@ final class FileContentSearchModel: ObservableObject {
     private func scheduleFlush() {
         guard !flushScheduled else { return }
         flushScheduled = true
+        let runID = self.runID
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.flushInterval) {
-            assumeMainActor { self.flushPending() }
+            assumeMainActor {
+                guard runID == self.runID else { return }
+                self.flushPending()
+            }
         }
     }
 
@@ -284,7 +307,7 @@ final class FileContentSearchModel: ObservableObject {
     /// and terminates grep when it has produced more than the cap.
     private func flushPending() {
         flushScheduled = false
-        guard let buffer else { return }
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents), let buffer else { return }
         let room = Self.maxMatches - matches.count
         guard room > 0 else {
             finishAtLimit()
@@ -312,7 +335,7 @@ final class FileContentSearchModel: ObservableObject {
     private nonisolated func stopAtLimitFromHandler(ofRun runID: Int) {
         DispatchQueue.main.async {
             assumeMainActor {
-                guard runID == self.runID else { return }
+                guard runID == self.runID, AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
                 self.finishAtLimit()
             }
         }

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 
 @MainActor
 final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
@@ -11,10 +12,16 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
     private var overlay: TerminalCopyModeView?
     private var isReading = false
     private var escapeMonitor: Any?
+    private var settingsObservation: AnyCancellable?
 
     init(maximumBytes: Int = TerminalCopyModeController.maximumBytes) {
         self.maximumBytes = maximumBytes
         super.init()
+        settingsObservation = AppSettings.shared.$disabledCommands.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard !AppSettings.shared.isCommandEnabled(.copyMode) else { return }
+                self?.close(restoringFocus: true)
+            }
     }
 
     isolated deinit {
@@ -57,7 +64,9 @@ final class TerminalCopyModeController: NSObject, NSMenuItemValidation {
     }
 
     private func canOpen(from surface: any TerminalBackendSurface) -> Bool {
-        guard !isReading, overlay == nil, let window = surface.window, NSApp.keyWindow === window else { return false }
+        guard AppSettings.shared.isCommandEnabled(.copyMode),
+            !isReading, overlay == nil, let window = surface.window, NSApp.keyWindow === window
+        else { return false }
         return window.isVisible && window.attachedSheet == nil && !surface.isHiddenOrHasHiddenAncestor
     }
 

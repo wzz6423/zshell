@@ -140,7 +140,12 @@ private final class AppMenuProbe {
         check(
             browser.supermenu === view && agents.supermenu === terminal && notifications.supermenu === terminal,
             "浏览器、Agent 或通知归属错误")
-        for command in AppCommand.allCases {
+        let originalMenuCommands: [AppCommand] = [
+            .newSession, .newSessionInWorktree, .newProject, .newWindow, .closePane, .commandPalette,
+            .toggleLeftSidebar, .toggleRightSidebar, .toggleFilesPanel, .toggleGitPanel,
+            .nextProject, .previousProject, .clearTerminal,
+        ]
+        for command in originalMenuCommands {
             let item = item(command.title)
             let shortcut = AppSettings.shared.commandShortcut(for: command)
             check(
@@ -224,10 +229,16 @@ private final class AppMenuProbe {
         check(jump.menu === notifications && jumpKeyOwners() == [jump], "通知跳转必须独占默认快捷键")
         let settings = AppSettings.shared
         let newSession = item(AppCommand.newSession.title)
-        check(settings.setCommandShortcut(jumpShortcut, for: .newSession) == nil, "核心命令无法设置已有绑定")
+        check(
+            settings.setCommandShortcut(jumpShortcut, for: .newSession) == .command(.jumpToLatestNotification),
+            "已有通知绑定未阻止核心命令覆盖")
+        check(jumpKeyOwners() == [jump], "冲突录制修改了原有通知绑定")
+        check(settings.setCommandShortcut(nil, for: .jumpToLatestNotification) == nil, "通知绑定无法清除")
+        check(settings.setCommandShortcut(jumpShortcut, for: .newSession) == nil, "释放通知绑定后无法录制核心命令")
         waitUntil("通知跳转未让出核心命令的快捷键") { jumpKeyOwners() == [newSession] && jump.keyEquivalent.isEmpty }
         check(item(jumpTitle) === jump && jump.action != nil, "快捷键冲突移除了通知动作")
-        settings.setCommandShortcut(AppCommand.newSession.defaultShortcut, for: .newSession)
+        settings.restoreDefaultCommandShortcut(for: .newSession)
+        settings.restoreDefaultCommandShortcut(for: .jumpToLatestNotification)
         waitUntil("通知跳转未恢复默认快捷键") { jumpKeyOwners() == [jump] }
         let quickTerminal = item("Quick Terminal")
         check(quickTerminal.isHidden, "禁用 Quick Terminal 后菜单入口未隐藏")
@@ -238,10 +249,17 @@ private final class AppMenuProbe {
             "启用 Quick Terminal 替换或遗漏了原入口")
         let oldQuickShortcut = settings.quickTerminalShortcut
         GlobalTerminalOverlay.shared.stop()
-        settings.quickTerminalShortcut = QuickTerminalShortcut(
+        let conflictingQuickShortcut = QuickTerminalShortcut(
             keyCode: UInt32(jumpShortcut.ansiKeyCode!), modifiers: jumpShortcut.carbonModifiers)
+        check(
+            !GlobalTerminalOverlay.shared.setHotkey(conflictingQuickShortcut)
+                && settings.quickTerminalShortcut == oldQuickShortcut && jumpKeyOwners() == [jump],
+            "全局快捷键冲突未保留已有通知和 Quick Terminal 绑定")
+        check(settings.setCommandShortcut(nil, for: .jumpToLatestNotification) == nil, "通知绑定无法释放给全局快捷键")
+        check(GlobalTerminalOverlay.shared.setHotkey(conflictingQuickShortcut), "释放通知绑定后全局快捷键无法设置")
         waitUntil("通知跳转未让出 Quick Terminal 的快捷键") { jumpKeyOwners().isEmpty && jump.keyEquivalent.isEmpty }
-        settings.quickTerminalShortcut = oldQuickShortcut
+        check(GlobalTerminalOverlay.shared.setHotkey(oldQuickShortcut), "Quick Terminal 原始快捷键无法恢复")
+        settings.restoreDefaultCommandShortcut(for: .jumpToLatestNotification)
         waitUntil("Quick Terminal 更换快捷键后，通知跳转未恢复") { jumpKeyOwners() == [jump] }
         AppSettings.shared.quickTerminalEnabled = false
         GlobalTerminalOverlay.shared.start()
@@ -323,7 +341,7 @@ private final class AppMenuProbe {
         manager.moveProject(project.id, to: other.id)
         AppMenuController.shared.refresh()
         check(
-            projects.items[3] === projectItem && projectItem.keyEquivalent == "1",
+            projects.items.first(where: { $0.keyEquivalent == "1" && $0.keyEquivalentModifierMask == .command }) === projectItem,
             "项目重排未复用菜单项或更新数字快捷键")
         project.customName = "File"
         firstTab.customName = "Window"
@@ -344,7 +362,8 @@ private final class AppMenuProbe {
         }
         AppMenuController.shared.refresh()
         check(
-            projects.items.count == 12 && tabs.items.suffix(9).map(\.keyEquivalent) == (1 ... 9).map(String.init),
+            projects.items.suffix(9).map(\.keyEquivalent) == (1 ... 9).map(String.init)
+                && tabs.items.suffix(9).map(\.keyEquivalent) == (1 ... 9).map(String.init),
             "动态项目和标签页未保持前 9 项数字快捷键")
         let staticTabs = Array(tabs.items.dropLast(9))
         for closing in project.tabs.dropFirst(2) { project.close(closing) }
@@ -437,7 +456,10 @@ private final class AppMenuProbe {
         check(!item("Reload Page").isEnabled, "纯终端状态没有禁用浏览器动作")
         manager.projects.forEach { manager.close($0) }
         AppMenuController.shared.refresh()
-        check(projects.items.count == 3 && tabs.items.last?.isSeparatorItem == true, "关闭全部项目后动态菜单残留")
+        check(
+            projects.items.last?.isSeparatorItem == true && tabs.items.last?.isSeparatorItem == true
+                && !projects.items.contains { $0 === projectItem } && !tabs.items.contains { $0 === tabItem },
+            "关闭全部项目后动态菜单残留")
         file.update()
         check(newSessionItem.isEnabled, "无项目工作区的新建会话动作意外禁用")
         print("PASS \(CommandLine.arguments[1]): 原动作、快捷键、通知跳转冲突处理、动态 ID、17 种语言及系统菜单")

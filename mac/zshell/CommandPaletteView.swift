@@ -40,6 +40,21 @@ struct PaletteCommand: Identifiable {
     var searchText: String? = nil
     let action: () -> Void
 
+    var appCommand: AppCommand? {
+        if id.hasPrefix("switch-project-") { return .switchProject }
+        return AppCommand.identified(by: id)
+    }
+
+    @MainActor func configured(using settings: AppSettings) -> PaletteCommand? {
+        guard let command = appCommand else { return self }
+        guard settings.isCommandEnabled(command) else { return nil }
+        var item = self
+        if command != .switchProject {
+            item.shortcut = settings.resolvedCommandShortcut(for: command)?.displayString
+        }
+        return item
+    }
+
     @MainActor
     static func tabReorderingCommands(for manager: TerminalManager) -> [PaletteCommand] {
         var commands: [PaletteCommand] = []
@@ -323,7 +338,7 @@ struct CommandPaletteView: View {
                 id: "new-project", title: "New Project", systemImage: "folder.badge.plus",
                 shortcut: settings.commandShortcut(for: .newProject).displayString
             ) {
-                manager.newProject()
+                manager.requestNewProject()
             },
             PaletteCommand(id: "new-ssh-project", title: "New SSH Project…", systemImage: "network") {
                 manager.promptForSSHProject()
@@ -442,7 +457,7 @@ struct CommandPaletteView: View {
                 SettingsWindowController.shared.show()
             }
         )
-        return items
+        return items.compactMap { $0.configured(using: settings) }
     }
 
     /// Every open terminal session across all projects, as a jump-to entry.
@@ -858,6 +873,7 @@ struct CommandPaletteView: View {
     }
 
     private func run(_ command: PaletteCommand) {
+        if let appCommand = command.appCommand, !settings.isCommandEnabled(appCommand) { return }
         dismiss()
         command.action()
     }

@@ -58,6 +58,8 @@ final class AppSettings: ObservableObject {
     let isTerminalBackgroundBlurActive = false
     let focusFollowsMouse = false
     func commandShortcut(for command: AppCommand) -> CommandShortcut { CommandShortcut() }
+    func isCommandEnabled(_ command: AppCommand) -> Bool { true }
+    func resolvedCommandShortcut(for command: AppCommand) -> CommandShortcut? { CommandShortcut() }
 }
 enum TerminalCommandRouting { static func isBlockingCommands(in window: NSWindow) -> Bool { false } }
 final class TerminalManager {}
@@ -97,6 +99,7 @@ extension PaneContent {
     var systemImage: String { "terminal" }
     var fileIconPath: String? { nil }
     var isDirty: Bool { false }
+    var isDiff: Bool { if case .diff = self { return true }; return false }
 }
 struct Pane: Identifiable {
     let id = UUID()
@@ -115,7 +118,7 @@ final class AgentStatusBadgeView: NSView {
     func apply(phase: AgentPhase, count: Int, detail: String, progress: Int?) {}
 }
 enum AppCommand {
-    case closePane
+    case closePane, splitRight, splitLeft, splitUp, splitDown, newBrowserTab, newBrowserPane
     var title: String { "Close Pane" }
 }
 struct CommandShortcut { let displayString = "⌘W" }

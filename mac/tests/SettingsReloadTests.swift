@@ -20,6 +20,8 @@ import Foundation
     static let shared = GlobalTerminalOverlay()
     var hotkeyReloads = 0
     func reloadHotkey() { hotkeyReloads += 1 }
+    func beginHotkeyRecording() {}
+    func endHotkeyRecording() {}
 }
 
 @MainActor enum IntegrationFixture {
@@ -165,6 +167,7 @@ struct SettingsReloadTests {
                 && settings.customAgentRecognitionRules && settings.agentScreenInference,
             "feature switches preserve existing behavior by default")
         check(settings.isAtDefaults, "fresh settings expose the correct reset state")
+        try FeatureCommandSettingsTests.run()
         let paletteShortcut = CommandShortcut(character: "p", modifiers: [.command, .shift])
         let defaultShortcut = AppCommand.commandPalette.defaultShortcut
         check(settings.commandPaletteEnabled, "command palette defaults to enabled")
@@ -446,6 +449,43 @@ struct SettingsReloadTests {
         check(!settings.isAtDefaults, "shortcut overrides enable reset")
         settings.resetCommandShortcuts()
         check(settings.isAtDefaults, "reset shortcuts restore default state")
+        let shortcutDefaults = settings.commandShortcuts
+        check(settings.setCommandShortcut(nil, for: .commandPalette) == nil, "a default shortcut can be cleared")
+        let clearedShortcuts = TOML.parseStrictly(text: settings.serializedConfig()).values
+        check(clearedShortcuts["shortcuts.command-palette"] == .bool(false), "an empty binding persists without changing feature state")
+        settings.restoreDefaultCommandShortcut(for: .commandPalette)
+        check(
+            settings.resolvedCommandShortcut(for: .commandPalette) == AppCommand.commandPalette.defaultShortcut,
+            "restoring a binding removes only its override")
+        check(
+            settings.setCommandShortcut(AppCommand.openTerminalHint.defaultShortcut, for: .openTerminalHint) == nil,
+            "an existing reserved default remains restorable")
+        settings.applyImported([
+            "shortcuts.new-session": .string("u79:cmd+opt+shift"),
+            "shortcuts.new-project": .string("u79:cmd+opt+shift"),
+        ])
+        check(
+            settings.resolvedCommandShortcut(for: .newProject) == CommandShortcut(character: "y", modifiers: [.command, .option, .shift])
+                && settings.resolvedCommandShortcut(for: .newSession) == AppCommand.newSession.defaultShortcut,
+            "import resolves conflicting overrides deterministically and preserves the stable default")
+        settings.applyImported([:])
+        check(settings.commandShortcuts == shortcutDefaults, "import reset removes shortcut overrides")
+
+        let specialKeys: [(String, String)] = [("\u{f700}", "↑"), ("\u{f701}", "↓"), ("\r", "↩"), ("\t", "⇥"), ("\u{f704}", "F1")]
+        for (key, label) in specialKeys {
+            let shortcut = CommandShortcut(character: Character(key), modifiers: .command)
+            check(
+                shortcut.isValid && shortcut.displayString == "⌘" + label,
+                "special shortcut label round-trips: \(label)")
+            check(
+                CommandShortcut(persistedValue: shortcut.persistedValue) == shortcut,
+                "special shortcut TOML round-trips: \(label)")
+        }
+        settings.setTerminalOutputTriggersEnabled(true)
+        check(
+            settings.terminalOutputTriggers.enabled && settings.serializedConfig().contains("terminal.output-triggers.enabled = true"),
+            "command setting updates the real output trigger flag")
+        settings.setTerminalOutputTriggersEnabled(false)
         settings.quickTerminalEnabled = false
         check(
             settings.setCommandShortcut(
@@ -513,7 +553,7 @@ struct SettingsReloadTests {
             quick-terminal.opacity = 0.8
             quick-terminal.shortcut = "40:256"
             quick-terminal.mode = "fresh"
-            shortcuts.new-session = "u7a:cmd+shift"
+            shortcuts.new-session = "u79:cmd+opt+shift"
             panes.show-focus-ring = false
             panes.focus-ring-opacity = 0.4
             ai.enabled = false
@@ -587,7 +627,7 @@ struct SettingsReloadTests {
         }
         check(Theme.reloads == oldThemeReloads + 1, "import combines theme reloads")
         check(GlobalTerminalOverlay.shared.hotkeyReloads == oldHotkeyReloads + 1, "import updates hotkey once")
-        check(settings.commandShortcuts[.newSession]?.persistedValue == "u7a:cmd+shift", "menu shortcuts import")
+        check(settings.commandShortcuts[.newSession]?.persistedValue == "u79:cmd+opt+shift", "menu shortcuts import")
         check(
             IntegrationFixture.operations == [
                 "integrations-preflight-uninstall", "hooks-preflight-uninstall", "skill-uninstall", "integrations-uninstall",

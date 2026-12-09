@@ -99,6 +99,42 @@ final class RecentCommitsNSView: NSView {
             ) -> Void
         )?
     private var snapshot: Snapshot?
+    private var selectedCommitID: String?
+    private var selectedFilePath: String?
+
+    @discardableResult
+    func performCommand(_ command: AppCommand) -> Bool {
+        guard canPerformCommand(command), let snapshot else { return false }
+        let focused = window?.firstResponder
+        let commit =
+            (focused as? CommitGraphRowView)?.commit
+            ?? snapshot.commits.first { $0.id == selectedCommitID }
+        guard let commit, snapshot.commits.contains(where: { $0.id == commit.id }) else { return false }
+        switch command {
+        case .gitCopyCommitHash: copyToPasteboard(commit.hash)
+        case .gitCopyCommitMessage: copyToPasteboard(commit.subject)
+        case .openCommitDiff, .copyRelativePath:
+            let path = (focused as? CommitFileRowView)?.change?.path ?? selectedFilePath
+            guard let file = commit.files.first(where: { $0.path == path }) else { return false }
+            if command == .openCommitDiff { onOpenDiff?(commit, file) } else { copyToPasteboard(file.path) }
+        default: return false
+        }
+        return true
+    }
+
+    func canPerformCommand(_ command: AppCommand) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command), let snapshot,
+            let focused = window?.firstResponder
+        else { return false }
+        let commit = (focused as? CommitGraphRowView)?.commit ?? snapshot.commits.first { $0.id == selectedCommitID }
+        guard let commit, snapshot.commits.contains(where: { $0.id == commit.id }) else { return false }
+        switch command {
+        case .gitCopyCommitHash, .gitCopyCommitMessage: return true
+        case .openCommitDiff, .copyRelativePath:
+            return commit.files.contains(where: { $0.path == ((focused as? CommitFileRowView)?.change?.path ?? selectedFilePath) })
+        default: return false
+        }
+    }
     private var language: String?
     private var orderedRows: [NSView] = []
     private weak var observedClipView: NSClipView?
@@ -156,7 +192,11 @@ final class RecentCommitsNSView: NSView {
                 isExpanded: isExpanded,
                 metrics: metrics
             )
-            row.onToggle = { [weak self] id in self?.onToggleCommit?(id) }
+            row.onToggle = { [weak self] id in
+                self?.selectedCommitID = id
+                self?.selectedFilePath = nil
+                self?.onToggleCommit?(id)
+            }
             addArrangedRow(row)
 
             guard isExpanded else { continue }
@@ -177,7 +217,12 @@ final class RecentCommitsNSView: NSView {
                             change: file,
                             continuesBelow: hasAnotherRow || !isLastCommit,
                             metrics: metrics,
-                            onOpen: { [weak self] in self?.onOpenDiff?(commit, file) }
+                            onOpen: { [weak self] in
+                                self?.selectedCommitID = commit.id
+                                self?.selectedFilePath = file.path
+                                guard AppSettings.shared.isCommandEnabled(.openCommitDiff) else { return }
+                                self?.onOpenDiff?(commit, file)
+                            }
                         ))
                 }
                 if omittedFileCount > 0 {
@@ -276,7 +321,7 @@ final class RecentCommitsNSView: NSView {
     }
 
     private func evaluateAutoLoadIfNeeded() {
-        guard window != nil, !isHiddenOrHasHiddenAncestor,
+        guard AppSettings.shared.isCommandEnabled(.gitLoadMoreCommits), window != nil, !isHiddenOrHasHiddenAncestor,
             let snapshot,
             snapshot.hasMoreCommits,
             !snapshot.isLoadingMore,
@@ -433,11 +478,20 @@ private final class CommitGraphRowView: NSView {
         menu.addItem(withTitle: String(localized: "Copy Commit Hash"), action: #selector(copyHash), keyEquivalent: "")
         menu.addItem(withTitle: String(localized: "Copy Commit Message"), action: #selector(copyMessage), keyEquivalent: "")
         menu.items.forEach { $0.target = self }
+        menu.autoenablesItems = false
+        AppSettings.shared.configureCommandMenuItem(menu.items[0], for: .gitCopyCommitHash)
+        AppSettings.shared.configureCommandMenuItem(menu.items[1], for: .gitCopyCommitMessage)
         return menu
     }
 
-    @objc private func copyHash() { copyToPasteboard(commit.hash) }
-    @objc private func copyMessage() { copyToPasteboard(commit.subject) }
+    @objc private func copyHash() {
+        guard AppSettings.shared.isCommandEnabled(.gitCopyCommitHash) else { return }
+        copyToPasteboard(commit.hash)
+    }
+    @objc private func copyMessage() {
+        guard AppSettings.shared.isCommandEnabled(.gitCopyCommitMessage) else { return }
+        copyToPasteboard(commit.subject)
+    }
 
     private func synchronizeHoverWithMouse() {
         guard let window else {
@@ -581,7 +635,7 @@ private final class CommitFileRowView: NSView {
     let summary: String?
     private var trackingAreaReference: NSTrackingArea?
     private var isHovered = false
-    private var opensDiff: Bool { change != nil && summary == nil }
+    private var opensDiff: Bool { change != nil && summary == nil && AppSettings.shared.isCommandEnabled(.openCommitDiff) }
 
     init(
         change: GitStatusModel.RecentCommit.FileChange?,
@@ -668,7 +722,7 @@ private final class CommitFileRowView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard opensDiff else { return nil }
+        guard change != nil, summary == nil else { return nil }
         let menu = NSMenu()
         let item = menu.addItem(
             withTitle: String(localized: "Copy Relative Path"),
@@ -676,10 +730,13 @@ private final class CommitFileRowView: NSView {
             keyEquivalent: ""
         )
         item.target = self
+        menu.autoenablesItems = false
+        AppSettings.shared.configureCommandMenuItem(item, for: .copyRelativePath)
         return menu
     }
 
     @objc private func copyPath() {
+        guard AppSettings.shared.isCommandEnabled(.copyRelativePath) else { return }
         if let change { copyToPasteboard(change.path) }
     }
 

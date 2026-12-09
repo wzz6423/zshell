@@ -405,9 +405,9 @@ Elke sleutel is optioneel. Verwijder een sleutel om de instelling op de standaar
 
 ## Sneltoetsen [#keyboard-shortcuts]
 
-Open **Instellingen → Sneltoetsen** om een nieuwe sneltoets voor een kernopdracht vast te leggen. Zshell weigert conflicterende combinaties en noemt de opdracht die ze al gebruikt. **Standaardsneltoetsen herstellen** wist alle aanpassingen. Het [sneltoetsenoverzicht](/nl/docs/shortcuts) vermeldt de meegeleverde standaardcombinaties.
+Open **Instellingen → Sneltoetsen** om functies en acties per categorie te bekijken of te zoeken, items in of uit te schakelen, sneltoetsen vast te leggen, toewijzingen te wissen of standaardwaarden te herstellen. Zshell weigert conflicterende combinaties en noemt de opdracht die ze al gebruikt. **Standaardsneltoetsen herstellen** herstelt alle toewijzingen zonder te wijzigen welke items zijn ingeschakeld. Uitschakelen bewaart de sneltoets en gebruikersgegevens. De globale sneltoets van de snelle terminal blijft onder `quick-terminal.shortcut`, standaardacties van macOS behouden hun systeemsneltoetsen en achtergrondschakelaars zonder uitvoerbare actie hebben geen sneltoetssleutel. Het [sneltoetsenoverzicht](/nl/docs/shortcuts) vermeldt de meegeleverde standaardcombinaties.
 
-`command-palette.enabled` staat standaard op `true`. Zet de waarde op `false` of schakel **Opdrachtenpalet inschakelen** uit onder **Instellingen → Sneltoetsen** om het palet in alle werkruimten uit te schakelen. De sneltoets blijft bewaard.
+Aangepaste toewijzingen worden opgeslagen als `shortcuts.<id> = "u<hex>:<mods>"`, gewiste standaardtoewijzingen als `shortcuts.<id> = false` en uitgeschakelde opdrachten als `commands.<id> = false`. Bestaande aparte sleutels zoals `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` en `terminal.output-triggers.enabled` blijven ongewijzigd en worden niet gemigreerd.
 
 ## Instellingen buiten dit bestand [#settings-outside-this-file]
 

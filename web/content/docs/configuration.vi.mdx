@@ -405,9 +405,9 @@ Mọi khóa đều tùy chọn. Xóa khóa để đưa thiết lập về mặc 
 
 ## Phím tắt [#keyboard-shortcuts]
 
-Mở **Cài đặt → Phím tắt** để ghi phím mới cho lệnh cốt lõi. Zshell từ chối tổ hợp xung đột và nêu tên lệnh đang dùng nó. **Khôi phục phím tắt mặc định** xóa mọi ghi đè. [Bảng phím tắt](/vi/docs/shortcuts) liệt kê mặc định đi kèm.
+Mở **Cài đặt → Phím tắt** để xem tính năng và thao tác theo nhóm hoặc tìm kiếm, bật hay tắt mục, ghi phím tắt, xóa gán phím hoặc khôi phục mặc định. Zshell từ chối tổ hợp xung đột và nêu tên lệnh đang dùng nó. **Khôi phục phím tắt mặc định** khôi phục mọi gán phím mà không thay đổi mục nào đang bật. Tắt mục vẫn giữ phím tắt và dữ liệu người dùng. Phím tắt toàn cục của Terminal nhanh vẫn nằm ở `quick-terminal.shortcut`, các thao tác chuẩn của macOS giữ phím tắt hệ thống và công tắc nền không có thao tác kích hoạt thì không có khóa phím tắt. [Bảng phím tắt](/vi/docs/shortcuts) liệt kê mặc định đi kèm.
 
-Giá trị mặc định của `command-palette.enabled` là `true`. Đặt thành `false` hoặc tắt **Bật bảng lệnh** trong **Cài đặt → Phím tắt** để vô hiệu hóa bảng lệnh trong mọi không gian làm việc mà vẫn giữ phím tắt.
+Gán phím tùy chỉnh được lưu là `shortcuts.<id> = "u<hex>:<mods>"`, gán phím mặc định đã xóa là `shortcuts.<id> = false` và lệnh bị tắt là `commands.<id> = false`. Các khóa riêng hiện có như `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` và `terminal.output-triggers.enabled` được giữ nguyên và không chuyển đổi.
 
 ## Cài đặt ngoài tệp này [#settings-outside-this-file]
 

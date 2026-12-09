@@ -405,9 +405,9 @@ Jeder Schlüssel ist optional. Entfernen Sie einen Schlüssel, um dessen Standar
 
 ## Tastenkürzel [#keyboard-shortcuts]
 
-Unter **Einstellungen → Tastenkürzel** zeichnen Sie neue Kürzel für zentrale Befehle auf. Zshell weist Konflikte zurück und nennt den Befehl, der die Kombination bereits verwendet. **Standardtastenkürzel wiederherstellen** setzt alle eigenen Belegungen zurück. Die [Tastenkürzelübersicht](/de/docs/shortcuts) enthält die ausgelieferten Vorgaben.
+Unter **Einstellungen → Tastenkürzel** durchsuchen Sie Funktionen und Aktionen nach Kategorien oder per Suche, aktivieren oder deaktivieren Einträge, zeichnen Kürzel auf, löschen Belegungen oder setzen sie auf den Standard zurück. Zshell weist Konflikte zurück und nennt den Befehl, der die Kombination bereits verwendet. **Standardtastenkürzel wiederherstellen** stellt alle Belegungen wieder her, ohne den Aktivierungszustand zu ändern. Beim Deaktivieren bleiben Kürzel und Benutzerdaten erhalten. Das globale Kürzel des Schnellterminals bleibt unter `quick-terminal.shortcut`, Standardaktionen von macOS behalten ihre Systemkürzel und Hintergrundschalter ohne auslösbare Aktion haben keinen Kürzelschlüssel. Die [Tastenkürzelübersicht](/de/docs/shortcuts) enthält die ausgelieferten Vorgaben.
 
-`command-palette.enabled` ist standardmäßig `true`. Setzen Sie den Wert auf `false` oder schalten Sie **Befehlspalette aktivieren** unter **Einstellungen → Tastenkürzel** aus. Das deaktiviert die Palette in allen Arbeitsbereichen, ohne ihr Tastenkürzel zu löschen.
+Eigene Belegungen werden als `shortcuts.<id> = "u<hex>:<mods>"`, gelöschte Standardbelegungen als `shortcuts.<id> = false` und deaktivierte Befehle als `commands.<id> = false` gespeichert. Bestehende eigene Schlüssel wie `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` und `terminal.output-triggers.enabled` bleiben unverändert und werden nicht migriert.
 
 ## Einstellungen außerhalb dieser Datei [#settings-outside-this-file]
 

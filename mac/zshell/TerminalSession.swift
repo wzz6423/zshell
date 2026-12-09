@@ -466,7 +466,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     }
 
     private func invokeQuickCommand(_ preset: QuickCommandPreset, run: Bool) {
-        guard !isTerminating, !hasExited, !isReadOnly, preset.isValid else { return }
+        guard AppSettings.shared.isCommandEnabled(.quickCommands), !isTerminating, !hasExited, !isReadOnly, preset.isValid else { return }
         guard !preset.parameters.isEmpty else {
             if sendCommand(preset.command), run { sendEnter() }
             return

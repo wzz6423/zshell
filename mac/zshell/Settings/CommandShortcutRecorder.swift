@@ -60,7 +60,7 @@ final class CommandShortcutRecorder: NSButton {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == UInt16(kVK_Escape) {
+        if event.keyCode == UInt16(kVK_Escape), event.modifierFlags.intersection(CommandShortcut.allowedModifiers).isEmpty {
             window?.makeFirstResponder(nil)
             return
         }
@@ -83,7 +83,7 @@ final class CommandShortcutRecorder: NSButton {
         window?.makeFirstResponder(nil)
     }
 
-    func setShortcut(_ shortcut: CommandShortcut) {
+    func setShortcut(_ shortcut: CommandShortcut?) {
         self.shortcut = shortcut
         guard !isRecording else { return }
         updateTitle()
@@ -94,6 +94,6 @@ final class CommandShortcutRecorder: NSButton {
     }
 
     private func updateTitle() {
-        title = shortcut?.displayString ?? String(localized: "Shortcut")
+        title = shortcut?.displayString ?? String(localized: "No Shortcut")
     }
 }

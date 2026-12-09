@@ -9,7 +9,7 @@ import SwiftUI
 
 /// The current branch's pull request in the local Git panel. Clicking opens
 /// it; a failed or empty lookup retries instead.
-final class GitPullRequestBarView: NSView {
+final class GitPullRequestBarView: NSView, NSMenuItemValidation {
     var onHeightChanged: (() -> Void)?
     let button = WorkspaceChromeButton(symbol: "arrow.triangle.pull", label: "")
     let checksButton: WorkspaceChromeButton = GitPullRequestChecksButton(symbol: "checkmark.circle", label: "")
@@ -40,7 +40,18 @@ final class GitPullRequestBarView: NSView {
             title: String(localized: "Refresh Pull Request Status"),
             action: #selector(refreshStatus), keyEquivalent: "")
         refresh.target = self
+        AppSettings.shared.configureCommandMenuItem(refresh, for: .gitRefresh)
         menu = NSMenu()
+        for (command, action) in [
+            (AppCommand.gitOpenPullRequest, #selector(openPullRequest)),
+            (.gitOpenPullRequestChecks, #selector(openChecks)),
+        ] {
+            let item = NSMenuItem(title: command.title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = command
+            menu?.addItem(item)
+        }
+        menu?.addItem(.separator())
         menu?.addItem(refresh)
         button.menu = menu
         checksButton.menu = menu
@@ -49,6 +60,7 @@ final class GitPullRequestBarView: NSView {
                 // `@Published` fires before the stored value changes.
                 DispatchQueue.main.async { self?.apply() }
             },
+            AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.apply() },
             NotificationCenter.default.publisher(for: AppLocalization.didChange)
                 .sink { [weak self] _ in self?.apply() },
             // An idle Git panel does not poll, so a PR merged or closed
@@ -79,10 +91,49 @@ final class GitPullRequestBarView: NSView {
         model.detach()
     }
 
-    @objc func refreshStatus() { model.refresh() }
+    @objc func refreshStatus() {
+        guard AppSettings.shared.isCommandEnabled(.gitRefresh) else { return }
+        model.refresh()
+    }
 
-    private func showChecks() {
-        guard case .pullRequest(let pr) = model.state else { return }
+    func canPerformCommand(_ command: AppCommand) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command), directory != nil,
+            case .pullRequest = model.state
+        else { return false }
+        return command == .gitOpenPullRequest || command == .gitOpenPullRequestChecks
+    }
+
+    @discardableResult
+    func performCommand(_ command: AppCommand) -> Bool {
+        guard canPerformCommand(command) else { return false }
+        if command == .gitOpenPullRequest { openPullRequest() } else { openChecks() }
+        return true
+    }
+
+    @objc private func openPullRequest() {
+        guard canPerformCommand(.gitOpenPullRequest) else { return }
+        model.open { url in
+            guard AppSettings.shared.isCommandEnabled(.gitOpenPullRequest) else { return }
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openChecks() {
+        guard canPerformCommand(.gitOpenPullRequestChecks), case .pullRequest(let pr) = model.state else { return }
+        openCheckDestination(CheckDestination(pr: pr, url: pr.checksURL))
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(refreshStatus) { return AppSettings.shared.isCommandEnabled(.gitRefresh) }
+        if let command = item.representedObject as? AppCommand { return canPerformCommand(command) }
+        if let destination = item.representedObject as? CheckDestination {
+            return canPerformCommand(.gitOpenPullRequestChecks) && model.state == .pullRequest(destination.pr)
+        }
+        return false
+    }
+
+    private func checksMenu() -> NSMenu? {
+        guard canPerformCommand(.gitOpenPullRequestChecks), case .pullRequest(let pr) = model.state else { return nil }
         let menu = NSMenu()
         func addItem(_ title: String, url: URL, status: ProjectPullRequestCheck.Status? = nil) {
             let item = NSMenuItem(title: title, action: #selector(openCheck(_:)), keyEquivalent: "")
@@ -99,12 +150,25 @@ final class GitPullRequestBarView: NSView {
             menu.addItem(.separator())
         }
         addItem(String(localized: "Open Checks on GitHub"), url: pr.checksURL)
+        return menu
+    }
+
+    private func showChecks() {
+        guard let menu = checksMenu() else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: checksButton.bounds.minY), in: checksButton)
     }
 
     @objc private func openCheck(_ item: NSMenuItem) {
         guard let destination = item.representedObject as? CheckDestination else { return }
-        model.openCheck(destination.url, for: destination.pr) { NSWorkspace.shared.open($0) }
+        openCheckDestination(destination)
+    }
+
+    private func openCheckDestination(_ destination: CheckDestination) {
+        guard canPerformCommand(.gitOpenPullRequestChecks), model.state == .pullRequest(destination.pr) else { return }
+        model.openCheck(destination.url, for: destination.pr) { url in
+            guard AppSettings.shared.isCommandEnabled(.gitOpenPullRequestChecks) else { return }
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func checkSymbol(_ status: ProjectPullRequestCheck.Status) -> String {
@@ -145,19 +209,33 @@ final class GitPullRequestBarView: NSView {
         button.configure(symbol: "arrow.triangle.pull", label: state.help, pointSize: 9.5 * fontScale)
         button.font = .systemFont(ofSize: 9.5 * fontScale)
         button.title = state.label
-        menu?.items.first?.title = String(localized: "Refresh Pull Request Status")
+        for item in menu?.items ?? [] where !item.isSeparatorItem {
+            if let command = item.representedObject as? AppCommand {
+                AppSettings.shared.configureCommandMenuItem(item, for: command, available: canPerformCommand(command))
+            } else {
+                AppSettings.shared.applyCommandShortcut(to: item, for: .gitRefresh)
+                item.title = String(localized: "Refresh Pull Request Status")
+                item.isEnabled = AppSettings.shared.isCommandEnabled(.gitRefresh)
+            }
+        }
         checksButton.isHidden = true
         switch state {
         case .pullRequest(let pr):
-            button.onAction = { [weak model] in model?.open { NSWorkspace.shared.open($0) } }
+            button.onAction = { [weak self] in self?.openPullRequest() }
             configureChecks(pr.checks)
+            checksButton.isEnabled = canPerformCommand(.gitOpenPullRequestChecks)
             checksButton.isHidden = false
         case .failed, .none:
-            button.onAction = { [weak model] in model?.refresh() }
+            if AppSettings.shared.isCommandEnabled(.gitRefresh) {
+                button.onAction = { [weak self] in self?.refreshStatus() }
+            } else {
+                button.onAction = nil
+            }
         case .hidden, .loading:
             button.onAction = nil
         }
         button.isEnabled = button.onAction != nil
+        if case .pullRequest = state { button.isEnabled = canPerformCommand(.gitOpenPullRequest) }
         isHidden = state == .hidden
         invalidateIntrinsicContentSize()
         needsLayout = true

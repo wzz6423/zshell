@@ -561,7 +561,15 @@ final class AppSettings: nonisolated ObservableObject {
     /// dictionary doubles as the "not at defaults" signal; menus read the
     /// effective binding through ``commandShortcut(for:)``.
     @Published var commandShortcuts: [AppCommand: CommandShortcut] {
-        didSet { save() }
+        didSet { if commandShortcuts != oldValue { save() } }
+    }
+
+    @Published private(set) var unboundCommandShortcuts: Set<AppCommand> {
+        didSet { if unboundCommandShortcuts != oldValue { save() } }
+    }
+
+    @Published private(set) var disabledCommands: Set<AppCommand> {
+        didSet { if disabledCommands != oldValue { save() } }
     }
 
     /// Keep the active pane visible in split and zoomed layouts without changing
@@ -836,6 +844,8 @@ final class AppSettings: nonisolated ObservableObject {
         quickTerminalMode = QuickTerminalMode(rawValue: toml["quick-terminal.mode"]?.string ?? "") ?? .reuse
         commandPaletteEnabled = toml["command-palette.enabled"]?.bool ?? true
         commandShortcuts = Self.parseCommandShortcuts(toml)
+        unboundCommandShortcuts = Self.parseUnboundCommandShortcuts(toml)
+        disabledCommands = Self.parseDisabledCommands(toml)
         showPaneFocusRing = toml["panes.show-focus-ring"]?.bool ?? true
         let paneFocusRingOpacity =
             toml["panes.focus-ring-opacity"]?.double
@@ -1030,6 +1040,8 @@ final class AppSettings: nonisolated ObservableObject {
             && quickTerminalMode == .reuse
             && commandPaletteEnabled
             && commandShortcuts.isEmpty
+            && unboundCommandShortcuts.isEmpty
+            && disabledCommands.isEmpty
             && showPaneFocusRing
             && Self.paneFocusRingOpacityMatchesDefault(paneFocusRingOpacity)
             && aiEnabled
@@ -1110,6 +1122,7 @@ final class AppSettings: nonisolated ObservableObject {
         quickTerminalMode = .reuse
         commandPaletteEnabled = true
         resetCommandShortcuts()
+        disabledCommands = []
         showPaneFocusRing = true
         paneFocusRingOpacity = Self.defaultPaneFocusRingOpacity
         GlobalTerminalOverlay.shared.reloadHotkey()
@@ -1146,7 +1159,58 @@ final class AppSettings: nonisolated ObservableObject {
     /// The effective shortcut for a command: its recorded binding, or the
     /// shipped default when the user hasn't remapped it.
     func commandShortcut(for command: AppCommand) -> CommandShortcut {
-        commandShortcuts[command] ?? command.defaultShortcut
+        resolvedCommandShortcut(for: command) ?? .unbound
+    }
+
+    func resolvedCommandShortcut(for command: AppCommand) -> CommandShortcut? {
+        guard !unboundCommandShortcuts.contains(command) else { return nil }
+        return commandShortcuts[command] ?? command.defaultShortcut
+    }
+
+    func matches(_ event: NSEvent, command: AppCommand) -> Bool {
+        isCommandEnabled(command) && resolvedCommandShortcut(for: command)?.matches(event) == true
+    }
+
+    func applyCommandShortcut(to item: NSMenuItem, for command: AppCommand) {
+        let shortcut = isCommandEnabled(command) ? resolvedCommandShortcut(for: command) : nil
+        let key = shortcut.map { String($0.character) } ?? ""
+        let modifiers = shortcut?.modifiers ?? []
+        if item.keyEquivalent != key { item.keyEquivalent = key }
+        if item.keyEquivalentModifierMask != modifiers { item.keyEquivalentModifierMask = modifiers }
+    }
+
+    func configureCommandMenuItem(_ item: NSMenuItem, for command: AppCommand, available: Bool = true) {
+        if item.title != command.title { item.title = command.title }
+        applyCommandShortcut(to: item, for: command)
+        let enabled = available && isCommandEnabled(command)
+        if item.isEnabled != enabled { item.isEnabled = enabled }
+    }
+
+    func isCommandEnabled(_ command: AppCommand) -> Bool {
+        switch command {
+        case .commandPalette: commandPaletteEnabled
+        case .togglePromptQueue: promptQueueEnabled
+        case .terminalTextHints: terminalTextHints
+        case .terminalOutputTriggers: terminalOutputTriggers.enabled
+        case .copyTerminalHint, .openTerminalHint: terminalTextHints && !disabledCommands.contains(command)
+        default: !disabledCommands.contains(command)
+        }
+    }
+
+    func setCommandEnabled(_ enabled: Bool, for command: AppCommand) {
+        switch command {
+        case .commandPalette: if commandPaletteEnabled != enabled { commandPaletteEnabled = enabled }
+        case .togglePromptQueue: if promptQueueEnabled != enabled { promptQueueEnabled = enabled }
+        case .terminalTextHints: if terminalTextHints != enabled { terminalTextHints = enabled }
+        case .terminalOutputTriggers: setTerminalOutputTriggersEnabled(enabled)
+        default:
+            if enabled { disabledCommands.remove(command) } else { disabledCommands.insert(command) }
+        }
+    }
+
+    func setTerminalOutputTriggersEnabled(_ enabled: Bool) {
+        guard terminalOutputTriggers.enabled != enabled else { return }
+        terminalOutputTriggers = terminalOutputTriggers.withEnabled(enabled)
     }
 
     /// Why a recorded shortcut can't be applied. A chord bound to another core
@@ -1156,6 +1220,8 @@ final class AppSettings: nonisolated ObservableObject {
     enum CommandShortcutConflict: Equatable {
         case command(AppCommand)
         case quickTerminal
+        case reserved(String)
+        case invalid
     }
 
     /// Applies a recorded shortcut to a command, returning the conflict when
@@ -1163,8 +1229,29 @@ final class AppSettings: nonisolated ObservableObject {
     /// Restoring a command's default simply removes its override.
     @discardableResult
     func setCommandShortcut(
-        _ shortcut: CommandShortcut, for command: AppCommand
+        _ shortcut: CommandShortcut?, for command: AppCommand
     ) -> CommandShortcutConflict? {
+        guard command.supportsShortcut else { return shortcut == nil ? nil : .invalid }
+        if shortcut == command.defaultShortcut {
+            return restoreDefaultCommandShortcut(for: command)
+        }
+        if let shortcut, let conflict = commandShortcutConflict(shortcut, excluding: command) { return conflict }
+        if let shortcut {
+            unboundCommandShortcuts.remove(command)
+            if shortcut == command.defaultShortcut {
+                commandShortcuts[command] = nil
+            } else {
+                commandShortcuts[command] = shortcut
+            }
+        } else {
+            commandShortcuts[command] = nil
+            if command.defaultShortcut != nil { unboundCommandShortcuts.insert(command) }
+        }
+        return nil
+    }
+
+    func commandShortcutConflict(_ shortcut: CommandShortcut, excluding command: AppCommand? = nil) -> CommandShortcutConflict? {
+        guard shortcut.isValid else { return .invalid }
         // Reserve the global chord even while Quick Terminal is disabled so
         // re-enabling it cannot swallow a core command's shortcut.
         if let keyCode = shortcut.ansiKeyCode,
@@ -1174,15 +1261,73 @@ final class AppSettings: nonisolated ObservableObject {
             return .quickTerminal
         }
         if let other = AppCommand.allCases.first(where: {
-            $0 != command && commandShortcut(for: $0) == shortcut
+            $0 != command && resolvedCommandShortcut(for: $0) == shortcut
         }) {
             return .command(other)
         }
-        if shortcut == command.defaultShortcut {
-            commandShortcuts[command] = nil
-        } else {
-            commandShortcuts[command] = shortcut
+        if ("123456789".contains(shortcut.character)), shortcut.modifiers == .command { return .command(.switchProject) }
+        if ("123456789".contains(shortcut.character)), shortcut.modifiers == .control { return .command(.switchTab) }
+        if let reserved = Self.reservedCommandShortcuts.first(where: { $0.shortcut == shortcut }) {
+            return .reserved(reserved.title)
         }
+        return nil
+    }
+
+    func quickTerminalShortcutConflict(_ shortcut: QuickTerminalShortcut) -> CommandShortcutConflict? {
+        if let command = AppCommand.allCases.first(where: {
+            guard let binding = resolvedCommandShortcut(for: $0) else { return false }
+            return binding.ansiKeyCode.map(UInt32.init) == shortcut.keyCode && binding.carbonModifiers == shortcut.modifiers
+        }) {
+            return .command(command)
+        }
+        if let reserved = Self.reservedCommandShortcuts.first(where: {
+            $0.shortcut.ansiKeyCode.map(UInt32.init) == shortcut.keyCode && $0.shortcut.carbonModifiers == shortcut.modifiers
+        }) {
+            return .reserved(reserved.title)
+        }
+        for character in "123456789" where QuickTerminalShortcut.keyCode(for: character) == shortcut.keyCode {
+            if shortcut.modifiers == CommandShortcut(character: character, modifiers: .command).carbonModifiers {
+                return .command(.switchProject)
+            }
+            if shortcut.modifiers == CommandShortcut(character: character, modifiers: .control).carbonModifiers {
+                return .command(.switchTab)
+            }
+        }
+        return nil
+    }
+
+    private static var reservedCommandShortcuts: [(shortcut: CommandShortcut, title: String)] {
+        [
+            (.init(character: ",", modifiers: .command), String(localized: "Settings…")),
+            (
+                .init(character: "q", modifiers: .command),
+                String(localized: "Quit \(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zshell")")
+            ),
+            (.init(character: "h", modifiers: .command), String(localized: "Hide")),
+            (.init(character: "h", modifiers: [.command, .option]), String(localized: "Hide Others")),
+            (.init(character: "m", modifiers: .command), String(localized: "Minimize")),
+            (.init(character: "z", modifiers: .command), String(localized: "Undo")),
+            (.init(character: "z", modifiers: [.command, .shift]), String(localized: "Redo")),
+            (.init(character: "x", modifiers: .command), String(localized: "Cut")),
+            (.init(character: "c", modifiers: .command), String(localized: "Copy")),
+            (.init(character: "v", modifiers: .command), String(localized: "Paste")),
+            (.init(character: "a", modifiers: .command), String(localized: "Select All")),
+            (.init(character: "f", modifiers: [.command, .control]), String(localized: "Enter Full Screen")),
+            (.init(character: "?", modifiers: .command), String(localized: "Help")),
+            (.init(character: "\u{f70d}", modifiers: .shift), String(localized: "Show Terminal Context Menu")),
+        ]
+    }
+
+    @discardableResult
+    func restoreDefaultCommandShortcut(for command: AppCommand) -> CommandShortcutConflict? {
+        if let shortcut = command.defaultShortcut, let conflict = commandShortcutConflict(shortcut, excluding: command) {
+            switch conflict {
+            case .reserved: break
+            default: return conflict
+            }
+        }
+        commandShortcuts[command] = nil
+        unboundCommandShortcuts.remove(command)
         return nil
     }
 
@@ -1190,6 +1335,7 @@ final class AppSettings: nonisolated ObservableObject {
     /// bindings.
     func resetCommandShortcuts() {
         commandShortcuts = [:]
+        unboundCommandShortcuts = []
     }
 
     /// Overrides from the `shortcuts.<command>` keys; unrecognized commands or
@@ -1200,12 +1346,56 @@ final class AppSettings: nonisolated ObservableObject {
         var result: [AppCommand: CommandShortcut] = [:]
         for (key, value) in toml {
             guard key.hasPrefix("shortcuts.") else { continue }
-            guard let command = AppCommand(rawValue: String(key.dropFirst("shortcuts.".count))),
-                let shortcut = CommandShortcut(persistedValue: value.string)
+            guard let command = AppCommand.identified(by: String(key.dropFirst("shortcuts.".count))), command.supportsShortcut,
+                let shortcut = CommandShortcut(persistedValue: value.string), shortcut != command.defaultShortcut
             else { continue }
             result[command] = shortcut
         }
+        let unbound = parseUnboundCommandShortcuts(toml)
+        let quick = QuickTerminalShortcut(persistedValue: toml["quick-terminal.shortcut"]?.string) ?? defaultQuickTerminalShortcut
+        var changed = true
+        while changed {
+            changed = false
+            for command in AppCommand.allCases.sorted(by: { $0.rawValue < $1.rawValue }) {
+                guard let shortcut = result[command] else { continue }
+                let reserved =
+                    reservedCommandShortcuts.contains { $0.shortcut == shortcut }
+                    || ("123456789".contains(shortcut.character) && [NSEvent.ModifierFlags.command, .control].contains(shortcut.modifiers))
+                    || (shortcut.ansiKeyCode.map(UInt32.init) == quick.keyCode && shortcut.carbonModifiers == quick.modifiers)
+                let conflict = AppCommand.allCases.contains { other in
+                    guard other != command, !unbound.contains(other),
+                        (result[other] ?? other.defaultShortcut) == shortcut
+                    else { return false }
+                    return result[other] == nil || other.rawValue < command.rawValue
+                }
+                if reserved || conflict {
+                    result[command] = nil
+                    changed = true
+                }
+            }
+        }
         return result
+    }
+
+    private static func parseUnboundCommandShortcuts(_ toml: [String: TOML.Value]) -> Set<AppCommand> {
+        Set(
+            toml.compactMap { key, value in
+                guard key.hasPrefix("shortcuts."), value.bool == false,
+                    let command = AppCommand.identified(by: String(key.dropFirst("shortcuts.".count))), command.defaultShortcut != nil
+                else { return nil }
+                return command
+            })
+    }
+
+    private static func parseDisabledCommands(_ toml: [String: TOML.Value]) -> Set<AppCommand> {
+        Set(
+            toml.compactMap { key, value in
+                guard key.hasPrefix("commands."), value.bool == false,
+                    let command = AppCommand.identified(by: String(key.dropFirst("commands.".count))),
+                    ![.commandPalette, .togglePromptQueue, .terminalTextHints, .terminalOutputTriggers].contains(command)
+                else { return nil }
+                return command
+            })
     }
 
     /// Import and external edits use existing-file defaults. Language remains in
@@ -1409,6 +1599,8 @@ final class AppSettings: nonisolated ObservableObject {
             ) ?? .reuse)
         assign(\.commandPaletteEnabled, toml["command-palette.enabled"]?.bool ?? true)
         assign(\.commandShortcuts, Self.parseCommandShortcuts(toml))
+        assign(\.unboundCommandShortcuts, Self.parseUnboundCommandShortcuts(toml))
+        assign(\.disabledCommands, Self.parseDisabledCommands(toml))
         assign(\.showPaneFocusRing, toml["panes.show-focus-ring"]?.bool ?? true)
         let focusOpacity =
             toml["panes.focus-ring-opacity"]?.double
@@ -1684,7 +1876,10 @@ final class AppSettings: nonisolated ObservableObject {
         for command in AppCommand.allCases.sorted(by: { $0.rawValue < $1.rawValue }) {
             if let shortcut = commandShortcuts[command] {
                 lines.append("shortcuts.\(command.rawValue) = \(TOML.quote(shortcut.persistedValue))")
+            } else if unboundCommandShortcuts.contains(command) {
+                lines.append("shortcuts.\(command.rawValue) = false")
             }
+            if disabledCommands.contains(command) { lines.append("commands.\(command.rawValue) = false") }
         }
         if !showPaneFocusRing {
             lines.append("panes.show-focus-ring = false")

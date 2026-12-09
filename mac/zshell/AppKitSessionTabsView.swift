@@ -54,7 +54,7 @@ final class MainHeaderNSView: NSView {
         addSubview(dropTarget)
         leftButton.onAction = { [weak manager] in manager?.toggleLeftSidebar() }
         rightButton.onAction = { [weak manager] in manager?.toggleSidebar() }
-        zoomButton.onAction = { [weak manager] in manager?.togglePaneZoom() }
+        zoomButton.onAction = { [weak manager] in manager?.exitPaneZoom() }
         strip.onWidthChange = { [weak self] in self?.needsLayout = true }
         for publisher in [
             manager.objectWillChange.eraseToAnyPublisher(),
@@ -178,11 +178,16 @@ final class MainHeaderNSView: NSView {
         let scale = CGFloat(AppSettings.shared.interfaceScale)
         leftButton.isHidden = manager.isLeftSidebarVisible
         rightButton.isHidden = manager.selectedProject == nil
-        zoomButton.isHidden = !manager.isPaneZoomed
+        zoomButton.isHidden = manager.selectedProject?.selectedTab?.isZoomed != true
         leftButton.configure(symbol: "sidebar.left", command: .toggleLeftSidebar, pointSize: 12 * scale)
         rightButton.configure(symbol: "sidebar.right", command: .toggleRightSidebar, pointSize: 12 * scale)
+        let zoomTitle = String(localized: "Exit Pane Zoom (⇧⌘↩)").replacingOccurrences(of: " (⇧⌘↩)", with: "")
+        let shortcut =
+            AppSettings.shared.isCommandEnabled(.togglePaneZoom)
+            ? AppSettings.shared.resolvedCommandShortcut(for: .togglePaneZoom)?.displayString : nil
         zoomButton.configure(
-            symbol: "arrow.down.forward.and.arrow.up.backward", label: String(localized: "Exit Pane Zoom (⇧⌘↩)"), pointSize: 12 * scale)
+            symbol: "arrow.down.forward.and.arrow.up.backward", label: shortcut.map { "\(zoomTitle) (\($0))" } ?? zoomTitle,
+            pointSize: 12 * scale)
         zoomButton.contentTintColor = Theme.accent
         strip.configure(manager: manager, project: manager.selectedProject, tabDrag: tabDrag)
         strip.isHidden = manager.selectedProject == nil
@@ -428,6 +433,7 @@ final class SessionTabsNSView: NSView {
     private var order: [Item] = []
     private var contentObservations: [UUID: AnyCancellable] = [:]
     private var scrollObservation: AnyCancellable?
+    private var settingsObservation: AnyCancellable?
     private var pointerTrackingArea: NSTrackingArea?
     private var scrollWheelMonitor: Any?
     private var isPointerInsideStrip = false
@@ -454,7 +460,10 @@ final class SessionTabsNSView: NSView {
         scrollView.documentView = document
         document.scrollView = scrollView
         for view in [scrollView, overlayScroller, addButton] { addSubview(view) }
-        addButton.onAction = { [weak self] in self?.project?.newSession() }
+        addButton.onAction = { [weak self] in
+            guard AppSettings.shared.isCommandEnabled(.newSession) else { return }
+            self?.project?.newSession()
+        }
         let addMenu = NSMenu()
         addMenu.autoenablesItems = false
         worktreeMenuItem.target = self
@@ -466,6 +475,8 @@ final class SessionTabsNSView: NSView {
         scrollObservation = NotificationCenter.default.publisher(
             for: NSView.boundsDidChangeNotification, object: scrollView.contentView
         ).sink { [weak self] _ in self?.updateOverlayScroller() }
+        settingsObservation = AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.scheduleRefresh() }
         setAccessibilityElement(false)
     }
 
@@ -560,8 +571,8 @@ final class SessionTabsNSView: NSView {
         if lastSelection != project.selectedTabID { lastSelection = project.selectedTabID; revealSelection = true }
         observeContent(in: project)
         addButton.configure(symbol: "plus", command: .newSession, pointSize: 11 * scale)
-        worktreeMenuItem.title = AppCommand.newSessionInWorktree.title
-        worktreeMenuItem.isEnabled = !project.isRemote
+        addButton.isEnabled = AppSettings.shared.isCommandEnabled(.newSession)
+        AppSettings.shared.configureCommandMenuItem(worktreeMenuItem, for: .newSessionInWorktree, available: !project.isRemote)
         addButton.toolTip = (addButton.toolTip ?? "") + "\n" + AppCommand.newSessionInWorktree.title
         needsLayout = true
     }
@@ -586,7 +597,8 @@ final class SessionTabsNSView: NSView {
             count: tab.allPanes.count > 1 ? tab.allPanes.count : nil,
             rollup: tab.agentRollup, dirty: content?.isDirty == true, scale: scale,
             tabStrip: true,
-            action: { [weak project, weak tab] in if let tab { project?.close(tab) } })
+            action: AppSettings.shared.isCommandEnabled(.closePane)
+                ? { [weak project, weak tab] in if let tab { project?.close(tab) } } : nil)
         row.toolTip = content?.fileIconPath ?? tab.displayTitle
         row.onSelect = { [weak project, weak tab] in if let tab { project?.selectedTabID = tab.id } }
         row.onRename = { [weak row, weak tab] in
@@ -617,7 +629,9 @@ final class SessionTabsNSView: NSView {
         row.menuItems = { [weak self, weak row, weak project] in
             guard let project, let current = project.tabGroup(id: group.id) else { return [] }
             var items: [AppKitContextMenuItem] = [
-                .action(title: String(localized: "New Session in Group")) { project.newSession(inTabGroup: group.id) },
+                .action(title: String(localized: "New Session in Group"), enabled: AppSettings.shared.isCommandEnabled(.newSession)) {
+                    project.newSession(inTabGroup: group.id)
+                },
                 .action(title: String(localized: current.isCollapsed ? "Expand Group" : "Collapse Group")) {
                     project.setTabGroupCollapsed(!current.isCollapsed, id: group.id)
                 },
@@ -877,9 +891,10 @@ final class SessionTabsNSView: NSView {
     private func tabMenu(_ tab: PaneTab) -> [AppKitContextMenuItem] {
         guard let project, let manager else { return [] }
         var items: [AppKitContextMenuItem] = []
-        if !project.isRemote {
+        if !project.isRemote, AppSettings.shared.isCommandEnabled(.newSessionInWorktree) {
             items += [
                 .action(title: AppCommand.newSessionInWorktree.title) {
+                    guard AppSettings.shared.isCommandEnabled(.newSessionInWorktree) else { return }
                     manager.promptForWorktreeSession(in: project)
                 }, .separator,
             ]
@@ -960,25 +975,31 @@ final class SessionTabsNSView: NSView {
         } else {
             items.append(.separator)
         }
-        items.append(.action(title: String(localized: "Close")) { project.close(tab) })
+        let canClose = AppSettings.shared.isCommandEnabled(.closePane)
+        items.append(.action(title: String(localized: "Close"), enabled: canClose) { project.close(tab) })
         if project.tabs.count > 1 {
-            items.append(.action(title: String(localized: "Close Others")) { project.closeOthers(tab) })
+            items.append(.action(title: String(localized: "Close Others"), enabled: canClose) { project.closeOthers(tab) })
         }
         if project.tabsInStripOrder.last?.id != tab.id {
-            items.append(.action(title: String(localized: "Close Tabs to the Right")) { project.closeToRight(of: tab) })
+            items.append(.action(title: String(localized: "Close Tabs to the Right"), enabled: canClose) { project.closeToRight(of: tab) })
         }
         if project.hasFiles || project.hasDiffs {
             items.append(.separator)
-            if project.hasFiles { items.append(.action(title: String(localized: "Close Files")) { project.closeFiles() }) }
-            if project.hasDiffs { items.append(.action(title: String(localized: "Close Diffs")) { project.closeDiffs() }) }
+            if project.hasFiles {
+                items.append(.action(title: String(localized: "Close Files"), enabled: canClose) { project.closeFiles() })
+            }
+            if project.hasDiffs {
+                items.append(.action(title: String(localized: "Close Diffs"), enabled: canClose) { project.closeDiffs() })
+            }
         }
         if project.tabs.count > 1 {
-            items += [.separator, .action(title: String(localized: "Close All")) { project.closeAll() }]
+            items += [.separator, .action(title: String(localized: "Close All"), enabled: canClose) { project.closeAll() }]
         }
         return items
     }
 
     @objc private func newSessionInWorktree() {
+        guard AppSettings.shared.isCommandEnabled(.newSessionInWorktree) else { return }
         guard let project else { return }
         manager?.promptForWorktreeSession(in: project)
     }

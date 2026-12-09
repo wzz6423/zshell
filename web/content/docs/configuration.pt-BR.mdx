@@ -405,9 +405,9 @@ Toda chave é opcional. Exclua uma para restaurar seu padrão.
 
 ## Atalhos de teclado [#keyboard-shortcuts]
 
-Abra **Ajustes → Atalhos** para gravar uma combinação para um comando principal. O Zshell rejeita conflitos e identifica o comando que já usa a combinação. **Restaurar Atalhos Padrão** redefine todas as substituições. A [referência de teclado](/pt-BR/docs/shortcuts) lista os padrões.
+Abra **Ajustes → Atalhos** para explorar funções e ações por categoria ou pesquisá-las, ativar ou desativar entradas, gravar atalhos, apagar atribuições ou restaurar padrões. O Zshell rejeita conflitos e identifica o comando que já usa a combinação. **Restaurar Atalhos Padrão** restaura todas as atribuições sem alterar quais entradas estão ativadas. Desativar mantém o atalho e os dados do usuário. O atalho global do terminal rápido continua em `quick-terminal.shortcut`, as ações padrão do macOS mantêm seus atalhos do sistema e opções de segundo plano sem uma ação executável não têm chave de atalho. A [referência de teclado](/pt-BR/docs/shortcuts) lista os padrões.
 
-O valor padrão de `command-palette.enabled` é `true`. Defina-o como `false` ou desative **Ativar paleta de comandos** em **Ajustes → Atalhos** para desabilitar a paleta em todos os espaços de trabalho sem apagar seu atalho.
+Atribuições personalizadas são salvas como `shortcuts.<id> = "u<hex>:<mods>"`, atribuições padrão apagadas como `shortcuts.<id> = false` e comandos desativados como `commands.<id> = false`. Chaves dedicadas existentes como `command-palette.enabled`, `terminal.prompt-queue-enabled`, `terminal.text-hints` e `terminal.output-triggers.enabled` permanecem como estão e não são migradas.
 
 ## Ajustes fora deste arquivo [#settings-outside-this-file]
 

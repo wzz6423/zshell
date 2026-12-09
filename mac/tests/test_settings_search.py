@@ -22,7 +22,7 @@ CATEGORIES = (
     "permissions", "recommendations", "updates",
 )
 CONFIGURATION_ITEMS = {
-    "command-palette.enabled": ("shortcuts", "Enable Command Palette", "Shortcuts"),
+    "command-palette.enabled": ("shortcuts", "Command Palette…", "Find"),
     "app-presence": ("general", "Show Zshell in", ""),
     "keep-awake": ("general", "Keep computer awake", ""),
     "browser.content-blocking": ("browser", "Block ads and trackers", ""),
@@ -103,7 +103,7 @@ CONFIGURATION_ITEMS = {
 }
 DESCRIPTION_ITEMS = {
     "Search commands, files, and sessions. Use the shortcut below to open the command palette.":
-        ("shortcuts", "Enable Command Palette", "Shortcuts"),
+        ("shortcuts", "Command Palette…", "Find"),
     "Turn these off to stop automatic uploads. You can still choose Upload Files… from a remote terminal’s context menu.":
         ("terminal", "Upload copied files and images", "Remote files"),
     "Applies to Git panel actions, pull request status, and Git in terminals opened afterwards.":
@@ -223,7 +223,8 @@ struct SearchHarness {
                 "queries": sample.queries.map { query in
                     SettingsSearchIndex.results(for: query, visibility: visibility).map { result in
                         ["category": result.category.rawValue, "title": result.title,
-                         "section": result.section ?? "", "searchText": result.searchText]
+                         "section": result.section ?? "", "searchText": result.searchText,
+                         "rowIdentifier": result.rowIdentifier ?? ""]
                     }
                 },
             ]
@@ -503,6 +504,27 @@ class SettingsSearchTests(unittest.TestCase):
                 with self.subTest(language=language, title=title):
                     self.assert_item(rows, ("recommendations", title, "Manage Tools"), language)
 
+    def test_panel_command_destinations_in_every_language(self):
+        commands = {
+            "navigate-browser": ("Submit Browser Address", "Browser"),
+            "browser-back": ("Back", "Browser"),
+            "browser-forward": ("Forward", "Browser"),
+            "git-copy-commit-hash": ("Copy Commit Hash", "Git"),
+            "git-copy-commit-message": ("Copy Commit Message", "Git"),
+            "git-open-pull-request": ("Open Pull Request", "Git"),
+            "git-open-pull-request-checks": ("Open Checks on GitHub", "Git"),
+            "git-review-changes": ("Review Changes…", "Git"),
+        }
+        samples = self.evaluate([{"language": language, "queries": list(commands)}
+                                 for language in LANGUAGES])
+        for language, sample in zip(LANGUAGES, samples):
+            for identifier, rows in zip(commands, sample["queries"]):
+                title, section = commands[identifier]
+                with self.subTest(language=language, command=identifier):
+                    matches = [row for row in rows if row["rowIdentifier"] == identifier]
+                    self.assertEqual(len(matches), 1)
+                    self.assert_item(matches, ("shortcuts", title, section), language)
+
     def test_unique_result_ids_in_every_language(self):
         samples = self.evaluate([{"language": language, "queries": list(CATEGORIES)}
                                  for language in LANGUAGES])
@@ -511,7 +533,7 @@ class SettingsSearchTests(unittest.TestCase):
             for category, rows in zip(CATEGORIES, sample["queries"]):
                 with self.subTest(language=language, category=category):
                     self.assertTrue(rows)
-                    ids = [(row["category"], row["section"], row["title"]) for row in rows]
+                    ids = [(row["category"], row["section"], row["rowIdentifier"] or row["title"]) for row in rows]
                     self.assertEqual(len(ids), len(set(ids)))
 
     def test_permissions_are_discoverable_without_starting_app_services(self):

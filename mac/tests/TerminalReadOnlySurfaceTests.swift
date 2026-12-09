@@ -526,6 +526,21 @@ import GhosttyTerminal
         try check(
             TerminalReadOnlyController.shared.validateMenuItem(toggle) && toggle.state == .on,
             "native menu reflects focused lock")
+        let settings = AppSettings.shared
+        let binding = CommandShortcut(character: "l", modifiers: [.control, .option, .shift])
+        try check(settings.setCommandShortcut(binding, for: .readOnly) == nil, "the test chord is accepted")
+        TerminalReadOnlyController.shared.refreshMenu(in: terminalMenu)
+        try check(toggle.keyEquivalent == "l", "menu refresh applies the read-only shortcut without opening the menu")
+        settings.setCommandEnabled(false, for: .readOnly)
+        TerminalReadOnlyController.shared.refreshMenu(in: terminalMenu)
+        try check(toggle.isEnabled && toggle.keyEquivalent.isEmpty && session.isReadOnly, "disabling the command keeps the existing lock")
+        _ = NSApp.sendAction(toggle.action!, to: toggle.target, from: toggle)
+        try check(!session.isReadOnly, "the disabled command leaves the unlock action available")
+        _ = NSApp.sendAction(toggle.action!, to: toggle.target, from: toggle)
+        try check(!session.isReadOnly, "the disabled command cannot relock the terminal")
+        settings.setCommandShortcut(nil, for: .readOnly)
+        settings.setCommandEnabled(true, for: .readOnly)
+        _ = NSApp.sendAction(toggle.action!, to: toggle.target, from: toggle)
         composer.selectText(nil)
         try check(
             (window.firstResponder as? NSTextView)?.isFieldEditor == true
