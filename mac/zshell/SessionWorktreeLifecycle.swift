@@ -161,7 +161,7 @@ extension TerminalManager {
     private func worktreeCloseChoice(
         _ session: TerminalSession, in project: Project, excludingSessionIDs: Set<UUID> = []
     ) async -> Bool? {
-        guard let worktree = session.worktree else { return false }
+        guard AppSettings.shared.confirmWorktreeOnClose, let worktree = session.worktree else { return false }
         var refusal: String?
         do { refusal = try await SessionWorktreeService().inspect(worktree).refusal } catch { refusal = error.localizedDescription }
         let excluded = excludingSessionIDs.intersection(Set(project.sessions.map(\.id))).union([session.id])

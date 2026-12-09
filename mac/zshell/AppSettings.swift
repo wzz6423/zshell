@@ -460,6 +460,10 @@ final class AppSettings: nonisolated ObservableObject {
         didSet { save() }
     }
 
+    @Published var confirmWorktreeOnClose: Bool {
+        didSet { save() }
+    }
+
     /// Copy terminal text to the clipboard after a pointer selection ends.
     /// Enabled by default to preserve Zshell's existing selection behavior.
     @Published var copyOnSelect: Bool {
@@ -798,6 +802,7 @@ final class AppSettings: nonisolated ObservableObject {
         )
         restoreTerminalHistory = toml["terminal.restore-history"]?.bool ?? (existing == nil)
         preserveTerminalSessions = toml["terminal.preserve-sessions"]?.bool ?? false
+        confirmWorktreeOnClose = toml["terminal.confirm-worktree-on-close"]?.bool ?? false
         copyOnSelect = toml["terminal.copy-on-select"]?.bool ?? true
         remotePasteUpload = toml["terminal.remote-paste-upload"]?.bool ?? true
         remoteDropUpload = toml["terminal.remote-drop-upload"]?.bool ?? true
@@ -1023,6 +1028,7 @@ final class AppSettings: nonisolated ObservableObject {
             && externalEditor == .systemDefault
             && restoreTerminalHistory
             && !preserveTerminalSessions
+            && !confirmWorktreeOnClose
             && copyOnSelect
             && remotePasteUpload
             && remoteDropUpload
@@ -1105,6 +1111,7 @@ final class AppSettings: nonisolated ObservableObject {
         externalEditor = .systemDefault
         restoreTerminalHistory = true
         preserveTerminalSessions = false
+        confirmWorktreeOnClose = false
         copyOnSelect = true
         remotePasteUpload = true
         remoteDropUpload = true
@@ -1545,6 +1552,7 @@ final class AppSettings: nonisolated ObservableObject {
         assign(\.externalEditor, ExternalEditor.persisted(toml["editor.external-editor"]?.string))
         assign(\.restoreTerminalHistory, toml["terminal.restore-history"]?.bool ?? false)
         assign(\.preserveTerminalSessions, toml["terminal.preserve-sessions"]?.bool ?? false)
+        assign(\.confirmWorktreeOnClose, toml["terminal.confirm-worktree-on-close"]?.bool ?? false)
         assign(\.copyOnSelect, toml["terminal.copy-on-select"]?.bool ?? true)
         assign(\.remotePasteUpload, toml["terminal.remote-paste-upload"]?.bool ?? true)
         assign(\.remoteDropUpload, toml["terminal.remote-drop-upload"]?.bool ?? true)
@@ -1831,6 +1839,9 @@ final class AppSettings: nonisolated ObservableObject {
         lines.append("terminal.restore-history = \(restoreTerminalHistory)")
         if preserveTerminalSessions {
             lines.append("terminal.preserve-sessions = true")
+        }
+        if confirmWorktreeOnClose {
+            lines.append("terminal.confirm-worktree-on-close = true")
         }
         if !copyOnSelect {
             lines.append("terminal.copy-on-select = false")

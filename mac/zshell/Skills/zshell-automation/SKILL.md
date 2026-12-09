@@ -48,8 +48,9 @@ directory that does not exist, and `--focus` selects the new session. Use
 Closing keeps the checkout by default. For an explicitly requested cleanup,
 inspect `check` before using `--remove-worktree`. Cleanup refuses changed,
 untracked, ignored, unmerged, locked, replaced, or shared worktrees and preserves
-the Git branch. Native session close offers Keep Worktree, Remove Worktree, and
-Cancel; splits and saved layouts retain the association.
+the Git branch. Native session close keeps the worktree by default. When the
+`terminal.confirm-worktree-on-close` is enabled, it offers Keep Worktree, Remove
+Worktree, and Cancel; splits and saved layouts retain the association.
 
 ## Exercise a project page
 

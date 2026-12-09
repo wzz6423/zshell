@@ -22223,6 +22223,220 @@
         }
       }
     },
+    "Ask about worktrees when closing tabs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask about worktrees when closing tabs"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل عن أشجار العمل عند إغلاق علامات التبويب"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Schließen von Tabs nach Worktrees fragen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preguntar por los worktrees al cerrar pestañas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander quoi faire des worktrees à la fermeture des onglets"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanyakan tentang worktree saat menutup tab"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi cosa fare dei worktree quando chiudi le schede"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タブを閉じるときにワークツリーを確認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭을 닫을 때 워크트리 확인"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vragen over worktrees bij het sluiten van tabbladen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar sobre worktrees ao fechar abas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрашивать о worktree при закрытии вкладок"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ถามเกี่ยวกับ worktree เมื่อปิดแท็บ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sekmeleri kapatırken worktree'leri sor"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỏi về worktree khi đóng tab"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭标签页时询问工作树去留"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉標籤頁時詢問工作樹去留"
+          }
+        }
+      }
+    },
+    "Choose whether to keep or remove the worktree when closing a session. When off, closing tabs keeps worktrees.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose whether to keep or remove the worktree when closing a session. When off, closing tabs keeps worktrees."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر ما إذا كنت تريد الاحتفاظ بشجرة العمل أو إزالتها عند إغلاق جلسة. عند إيقاف الخيار، يؤدي إغلاق علامات التبويب إلى الاحتفاظ بأشجار العمل."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lege fest, ob die Worktree beim Schließen einer Sitzung behalten oder entfernt wird. Ist die Option deaktiviert, bleiben Worktrees beim Schließen von Tabs erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige si quieres conservar o eliminar el worktree al cerrar una sesión. Si está desactivado, al cerrar pestañas se conservan los worktrees."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez de conserver ou de supprimer le worktree à la fermeture d’une session. Lorsque l’option est désactivée, fermer les onglets conserve les worktrees."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih untuk mempertahankan atau menghapus worktree saat menutup sesi. Jika dinonaktifkan, menutup tab akan mempertahankan worktree."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli se mantenere o rimuovere il worktree quando chiudi una sessione. Se disattivata, la chiusura delle schede mantiene i worktree."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッションを閉じるときにワークツリーを保持するか削除するかを選択します。オフの場合、タブを閉じてもワークツリーは保持されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션을 닫을 때 워크트리를 유지할지 제거할지 선택합니다. 끄면 탭을 닫아도 워크트리가 유지됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kies of je de worktree wilt behouden of verwijderen wanneer je een sessie sluit. Als dit uitstaat, blijven worktrees behouden wanneer je tabbladen sluit."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha se deseja manter ou remover o worktree ao fechar uma sessão. Quando desativado, fechar abas mantém os worktrees."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите, сохранять или удалять worktree при закрытии сеанса. Если настройка выключена, при закрытии вкладок worktree сохраняются."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกว่าให้เก็บหรือนำ worktree ออกเมื่อปิดเซสชัน เมื่อปิดตัวเลือกนี้ การปิดแท็บจะเก็บ worktree ไว้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir oturumu kapatırken worktree'nin korunmasını veya kaldırılmasını seçin. Kapalıyken sekmeler kapatıldığında worktree'ler korunur."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn giữ lại hoặc xóa worktree khi đóng phiên. Khi tắt, đóng tab sẽ giữ lại worktree."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择关闭会话时保留还是移除工作树。关闭此选项后，关闭标签页会保留工作树。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇關閉工作階段時要保留或移除工作樹。關閉此選項後，關閉標籤頁會保留工作樹。"
+          }
+        }
+      }
+    },
     "Choose": {
       "comment": "Button in the project directory picker.",
       "localizations": {

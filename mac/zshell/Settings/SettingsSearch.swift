@@ -214,6 +214,12 @@ enum SettingsSearchIndex {
                         "New terminals keep shells, agents, and servers running when Zshell quits. Closing a pane ends its tasks. Turn this off before quitting to end all sessions."
                 ),
                 keywords: "terminal.preserve-sessions"),
+            item(
+                .terminal, String(localized: "Ask about worktrees when closing tabs"),
+                description: String(
+                    localized:
+                        "Choose whether to keep or remove the worktree when closing a session. When off, closing tabs keeps worktrees."),
+                keywords: "terminal.confirm-worktree-on-close keep remove worktree tab close"),
             item(.terminal, String(localized: "Record command history"), section: history, keywords: "terminal.command-history"),
             item(.terminal, String(localized: "Command History…"), section: history, keywords: "command history search"),
             item(

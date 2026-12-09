@@ -61,5 +61,5 @@ description: 把标签页切成多个窗格，在它们之间移动、调整大�
 <kbd>Cmd</kbd>+<kbd>W</kbd> 关闭当前窗格。关掉标签页里最后一个窗格，标签页也一起关掉。
 
 <Callout type="warn">
-关闭本地终端窗格会结束其中的 shell 和任务。关闭[共享远程窗格](/docs/remote-sessions#sharing)只会断开当前客户端，主机上的会话会继续运行。对于关联 Git 工作树的会话，Zshell 会先让你选择 **保留工作树**、**移除工作树** 或 **取消**。清理条件见[工作树会话](/docs/git#worktree-sessions)。
+关闭本地终端窗格会结束其中的 shell 和任务。关闭[共享远程窗格](/docs/remote-sessions#sharing)只会断开当前客户端，主机上的会话会继续运行。默认情况下，关闭关联 Git 工作树的会话会保留工作树。开启 **设置 → 终端 → 关闭标签页时询问工作树去留** 后，Zshell 会让你选择 **保留工作树**、**移除工作树** 或 **取消**。清理条件见[工作树会话](/docs/git#worktree-sessions)。
 </Callout>
