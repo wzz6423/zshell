@@ -129,7 +129,7 @@ directory and cannot be opened in a terminal tab.
 
 From a terminal in a local Git repository, choose **Terminal → New Session in Worktree…** or press <kbd>Cmd</kbd>+<kbd>Opt</kbd>+<kbd>T</kbd>. The tab context menu and the **+** button’s context menu offer the same action. Choose a new or existing local branch and a directory that does not exist yet. New branches start from the repository’s default branch; **Current HEAD** is an explicit choice. Existing branches keep their current commit. The suggested directory sits beside the source checkout.
 
-Splits inherit the session’s worktree association, and the saved layout restores it. Closing an associated session offers **Keep Worktree**, **Remove Worktree**, or **Cancel**. Removal is available only when the checkout has no changed, untracked, or ignored files, no commits outside the recorded baseline, no lock, and no other open session using it. The Git branch is always kept. Sessions in the independent Quick Terminal also count as users of a worktree and prevent its removal while open.
+Splits inherit the session’s worktree association, and the saved layout restores it. Closing an associated session keeps its worktree by default. When **Ask about worktrees when closing tabs** is on, choose **Keep Worktree**, **Remove Worktree**, or **Cancel**. Removal is available only when the checkout has no changed, untracked, or ignored files, no commits outside the recorded baseline, no lock, and no other open session using it. The Git branch is always kept. Sessions in the independent Quick Terminal also count as users of a worktree and prevent its removal while open.
 
 For optional setup, commit a `.zshell/worktree.toml` file to the repository with one command in double quotes.
 

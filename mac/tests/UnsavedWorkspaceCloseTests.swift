@@ -202,6 +202,7 @@ struct UnsavedWorkspaceCloseTests {
         let settings = AppSettings.shared
         settings.terminalBackend = CommandLine.arguments[1] == "alacritty" ? .alacritty : .libghostty
         settings.preserveTerminalSessions = true
+        settings.confirmWorktreeOnClose = true
         settings.quickTerminalEnabled = false
         settings.applicationPresence = .dockOnly
         let root = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)

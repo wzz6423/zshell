@@ -76,6 +76,7 @@ CONFIGURATION_ITEMS = {
     "terminal.command-history": ("terminal", "Record command history", "History"),
     "terminal.restore-history": ("terminal", "Restore session history on relaunch", "History"),
     "terminal.preserve-sessions": ("terminal", "Keep sessions running after quitting", ""),
+    "terminal.confirm-worktree-on-close": ("terminal", "Ask about worktrees when closing tabs", ""),
     "terminal.copy-on-select": ("terminal", "Copy on select", "Input"),
     "terminal.remote-paste-upload": ("terminal", "Upload copied files and images", "Remote files"),
     "terminal.remote-drop-upload": ("terminal", "Upload dropped files", "Remote files"),

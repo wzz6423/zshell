@@ -533,6 +533,7 @@ struct SettingsReloadTests {
             editor.external-editor = "zed"
             terminal.restore-history = true
             terminal.preserve-sessions = true
+            terminal.confirm-worktree-on-close = true
             terminal.copy-on-select = false
             terminal.remote-paste-upload = false
             terminal.remote-drop-upload = false
@@ -614,6 +615,7 @@ struct SettingsReloadTests {
             settings.fontFeatures == "ss01, zero=1" && !settings.fontLigatures,
             "font features compose with column spacing through import and reload")
         check(settings.focusFollowsMouse && !settings.isAtDefaults, "pointer focus imports and changes default state")
+        check(settings.confirmWorktreeOnClose, "worktree close confirmation imports")
         check(!settings.remotePasteUpload && !settings.remoteDropUpload, "import applies both remote upload preferences")
         check(settings.diffWrapLines, "diff line wrapping imports through production settings")
         check(settings.terminalRightClickAction == .paste, "right-click action survives the full settings round trip")
@@ -770,6 +772,7 @@ struct SettingsReloadTests {
             !settings.vimCommandHints && !settings.restoreTerminalHistory && !settings.notifyOnError,
             "empty existing config preserves the legacy omitted-key defaults")
         check(!settings.focusFollowsMouse, "pointer focus resets on external config reload")
+        check(!settings.confirmWorktreeOnClose, "omitted worktree close confirmation defaults to off on reload")
         check(settings.remotePasteUpload && settings.remoteDropUpload, "omitted remote upload preferences restore compatible defaults")
         check(
             !settings.browserAccessEnabled && settings.browserAccessInterface == "loopback" && settings.browserAccessPort == 7443,
@@ -816,6 +819,13 @@ struct SettingsReloadTests {
 
         settings.resetToDefaults()
         check(settings.isAtDefaults, "reset covers every configurable preference")
+        settings.confirmWorktreeOnClose = true
+        check(!settings.isAtDefaults, "worktree close confirmation enables reset")
+        check(
+            TOML.parseStrictly(text: settings.serializedConfig()).values["terminal.confirm-worktree-on-close"] == .bool(true),
+            "worktree close confirmation persists")
+        settings.resetToDefaults()
+        check(!settings.confirmWorktreeOnClose, "reset disables worktree close confirmation")
         settings.browserAccessEnabled = true
         check(!settings.isAtDefaults, "browser access enables reset")
         settings.resetToDefaults()

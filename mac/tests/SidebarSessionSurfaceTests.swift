@@ -168,6 +168,22 @@ extension NSApplication {
             else { throw NSError(domain: "pane header \(title)", code: 1) }
             return header
         }
+        let settingsPane = SettingsTerminalPane()
+        let worktreeLabel = String(localized: "Ask about worktrees when closing tabs")
+        guard
+            let worktreeSwitch = descendants(settingsPane.view, as: NSSwitch.self).first(where: {
+                $0.accessibilityLabel() == worktreeLabel
+            })
+        else { throw NSError(domain: "worktree settings switch", code: 1) }
+        try check(worktreeSwitch.state == .off && !settings.confirmWorktreeOnClose, "worktree close confirmation defaults to off")
+        worktreeSwitch.state = .on
+        try check(
+            NSApp.sendAction(worktreeSwitch.action!, to: worktreeSwitch.target, from: worktreeSwitch)
+                && settings.confirmWorktreeOnClose,
+            "native settings switch enables worktree close confirmation")
+        settings.confirmWorktreeOnClose = false
+        settingsPane.syncFromSettings()
+        try check(worktreeSwitch.state == .off, "native settings switch reflects external changes")
         settings.preserveTerminalSessions = true
         let muxSessions = try ["first", "second", "exit"].map { title in
             guard
@@ -443,6 +459,7 @@ extension NSApplication {
         git.arguments = ["worktree", "add", "-q", "-b", "close-worktree", worktreeURL.path]
         git.currentDirectoryURL = repository; try git.run(); git.waitUntilExit()
         guard git.terminationStatus == 0 else { throw NSError(domain: "worktree", code: 1) }
+        settings.confirmWorktreeOnClose = true
         let association = try await SessionWorktreeService().association(at: worktreeURL.path, sourceDirectory: repository.path)
         let baseSession = try await session(); baseSession.title = "BASE"
         let worktreeSession = project.newSession(
@@ -471,6 +488,48 @@ extension NSApplication {
         try check(
             FileManager.default.fileExists(atPath: worktreeURL.path) && !worktreeSibling.hasExited,
             "Keep Worktree closes only target pane and preserves checkout")
+
+        settings.confirmWorktreeOnClose = false
+        let silentWorktreeURL = root.appendingPathComponent("silent-worktree")
+        let silentGit = Process(); silentGit.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        silentGit.arguments = ["worktree", "add", "-q", "-b", "silent-close-worktree", silentWorktreeURL.path]
+        silentGit.currentDirectoryURL = repository; try silentGit.run(); silentGit.waitUntilExit()
+        guard silentGit.terminationStatus == 0 else { throw NSError(domain: "silent worktree", code: 1) }
+        let silentAssociation = try await SessionWorktreeService().association(
+            at: silentWorktreeURL.path, sourceDirectory: repository.path)
+        let silentSession = project.newSession(
+            directory: silentWorktreeURL.path, commandArguments: ["/bin/sleep", "240"],
+            worktree: silentAssociation, usesConfiguredStartupCommand: false, usesConfiguredInitializationCommand: false)!
+        allSessions.append(silentSession)
+        let silentTab = project.selectedTab!
+        try await wait("silent worktree PTY starts") { silentSession.shellPid.map { Darwin.kill($0, 0) == 0 } == true }
+        let silentClose = PaneCloseAlertResponder([]); responders.append(silentClose)
+        project.close(silentTab)
+        try await wait("disabled confirmation closes the whole worktree tab") { !project.tabs.contains { $0 === silentTab } }
+        try check(await silentSession.waitUntilTerminated(), "disabled confirmation closes the tab session")
+        try silentClose.finish()
+        try check(
+            FileManager.default.fileExists(atPath: silentWorktreeURL.path),
+            "disabled confirmation keeps the worktree without prompting")
+        for action in ["pane", "batch", "project"] {
+            let closingSession = project.newSession(
+                directory: silentWorktreeURL.path, commandArguments: ["/bin/sleep", "240"],
+                worktree: silentAssociation, usesConfiguredStartupCommand: false, usesConfiguredInitializationCommand: false)!
+            allSessions.append(closingSession)
+            try await wait("\(action) worktree PTY starts") { closingSession.shellPid.map { Darwin.kill($0, 0) == 0 } == true }
+            let noPrompt = PaneCloseAlertResponder([]); responders.append(noPrompt)
+            switch action {
+            case "pane": project.closeFocusedPane()
+            case "batch": project.closeAll()
+            default: manager.close(project)
+            }
+            try await wait("\(action) closes without worktree confirmation") {
+                !project.sessions.contains { $0 === closingSession } && !UnsavedChangesConfirmation.isPending
+            }
+            try check(await closingSession.waitUntilTerminated(), "\(action) close ends the session with confirmation off")
+            try noPrompt.finish()
+            try check(FileManager.default.fileExists(atPath: silentWorktreeURL.path), "\(action) close preserves the worktree")
+        }
         manager.projects.forEach { $0.terminateAll() }
         for session in allSessions { _ = await session.waitUntilTerminated() }
         try check(QuickTerminalOffscreen.isSafe(), "production probes stayed offscreen and never activated")
