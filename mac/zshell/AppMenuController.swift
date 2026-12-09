@@ -226,6 +226,16 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             }, action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", modifiers: [.command, .control])
 
         let terminal = addMenu(to: menu, identifier: .terminal, title: { String(localized: "Terminal") })
+        for fontCommand in TerminalFontZoomController.commands {
+            command(
+                terminal, fontCommand,
+                enabled: { TerminalFontZoomController.focusedSurface != nil }
+            ) {
+                guard let surface = TerminalFontZoomController.focusedSurface else { return }
+                TerminalFontZoomController.perform(fontCommand, on: surface)
+            }
+        }
+        terminal.addItem(.separator())
         for forward in [false, true] {
             let navigation = TerminalCommandNavigationController.shared.menuItem(forward: forward)
             terminal.addItem(navigation)

@@ -74,6 +74,21 @@ struct PaletteCommand: Identifiable {
         return commands
     }
 
+    @MainActor
+    static func terminalFontZoomCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        guard case .session(let session)? = manager.selectedProject?.focusedContent,
+            session.surface.window != nil, !session.surface.commandRouting.blocksCommands
+        else { return [] }
+        return TerminalFontZoomController.commands.compactMap { command in
+            PaletteCommand(
+                id: command.rawValue, verbatimTitle: command.title, systemImage: "textformat.size",
+                shortcut: AppSettings.shared.commandShortcut(for: command).displayString
+            ) {
+                TerminalFontZoomController.perform(command, on: session.surface)
+            }.configured(using: AppSettings.shared)
+        }
+    }
+
     @MainActor static func swapPaneCommands() -> [PaletteCommand] {
         guard let tab = TerminalManager.paneCommandTarget else { return [] }
         let swaps: [(PaneDirection, String, String, String)] = [
@@ -420,6 +435,7 @@ struct CommandPaletteView: View {
         ]
 
         items += PaletteCommand.tabReorderingCommands(for: manager)
+        items += PaletteCommand.terminalFontZoomCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {

@@ -201,6 +201,9 @@ enum AppCommand: String, CaseIterable {
     case nextProject = "next-project"
     case previousProject = "previous-project"
     case clearTerminal = "clear-terminal"
+    case increaseTerminalFontSize = "increase-terminal-font-size"
+    case decreaseTerminalFontSize = "decrease-terminal-font-size"
+    case resetTerminalFontSize = "reset-terminal-font-size"
     case find = "find"
     case findAndReplace = "find-and-replace"
     case findNext = "find-next"
@@ -438,6 +441,9 @@ enum AppCommand: String, CaseIterable {
         case .nextProject: String(localized: "Next Project")
         case .previousProject: String(localized: "Previous Project")
         case .clearTerminal: String(localized: "Clear Terminal")
+        case .increaseTerminalFontSize: String(localized: "Increase Terminal Font Size")
+        case .decreaseTerminalFontSize: String(localized: "Decrease Terminal Font Size")
+        case .resetTerminalFontSize: String(localized: "Reset Terminal Font Size")
         case .find: String(localized: "Find…")
         case .findAndReplace: String(localized: "Find and Replace…")
         case .findNext: String(localized: "Find Next")
@@ -624,6 +630,9 @@ enum AppCommand: String, CaseIterable {
         case .nextProject: CommandShortcut(character: "]", modifiers: [.command, .option])
         case .previousProject: CommandShortcut(character: "[", modifiers: [.command, .option])
         case .clearTerminal: CommandShortcut(character: "k", modifiers: .command)
+        case .increaseTerminalFontSize: CommandShortcut(character: "=", modifiers: .command)
+        case .decreaseTerminalFontSize: CommandShortcut(character: "-", modifiers: .command)
+        case .resetTerminalFontSize: CommandShortcut(character: "0", modifiers: .command)
         case .find: CommandShortcut(character: "f", modifiers: .command)
         case .findAndReplace: CommandShortcut(character: "f", modifiers: [.command, .option])
         case .findNext: CommandShortcut(character: "g", modifiers: .command)
