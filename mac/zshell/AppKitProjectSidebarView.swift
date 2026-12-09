@@ -220,6 +220,15 @@ final class ProjectSidebarNSView: NSView {
             searchPopover.close()
             return
         }
+        showWorkspaceSearch()
+    }
+
+    private func showWorkspaceSearch() {
+        guard AppSettings.shared.isCommandEnabled(.searchWorkspace), searchButton.window != nil else { return }
+        if let searchPopover, searchPopover.isShown {
+            (searchPopover.contentViewController as? WorkspaceSearchViewController)?.focusSearch()
+            return
+        }
         let popover = NSPopover()
         let controller = WorkspaceSearchViewController(manager: manager, popover: popover)
         popover.behavior = .transient
@@ -274,8 +283,19 @@ final class ProjectSidebarNSView: NSView {
         outline.needsDisplay = true
         sidebarButton.configure(symbol: "sidebar.left", command: .toggleLeftSidebar, pointSize: 12 * scale)
         searchButton.configure(symbol: "magnifyingglass", label: String(localized: "Search Projects and Tabs"), pointSize: 12 * scale)
+        searchButton.isEnabled = AppSettings.shared.isCommandEnabled(.searchWorkspace)
+        if !searchButton.isEnabled { searchPopover?.close() }
         if let searchPopover, searchPopover.isShown {
             (searchPopover.contentViewController as? WorkspaceSearchViewController)?.refresh()
+        }
+        if manager.workspaceSearchRequested, window != nil, !isHiddenOrHasHiddenAncestor {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, !self.isHiddenOrHasHiddenAncestor,
+                    self.manager.consumeWorkspaceSearchRequest()
+                else { return }
+                self.window?.contentView?.layoutSubtreeIfNeeded()
+                self.showWorkspaceSearch()
+            }
         }
         footerButtons[0].configure(symbol: "plus", command: .newProject, pointSize: 12 * scale)
         let footerItems = [

@@ -21,6 +21,10 @@ struct FileContentSearchPanelTests {
         let mode = CommandLine.arguments[1]
         let root = CommandLine.arguments[2]
         #if ZSHELL_BUILT_APP
+            if mode == "workspace-settings" {
+                try workspaceSettings(root: root)
+                return
+            }
             if mode == "sidebar" {
                 try sidebar(root: root, query: CommandLine.arguments[3])
                 return
@@ -59,6 +63,39 @@ struct FileContentSearchPanelTests {
             model.sync(root: (root as NSString).appendingPathComponent("empty"))
             try flushPanelUpdates()
             result["rerooted"] = snapshot(model, panel: panel, table: table)
+        } else if mode == "settings" || mode == "settings-running" {
+            let saved = model.matches
+            let query = model.query
+            let caseSensitive = model.isCaseSensitive
+            let revision = model.resultRevision
+            model.activate()
+            if mode == "settings-running" {
+                model.run()
+                result["startedRunning"] = model.isRunning
+            }
+            AppSettings.shared.setCommandEnabled(false, for: .searchFileContents)
+            result["revisionInvalidated"] = model.resultRevision != revision
+            model.activate()
+            model.run()
+            result["disabledInactive"] = !model.isActive
+            result["disabledRunning"] = model.isRunning
+            result["contextPreserved"] =
+                model.rootPath == root && model.query == query
+                && model.isCaseSensitive == caseSensitive && (mode != "settings" || model.matches == saved)
+            try waitForCallbacks()
+            result["disabled"] = snapshot(model, panel: panel, table: table)
+            panel.cancelOperation(nil)
+            try flushPanelUpdates()
+            AppSettings.shared.setCommandEnabled(true, for: .searchFileContents)
+            result["enabledAutoActivated"] = model.isActive
+            model.activate()
+            // Disable and enable without yielding: the old run must lose ownership.
+            model.run()
+            AppSettings.shared.setCommandEnabled(false, for: .searchFileContents)
+            AppSettings.shared.setCommandEnabled(true, for: .searchFileContents)
+            model.activate()
+            try search(model)
+            result["reenabled"] = snapshot(model, panel: panel, table: table)
         } else if mode == "actions" || mode == "editor" {
             table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
             result["selectionOnlyOpenCount"] = opened.count
@@ -96,6 +133,12 @@ struct FileContentSearchPanelTests {
         var complete = false
         DispatchQueue.main.async { complete = true }
         try wait("panel update did not complete") { complete }
+    }
+
+    private static func waitForCallbacks() throws {
+        var complete = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { complete = true }
+        try wait("late search callbacks did not drain") { complete }
     }
 
     private static func wait(_ message: String, until complete: () -> Bool) throws {
@@ -161,6 +204,125 @@ struct FileContentSearchPanelTests {
     }
 
     #if ZSHELL_BUILT_APP
+        private static func workspaceSettings(root: String) throws {
+            let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
+            let expectedHome = URL(fileURLWithPath: root).appendingPathComponent("home").resolvingSymlinksInPath()
+            guard home == expectedHome else { throw failure("The workspace fixture requires its disposable HOME") }
+            SessionStore.save([
+                SessionSnapshot(
+                    projects: [.init(customName: "Search fixture", customDirectory: root, tabs: [], selectedTabIndex: nil)],
+                    selectedProjectIndex: 0)
+            ])
+            let controller = ZshellWorkspaceWindowController(number: 991)
+            guard let window = controller.window, let content = window.contentView,
+                let project = controller.manager.selectedProject, project.sessions.isEmpty
+            else { throw failure("The workspace fixture must restore without starting a terminal") }
+            let manager = controller.manager
+            QuickTerminalOffscreen.prepare(window)
+            window.orderFront(nil)
+            defer { window.close() }
+            AppMenuController.shared.install()
+
+            func menuItem(_ command: AppCommand) throws -> NSMenuItem {
+                func items(_ menu: NSMenu) -> [NSMenuItem] {
+                    menu.items.flatMap { item in [item] + (item.submenu.map(items) ?? []) }
+                }
+                guard let menu = NSApp.mainMenu,
+                    let item = items(menu).first(where: { $0.identifier?.rawValue == command.rawValue })
+                else { throw failure("The production menu has no \(command.rawValue) action") }
+                return item
+            }
+            func invoke(_ item: NSMenuItem) throws {
+                guard let action = item.action, NSApp.sendAction(action, to: item.target, from: item) else {
+                    throw failure("The production menu action could not be dispatched")
+                }
+            }
+            func searchField() -> NSSearchField? {
+                NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
+                    .compactMap { $0 as? NSSearchField }
+                    .first { $0.placeholderString == String(localized: "Search Projects and Tabs") }
+            }
+            func event() throws -> NSEvent {
+                guard let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: 38, keyDown: true) else {
+                    throw failure("Could not create project search shortcut event")
+                }
+                cgEvent.flags = [.maskCommand, .maskShift]
+                guard let event = NSEvent(cgEvent: cgEvent) else {
+                    throw failure("Could not bridge project search shortcut event")
+                }
+                return event
+            }
+            manager.isLeftSidebarVisible = false
+            try wait("The production sidebar did not hide") {
+                content.layoutSubtreeIfNeeded()
+                return !descendants(content).contains { $0 is ProjectSidebarNSView && !$0.isHiddenOrHasHiddenAncestor }
+            }
+            let workspaceItem = try menuItem(.searchWorkspace)
+            try invoke(workspaceItem)
+            try wait("The menu did not open project search from a hidden sidebar") {
+                content.layoutSubtreeIfNeeded()
+                return manager.isLeftSidebarVisible && searchField() != nil
+            }
+            AppSettings.shared.setCommandEnabled(false, for: .searchWorkspace)
+            AppMenuController.shared.refresh()
+            try wait("Disabling project search did not close the popover") { searchField() == nil }
+            try invoke(workspaceItem)
+            try waitForCallbacks()
+            guard searchField() == nil, !manager.workspaceSearchRequested,
+                manager.projects.count == 1, manager.projects.first === project
+            else {
+                throw failure("Disabled project search reopened or changed the projects")
+            }
+            AppSettings.shared.setCommandEnabled(true, for: .searchWorkspace)
+            let shortcut = CommandShortcut(character: "j", modifiers: [.command, .shift])
+            guard AppSettings.shared.setCommandShortcut(shortcut, for: .searchWorkspace) == nil else {
+                throw failure("The project search shortcut could not be recorded")
+            }
+            AppMenuController.shared.refresh()
+            guard try NSApp.mainMenu?.performKeyEquivalent(with: event()) == true else {
+                throw failure("The remapped project search shortcut did not dispatch")
+            }
+            try wait("The remapped shortcut did not open project search") { searchField() != nil }
+            AppSettings.shared.setCommandEnabled(false, for: .searchWorkspace)
+            AppSettings.shared.setCommandEnabled(true, for: .searchWorkspace)
+            guard AppSettings.shared.setCommandShortcut(nil, for: .searchWorkspace) == nil else {
+                throw failure("The project search shortcut could not be unbound")
+            }
+            AppMenuController.shared.refresh()
+            guard workspaceItem.keyEquivalent.isEmpty,
+                try NSApp.mainMenu?.performKeyEquivalent(with: event()) == false,
+                searchField() == nil
+            else { throw failure("Unbinding left the old project shortcut active") }
+            try invoke(workspaceItem)
+            try wait("The unbound project menu did not remain usable") { searchField() != nil }
+            AppSettings.shared.setCommandEnabled(false, for: .searchWorkspace)
+
+            let fileItem = try menuItem(.searchFileContents)
+            manager.isPanelVisible = false
+            AppSettings.shared.setCommandEnabled(false, for: .searchFileContents)
+            try invoke(fileItem)
+            guard !manager.isPanelVisible, !manager.fileContentSearch.isActive else {
+                throw failure("Disabled file search changed panel state")
+            }
+            AppSettings.shared.setCommandEnabled(true, for: .searchFileContents)
+            try invoke(fileItem)
+            guard manager.isPanelVisible, manager.panelTab == .files, manager.fileContentSearch.isActive else {
+                throw failure("The file search menu did not activate the Files panel")
+            }
+            AppSettings.shared.setCommandEnabled(false, for: .searchFileContents)
+            guard !manager.fileContentSearch.isActive, manager.projects.count == 1,
+                manager.projects.first === project, project.sessions.isEmpty
+            else {
+                throw failure("Disabling file search did not preserve the workspace")
+            }
+            let result: [String: Any] = [
+                "failed": false, "hiddenSidebarMenu": true, "workspaceRemapping": true,
+                "workspaceUnbinding": true, "fileMenuGuards": true, "workspacePreserved": true,
+                "offscreenSafe": QuickTerminalOffscreen.isSafe(), "windowVisible": window.isVisible,
+            ]
+            print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self))
+        }
+
         /// Keep the production sidebar callback intact; inspect the FileTab it places in the project.
         private static func sidebar(root: String, query: String) throws {
             let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()

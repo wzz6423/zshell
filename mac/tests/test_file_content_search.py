@@ -195,6 +195,7 @@ import STTextView
                         "-Xlinker", "-rpath", "-Xlinker", str(library.parent)]
         else:
             command += [str(MAC / "zshell/FileContentSearchModel.swift"),
+                        str(MAC / "tests/fixtures/SearchCommandSettingsFixture.swift"),
                         str(MAC / "zshell/MainActorIsolation.swift")]
         subprocess.run(command + [str(helper), "-o", str(cls.helper)], check=True)
         interposer = Path(cls.build.name) / "ReadFixtures.c"

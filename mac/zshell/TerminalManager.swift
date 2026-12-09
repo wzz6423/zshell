@@ -1603,6 +1603,16 @@ final class TerminalManager: nonisolated ObservableObject {
     /// pane rather than the first responder, so ⌘F and ⌘G keep working while
     /// the find bar's own field holds keyboard focus.
     func performFindAction(_ action: FindAction) {
+        let command: AppCommand? =
+            switch action {
+            case .show: .find
+            case .replace: .findAndReplace
+            case .next: .findNext
+            case .previous: .findPrevious
+            case .useSelection: .useSelectionForFind
+            case .hide: nil
+            }
+        if let command, !AppSettings.shared.isCommandEnabled(command) { return }
         switch selectedProject?.focusedContent {
         case .session(let session): session.find.perform(action)
         case .file(let file): file.performFindAction(action)
@@ -1795,9 +1805,32 @@ final class TerminalManager: nonisolated ObservableObject {
     /// Shows the Files panel with its content-search row active — the
     /// "Search File Contents" command palette command.
     func showFileContentSearch() {
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
         panelTab = .files
         isPanelVisible = true
         fileContentSearch.activate()
+    }
+
+    @Published private(set) var workspaceSearchRequested = false
+    private var workspaceSearchSettingsObservation: AnyCancellable?
+
+    func showWorkspaceSearch() {
+        guard AppSettings.shared.isCommandEnabled(.searchWorkspace) else { return }
+        if workspaceSearchSettingsObservation == nil {
+            workspaceSearchSettingsObservation = AppSettings.shared.$disabledCommands
+                .map { $0.contains(.searchWorkspace) }.removeDuplicates()
+                .sink { [weak self] disabled in
+                    if disabled { self?.workspaceSearchRequested = false }
+                }
+        }
+        if !isLeftSidebarVisible { isLeftSidebarVisible = true }
+        workspaceSearchRequested = true
+    }
+
+    func consumeWorkspaceSearchRequest() -> Bool {
+        guard workspaceSearchRequested else { return false }
+        workspaceSearchRequested = false
+        return AppSettings.shared.isCommandEnabled(.searchWorkspace)
     }
 
     var canImportFiles: Bool {

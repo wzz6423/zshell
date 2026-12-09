@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 final class WorkspaceSearchViewController: NSViewController, NSPopoverDelegate, NSSearchFieldDelegate, NSTableViewDataSource,
     NSTableViewDelegate
@@ -23,11 +24,17 @@ final class WorkspaceSearchViewController: NSViewController, NSPopoverDelegate, 
     private let emptyLabel = NSTextField(labelWithString: "")
     private var entries: [Result] = []
     private var results: [Result] = []
+    private var settingsObservation: AnyCancellable?
 
     init(manager: TerminalManager, popover: NSPopover) {
         self.manager = manager
         self.popover = popover
         super.init(nibName: nil, bundle: nil)
+        settingsObservation = AppSettings.shared.$disabledCommands
+            .map { $0.contains(.searchWorkspace) }.removeDuplicates()
+            .sink { [weak self] disabled in
+                if disabled { self?.popover?.close() }
+            }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -78,6 +85,7 @@ final class WorkspaceSearchViewController: NSViewController, NSPopoverDelegate, 
     }
 
     func refresh() {
+        guard AppSettings.shared.isCommandEnabled(.searchWorkspace) else { popover?.close(); return }
         let label = String(localized: "Search Projects and Tabs")
         searchField.placeholderString = label
         searchField.setAccessibilityLabel(label)
@@ -103,12 +111,18 @@ final class WorkspaceSearchViewController: NSViewController, NSPopoverDelegate, 
     }
 
     func popoverDidShow(_ notification: Notification) {
+        focusSearch()
+    }
+
+    func focusSearch() {
+        guard AppSettings.shared.isCommandEnabled(.searchWorkspace) else { popover?.close(); return }
         view.window?.makeFirstResponder(searchField)
     }
 
     @objc private func updateQuery() { filter() }
 
     private func filter(selecting destination: Destination? = nil) {
+        guard AppSettings.shared.isCommandEnabled(.searchWorkspace) else { popover?.close(); return }
         let terms = searchField.stringValue.split(whereSeparator: \.isWhitespace).map(String.init)
         let filtered =
             terms.isEmpty
@@ -141,7 +155,7 @@ final class WorkspaceSearchViewController: NSViewController, NSPopoverDelegate, 
     @objc private func openClickedResult() { openResult(at: table.clickedRow) }
 
     private func openResult(at index: Int) {
-        guard results.indices.contains(index) else { return }
+        guard AppSettings.shared.isCommandEnabled(.searchWorkspace), results.indices.contains(index) else { return }
         let destination = results[index].destination
         guard let project = manager.projects.first(where: { $0.id == destination.projectID }),
             destination.tabID.map({ id in project.tabs.contains { $0.id == id } }) != false
