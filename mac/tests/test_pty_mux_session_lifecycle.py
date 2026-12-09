@@ -76,7 +76,8 @@ final class PersistentTerminalState {
         # inert so the fixture can own and reap its PTY without a renderer.
         teardown = terminal[terminal.index("    private func beginTeardown("):
                             terminal.index("    private func removeLaunchArtifacts(")]
-        teardown = re.sub(r"^        (?:cancelPromptQueueDispatch\(\)|promptQueueBar\..*|AgentAutomationMonitor\..*|"
+        teardown = re.sub(r"^        (?:cancelNextCommandNotification\(\)|commandBookmarks\.close\(\)|"
+                          r"cancelPromptQueueDispatch\(\)|promptQueueBar\..*|AgentAutomationMonitor\..*|"
                           r"TerminalNotificationService\..*|terminalProfileObservation =.*|promptQueueSettingsObservation =.*|"
                           r"surface\.splitTarget\..*|cancelClipboardPaste\(\)|recordAgentConversation\(.*|"
                           r"AgentTurnReviewStore\..*|TerminalCommandTaskStore\..*|surface\.onBecomeFirstResponder =.*)\n",
