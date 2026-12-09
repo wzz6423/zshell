@@ -191,6 +191,7 @@ pub(crate) fn cell_has_visible_content(cell: &Cell) -> bool {
 /// Serializes screen contents with enough VT state to replay their appearance
 /// into either backend. Soft-wrapped rows stay joined so the new terminal can
 /// reflow them at its current width.
+#[cfg(any(feature = "renderer", test))]
 pub(crate) fn serialize_vt<T: EventListener>(
     term: &Term<T>,
     theme: &ZshellTheme,
@@ -202,8 +203,81 @@ pub(crate) fn serialize_vt<T: EventListener>(
     } else {
         term.bottommost_line()
     };
-    if last_line < first_line {
+    serialize_vt_range(term, theme, first_line, last_line, 0, usize::MAX).unwrap()
+}
+
+pub(crate) fn serialize_vt_bounded<T: EventListener>(
+    term: &Term<T>,
+    theme: &ZshellTheme,
+    budget: usize,
+) -> Vec<u8> {
+    // Reserve cursor positioning, then keep newest rows without splitting VT cells.
+    let mut remaining = budget.saturating_sub(32);
+    if remaining == 0 {
         return Vec::new();
+    }
+    let mut rows = Vec::new();
+    let mut position = Vec::new();
+    for line in (term.topmost_line().0..=term.bottommost_line().0)
+        .rev()
+        .map(Line)
+    {
+        let serialize = |column| serialize_vt_range(term, theme, line, line, column, remaining);
+        let bytes = match serialize(0) {
+            Some(bytes) => bytes,
+            None if line.0 < 0 => break,
+            None => {
+                let mut first = 0;
+                let mut end = term.columns();
+                while first < end {
+                    let middle = first + (end - first) / 2;
+                    if serialize(middle).is_some() {
+                        end = middle;
+                    } else {
+                        first = middle + 1;
+                    }
+                }
+                while first < term.columns()
+                    && term.grid()[line][Column(first)]
+                        .flags
+                        .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    first += 1;
+                }
+                if first < term.columns() {
+                    if let Some(bytes) = serialize(first) {
+                        rows.push(bytes);
+                        position = format!("\x1b[{};{}H", line.0 + 1, first + 1).into_bytes();
+                        break;
+                    }
+                }
+                position = format!("\x1b[{};1H", line.0 + 2).into_bytes();
+                break;
+            }
+        };
+        remaining -= bytes.len();
+        rows.push(bytes);
+    }
+    let mut output = position;
+    for row in rows.into_iter().rev() {
+        output.extend_from_slice(&row);
+    }
+    if output.ends_with(b"\r\n") {
+        output.truncate(output.len() - 2);
+    }
+    output
+}
+
+fn serialize_vt_range<T: EventListener>(
+    term: &Term<T>,
+    theme: &ZshellTheme,
+    first_line: Line,
+    last_line: Line,
+    first_column: usize,
+    budget: usize,
+) -> Option<Vec<u8>> {
+    if last_line < first_line {
+        return Some(Vec::new());
     }
 
     let colors = term.colors();
@@ -224,7 +298,7 @@ pub(crate) fn serialize_vt<T: EventListener>(
                 .map_or(0, |column| column + 1)
         };
 
-        for column in 0..length {
+        for column in first_column..length {
             let cell = &row[Column(column)];
             if cell
                 .flags
@@ -253,6 +327,9 @@ pub(crate) fn serialize_vt<T: EventListener>(
             for mark in cell.zerowidth().into_iter().flatten() {
                 output.extend_from_slice(mark.encode_utf8(&mut encoded).as_bytes());
             }
+            if output.len() > budget {
+                return None;
+            }
         }
 
         if !wrapped {
@@ -271,5 +348,5 @@ pub(crate) fn serialize_vt<T: EventListener>(
     if active_style.is_some() {
         output.extend_from_slice(b"\x1b[0m");
     }
-    output
+    (output.len() <= budget).then_some(output)
 }
