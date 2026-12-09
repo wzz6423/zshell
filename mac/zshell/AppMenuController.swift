@@ -151,6 +151,11 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         managed(find, .useSelectionForFind, enabled: { $0.canFind }) {
             $0.performFindAction(.useSelection)
         }
+        find.addItem(.separator())
+        managed(find, .searchWorkspace) { $0.showWorkspaceSearch() }
+        managed(find, .searchFileContents, enabled: { $0.selectedProject?.isRemote == false }) {
+            $0.showFileContentSearch()
+        }
         edit.addItem(.separator())
         managed(edit, .clearTerminal, enabled: { $0.canClearActiveTerminal }) { $0.clearActiveTerminal() }
 
@@ -181,6 +186,15 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         managed(browser, .focusBrowserAddressBar, enabled: { $0.hasSelectedBrowser }) {
             $0.focusBrowserAddressBar()
         }
+        managed(browser, .navigateBrowser, enabled: { $0.canNavigateSelectedBrowser }) {
+            $0.navigateSelectedBrowser()
+        }
+        managed(browser, .browserBack, enabled: { $0.canGoBackInSelectedBrowser }) {
+            $0.goBackInSelectedBrowser()
+        }
+        managed(browser, .browserForward, enabled: { $0.canGoForwardInSelectedBrowser }) {
+            $0.goForwardInSelectedBrowser()
+        }
         managed(browser, .reloadBrowser, enabled: { $0.hasSelectedBrowser }) {
             $0.reloadSelectedBrowser()
         }
@@ -188,6 +202,20 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         browser.addItem(.separator())
         managed(browser, .openInDefaultBrowser, enabled: { $0.hasSelectedBrowser }) {
             $0.openSelectedPageInDefaultBrowser()
+        }
+        view.addItem(.separator())
+        var registeredPanelCommands = Set<AppCommand>([.importFiles])
+        for (title, commands) in [
+            ({ String(localized: "Files") }, AppKitFileTreePanel.commands),
+            ({ String(localized: "Git") }, GitPanelNSView.commands),
+            ({ String(localized: "Info") }, SessionInfoPanelView.commands),
+        ] {
+            let submenu = addMenu(to: view, title: title)
+            for panelCommand in commands where registeredPanelCommands.insert(panelCommand).inserted {
+                managed(submenu, panelCommand, enabled: { $0.canPerformPanelCommand(panelCommand) }) {
+                    $0.performPanelCommand(panelCommand)
+                }
+            }
         }
         view.addItem(.separator())
         standard(
@@ -242,6 +270,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         projectsMenu = projects
         managed(projects, .nextProject) { $0.selectNextProject() }
         managed(projects, .previousProject) { $0.selectPreviousProject() }
+        managed(projects, .closeProject, enabled: { $0.selectedProject != nil }) {
+            if let project = $0.selectedProject { $0.close(project) }
+        }
         projects.addItem(.separator())
 
         let tabs = addMenu(to: windows, identifier: .tabs, title: { String(localized: "Tabs") })
@@ -368,6 +399,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             }
         }
         if let projectsMenu {
+            let switchProjectEnabled = AppSettings.shared.isCommandEnabled(.switchProject)
             let projects = Array((manager?.visibleSidebarProjects ?? []).prefix(9))
             let ids = Set(projects.map(\.id))
             for id in projectItems.keys.filter({ !ids.contains($0) }) {
@@ -380,7 +412,8 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                     ?? AppCommandMenuItem(
                         title: project.name,
                         enabled: { [weak self] in
-                            self?.manager?.visibleSidebarProjects.contains { $0.id == id } == true
+                            AppSettings.shared.isCommandEnabled(.switchProject)
+                                && self?.manager?.visibleSidebarProjects.contains { $0.id == id } == true
                         }
                     ) { [weak self] in
                         guard let manager = self?.manager,
@@ -392,11 +425,12 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                 if item.title != project.name { item.title = project.name }
                 let state: NSControl.StateValue = manager?.selectedProjectID == id ? .on : .off
                 if item.state != state { item.state = state }
-                item.apply(CommandShortcut(character: Character("\(index + 1)"), modifiers: .command))
-                place(item, in: projectsMenu, at: index + 3)
+                item.apply(switchProjectEnabled ? CommandShortcut(character: Character("\(index + 1)"), modifiers: .command) : nil)
+                place(item, in: projectsMenu, at: index + 4)
             }
         }
         if let tabsMenu {
+            let switchTabEnabled = AppSettings.shared.isCommandEnabled(.switchTab)
             let tabs = Array((manager?.selectedProject?.tabsInStripOrder ?? []).prefix(9))
             let ids = Set(tabs.map(\.id))
             for id in tabItems.keys.filter({ !ids.contains($0) }) {
@@ -411,7 +445,8 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                     ?? AppCommandMenuItem(
                         title: title,
                         enabled: { [weak self] in
-                            self?.manager?.selectedProject?.tabs.contains { $0.id == id } == true
+                            AppSettings.shared.isCommandEnabled(.switchTab)
+                                && self?.manager?.selectedProject?.tabs.contains { $0.id == id } == true
                         }
                     ) { [weak self] in
                         guard let manager = self?.manager,
@@ -423,7 +458,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                 if item.title != title { item.title = title }
                 let state: NSControl.StateValue = manager?.selectedProject?.selectedTabID == id ? .on : .off
                 if item.state != state { item.state = state }
-                item.apply(CommandShortcut(character: Character("\(index + 1)"), modifiers: .control))
+                item.apply(switchTabEnabled ? CommandShortcut(character: Character("\(index + 1)"), modifiers: .control) : nil)
                 place(item, in: tabsMenu, at: start + index)
             }
         }

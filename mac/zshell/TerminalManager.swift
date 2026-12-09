@@ -872,6 +872,7 @@ final class TerminalManager: nonisolated ObservableObject {
     }
 
     func close(_ project: Project) {
+        guard AppSettings.shared.isCommandEnabled(.closeProject) else { return }
         guard projects.contains(where: { $0 === project }), !Self.isQuitting,
             !Self.isConfirmingApplicationQuit, !isConfirmingWindowClose,
             !UnsavedChangesConfirmation.isPending
@@ -1831,6 +1832,8 @@ final class TerminalManager: nonisolated ObservableObject {
 
     func goBackInSelectedBrowser() { selectedBrowser?.goBack() }
     func goForwardInSelectedBrowser() { selectedBrowser?.goForward() }
+    var canGoBackInSelectedBrowser: Bool { selectedBrowser?.canGoBack == true }
+    var canGoForwardInSelectedBrowser: Bool { selectedBrowser?.canGoForward == true }
 
     func reloadSelectedBrowser() {
         guard AppSettings.shared.isCommandEnabled(.reloadBrowser) else { return }
