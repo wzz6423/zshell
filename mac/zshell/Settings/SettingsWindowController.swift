@@ -4,12 +4,14 @@
 //
 
 import AppKit
+import Combine
 
 /// One page of settings. Categories exist so a setting can be found by where
 /// it acts, rather than by scrolling one long form.
 enum SettingsCategory: String, CaseIterable {
     case general
     case shortcuts
+    case features
     case appearance
     case permissions
     case terminal
@@ -24,6 +26,7 @@ enum SettingsCategory: String, CaseIterable {
         switch self {
         case .general: String(localized: "General")
         case .shortcuts: String(localized: "Shortcuts")
+        case .features: String(localized: "Features")
         case .appearance: String(localized: "Appearance")
         case .permissions: String(localized: "Permissions")
         case .terminal: String(localized: "Terminal")
@@ -40,6 +43,7 @@ enum SettingsCategory: String, CaseIterable {
         switch self {
         case .general: "gearshape.fill"
         case .shortcuts: "keyboard"
+        case .features: "switch.2"
         case .appearance: "paintpalette.fill"
         case .permissions: "hand.raised.fill"
         case .terminal: "terminal.fill"
@@ -54,7 +58,7 @@ enum SettingsCategory: String, CaseIterable {
 
     var iconColor: NSColor {
         switch self {
-        case .general, .shortcuts, .appearance, .permissions: .systemGray
+        case .general, .shortcuts, .features, .appearance, .permissions: .systemGray
         case .terminal, .editor, .automation, .recommendations: .systemIndigo
         case .browser, .browserAccess: .systemBlue
         case .updates: .systemGreen
@@ -65,6 +69,7 @@ enum SettingsCategory: String, CaseIterable {
         switch self {
         case .general: SettingsGeneralPane()
         case .shortcuts: SettingsShortcutsPane()
+        case .features: SettingsFeaturesPane()
         case .appearance: SettingsAppearancePane()
         case .permissions: SettingsPermissionsPane()
         case .terminal: SettingsTerminalPane()
@@ -366,6 +371,7 @@ private final class SettingsContentViewController: NSViewController {
     private let promptDescription = NSTextField(wrappingLabelWithString: "")
     private let clearSearchButton = NSButton(title: "", target: nil, action: nil)
     private var hasSearchResults: Bool?
+    private var motionObservation: AnyCancellable?
 
     override func loadView() {
         let container = NSView()
@@ -399,6 +405,16 @@ private final class SettingsContentViewController: NSViewController {
         ])
         searchPrompt.isHidden = true
         view = container
+        motionObservation = AppSettings.shared.objectWillChange
+            .merge(
+                with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+                    .map { _ in () }
+            )
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard !InterfaceMotion.isEnabled, let self else { return }
+                InterfaceMotion.stop(in: self.view)
+            }
     }
 
     func refreshLanguage() {
@@ -425,6 +441,7 @@ private final class SettingsContentViewController: NSViewController {
 
         let paneView = pane.view
         paneView.translatesAutoresizingMaskIntoConstraints = false
+        if !children.isEmpty { InterfaceMotion.fade(view) }
         saveVisiblePosition()
         removeVisiblePane()
         hasSearchResults = nil
@@ -453,6 +470,7 @@ private final class SettingsContentViewController: NSViewController {
 
     func showSearchPrompt(hasResults: Bool) {
         _ = view
+        if !children.isEmpty { InterfaceMotion.fade(view) }
         saveVisiblePosition()
         removeVisiblePane()
         hasSearchResults = hasResults

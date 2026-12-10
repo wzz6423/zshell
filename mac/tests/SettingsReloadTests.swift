@@ -115,7 +115,9 @@ struct SettingsReloadTests {
                     && settings.remoteFileWritesEnabled == expectedInvalid,
                 "startup enables omitted file preferences and preserves explicit false after restart")
             check(settings.commandPaletteEnabled == expectedInvalid, "palette startup defaults and persisted disable survive restart")
+            check(settings.interfaceAnimations == expectedInvalid, "interface animation defaults and persisted disable survive restart")
             if expectedInvalid {
+                settings.interfaceAnimations = false
                 settings.commandPaletteEnabled = false
                 settings.diffWrapLines = false
                 settings.fileTreeDragImport = false
@@ -135,6 +137,25 @@ struct SettingsReloadTests {
         let observation = settings.objectWillChange.sink { changes += 1 }
         withExtendedLifetime(observation) {}
         wait({ FileManager.default.fileExists(atPath: url.path) }, "initial config save")
+        check(settings.interfaceAnimations, "interface animations are enabled by default")
+        check(!settings.serializedConfig().contains("appearance.interface-animations"), "default animation key is omitted")
+        settings.interfaceAnimations = false
+        let animationConfig = TOML.parseStrictly(text: settings.serializedConfig()).values
+        check(
+            animationConfig["appearance.interface-animations"] == .bool(false) && !settings.isAtDefaults,
+            "disabling interface animations persists and enables reset")
+        settings.resetToDefaults()
+        check(settings.interfaceAnimations, "reset restores interface animations")
+        settings.applyImported(animationConfig)
+        check(!settings.interfaceAnimations, "import restores the animation preference")
+        settings.resetToDefaults()
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        let liveAnimationConfig = try SettingsConfigFile.read(at: url)
+        try (liveAnimationConfig + "appearance.interface-animations = false\n")
+            .write(to: url, atomically: true, encoding: .utf8)
+        wait({ !settings.interfaceAnimations }, "live reload disables interface animations")
+        try liveAnimationConfig.write(to: url, atomically: true, encoding: .utf8)
+        wait({ settings.interfaceAnimations }, "omitted animation key restores the enabled default on reload")
         check(!settings.focusFollowsMouse, "pointer focus is disabled by default")
         check(!settings.sortProjectsByUsage && !settings.sortTabsByUsage, "workspace order is manual by default")
         settings.sortProjectsByUsage = true

@@ -208,11 +208,11 @@ final class SettingsCustomRow: NSView {
     }
 }
 
-/// A row holding a single button at the leading edge.
+/// A row holding a single button at either edge.
 final class SettingsButtonRow: NSView {
     let button: NSButton
 
-    init(title: String, action: @escaping () -> Void) {
+    init(title: String, alignTrailing: Bool = false, action: @escaping () -> Void) {
         button = SettingsActionButton(title: title, action: action)
         super.init(frame: .zero)
 
@@ -221,8 +221,12 @@ final class SettingsButtonRow: NSView {
         NSLayoutConstraint.activate([
             button.topAnchor.constraint(equalTo: topAnchor),
             button.bottomAnchor.constraint(equalTo: bottomAnchor),
-            button.leadingAnchor.constraint(equalTo: leadingAnchor),
-            button.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            alignTrailing
+                ? button.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor)
+                : button.leadingAnchor.constraint(equalTo: leadingAnchor),
+            alignTrailing
+                ? button.trailingAnchor.constraint(equalTo: trailingAnchor)
+                : button.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
         ])
     }
 

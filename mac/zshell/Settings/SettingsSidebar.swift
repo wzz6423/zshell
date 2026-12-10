@@ -20,6 +20,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private let categoryStack = NSStackView()
     private let resultStack = NSStackView()
     private let noResultsLabel = NSTextField(wrappingLabelWithString: "")
+    private let selectionBackground = SettingsSidebarSelectionView()
     private let rows = SettingsSidebarSection.allCases.flatMap { section in
         section.categories.map { SettingsSidebarRow(category: $0) }
     }
@@ -27,6 +28,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private var resultRows: [SettingsSidebarRow] = []
     private var selected: SettingsCategory?
     private var selectedResult: String?
+    private var isUpdatingSelection = false
     private(set) var searchResults: [SettingsSearchResult] = []
     private var observations: Set<AnyCancellable> = []
 
@@ -91,8 +93,11 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         stack.spacing = 0
         stack.detachesHiddenViews = true
         let document = SettingsSidebarDocumentView()
+        document.onLayout = { [weak self] in self?.updateSelectionBackground(animated: false) }
+        selectionBackground.isHidden = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(stack)
+        document.addSubview(selectionBackground, positioned: .below, relativeTo: stack)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -149,6 +154,8 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
             guard let self else { return }
+            if !InterfaceMotion.isEnabled { InterfaceMotion.stop(in: self.view) }
+            self.selectionBackground.needsDisplay = true
             for row in self.rows + self.resultRows { row.needsDisplay = true }
             if self.isSearching { self.updateSearchResults(onlyIfChanged: true) }
         }
@@ -261,6 +268,28 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         for (row, result) in zip(resultRows, searchResults) {
             row.isSelectedRow = resultID(result) == selectedResult
         }
+        isUpdatingSelection = true
+        view.layoutSubtreeIfNeeded()
+        isUpdatingSelection = false
+        updateSelectionBackground(animated: true)
+    }
+
+    private func updateSelectionBackground(animated: Bool) {
+        guard !isUpdatingSelection else { return }
+        guard let document = scroll.documentView,
+            let row = (isSearching ? resultRows : rows).first(where: \.isSelectedRow)
+        else {
+            selectionBackground.isHidden = true
+            InterfaceMotion.stop(in: selectionBackground)
+            return
+        }
+        let frame = row.convert(row.bounds, to: document)
+        guard !frame.isEmpty else { return }
+        let wasVisible = !selectionBackground.isHidden
+        selectionBackground.isHidden = false
+        if selectionBackground.frame != frame {
+            InterfaceMotion.move(selectionBackground, to: frame, animated: animated && wasVisible)
+        }
     }
 
     private func move(from row: SettingsSidebarRow, by offset: Int) {
@@ -287,6 +316,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
 
     private func updateEmphasis() {
         let emphasized = view.window?.isKeyWindow ?? false
+        selectionBackground.isEmphasized = emphasized
         for row in rows + resultRows { row.isEmphasized = emphasized }
     }
 }
@@ -307,7 +337,7 @@ private enum SettingsSidebarSection: CaseIterable {
 
     var categories: [SettingsCategory] {
         switch self {
-        case .basics: [.general, .appearance, .shortcuts]
+        case .basics: [.general, .appearance, .features, .shortcuts]
         case .workspace: [.terminal, .editor, .browser]
         case .tools: [.automation]
         case .permissions: [.permissions]
@@ -319,6 +349,35 @@ private enum SettingsSidebarSection: CaseIterable {
 
 private final class SettingsSidebarDocumentView: NSView {
     override var isFlipped: Bool { true }
+    var onLayout: (() -> Void)?
+
+    override func layout() {
+        super.layout()
+        onLayout?()
+    }
+}
+
+private final class SettingsSidebarSelectionView: NSView {
+    var isEmphasized = false { didSet { needsDisplay = true } }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
+        let tint: NSColor = isEmphasized ? .controlAccentColor : .labelColor
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        tint.withAlphaComponent(isDark ? 0.18 : 0.10).setFill()
+        path.fill()
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        tint.withAlphaComponent(highContrast ? 1 : (isDark ? 0.42 : 0.24)).setStroke()
+        path.lineWidth = highContrast ? 1 : 0.5
+        path.stroke()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 }
 
 /// A full-width category or search result. Category colors stay recognizable
@@ -334,6 +393,7 @@ private final class SettingsSidebarRow: NSButton {
             needsDisplay = true
             updateTint()
             setAccessibilityValue(isSelectedRow)
+            if isSelectedRow { iconView.playMotion() }
         }
     }
 
@@ -348,6 +408,7 @@ private final class SettingsSidebarRow: NSButton {
     private let iconView: SettingsIconView
     private let titleLabel: NSTextField
     private let subtitleLabel: NSTextField?
+    private var hoverArea: NSTrackingArea?
 
     init(category: SettingsCategory, result: SettingsSearchResult? = nil) {
         self.category = category
@@ -418,17 +479,18 @@ private final class SettingsSidebarRow: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         // NSButtonCell would paint its own pressed state over the row's colors.
-        if isSelectedRow {
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
-            let tint: NSColor = isEmphasized ? .controlAccentColor : .labelColor
-            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            tint.withAlphaComponent(isDark ? 0.18 : 0.10).setFill()
-            path.fill()
-            let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            tint.withAlphaComponent(highContrast ? 1 : (isDark ? 0.42 : 0.24)).setStroke()
-            path.lineWidth = highContrast ? 1 : 0.5
-            path.stroke()
-        }
+    }
+
+    override func updateTrackingAreas() {
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        hoverArea = area
+        addTrackingArea(area)
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        iconView.playMotion()
     }
 
     override func viewDidChangeEffectiveAppearance() {

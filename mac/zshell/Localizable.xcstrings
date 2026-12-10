@@ -1,6 +1,72 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Features": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Features" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "功能" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "功能" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "機能" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "기능" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Fonctionnalités" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Funktionen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Funciones" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Recursos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Funzionalità" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Functies" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Функции" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الميزات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ฟีเจอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Fitur" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tính năng" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Özellikler" } }
+      }
+    },
+    "Interface animations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Interface animations" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "界面动画" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "介面動畫" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "インターフェイスのアニメーション" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "인터페이스 애니메이션" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Animations de l’interface" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Oberflächenanimationen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Animaciones de la interfaz" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Animações da interface" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Animazioni dell’interfaccia" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Interface-animaties" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Анимации интерфейса" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "حركات الواجهة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ภาพเคลื่อนไหวของอินเทอร์เฟซ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Animasi antarmuka" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hoạt ảnh giao diện" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Arayüz animasyonları" } }
+      }
+    },
+    "Fade between settings, projects, and sessions, animate selection, and animate settings icons.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Fade between settings, projects, and sessions, animate selection, and animate settings icons." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在设置页面、项目和会话之间淡入淡出，并为选中状态和设置图标添加动画。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在設定頁面、專案和工作階段之間淡入淡出，並為選取狀態和設定圖示加入動畫。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "設定ページ、プロジェクト、セッション間をフェードで切り替え、選択表示と設定アイコンにアニメーションを付けます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "설정 페이지, 프로젝트, 세션을 페이드로 전환하고 선택 표시와 설정 아이콘에 애니메이션을 적용합니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Appliquer un fondu entre les réglages, projets et sessions, et animer la sélection et les icônes des réglages." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zwischen Einstellungen, Projekten und Sitzungen überblenden sowie Auswahl und Einstellungssymbole animieren." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Aplicar transiciones de fundido entre ajustes, proyectos y sesiones, y animar la selección y los iconos de ajustes." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Aplicar transições suaves entre ajustes, projetos e sessões, e animar a seleção e os ícones dos ajustes." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Applicare dissolvenze tra impostazioni, progetti e sessioni e animare la selezione e le icone delle impostazioni." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Vloeiend overgaan tussen instellingen, projecten en sessies, en de selectie en instellingenpictogrammen animeren." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Плавно переключаться между настройками, проектами и сеансами, анимировать выделение и значки настроек." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تطبيق انتقالات تلاشي بين الإعدادات والمشاريع والجلسات، وتحريك التحديد وأيقونات الإعدادات." } },
+        "th": { "stringUnit": { "state": "translated", "value": "เปลี่ยนระหว่างการตั้งค่า โปรเจกต์ และเซสชันด้วยเอฟเฟกต์เฟด พร้อมภาพเคลื่อนไหวของการเลือกและไอคอนการตั้งค่า" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gunakan transisi pudar antar pengaturan, proyek, dan sesi, serta animasikan pilihan dan ikon pengaturan." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chuyển mờ dần giữa cài đặt, dự án và phiên, đồng thời tạo hoạt ảnh cho vùng chọn và biểu tượng cài đặt." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Ayarlar, projeler ve oturumlar arasında solma geçişleri uygulayın; seçimi ve ayar simgelerini canlandırın." } }
+      }
+    },
     "Clear Shortcut": {
       "extractionState": "manual",
       "localizations": {

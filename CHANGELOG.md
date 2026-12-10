@@ -42,10 +42,18 @@ the original feature bullet instead of adding separate entries for them.
 
 ### Changed
 
+- Find every command's on/off switch in the dedicated Features settings page,
+  with shared state across shortcut settings.
+- Fade between settings, projects, and sessions, slide the settings selection,
+  and animate settings icons, with an interface animation switch and support
+  for macOS Reduce Motion.
+- Place settings restore actions at the bottom right of their content.
 - Open command history from the terminal session toolbar.
 
 ### Fixed
 
+- Preserve the user's zsh startup files when opening another Zshell build
+  from a terminal that still exports its shell integration directory.
 - Give new Quick Terminal workspaces their own starting directory (home or the
   configured custom directory) while keeping the shell and working directory in
   reuse mode when hidden.

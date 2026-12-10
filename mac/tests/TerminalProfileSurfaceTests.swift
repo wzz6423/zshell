@@ -233,6 +233,11 @@ struct TerminalProfileSurfaceTests {
         multiline.launchSettings.environmentVariables = [.init(name: "MULTI", value: "first\nBAR=second\\n\\")]
         settings.terminalProfiles = [foreground, multiline]
 
+        settings.setCommandEnabled(false, for: .terminalProfiles)
+        TerminalProfileEditor.show(relativeTo: windows[0])
+        pumpProfiles(0.1)
+        try check(windows[0].attachedSheet == nil, "disabled profile management rejects direct settings entry")
+        settings.setCommandEnabled(true, for: .terminalProfiles)
         TerminalProfileEditor.show(relativeTo: windows[0])
         try wait("profile editor sheet") { windows[0].attachedSheet != nil }
         let sheet = windows[0].attachedSheet!
@@ -249,6 +254,13 @@ struct TerminalProfileSurfaceTests {
             throw NSError(domain: "profile editor fields", code: 1)
         }
         startup.stringValue = "/remote-only/profile-executable"
+        let previousProfiles = settings.terminalProfiles
+        settings.setCommandEnabled(false, for: .terminalProfiles)
+        save.performClick(nil)
+        try check(
+            settings.terminalProfiles == previousProfiles && windows[0].attachedSheet === sheet,
+            "disabled profile management prevents saving an already open editor")
+        settings.setCommandEnabled(true, for: .terminalProfiles)
         save.performClick(nil)
         try wait("profile editor save") { windows[0].attachedSheet == nil }
         try check(

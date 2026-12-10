@@ -98,6 +98,11 @@ enum SettingsSearchIndex {
                 .general, String(localized: "Sort tabs by usage"), section: String(localized: "Workspace"),
                 keywords: "workspace.sort-tabs-by-usage automatic sorting frequency tabs"),
             item(
+                .general, String(localized: "Interface animations"), section: String(localized: "Workspace"),
+                description: String(
+                    localized: "Fade between settings, projects, and sessions, animate selection, and animate settings icons."),
+                keywords: "appearance.interface-animations motion fade transition icons"),
+            item(
                 .general, String(localized: "Use proxy for Git"), section: String(localized: "Git"),
                 description: String(
                     localized: "Applies to Git panel actions, pull request status, and Git in terminals opened afterwards."),
@@ -422,6 +427,13 @@ enum SettingsSearchIndex {
                     .shortcuts, command.title, section: command.category.title,
                     keywords: "terminal.output-triggers.enabled terminal-output-triggers pattern label")
             }
+            entry.rowIdentifier = command.rawValue
+            return entry
+        }
+        result += AppCommand.allCases.map { command in
+            var entry = item(
+                .features, command.title, section: command.category.title,
+                description: command.usageDescription ?? "", keywords: command.rawValue + " enabled disabled")
             entry.rowIdentifier = command.rawValue
             return entry
         }

@@ -14,6 +14,11 @@ HARNESS = r'''
 import AppKit
 import Foundation
 
+@MainActor final class AppSettings {
+    static let shared = AppSettings()
+    var interfaceAnimations = true
+}
+
 struct CursorInput: Decodable {
     let configuration: String
 }
@@ -75,7 +80,7 @@ class TerminalCursorSettingsTests(unittest.TestCase):
         directory = Path(cls.build.name)
         settings = (REPO / "mac/zshell/AppSettings.swift").read_text()
         reads = re.findall(
-            r'cursorShape = TerminalCursorShape\(\s*'
+            r'(?:let )?cursorShape =\s*TerminalCursorShape\(\s*'
             r'rawValue: toml\["terminal\.cursor-shape"\]\?\.string \?\? ""\s*'
             r'\) \?\? \.\w+',
             settings,
@@ -97,7 +102,7 @@ class TerminalCursorSettingsTests(unittest.TestCase):
             "    var cursorShape: TerminalCursorShape\n"
             "    init(_ toml: [String: TOML.Value]) {\n" + reads[0] + "\n    }\n"
             "    mutating func applyImported(_ toml: [String: TOML.Value]) {\n"
-            + reads[1] + "\n    }\n"
+            + reads[1].removeprefix("let ") + "\n    }\n"
             "    var isAtDefaults: Bool { " + predicate + " }\n"
             "    mutating func resetToDefaults() {\n" + reset + "\n    }\n"
             "    func serializedConfig() -> String {\n"
@@ -131,6 +136,7 @@ class TerminalCursorSettingsTests(unittest.TestCase):
             "-I", str(directory), str(module_object), str(fixture), str(harness),
             str(REPO / "mac/zshell/SettingsConfigFile.swift"),
             str(REPO / "mac/zshell/AppLocalization.swift"),
+            str(REPO / "mac/zshell/InterfaceMotion.swift"),
             str(REPO / "mac/zshell/Settings/SettingsPaneKit.swift"),
             str(REPO / "mac/zshell/TerminalCursorSettings.swift"),
             str(REPO / "mac/zshell/TerminalCursorSettingsView.swift"),

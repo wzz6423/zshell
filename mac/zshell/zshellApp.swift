@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -87,6 +88,9 @@ final class ZshellWorkspaceWindowController: NSWindowController, NSWindowDelegat
     let manager = TerminalManager()
     var onClose: (() -> Void)?
     private var localizationObservation: NSObjectProtocol?
+    private var selectionObservation: AnyCancellable?
+    private var visibleProjectID: UUID?
+    private var visibleTabID: UUID?
 
     init(number: Int) {
         let window = NSWindow(
@@ -107,6 +111,7 @@ final class ZshellWorkspaceWindowController: NSWindowController, NSWindowDelegat
         let content = NSHostingView(
             rootView: ContentView(manager: manager)
                 .environment(\.locale, AppLocalization.current.locale))
+        content.wantsLayer = true
         window.contentView = content
         window.setContentSize(NSSize(width: 1260, height: 706))
         let frameName = "main-AppWindow-\(number)"
@@ -114,6 +119,30 @@ final class ZshellWorkspaceWindowController: NSWindowController, NSWindowDelegat
         window.setFrameAutosaveName(frameName)
         // 内容桥保留原视图；窗口与菜单生命周期不再进入 SwiftUI AppGraph。
         manager.attach(to: window)
+        visibleProjectID = manager.selectedProjectID
+        visibleTabID = manager.selectedProject?.selectedTabID
+        selectionObservation = manager.objectWillChange
+            .merge(with: AppSettings.shared.objectWillChange)
+            .merge(
+                with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+                    .map { _ in () }
+            )
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak content] _ in
+                guard let self, let content else { return }
+                guard InterfaceMotion.isEnabled else {
+                    content.layer?.removeAnimation(forKey: InterfaceMotion.fadeKey)
+                    self.visibleProjectID = self.manager.selectedProjectID
+                    self.visibleTabID = self.manager.selectedProject?.selectedTabID
+                    return
+                }
+                let projectID = self.manager.selectedProjectID
+                let tabID = self.manager.selectedProject?.selectedTabID
+                guard projectID != self.visibleProjectID || tabID != self.visibleTabID else { return }
+                self.visibleProjectID = projectID
+                self.visibleTabID = tabID
+                if self.window?.isVisible == true { InterfaceMotion.fade(content) }
+            }
         NSApp.addWindowsItem(window, title: window.title, filename: false)
         localizationObservation = NotificationCenter.default.addObserver(
             forName: AppLocalization.didChange, object: nil, queue: .main
@@ -133,6 +162,7 @@ final class ZshellWorkspaceWindowController: NSWindowController, NSWindowDelegat
     }
 
     func windowWillClose(_ notification: Notification) {
+        selectionObservation = nil
         if let localizationObservation { NotificationCenter.default.removeObserver(localizationObservation) }
         localizationObservation = nil
         manager.windowClosed()

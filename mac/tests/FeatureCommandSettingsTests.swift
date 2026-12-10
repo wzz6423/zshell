@@ -20,6 +20,37 @@ enum FeatureCommandSettingsTests {
         let allViews = descendants(pane.view)
         let rows = allViews.compactMap { $0 as? SettingsRow }
         let check = SettingsReloadTests.check
+        let features = SettingsFeaturesPane()
+        features.setCategory(.features)
+        _ = features.view
+        let featureRows = descendants(features.view).compactMap { $0 as? SettingsRow }
+        check(
+            featureRows.count == AppCommand.allCases.count
+                && Set(featureRows.compactMap { $0.identifier?.rawValue }) == Set(AppCommand.allCases.map(\.rawValue)),
+            "every feature has one toggle in the dedicated features pane")
+        for command in AppCommand.allCases {
+            let row = featureRows.first { $0.identifier?.rawValue == command.rawValue }!
+            let toggle = descendants(row).compactMap { $0 as? SettingsSwitch }.first!
+            check(
+                !descendants(row).contains { $0 is CommandShortcutRecorder },
+                "feature controls do not depend on shortcut editing")
+            toggle.isOn = false
+            NSApp.sendAction(toggle.action!, to: toggle.target, from: toggle)
+            check(!settings.isCommandEnabled(command), "the native feature switch disables \(command.rawValue)")
+            pane.syncFromSettings()
+            let shortcutRow = rows.first { $0.identifier?.rawValue == command.rawValue }!
+            check(
+                descendants(shortcutRow).compactMap { $0 as? SettingsSwitch }.first?.isOn == false,
+                "shortcut rows share the disabled feature state")
+            settings.setCommandEnabled(true, for: command)
+            features.syncFromSettings()
+            check(toggle.isOn, "the native feature switch tracks settings changes for \(command.rawValue)")
+            check(
+                features.revealSearchResult(command.title, in: command.category.title, identifier: command.rawValue),
+                "feature search reveals the exact row for \(command.rawValue)")
+        }
+        settings.applyImported(snapshot)
+        pane.syncFromSettings()
         for modifiers: NSEvent.ModifierFlags in [.control, [.control, .shift]] {
             let binding = CommandShortcut(character: "\t", modifiers: modifiers)
             for characters in ["\t", "\u{19}", ""] {

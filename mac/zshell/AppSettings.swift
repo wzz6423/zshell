@@ -295,6 +295,10 @@ final class AppSettings: nonisolated ObservableObject {
         didSet { save() }
     }
 
+    @Published var interfaceAnimations: Bool {
+        didSet { if interfaceAnimations != oldValue { save() } }
+    }
+
     /// `auto` shows the toolbar only for Git projects; `always` keeps its Git
     /// panel entry point visible in every project; `hide` suppresses it.
     @Published var toolbarVisibility: ToolbarVisibility {
@@ -747,6 +751,7 @@ final class AppSettings: nonisolated ObservableObject {
             Self.interfaceScaleRange.contains(interfaceScale)
             ? interfaceScale
             : Self.defaultInterfaceScale
+        interfaceAnimations = toml["appearance.interface-animations"]?.bool ?? true
         toolbarVisibility =
             ToolbarVisibility(
                 rawValue: toml["toolbar.visibility"]?.string ?? ""
@@ -994,6 +999,7 @@ final class AppSettings: nonisolated ObservableObject {
             && !sortProjectsByUsage
             && !sortTabsByUsage
             && interfaceScale == Self.defaultInterfaceScale
+            && interfaceAnimations
             && !fontThicken
             && fontThickenStrength == Self.defaultFontThickenStrength
             && terminalLineHeight == Self.defaultTerminalLineHeight
@@ -1081,6 +1087,7 @@ final class AppSettings: nonisolated ObservableObject {
         sidebarDoubleClickNewSession = true
         sortProjectsByUsage = false
         sortTabsByUsage = false
+        interfaceAnimations = true
         language = .system
         theme = .system
         themeDark = Theme.defaultDarkThemeName
@@ -1493,6 +1500,7 @@ final class AppSettings: nonisolated ObservableObject {
         assign(\.sidebarDoubleClickNewSession, toml["sidebar.double-click-new-session"]?.bool ?? true)
         assign(\.sortProjectsByUsage, toml["workspace.sort-projects-by-usage"]?.bool ?? false)
         assign(\.sortTabsByUsage, toml["workspace.sort-tabs-by-usage"]?.bool ?? false)
+        assign(\.interfaceAnimations, toml["appearance.interface-animations"]?.bool ?? true)
         let scale = toml["interface.scale"]?.double ?? Self.defaultInterfaceScale
         assign(
             \.interfaceScale,
@@ -1778,6 +1786,7 @@ final class AppSettings: nonisolated ObservableObject {
         if interfaceScale != Self.defaultInterfaceScale {
             lines.append("interface.scale = \(TOML.number(interfaceScale))")
         }
+        if !interfaceAnimations { lines.append("appearance.interface-animations = false") }
         if toolbarVisibility != Self.defaultToolbarVisibility {
             lines.append("toolbar.visibility = \(TOML.quote(toolbarVisibility.rawValue))")
         }

@@ -18,11 +18,12 @@ LANGUAGES = (
     "it", "nl", "ru", "ar", "th", "id", "vi", "tr",
 )
 CATEGORIES = (
-    "general", "shortcuts", "appearance", "terminal", "editor", "browser", "browserAccess", "automation",
+    "general", "features", "shortcuts", "appearance", "terminal", "editor", "browser", "browserAccess", "automation",
     "permissions", "recommendations", "updates",
 )
 CONFIGURATION_ITEMS = {
     "command-palette.enabled": ("shortcuts", "Command Palette…", "Find"),
+    "appearance.interface-animations": ("general", "Interface animations", "Workspace"),
     "app-presence": ("general", "Show Zshell in", ""),
     "keep-awake": ("general", "Keep computer awake", ""),
     "browser.content-blocking": ("browser", "Block ads and trackers", ""),
@@ -523,8 +524,9 @@ class SettingsSearchTests(unittest.TestCase):
                 title, section = commands[identifier]
                 with self.subTest(language=language, command=identifier):
                     matches = [row for row in rows if row["rowIdentifier"] == identifier]
-                    self.assertEqual(len(matches), 1)
+                    self.assertEqual(len(matches), 2)
                     self.assert_item(matches, ("shortcuts", title, section), language)
+                    self.assert_item(matches, ("features", title, section), language)
 
     def test_unique_result_ids_in_every_language(self):
         samples = self.evaluate([{"language": language, "queries": list(CATEGORIES)}

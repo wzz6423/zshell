@@ -15,6 +15,11 @@ HARNESS = r'''import AppKit
 // resolution are production code and no terminal or app services are started.
 CATEGORY_METADATA
 
+@MainActor final class AppSettings {
+    static let shared = AppSettings()
+    var interfaceAnimations = true
+}
+
 @main @MainActor struct DirectoryLayoutProbe {
     static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     static func main() throws {
@@ -99,6 +104,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-directory-layout-", dir="/tmp") 
         "xcrun", "swiftc", "-parse-as-library", "-default-isolation", "MainActor",
         "-module-cache-path", str(temporary / "modules"),
         str(sources / "AppLocalization.swift"), str(sources / "TerminalSessionDirectory.swift"),
+        str(sources / "InterfaceMotion.swift"),
         str(sources / "Settings/SettingsRows.swift"), str(sources / "Settings/SettingsPaneKit.swift"),
         str(sources / "Settings/TerminalSessionDirectorySettingsView.swift"), str(script), "-o", str(binary),
     ], cwd=ROOT, check=True)

@@ -6,6 +6,7 @@ enum TerminalProfileEditor {
     private static var controller: TerminalProfileEditorWindowController?
 
     static func show(relativeTo parent: NSWindow?) {
+        guard AppSettings.shared.isCommandEnabled(.terminalProfiles) else { return }
         let controller = controller ?? TerminalProfileEditorWindowController()
         self.controller = controller
         controller.present(relativeTo: parent)
@@ -75,7 +76,7 @@ final class TerminalProfileEditorWindowController: NSWindowController,
     }
 
     func present(relativeTo parent: NSWindow?) {
-        guard let window, window.sheetParent == nil else { return }
+        guard AppSettings.shared.isCommandEnabled(.terminalProfiles), let window, window.sheetParent == nil else { return }
         profiles = AppSettings.shared.terminalProfiles
         select(profiles.isEmpty ? -1 : 0)
         guard let host = AppWindowPresentation.hostWindow(relativeTo: parent) else { return }
@@ -468,7 +469,7 @@ final class TerminalProfileEditorWindowController: NSWindowController,
         select(next)
     }
     @objc private func saveProfiles() {
-        guard commitFields(), profiles.allSatisfy(\.isValid) else { return }
+        guard AppSettings.shared.isCommandEnabled(.terminalProfiles), commitFields(), profiles.allSatisfy(\.isValid) else { return }
         AppSettings.shared.terminalProfiles = profiles
         dismiss()
     }

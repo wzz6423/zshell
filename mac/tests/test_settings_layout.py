@@ -17,7 +17,10 @@ import AppKit
 import Combine
 
 // The pane only needs its settings publisher; no app services run in this probe.
-final class AppSettings: ObservableObject { static let shared = AppSettings() }
+final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+    var interfaceAnimations = true
+}
 
 // Only tool scanning/installing is replaced; the recommendation pane and row creation are production code.
 struct RecommendedToolState {
@@ -476,6 +479,7 @@ class SettingsLayoutTests(unittest.TestCase):
             subprocess.run([
                 "swiftc", "-parse-as-library", "-module-cache-path", str(root / "modules"),
                 str(source / "AppLocalization.swift"),
+                str(source / "InterfaceMotion.swift"),
                 str(source / "AgentCLISupportSettingsView.swift"),
                 str(source / "TerminalCursorSettingsView.swift"),
                 str(source / "Settings/SettingsRows.swift"),

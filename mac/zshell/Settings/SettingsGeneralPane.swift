@@ -60,9 +60,17 @@ final class SettingsGeneralPane: SettingsPaneViewController, NSTextFieldDelegate
 
     private let sortProjectsSwitch = SettingsSwitch { AppSettings.shared.sortProjectsByUsage = $0 }
     private let sortTabsSwitch = SettingsSwitch { AppSettings.shared.sortTabsByUsage = $0 }
+    private let animationsSwitch = SettingsSwitch { AppSettings.shared.interfaceAnimations = $0 }
     private lazy var workspaceGroup = SettingsGroup(
         header: String(localized: "Workspace"),
         rows: [
+            SettingsRow(
+                title: String(localized: "Interface animations"),
+                description: String(
+                    localized: "Fade between settings, projects, and sessions, animate selection, and animate settings icons."),
+                control: animationsSwitch,
+                symbolName: "sparkles"
+            ),
             SettingsRow(title: String(localized: "Sort projects by usage"), control: sortProjectsSwitch),
             SettingsRow(title: String(localized: "Sort tabs by usage"), control: sortTabsSwitch),
         ])
@@ -93,7 +101,8 @@ final class SettingsGeneralPane: SettingsPaneViewController, NSTextFieldDelegate
         ])
 
     private lazy var resetRow = SettingsButtonRow(
-        title: String(localized: "Reset to Defaults")
+        title: String(localized: "Reset to Defaults"),
+        alignTrailing: true
     ) { [weak self] in
         self?.settings.resetToDefaults()
     }
@@ -122,6 +131,7 @@ final class SettingsGeneralPane: SettingsPaneViewController, NSTextFieldDelegate
         presencePopUp.select(settings.applicationPresence)
         syncKeepAwake()
         toolbarPopUp.select(settings.toolbarVisibility)
+        animationsSwitch.isOn = settings.interfaceAnimations
         sortProjectsSwitch.isOn = settings.sortProjectsByUsage
         sortTabsSwitch.isOn = settings.sortTabsByUsage
         pullRequestStatusSwitch.isOn = settings.showPullRequestStatus

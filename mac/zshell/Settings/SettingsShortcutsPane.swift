@@ -13,7 +13,8 @@ final class SettingsShortcutsPane: SettingsPaneViewController {
     private var restoreButtons: [AppCommand: SettingsActionButton] = [:]
 
     private lazy var resetRow = SettingsButtonRow(
-        title: String(localized: "Restore Default Shortcuts")
+        title: String(localized: "Restore Default Shortcuts"),
+        alignTrailing: true
     ) { [weak self] in
         self?.settings.resetCommandShortcuts()
         self?.rows.forEach { command, row in row.setDescription(command.usageDescription ?? "") }

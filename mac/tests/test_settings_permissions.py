@@ -15,7 +15,10 @@ with tempfile.TemporaryDirectory(prefix="zshell-permissions-", dir="/tmp") as di
     support.write_text("""
 import AppKit
 import Combine
-@MainActor final class AppSettings: ObservableObject { static let shared = AppSettings() }
+@MainActor final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+    var interfaceAnimations = true
+}
 nonisolated struct TerminalNotificationAuthorization: Sendable {
     enum Status: Sendable { case allowed, undetermined, denied }
     let status: Status
@@ -37,6 +40,7 @@ nonisolated struct TerminalNotificationAuthorization: Sendable {
         "xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-default-isolation", "MainActor",
         "-module-cache-path", str(temporary / "ModuleCache"), str(support),
         str(ROOT / "mac/zshell/AppLocalization.swift"),
+        str(ROOT / "mac/zshell/InterfaceMotion.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsPermission.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsPermissionCoordinator.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsPermissionDragHelper.swift"),

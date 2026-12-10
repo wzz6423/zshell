@@ -204,19 +204,22 @@ enum SettingsIconColors {
 final class SettingsIconView: NSView {
     private static var visibleSymbolBounds: [String: NSRect] = [:]
     private let color: NSColor
-    private let symbol: NSImage?
-    private let visibleBounds: NSRect
+    private let symbolName: String
+    private let glyph: SettingsSymbolView
 
     init(symbolName: String, color: NSColor, size: CGFloat) {
         self.color = color
+        self.symbolName = symbolName
         let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
             .withSymbolConfiguration(
                 .init(pointSize: SettingsMetrics.rowSymbolSize, weight: .medium)
                     .applying(.init(paletteColors: [.white]))
                     .applying(.preferringMonochrome()))
-        visibleBounds = image.map { Self.visibleBounds(of: $0, named: symbolName) } ?? .zero
-        symbol = image
+        glyph = SettingsSymbolView(
+            image: image, visibleBounds: image.map { Self.visibleBounds(of: $0, named: symbolName) } ?? .zero)
         super.init(frame: .zero)
+        addSubview(glyph)
+        glyph.autoresizingMask = [.width, .height]
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: size),
@@ -234,14 +237,21 @@ final class SettingsIconView: NSView {
         color.setFill()
         let radius = bounds.width / 4
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        guard let image = symbol, !visibleBounds.isEmpty else { return }
-        // NSImageView rounds its drawing origin, shifting some glyphs by a pixel.
-        image.draw(
-            in: NSRect(
-                x: bounds.midX - visibleBounds.midX,
-                y: bounds.midY - visibleBounds.midY,
-                width: image.size.width, height: image.size.height
-            ))
+    }
+
+    override func layout() {
+        super.layout()
+        glyph.frame = bounds
+    }
+
+    func playMotion() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor, let layer = glyph.layer else { return }
+        InterfaceMotion.animateSymbol(layer, named: symbolName)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { InterfaceMotion.stop(in: self) }
     }
 
     private static func visibleBounds(of image: NSImage, named name: String) -> NSRect {
@@ -276,6 +286,31 @@ final class SettingsIconView: NSView {
     }
 }
 
+private final class SettingsSymbolView: NSView {
+    private let image: NSImage?
+    private let visibleBounds: NSRect
+
+    init(image: NSImage?, visibleBounds: NSRect) {
+        self.image = image
+        self.visibleBounds = visibleBounds
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let image, !visibleBounds.isEmpty else { return }
+        image.draw(
+            in: NSRect(
+                x: bounds.midX - visibleBounds.midX,
+                y: bounds.midY - visibleBounds.midY,
+                width: image.size.width, height: image.size.height))
+    }
+}
+
 // MARK: - Chrome
 
 /// A hairline. Drawn rather than layer-filled so it re-resolves whenever the
@@ -305,6 +340,7 @@ private final class SettingsRowWrapper: NSView {
     private lazy var separatorHeight = separator.heightAnchor.constraint(equalToConstant: 1)
     private lazy var rowTop = row.topAnchor.constraint(equalTo: separator.bottomAnchor)
     private lazy var rowBottom = row.bottomAnchor.constraint(equalTo: bottomAnchor)
+    private var hoverArea: NSTrackingArea?
 
     init(row: NSView) {
         self.row = row
@@ -330,6 +366,22 @@ private final class SettingsRowWrapper: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        hoverArea = area
+        addTrackingArea(area)
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        func animateIcons(in view: NSView) {
+            if let icon = view as? SettingsIconView { icon.playMotion(); return }
+            for subview in view.subviews { animateIcons(in: subview) }
+        }
+        animateIcons(in: row)
     }
 
     func setVisiblePosition(isFirst: Bool, isLast: Bool) {
