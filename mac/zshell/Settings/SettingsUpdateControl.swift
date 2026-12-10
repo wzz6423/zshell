@@ -141,7 +141,7 @@ final class SettingsUpdateControl: NSView {
     }
 
     override var intrinsicContentSize: NSSize {
-        let height = showsStatus ? 45.0 : 32.0
+        let height = showsStatus ? 36.0 : 32.0
         let width = actionButton.requiredWidth + (showsCancel ? height : 0)
         return NSSize(width: width, height: height)
     }
@@ -284,6 +284,8 @@ private final class UpdateWaveViewport: NSView {
 }
 
 private final class UpdateCaptionButton: NSButton {
+    private static let statusSymbolSize: CGFloat = 20
+
     let icon = NSImageView()
     let caption = NSTextField(labelWithString: "")
     let subtitle = NSTextField(labelWithString: "")
@@ -346,7 +348,7 @@ private final class UpdateCaptionButton: NSButton {
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: showsSubtitle ? 11 : 17, weight: .semibold))
             icon.layer?.backgroundColor = NSColor.white.withAlphaComponent(showsSubtitle ? 0.14 : 0).cgColor
-            icon.layer?.cornerRadius = showsSubtitle ? 12 : 0
+            icon.layer?.cornerRadius = showsSubtitle ? Self.statusSymbolSize / 2 : 0
         }
         needsLayout = true
     }
@@ -355,7 +357,7 @@ private final class UpdateCaptionButton: NSButton {
         super.layout()
         let centered = caption.isHidden
         let rtl = userInterfaceLayoutDirection == .rightToLeft
-        let symbolSize = centered ? 14.0 : (subtitle.isHidden ? 17.0 : 24.0)
+        let symbolSize = centered ? 14.0 : (subtitle.isHidden ? 17.0 : Self.statusSymbolSize)
         let symbolX = centered ? (bounds.width - symbolSize) / 2 : (rtl ? bounds.width - 12 - symbolSize : 12)
         icon.frame = NSRect(x: symbolX, y: (bounds.height - symbolSize) / 2, width: symbolSize, height: symbolSize)
         let fitting = labels.fittingSize
@@ -445,7 +447,7 @@ final class SettingsFeedbackLink: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
         NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.12 : 0.055).setFill()
         path.fill()
         NSColor.separatorColor.withAlphaComponent(0.23).setStroke()
