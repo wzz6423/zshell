@@ -5,6 +5,7 @@
 
 import AppKit
 import Combine
+import QuartzCore
 
 /// Categories and setting search share native buttons so keyboard and
 /// accessibility activation follow the same path as a click.
@@ -16,7 +17,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     var onSearchResultsChanged: (([SettingsSearchResult]) -> Void)?
 
     private let searchField = NSSearchField()
-    private let scroll = NSScrollView()
+    private let scroll = SettingsScrollView(frame: .zero)
     private let categoryStack = NSStackView()
     private let resultStack = NSStackView()
     private let noResultsLabel = NSTextField(wrappingLabelWithString: "")
@@ -175,16 +176,22 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         updateSearchResults()
     }
 
-    func select(_ category: SettingsCategory) {
+    func select(_ category: SettingsCategory, animated: Bool) {
         selected = category
         selectedResult = nil
         updateSelection()
+        if animated, !isSearching, let row = rows.first(where: { $0.category == category }) {
+            playSelectionMotion(for: row)
+        }
     }
 
-    func select(_ result: SettingsSearchResult) {
+    func select(_ result: SettingsSearchResult, animated: Bool) {
         selected = result.category
         selectedResult = resultID(result)
         updateSelection()
+        if animated, let row = resultRows.first(where: \.isSelectedRow) {
+            playSelectionMotion(for: row)
+        }
     }
 
     func clearSearch() {
@@ -219,6 +226,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private func updateSearchResults(onlyIfChanged: Bool = false) {
         let results = isSearching ? SettingsSearchIndex.results(for: searchField.stringValue) : []
         guard !onlyIfChanged || results != searchResults else { return }
+        scroll.endEmphasis()
         searchResults = results
         for row in resultRows {
             resultStack.removeArrangedSubview(row)
@@ -251,6 +259,12 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         for (row, result) in zip(resultRows, searchResults) {
             row.isSelectedRow = resultID(result) == selectedResult
         }
+    }
+
+    private func playSelectionMotion(for row: SettingsSidebarRow) {
+        view.layoutSubtreeIfNeeded()
+        scroll.emphasize(row)
+        row.playSelectionMotion()
     }
 
     private func move(from row: SettingsSidebarRow, by offset: Int) {
@@ -314,6 +328,8 @@ private final class SettingsSidebarDocumentView: NSView {
 /// A full-width category or search result. Category colors stay recognizable
 /// while selection emphasis follows the window's key state.
 private final class SettingsSidebarRow: NSButton {
+    private static let selectionMotionKey = "settingsSelection"
+
     let category: SettingsCategory
     var onActivate: (() -> Void)?
     var onMove: ((Int) -> Void)?
@@ -324,7 +340,7 @@ private final class SettingsSidebarRow: NSButton {
             needsDisplay = true
             updateTint()
             setAccessibilityValue(isSelectedRow)
-            if isSelectedRow { iconView.playMotion() }
+            if !isSelectedRow { layer?.removeAnimation(forKey: Self.selectionMotionKey) }
         }
     }
 
@@ -444,6 +460,34 @@ private final class SettingsSidebarRow: NSButton {
         guard subtitleLabel == nil else { return }
         titleLabel.stringValue = category.title
         setAccessibilityLabel(category.title)
+    }
+
+    func playSelectionMotion() {
+        guard !visibleRect.isEmpty else { return }
+        wantsLayer = true
+        guard let layer else { return }
+        var raised = CATransform3DMakeScale(1.035, 1.035, 1)
+        raised.m41 = 2
+        raised.m42 = layer.isGeometryFlipped ? -2 : 2
+        let resting = NSValue(caTransform3D: CATransform3DIdentity)
+        let lifted = NSValue(caTransform3D: raised)
+        let duration = SettingsNavigationMotion.selectionDuration
+        let times: [NSNumber] = [0, 0.24, 0.54, 1]
+        let animation = CAAnimationGroup()
+        animation.duration = duration
+        animation.animations = [
+            SettingsNavigationMotion.keyframes("transform", values: [resting, lifted, lifted, resting], times: times, duration: duration),
+            SettingsNavigationMotion.keyframes("shadowOpacity", values: [0, 0.24, 0.18, 0], times: times, duration: duration),
+        ]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.shadowColor = NSColor.black.cgColor
+        layer.shadowRadius = 7
+        layer.shadowOffset = CGSize(width: 0, height: -2)
+        layer.shadowPath = CGPath(roundedRect: layer.bounds, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        layer.add(animation, forKey: Self.selectionMotionKey)
+        CATransaction.commit()
+        iconView.playMotion()
     }
 
     @objc private func invoke() {

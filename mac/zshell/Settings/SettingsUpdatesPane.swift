@@ -28,12 +28,9 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     private var lastPhase: UpdatePhase
     private var pendingCompletionWave: String?
 
-    private lazy var updateButton = SettingsActionButton(title: updater.updateActionTitle) { [weak self] in
-        self?.updater.performUpdateAction()
-    }
-    private lazy var cancelButton = SettingsActionButton(title: String(localized: "Cancel")) { [weak self] in
-        self?.updater.cancelUpdate()
-    }
+    private lazy var updateControl = SettingsUpdateControl(
+        action: { [weak self] in self?.updater.performUpdateAction() },
+        cancel: { [weak self] in self?.updater.cancelUpdate() })
     private lazy var updateMenu: NSMenu = {
         let menu = NSMenu()
         let skip = NSMenuItem(title: String(localized: "Skip This Version"), action: #selector(skipUpdate), keyEquivalent: "")
@@ -50,14 +47,23 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         label.setAccessibilityLabel(String(localized: "Version"))
         return label
     }()
-    private lazy var versionRow = SettingsStackRow(views: [versionLabel, updateButton, cancelButton])
-    private lazy var githubButton = SettingsActionButton(title: "GitHub") {
-        NSWorkspace.shared.open(URL(string: "https://github.com/wzz6423/zshell")!)
-    }
-    private lazy var giteeButton = SettingsActionButton(title: "Gitee") {
-        NSWorkspace.shared.open(URL(string: "https://gitee.com/wzz6423/zshell")!)
-    }
-    private lazy var feedbackLinks = SettingsButtonFlowRow(views: [githubButton, giteeButton])
+    private lazy var versionRow = SettingsStackRow(views: [versionLabel, updateControl])
+    private lazy var feedbackGroup: SettingsGroup = {
+        let feedback = SettingsFeedbackLink(
+            title: String(localized: "Send Feedback"), symbol: "bubble.left",
+            url: URL(string: "https://github.com/wzz6423/zshell/issues/new")!)
+        let links = NSStackView(views: [
+            SettingsFeedbackLink(
+                title: "GitHub", symbol: "chevron.left.forwardslash.chevron.right",
+                url: URL(string: "https://github.com/wzz6423/zshell")!),
+            SettingsFeedbackLink(
+                title: "Gitee", symbol: "point.3.connected.trianglepath.dotted",
+                url: URL(string: "https://gitee.com/wzz6423/zshell")!),
+        ])
+        links.spacing = 9
+        links.distribution = .fillEqually
+        return SettingsGroup(rows: [SettingsCustomRow(feedback), SettingsCustomRow(links)])
+    }()
     private lazy var statusRow: SettingsStackRow = {
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.textColor = .secondaryLabelColor
@@ -87,10 +93,6 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         automaticInstallRow,
         versionRow,
         statusRow,
-        SettingsButtonRow(title: String(localized: "Send Feedback")) {
-            NSWorkspace.shared.open(URL(string: "https://github.com/wzz6423/zshell/issues/new")!)
-        },
-        feedbackLinks,
     ])
     private lazy var previousPageButton = SettingsActionButton(title: String(localized: "Previous")) { [weak self] in
         guard let self, self.currentPage > 0 else { return }
@@ -171,7 +173,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
                         ? String(localized: "Automatically download updates")
                         : String(localized: "Automatically install updates"))
         }
-        return [updateGroup, releaseNotesGroup]
+        return [updateGroup, feedbackGroup, releaseNotesGroup]
     }
 
     override func viewDidLoad() {
@@ -190,6 +192,11 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         playPendingCompletionWave()
     }
 
+    override func animateVisibleIcons(after initialDelay: TimeInterval = 0) {
+        super.animateVisibleIcons(after: initialDelay)
+        updateControl.playPendingWave()
+    }
+
     override func viewWillDisappear() {
         changelogTask?.cancel()
         changelogTask = nil
@@ -206,34 +213,36 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         updateGroup.setRowHidden(!visibility.automaticUpdateInstallation, at: 2)
 
         let phase = updater.phase
+        let newVersion = updater.availableUpdateVersion
+        let versionChanged = newVersion != lastAvailableVersion
+        let notesChanged = updater.releaseNotes != lastReleaseNotes
+        let detectedUpdate = phase == .available && (lastPhase != .available || versionChanged)
+        let readyToInstall = phase == .readyToInstall && lastPhase != .readyToInstall
         let isBusy = [.checking, .downloading, .extracting, .installing].contains(phase)
-        let title = updater.updateActionTitle
+        let wantsRestart = phase == .readyToInstall || (phase == .installing && updater.canPerformUpdateAction)
+        let title = wantsRestart ? String(localized: "Restart to Finish Update") : updater.updateActionTitle
         let buttonTitle: String
         if phase == .downloading, let progress = updater.downloadProgress {
-            let format = FloatingPointFormatStyle<Double>.Percent(locale: Locale(identifier: AppLocalization.current.identifier))
+            let format = FloatingPointFormatStyle<Double>.Percent(locale: AppLocalization.current.locale)
             let percentage = progress.formatted(format.precision(.fractionLength(0)))
             buttonTitle = String(localized: "\(title) — \(percentage)")
         } else {
             buttonTitle = title
         }
-        if updateButton.title != buttonTitle { updateButton.title = buttonTitle }
-        updateButton.isEnabled = updater.canPerformUpdateAction
-        updateButton.setActivity(isBusy)
-        updateButton.menu = updater.canSkipUpdate ? updateMenu : nil
-        cancelButton.isHidden = !updater.canCancelUpdate
+        let showsVersion = phase == .available || wantsRestart
+        let subtitle = showsVersion ? newVersion.map { String(localized: "Version \($0)") } : nil
+        updateControl.present(
+            title: buttonTitle, subtitle: subtitle,
+            symbol: wantsRestart ? "checkmark" : (showsVersion ? "arrow.down" : "arrow.down.circle.fill"),
+            enabled: updater.canPerformUpdateAction, busy: isBusy,
+            cancellable: updater.canCancelUpdate, wave: detectedUpdate || readyToInstall)
+        updateControl.actionMenu = updater.canSkipUpdate ? updateMenu : nil
 
-        let newVersion = updater.availableUpdateVersion
-        let versionChanged = newVersion != lastAvailableVersion
-        let notesChanged = updater.releaseNotes != lastReleaseNotes
         lastAvailableVersion = newVersion
         lastReleaseNotes = updater.releaseNotes
 
         statusLabel.textColor = phase == .failed ? .systemRed : .secondaryLabelColor
         switch phase {
-        case .available:
-            statusLabel.stringValue =
-                newVersion.map { String(localized: "Update available: \($0)") }
-                ?? String(localized: "Download Update")
         case .upToDate:
             statusLabel.stringValue = String(localized: "Up to Date")
         case .failed:

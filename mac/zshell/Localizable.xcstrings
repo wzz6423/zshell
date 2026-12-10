@@ -198354,6 +198354,26 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Bỏ qua phiên bản này" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Bu Sürümü Atla" } }
       }
+    },
+    "Restart to Finish Update": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重启以完成升级" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "重新啟動以完成升級" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "再起動してアップデートを完了" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "재시동하여 업데이트 완료" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Redémarrer pour terminer la mise à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Neu starten, um das Update abzuschließen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Reiniciar para completar la actualización" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Reiniciar para concluir a atualização" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Riavvia per completare l’aggiornamento" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Herstart om de update te voltooien" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Перезапустить для завершения обновления" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إعادة التشغيل لإكمال التحديث" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เริ่มใหม่เพื่ออัปเดตให้เสร็จ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Mulai Ulang untuk Menyelesaikan Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Khởi động lại để hoàn tất cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncellemeyi tamamlamak için yeniden başlat" } }
+      }
     }
   },
   "version": "1.0"

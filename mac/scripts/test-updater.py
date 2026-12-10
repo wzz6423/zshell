@@ -11,6 +11,7 @@ import tempfile
 root = Path(__file__).resolve().parents[2]
 frameworks = root / "mac/Vendor/Sparkle/Sparkle.xcframework/macos-arm64_x86_64"
 env = dict(os.environ)
+env.pop("ZSHELL_DEBUG_UPDATE_PREVIEW", None)
 if "DEVELOPER_DIR" not in env:
     beta = Path("/Applications/Xcode-beta.app/Contents/Developer")
     if beta.is_dir():
@@ -55,6 +56,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-updater-tests-") as directory:
                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
     try:
         subprocess.run([str(executable)], cwd=root, env=env, check=True, timeout=30)
+        subprocess.run([str(executable)], cwd=root, env={**env, "ZSHELL_DEBUG_UPDATE_PREVIEW": "1"}, check=True, timeout=30)
     finally:
         bundle_id = info["CFBundleIdentifier"]
         subprocess.run(["/usr/bin/defaults", "delete", bundle_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

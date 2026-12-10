@@ -205,6 +205,7 @@ enum SettingsIconColors {
 final class SettingsIconView: NSView {
     private struct Glyph {
         let image: NSImage
+        let stencil: CGImage?
         let visibleBounds: NSRect
     }
 
@@ -236,7 +237,9 @@ final class SettingsIconView: NSView {
         color.setFill()
         let radius = bounds.width / 4
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        if let glyph, !glyph.visibleBounds.isEmpty { glyph.image.draw(in: imageFrame(for: glyph)) }
+        if motionLayer == nil, let glyph, !glyph.visibleBounds.isEmpty {
+            glyph.image.draw(in: imageFrame(for: glyph))
+        }
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -248,40 +251,39 @@ final class SettingsIconView: NSView {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
             window != nil, !isHiddenOrHasHiddenAncestor, !bounds.isEmpty,
             motionLayer == nil,
-            let glyph, !glyph.visibleBounds.isEmpty
+            let glyph, let stencil = glyph.stencil, !glyph.visibleBounds.isEmpty
         else { return }
         wantsLayer = true
         guard let layer else { return }
-        let imageFrame = imageFrame(for: glyph)
-        let visible = glyph.visibleBounds.offsetBy(dx: imageFrame.minX, dy: imageFrame.minY)
         let overlay = CALayer()
+        let movingGlyph = CALayer()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self, weak overlay] in
-            guard let self, let overlay, self.motionLayer === overlay else { return }
-            overlay.removeFromSuperlayer()
-            self.motionLayer = nil
+            Task { @MainActor in
+                guard let self, let overlay, self.motionLayer === overlay else { return }
+                self.stopMotion()
+            }
         }
-        motionLayer = overlay
         overlay.frame = bounds
-        overlay.contentsScale = window?.backingScaleFactor ?? 1
         overlay.cornerRadius = bounds.width / 4
         overlay.masksToBounds = true
-        overlay.opacity = 0
+        movingGlyph.frame = imageFrame(for: glyph)
+        movingGlyph.contents = stencil
         layer.addSublayer(overlay)
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let tint = color.blended(withFraction: 0.32, of: .white) ?? color
-            SettingsGlyphMotion.play(
-                symbolName, in: overlay, image: glyph.image, imageFrame: imageFrame,
-                visible: visible, tint: tint, delay: delay
-            )
-        }
+        overlay.addSublayer(movingGlyph)
+        motionLayer = overlay
+        needsDisplay = true
+        SettingsGlyphMotion.play(symbolName, on: movingGlyph, tile: layer, delay: delay)
         CATransaction.commit()
     }
 
     private func stopMotion() {
-        motionLayer?.removeFromSuperlayer()
-        motionLayer = nil
+        guard let motionLayer else { return }
+        motionLayer.removeFromSuperlayer()
+        layer?.removeAnimation(forKey: "zshell.settings.icon.tile")
+        self.motionLayer = nil
+        needsDisplay = true
     }
 
     override func viewDidMoveToWindow() {
@@ -314,7 +316,7 @@ final class SettingsIconView: NSView {
         else { return nil }
         let stencil = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         let visible = stencil.map { visibleBounds(of: $0, size: image.size) } ?? NSRect(origin: .zero, size: image.size)
-        let glyph = Glyph(image: image, visibleBounds: visible)
+        let glyph = Glyph(image: image, stencil: stencil, visibleBounds: visible)
         glyphs[name] = glyph
         return glyph
     }
@@ -346,105 +348,41 @@ final class SettingsIconView: NSView {
 }
 
 @MainActor private enum SettingsGlyphMotion {
-    private static let duration: TimeInterval = 0.72
-
-    static func play(
-        _ name: String, in overlay: CALayer, image: NSImage, imageFrame: NSRect,
-        visible: NSRect, tint: NSColor, delay: TimeInterval
-    ) {
+    static func play(_ symbol: String, on glyph: CALayer, tile: CALayer, delay: TimeInterval) {
+        let animation = CAKeyframeAnimation()
+        switch symbol {
+        case "gearshape", "gearshape.fill", "arrow.clockwise", "arrow.triangle.2.circlepath":
+            animation.keyPath = "transform.rotation.z"
+            animation.values = [0.0, -0.20, 0.76, -0.09, 0.0]
+        case "arrow.down.circle", "arrow.down.circle.fill", "square.and.arrow.down", "shippingbox":
+            animation.keyPath = "transform.translation.y"
+            animation.values = [0.0, 1.2, -3.6, 0.75, 0.0]
+        case "terminal", "terminal.fill", "curlybraces":
+            animation.keyPath = "transform.translation.x"
+            animation.values = [0.0, -2.2, 2.4, -0.6, 0.0]
+        case "keyboard", "switch.2":
+            animation.keyPath = "transform.scale.y"
+            animation.values = [1.0, 0.83, 1.18, 0.95, 1.0]
+        default:
+            animation.keyPath = "transform.rotation.z"
+            animation.values = [0.0, -0.15, 0.28, -0.09, 0.0]
+        }
         let start = CACurrentMediaTime() + delay
-        func animate(
-            _ layer: CALayer, _ keyPath: String, values: [Any], times: [NSNumber]? = nil, paced: Bool = false
-        ) {
-            let animation = CAKeyframeAnimation(keyPath: keyPath)
-            animation.values = values
-            animation.keyTimes = times
-            animation.calculationMode = paced ? .paced : .linear
-            animation.duration = duration
-            animation.beginTime = layer.convertTime(start, from: nil)
-            layer.add(animation, forKey: keyPath)
-        }
+        animation.beginTime = glyph.convertTime(start, from: nil)
+        animation.duration = 0.64
+        animation.keyTimes = [0, 0.16, 0.46, 0.78, 1]
+        animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
+        glyph.add(animation, forKey: "zshell.settings.icon.glyph")
 
-        func point(_ horizontal: CGFloat, _ vertical: CGFloat) -> CGPoint {
-            CGPoint(x: visible.minX + visible.width * horizontal, y: visible.minY + visible.height * vertical)
-        }
-
-        if name == "terminal" || name == "terminal.fill" {
-            let cursor = CAShapeLayer()
-            let path = CGMutablePath()
-            path.move(to: point(0.38, 0.5))
-            path.addLine(to: point(0.55, 0.5))
-            cursor.frame = overlay.bounds
-            cursor.contentsScale = overlay.contentsScale
-            cursor.path = path
-            cursor.strokeColor = tint.cgColor
-            cursor.lineWidth = 1
-            cursor.lineCap = .round
-            overlay.addSublayer(cursor)
-            animate(cursor, "strokeEnd", values: [0, 1, 1], times: [0, 0.52, 1])
-        } else {
-            let surface = CALayer()
-            let mask = CALayer()
-            surface.frame = overlay.bounds
-            mask.frame = imageFrame
-            mask.contentsScale = overlay.contentsScale
-            mask.contents = image.layerContents(forContentsScale: mask.contentsScale)
-            surface.mask = mask
-            overlay.addSublayer(surface)
-
-            func light(at center: CGPoint, diameter: CGFloat) -> CAGradientLayer {
-                let light = CAGradientLayer()
-                light.type = .radial
-                light.startPoint = CGPoint(x: 0.5, y: 0.5)
-                light.endPoint = CGPoint(x: 1, y: 1)
-                light.colors = [tint.cgColor, tint.withAlphaComponent(0.86).cgColor, tint.withAlphaComponent(0).cgColor]
-                light.locations = [0, 0.36, 1]
-                light.bounds.size = CGSize(width: diameter, height: diameter)
-                light.position = center
-                surface.addSublayer(light)
-                return light
-            }
-
-            func sweep(_ points: [CGPoint], diameter: CGFloat = 7) {
-                let spot = light(at: points[0], diameter: diameter)
-                animate(spot, "position", values: points.map { NSValue(point: $0) }, paced: true)
-            }
-
-            func tap(_ center: CGPoint, peak: Double, diameter: CGFloat = 3.6) {
-                let spot = light(at: center, diameter: diameter)
-                animate(
-                    spot, "opacity", values: [0, 0, 1, 0, 0],
-                    times: [0, NSNumber(value: peak - 0.16), NSNumber(value: peak), NSNumber(value: peak + 0.22), 1]
-                )
-            }
-
-            switch name {
-            case "gearshape", "gearshape.fill", "arrow.clockwise", "arrow.triangle.2.circlepath":
-                let points = (0 ... 16).map { step in
-                    let angle = Double(step) / 16 * Double.pi * 1.5
-                    return point(0.5 + 0.38 * sin(angle), 0.5 + 0.38 * cos(angle))
-                }
-                sweep(points)
-            case "keyboard":
-                tap(point(0.32, 0.68), peak: 0.29)
-                tap(point(0.45, 0.68), peak: 0.59)
-            case "switch.2":
-                sweep([point(0.23, 0.81), point(0.33, 0.78), point(0.41, 0.69)], diameter: 5)
-            case "curlybraces":
-                tap(point(0.13, 0.51), peak: 0.29, diameter: 6)
-                tap(point(0.87, 0.51), peak: 0.59, diameter: 6)
-            case "sparkles":
-                tap(point(0.48, 0.85), peak: 0.27, diameter: 5)
-                tap(point(0.59, 0.37), peak: 0.58, diameter: 7)
-            case "globe", "network":
-                sweep([point(0.12, 0.48), point(0.5, 0.6), point(0.88, 0.48)])
-            case "arrow.down.circle", "arrow.down.circle.fill", "square.and.arrow.down":
-                sweep([point(0.5, 0.79), point(0.5, 0.21)], diameter: 9)
-            default:
-                sweep([point(0.16, 0.7), point(0.48, 0.57), point(0.81, 0.28)], diameter: 8)
-            }
-        }
-        animate(overlay, "opacity", values: [0, 1, 1, 0], times: [0, 0.15, 0.72, 1])
+        let spring = CASpringAnimation(keyPath: "transform.scale")
+        spring.fromValue = 0.84
+        spring.toValue = 1
+        spring.initialVelocity = 2.5
+        spring.damping = 12
+        spring.stiffness = 300
+        spring.beginTime = tile.convertTime(start, from: nil)
+        spring.duration = spring.settlingDuration
+        tile.add(spring, forKey: "zshell.settings.icon.tile")
     }
 }
 

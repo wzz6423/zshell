@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 HARNESS = r'''
 import AppKit
+import QuartzCore
 import Combine
 
 // The pane only needs its settings publisher; no app services run in this probe.
@@ -485,6 +486,7 @@ class SettingsLayoutTests(unittest.TestCase):
                 str(source / "Settings/SettingsCardButton.swift"),
                 str(source / "Settings/SettingsPaneKit.swift"),
                 str(source / "Settings/SettingsPaneViewController.swift"),
+                str(source / "Settings/SettingsNavigationMotion.swift"),
                 str(harness), "-o", str(binary),
             ], check=True, capture_output=True, text=True)
             result = json.loads(subprocess.check_output([str(binary)], text=True, timeout=30))

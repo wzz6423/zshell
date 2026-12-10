@@ -9,7 +9,11 @@ struct UpdaterTests {
         application.setActivationPolicy(.prohibited)
         Task {
             do {
-                try await runTests()
+                if ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_PREVIEW"] == "1" {
+                    try await runUpdatePreviewTest()
+                } else {
+                    try await runTests()
+                }
                 exit(0)
             } catch {
                 print("Updater tests failed: \(error)")
@@ -17,6 +21,44 @@ struct UpdaterTests {
             }
         }
         application.run()
+    }
+
+    @MainActor static func runUpdatePreviewTest() async throws {
+        let updater = Updater.shared
+        precondition(
+            updater.isPreviewingUpdate && updater.canCheckForUpdates && updater.canPerformUpdateAction,
+            "Preview enables the check button")
+
+        updater.performUpdateAction()
+        precondition(updater.phase == .checking && updater.canCancelUpdate, "Preview check is cancellable")
+        updater.cancelUpdate()
+        precondition(updater.phase == .idle && updater.canPerformUpdateAction, "Canceling a check releases the button")
+
+        updater.performUpdateAction()
+        try await waitUntil { updater.phase == .available }
+        let previewVersion = updater.availableUpdateVersion
+        precondition(previewVersion != nil && updater.canPerformUpdateAction, "Preview exposes a downloadable update")
+
+        updater.performUpdateAction()
+        try await waitUntil { (updater.downloadProgress ?? 0) > 0 }
+        precondition(updater.phase == .downloading && updater.canCancelUpdate, "Preview shows cancellable download progress")
+        updater.cancelUpdate()
+        precondition(updater.phase == .idle && updater.availableUpdateVersion == nil, "Canceling a download clears the preview version")
+
+        updater.performUpdateAction()
+        try await waitUntil { updater.phase == .available }
+        updater.performUpdateAction()
+        try await waitUntil { updater.phase == .extracting }
+        precondition(updater.availableUpdateVersion == previewVersion, "Preview preserves the timeline version through extraction")
+        try await waitUntil { updater.phase == .readyToInstall }
+        precondition(updater.canPerformUpdateAction, "Preview exposes the install action")
+        updater.performUpdateAction()
+        precondition(updater.phase == .installing, "Preview shows installation in progress")
+        try await waitUntil { updater.phase == .upToDate }
+        precondition(updater.availableUpdateVersion == nil && updater.canPerformUpdateAction, "Preview completes and can be repeated")
+        precondition(!UserDefaults.standard.bool(forKey: "SUHasLaunchedBefore"), "Preview never starts Sparkle")
+        precondition(UserDefaults.standard.object(forKey: "SULastCheckTime") == nil, "Preview never starts a Sparkle check")
+        print("Updater preview test passed")
     }
 
     @MainActor static func runTests() async throws {
@@ -466,8 +508,10 @@ struct UpdaterTests {
         errorDelegate.updater(installUpdater, didFinishUpdateCycleFor: .updates, error: failure)
         expect(canceledRetries == 0 && finalErrors == 1, "canceling suppresses fallback and late cycle errors")
         let settingsPresentations = SettingsWindowController.shared.presentations
+        expect(!Updater.shared.isPreviewingUpdate && !Updater.shared.canCheckForUpdates, "ordinary Debug keeps Sparkle disabled")
         Updater.shared.checkForUpdates()
         expect(SettingsWindowController.shared.presentations == settingsPresentations + 1, "checking opens the inline updates settings")
+        expect(Updater.shared.phase == .idle, "ordinary Debug does not run a check")
 
         let integrationLookup = PendingCountryLookup()
         var integrationClock = Date()

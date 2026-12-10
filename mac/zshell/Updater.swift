@@ -770,6 +770,54 @@ final class UpdateUserDriver: SPUStandardUserDriver {
 
     override func showUpdateInFocus() { onFocus?() }
 
+    #if DEBUG
+        func previewUpdateCheck() {
+            let check = Task { [weak self] in
+                try await Task.sleep(for: .milliseconds(400))
+                guard let self else { return }
+                self.clearActions()
+                self.availableUpdateVersion = "99.0.0"
+                self.updateReply = { [weak self] choice in
+                    if choice == .install {
+                        self?.previewDownload()
+                    } else {
+                        self?.clearPreviewUpdate()
+                    }
+                }
+                self.setPhase(.available)
+            }
+            showUserInitiatedUpdateCheck { check.cancel() }
+        }
+
+        private func previewDownload() {
+            let download = Task { [weak self] in
+                for _ in 0 ..< 20 {
+                    try await Task.sleep(for: .milliseconds(100))
+                    self?.showDownloadDidReceiveData(ofLength: 5)
+                }
+                self?.showDownloadDidStartExtractingUpdate()
+                try await Task.sleep(for: .milliseconds(400))
+                self?.showReady(toInstallAndRelaunch: { [weak self] choice in
+                    guard choice == .install else { return }
+                    Task { [weak self] in
+                        do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                        self?.showUpdateInstalledAndRelaunched(false, acknowledgement: {})
+                    }
+                })
+            }
+            showDownloadInitiated { [weak self] in
+                download.cancel()
+                self?.clearPreviewUpdate()
+            }
+            showDownloadDidReceiveExpectedContentLength(100)
+        }
+
+        private func clearPreviewUpdate() {
+            clearAvailableUpdate()
+            onChange?()
+        }
+    #endif
+
     private func clearActions() {
         cancellation = nil
         updateReply = nil
@@ -826,6 +874,11 @@ final class Updater: ObservableObject {
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var isUpdating = false
     @Published private(set) var allowsAutomaticUpdates = false
+    #if DEBUG
+        let isPreviewingUpdate = ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_PREVIEW"] == "1"
+    #else
+        let isPreviewingUpdate = false
+    #endif
     private(set) var phase = UpdatePhase.idle
     private(set) var downloadProgress: Double?
     private(set) var releaseNotes: String?
@@ -938,7 +991,9 @@ final class Updater: ObservableObject {
         }
 
         // Debug must not schedule network checks or display update prompts.
-        #if !DEBUG
+        #if DEBUG
+            if isPreviewingUpdate { canCheckForUpdates = true }
+        #else
             // Existing installations only have Sparkle's preferences until we record the first build.
             let defaults = UserDefaults.standard
             let previouslyLaunched = defaults.bool(forKey: "SUHasLaunchedBefore") || defaults.object(forKey: "SULastCheckTime") != nil
@@ -960,7 +1015,10 @@ final class Updater: ObservableObject {
 
     func checkForUpdates() {
         showAvailableUpdate()
-        #if !DEBUG
+        #if DEBUG
+            guard isPreviewingUpdate, !isUpdating else { return }
+            userDriver.previewUpdateCheck()
+        #else
             guard !updater.sessionInProgress else { return }
             userDriver.setPhase(.checking)
             pendingCheck = .updates
@@ -1001,6 +1059,12 @@ final class Updater: ObservableObject {
         if availableUpdateVersion != userDriver.availableUpdateVersion { availableUpdateVersion = userDriver.availableUpdateVersion }
         releaseNotes = userDriver.releaseNotes
         errorMessage = userDriver.errorMessage
+        #if DEBUG
+            if isPreviewingUpdate {
+                let isPreviewInProgress = phase != .idle && phase != .upToDate
+                if isUpdating != isPreviewInProgress { isUpdating = isPreviewInProgress }
+            }
+        #endif
         if let requestedVersion = updateActionAfterCheck {
             if (phase == .available || phase == .readyToInstall), userDriver.canPerformUpdateAction {
                 updateActionAfterCheck = nil

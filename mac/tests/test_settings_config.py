@@ -111,6 +111,7 @@ import Combine
         str(ROOT / "mac/zshell/Settings/SettingsPaneKit.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsRows.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsPaneViewController.swift"),
+        str(ROOT / "mac/zshell/Settings/SettingsNavigationMotion.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsShortcutsPane.swift"),
         str(ROOT / "mac/zshell/Settings/CommandShortcutRecorder.swift"),
         str(ROOT / "mac/tests/FeatureCommandSettingsTests.swift"),
