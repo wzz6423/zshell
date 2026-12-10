@@ -4,7 +4,7 @@ import QuartzCore
 @MainActor enum InterfaceMotion {
     static let pageDuration: TimeInterval = 0.28
     static let selectionDuration: TimeInterval = 0.26
-    static let symbolDuration: TimeInterval = 0.54
+    static let symbolDuration: TimeInterval = 0.36
     static let fadeKey = "zshell.interface.fade"
     static let selectionKey = "zshell.interface.selection"
     static let symbolKey = "zshell.interface.symbol"
@@ -14,8 +14,16 @@ import QuartzCore
     }
 
     static func stop(in view: NSView) {
-        for key in [fadeKey, selectionKey, symbolKey] { view.layer?.removeAnimation(forKey: key) }
-        for subview in view.subviews { stop(in: subview) }
+        if let layer = view.layer {
+            stop(in: layer)
+        } else {
+            for subview in view.subviews { stop(in: subview) }
+        }
+    }
+
+    private static func stop(in layer: CALayer) {
+        for key in [fadeKey, selectionKey, symbolKey] { layer.removeAnimation(forKey: key) }
+        for sublayer in layer.sublayers ?? [] { stop(in: sublayer) }
     }
 
     static func fade(_ view: NSView) {
@@ -51,38 +59,5 @@ import QuartzCore
         animation.duration = selectionDuration
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(animation, forKey: selectionKey)
-    }
-
-    static func animateSymbol(_ layer: CALayer, named name: String) {
-        layer.removeAnimation(forKey: symbolKey)
-        guard isEnabled else { return }
-        let animation = CAKeyframeAnimation(keyPath: "transform")
-        let transforms: [CATransform3D]
-        switch name {
-        case "gearshape", "gearshape.fill", "arrow.clockwise", "arrow.triangle.2.circlepath":
-            transforms = [0, .pi / 6, .pi / 3, .pi / 2].map { CATransform3DMakeRotation($0, 0, 0, 1) }
-        case "globe", "network", "cpu", "heart", "heart.fill", "waveform", "sparkles":
-            transforms = [1, 1.16, 1, 1.10, 1].map { CATransform3DMakeScale($0, $0, 1) }
-        case "slider.horizontal.3", "switch.2", "arrow.triangle.branch", "chevron.left", "chevron.right":
-            transforms = [0, 2.2, -2.2, 0].map { CATransform3DMakeTranslation($0, 0, 0) }
-        case "terminal", "terminal.fill", "keyboard", "curlybraces", "doc.text", "square.and.pencil":
-            transforms = [
-                CATransform3DIdentity,
-                CATransform3DTranslate(CATransform3DMakeRotation(-.pi / 20, 0, 0, 1), 1.4, 0.9, 0),
-                CATransform3DTranslate(CATransform3DMakeRotation(-.pi / 30, 0, 0, 1), -1.4, 0, 0),
-                CATransform3DIdentity,
-            ]
-        default:
-            transforms = [
-                CATransform3DIdentity,
-                CATransform3DScale(CATransform3DMakeRotation(.pi / 24, 0, 0, 1), 1.12, 1.12, 1),
-                CATransform3DMakeRotation(-.pi / 36, 0, 0, 1),
-                CATransform3DIdentity,
-            ]
-        }
-        animation.values = transforms.map { NSValue(caTransform3D: $0) }
-        animation.duration = symbolDuration
-        animation.calculationMode = .cubic
-        layer.add(animation, forKey: symbolKey)
     }
 }
