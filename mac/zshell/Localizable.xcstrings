@@ -197894,6 +197894,466 @@
           }
         }
       }
+    },
+    "Feedback & Updates": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "反馈与更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "回饋與更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "フィードバックとアップデート" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "피드백 및 업데이트" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Commentaires et mises à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Feedback und Updates" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Comentarios y actualizaciones" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Feedback e atualizações" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Feedback e aggiornamenti" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Feedback en updates" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отзывы и обновления" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الملاحظات والتحديثات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ข้อเสนอแนะและการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Masukan dan Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Phản hồi và cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Geri Bildirim ve Güncellemeler" } }
+      }
+    },
+    "Checking for Updates": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在检查更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在檢查更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートを確認中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 확인 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Recherche de mises à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Suche nach Updates" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Buscando actualizaciones" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Buscando atualizações" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ricerca aggiornamenti in corso" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Zoeken naar updates" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поиск обновлений" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ البحث عن تحديثات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังตรวจสอบการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Memeriksa Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang kiểm tra cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncellemeler Denetleniyor" } }
+      }
+    },
+    "Downloading Update": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在下载更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在下載更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートをダウンロード中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 다운로드 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Téléchargement de la mise à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Update wird geladen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Descargando la actualización" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Baixando atualização" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Download aggiornamento in corso" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Update downloaden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Загрузка обновления" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ تنزيل التحديث" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังดาวน์โหลดการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Mengunduh Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang tải bản cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncelleme İndiriliyor" } }
+      }
+    },
+    "Preparing Update": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在准备更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在準備更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートを準備中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 준비 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Préparation de la mise à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Update wird vorbereitet" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Preparando la actualización" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Preparando atualização" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Preparazione aggiornamento in corso" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Update voorbereiden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подготовка обновления" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ تحضير التحديث" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังเตรียมการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Menyiapkan Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang chuẩn bị bản cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncelleme Hazırlanıyor" } }
+      }
+    },
+    "Restart and Install": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重启并安装" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "重新啟動並安裝" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "再起動してインストール" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "재시동하여 설치" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Redémarrer et installer" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Neustarten und installieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Reiniciar e instalar" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Reiniciar e instalar" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Riavvia e installa" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Herstart en installeer" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Перезапустить и установить" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إعادة التشغيل والتثبيت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เริ่มใหม่และติดตั้ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Mulai Ulang dan Instal" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Khởi động lại và cài đặt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Yeniden Başlat ve Yükle" } }
+      }
+    },
+    "Installing Update": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在安装更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在安裝更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートをインストール中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 설치 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Installation de la mise à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Update wird installiert" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Instalando la actualización" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Instalando atualização" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Installazione aggiornamento in corso" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Update installeren" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Установка обновления" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ تثبيت التحديث" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังติดตั้งการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Menginstal Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang cài đặt bản cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncelleme Yükleniyor" } }
+      }
+    },
+    "Up to Date": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已是最新版本" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已是最新版本" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "最新バージョンです" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "최신 버전입니다" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "À jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Auf dem neuesten Stand" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Está al día" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Já está atualizado" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Già aggiornato" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Is bijgewerkt" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Установлена последняя версия" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "أحدث إصدار مثبت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เป็นเวอร์ชันล่าสุดแล้ว" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Sudah Versi Terbaru" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đã dùng bản mới nhất" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncel" } }
+      }
+    },
+    "Update Failed": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新失败" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "更新失敗" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートに失敗しました" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 실패" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échec de la mise à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Update fehlgeschlagen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudo actualizar" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Falha na atualização" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiornamento non riuscito" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Update mislukt" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось обновить" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فشل التحديث" } },
+        "th": { "stringUnit": { "state": "translated", "value": "อัปเดตไม่สำเร็จ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pembaruan Gagal" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Cập nhật thất bại" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncelleme Başarısız" } }
+      }
+    },
+    "Loading Release Notes": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在加载更新日志" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在載入更新記錄" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "リリースノートを読み込み中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "릴리스 노트 불러오는 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Chargement des notes de version" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Versionshinweise werden geladen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cargando las notas de la versión" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Carregando as notas da versão" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Caricamento delle note di rilascio" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Versieopmerkingen laden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Загрузка списка изменений" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ تحميل ملاحظات الإصدار" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังโหลดบันทึกประจำรุ่น" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Memuat Catatan Rilis" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang tải ghi chú phát hành" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sürüm Notları Yükleniyor" } }
+      }
+    },
+    "Unable to Load Release Notes": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法加载更新日志" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法載入更新記錄" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "リリースノートを読み込めませんでした" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "릴리스 노트를 불러올 수 없습니다" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Impossible de charger les notes de version" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Versionshinweise konnten nicht geladen werden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudieron cargar las notas de la versión" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não foi possível carregar as notas da versão" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Impossibile caricare le note di rilascio" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Versieopmerkingen konden niet worden geladen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось загрузить список изменений" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذّر تحميل ملاحظات الإصدار" } },
+        "th": { "stringUnit": { "state": "translated", "value": "โหลดบันทึกประจำรุ่นไม่ได้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Catatan Rilis Tidak Dapat Dimuat" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không thể tải ghi chú phát hành" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sürüm Notları Yüklenemedi" } }
+      }
+    },
+    "Release Notes": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新日志" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "更新記錄" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "リリースノート" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "릴리스 노트" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Notes de version" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Versionshinweise" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Notas de la versión" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Notas da versão" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Note di rilascio" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Versieopmerkingen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Список изменений" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "ملاحظات الإصدار" } },
+        "th": { "stringUnit": { "state": "translated", "value": "บันทึกประจำรุ่น" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Catatan Rilis" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Ghi chú phát hành" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sürüm Notları" } }
+      }
+    },
+    "Release notes are in English.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前显示英文更新日志。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前顯示英文更新記錄。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "リリースノートは英語で表示されます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "릴리스 노트가 영어로 표시됩니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les notes de version sont en anglais." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Die Versionshinweise sind auf Englisch." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Las notas de la versión están en inglés." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "As notas da versão estão em inglês." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Le note di rilascio sono in inglese." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "De versieopmerkingen zijn in het Engels." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Список изменений доступен на английском языке." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "ملاحظات الإصدار باللغة الإنجليزية." } },
+        "th": { "stringUnit": { "state": "translated", "value": "บันทึกประจำรุ่นเป็นภาษาอังกฤษ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Catatan rilis ditampilkan dalam bahasa Inggris." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Ghi chú phát hành hiển thị bằng tiếng Anh." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sürüm notları İngilizce gösteriliyor." } }
+      }
+    },
+    "Release notes are not available yet.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此版本的更新日志尚未发布。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "此版本的更新記錄尚未發布。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このバージョンのリリースノートはまだ公開されていません。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 버전의 릴리스 노트는 아직 공개되지 않았습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les notes de cette version ne sont pas encore disponibles." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Die Hinweise zu dieser Version sind noch nicht verfügbar." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Las notas de esta versión aún no están disponibles." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "As notas desta versão ainda não estão disponíveis." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Le note di questa versione non sono ancora disponibili." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "De opmerkingen bij deze versie zijn nog niet beschikbaar." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Список изменений этой версии пока недоступен." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "ملاحظات هذا الإصدار غير متاحة بعد." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ยังไม่มีบันทึกสำหรับรุ่นนี้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Catatan untuk versi ini belum tersedia." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chưa có ghi chú cho phiên bản này." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu sürümün notları henüz yayımlanmadı." } }
+      }
+    },
+    "Previous": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "上一页" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "上一頁" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "前のページ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이전 페이지" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Précédent" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zurück" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Anterior" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Anterior" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Indietro" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Vorige" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Назад" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "السابق" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ก่อนหน้า" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Sebelumnya" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Trang trước" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Önceki" } }
+      }
+    },
+    "Next": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "下一页" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "下一頁" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "次のページ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다음 페이지" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Suivant" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Weiter" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Siguiente" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Próxima" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Avanti" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Volgende" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Далее" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "التالي" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ถัดไป" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Berikutnya" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Trang sau" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sonraki" } }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "版本" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "版本" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "バージョン" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "버전" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Version" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Version" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Versión" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Versão" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Versione" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Versie" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Версия" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الإصدار" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เวอร์ชัน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Versi" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Phiên bản" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sürüm" } }
+      }
+    },
+    "Version %@": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "版本 %@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "版本 %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "バージョン %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "버전 %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Version %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Version %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Versión %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Versão %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Versione %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Versie %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Версия %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الإصدار %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เวอร์ชัน %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Versi %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Phiên bản %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sürüm %@" } }
+      }
+    },
+    "Update Installed": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "更新已安装" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "更新已安裝" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートのインストールが完了しました" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 설치 완료" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Mise à jour installée" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Update installiert" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Actualización instalada" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Atualização instalada" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiornamento installato" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Update geïnstalleerd" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Обновление установлено" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تم تثبيت التحديث" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ติดตั้งการอัปเดตแล้ว" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pembaruan Terinstal" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đã cài đặt bản cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncelleme Yüklendi" } }
+      }
+    },
+    "Release notes are available in Feedback & Updates.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "可在「反馈与更新」查看更新日志。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "可在「回饋與更新」查看更新記錄。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "リリースノートは「フィードバックとアップデート」で確認できます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "피드백 및 업데이트에서 릴리스 노트를 확인할 수 있습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Consultez les notes de version dans Commentaires et mises à jour." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Die Versionshinweise stehen unter „Feedback und Updates“." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Puedes consultar las notas en «Comentarios y actualizaciones»." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "As notas estão em Feedback e atualizações." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Le note di rilascio sono in Feedback e aggiornamenti." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "De versieopmerkingen staan onder Feedback en updates." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Список изменений доступен в разделе «Отзывы и обновления»." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اعرض ملاحظات الإصدار في «الملاحظات والتحديثات»." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ดูบันทึกประจำรุ่นได้ในข้อเสนอแนะและการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Lihat catatan rilis di Masukan dan Pembaruan." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xem ghi chú phát hành trong Phản hồi và cập nhật." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Sürüm notlarını Geri Bildirim ve Güncellemeler bölümünde görebilirsiniz." } }
+      }
+    },
+    "View Updates": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "查看更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "查看更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートを見る" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 보기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Voir les mises à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Updates ansehen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ver actualizaciones" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ver atualizações" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Vedi aggiornamenti" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Bekijk updates" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Показать обновления" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "عرض التحديثات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ดูการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Lihat Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xem bản cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncellemeleri Gör" } }
+      }
+    },
+    "Check for Updates": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "检查更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "檢查更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アップデートを確認" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "업데이트 확인" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Rechercher les mises à jour" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Nach Updates suchen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Buscar actualizaciones" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Buscar atualizações" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Cerca aggiornamenti" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Zoek naar updates" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Проверить обновления" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "التحقق من التحديثات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ตรวจหาการอัปเดต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Periksa Pembaruan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Kiểm tra bản cập nhật" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Güncellemeleri Denetle" } }
+      }
+    },
+    "Learn More": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "了解详情" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瞭解詳情" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "詳しく見る" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "자세히 알아보기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "En savoir plus" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Weitere Informationen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Más información" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Saiba mais" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scopri di più" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Meer informatie" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подробнее" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "مزيد من المعلومات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ดูข้อมูลเพิ่มเติม" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pelajari Lebih Lanjut" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tìm hiểu thêm" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Daha Fazla Bilgi" } }
+      }
+    },
+    "Skip This Version": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "跳过此版本" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "略過此版本" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このバージョンをスキップ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 버전 건너뛰기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ignorer cette version" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Diese Version überspringen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Omitir esta versión" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ignorar esta versão" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ignora questa versione" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Sla deze versie over" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Пропустить эту версию" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تخطّي هذا الإصدار" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ข้ามเวอร์ชันนี้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Lewati Versi Ini" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bỏ qua phiên bản này" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu Sürümü Atla" } }
+      }
     }
   },
   "version": "1.0"

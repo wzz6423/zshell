@@ -50,7 +50,7 @@ automatic checks also stops background country lookups.
 Zshell verifies the signed feed and update package before installation and keeps
 the installed architecture; Intel apps running under Rosetta migrate to Apple Silicon.
 
-Open **Settings → Updates** (<kbd>Cmd</kbd>+<kbd>,</kbd>) to control automatic
+Open **Settings → Feedback & Updates** (<kbd>Cmd</kbd>+<kbd>,</kbd>) to control automatic
 checks and **Automatically download updates**. Downloads are on by default and
 require automatic checks. Enabling downloads reveals a separate **Automatically
 install updates** switch, which is off by default. With installation off,
@@ -61,9 +61,15 @@ Zshell reopens. Turning downloads off hides the installation switch and prevents
 automatic restarts, while preserving its preference for the next time downloads
 are enabled. Both choices persist across app restarts. An update icon appears at the bottom of the
 project sidebar, to the left of the feedback button, when an update is available.
-Click it to open the update or its progress, or retry a pending restart. Choose
-**Check for Updates…** to check manually. The Homebrew
-command above remains available for an explicit update.
+Click it to open the update page. Use **Check for Updates** beside the installed
+version to check manually. When an update is available, the same button starts
+the download and shows its progress. The Homebrew command above remains
+available for an explicit update.
+
+After an upgrade, a brief notice links to the paginated release notes on this
+page. On macOS 26 or later, Zshell translates the notes into the selected app
+language when the matching macOS translation models are installed. Otherwise,
+the page displays the English notes.
 
 ## Recommended tools
 
@@ -78,7 +84,7 @@ installation instructions. Checks do not install or update tools on their own.
 Tools detected outside Homebrew are labeled **Outside Homebrew**. **Use
 Homebrew** installs a Homebrew-managed copy; the existing copy may still take
 precedence in your shell's `PATH`. Use **Refresh** to check again after changing
-an installation. Zshell itself is managed in **Settings → Updates**.
+an installation. Zshell itself is managed in **Settings → Feedback & Updates**.
 
 [Quiet.md](https://github.com/s1dashu/quiet-md) is also recommended for local notes and rich text editing. Its **Project** and **Download** buttons open the official repository and release page for Apple Silicon and Intel Macs; it is managed through those official downloads.
 

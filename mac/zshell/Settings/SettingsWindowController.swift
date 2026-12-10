@@ -32,7 +32,7 @@ enum SettingsCategory: String, CaseIterable {
         case .browserAccess: String(localized: "Browser Access")
         case .automation: String(localized: "AI")
         case .recommendations: String(localized: "Recommendations")
-        case .updates: String(localized: "Updates")
+        case .updates: String(localized: "Feedback & Updates")
         }
     }
 

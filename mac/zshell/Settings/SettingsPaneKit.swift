@@ -5,6 +5,7 @@
 
 import AppKit
 import Combine
+import QuartzCore
 
 /// Shared geometry for the settings panes.
 enum SettingsMetrics {
@@ -202,20 +203,21 @@ enum SettingsIconColors {
 /// SF Symbols have optical alignment insets. A plain view keeps the colored
 /// tile square instead of drawing around an image view's expanded frame.
 final class SettingsIconView: NSView {
-    private static var visibleSymbolBounds: [String: NSRect] = [:]
+    private struct Glyph {
+        let image: NSImage
+        let visibleBounds: NSRect
+    }
+
+    private static var glyphs: [String: Glyph] = [:]
     private let color: NSColor
-    private let symbol: NSImage?
-    private let visibleBounds: NSRect
+    private let symbolName: String
+    private let glyph: Glyph?
+    private weak var motionLayer: CALayer?
 
     init(symbolName: String, color: NSColor, size: CGFloat) {
         self.color = color
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(
-                .init(pointSize: SettingsMetrics.rowSymbolSize, weight: .medium)
-                    .applying(.init(paletteColors: [.white]))
-                    .applying(.preferringMonochrome()))
-        visibleBounds = image.map { Self.visibleBounds(of: $0, named: symbolName) } ?? .zero
-        symbol = image
+        self.symbolName = symbolName
+        glyph = Self.glyph(named: symbolName)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -234,24 +236,92 @@ final class SettingsIconView: NSView {
         color.setFill()
         let radius = bounds.width / 4
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        guard let image = symbol, !visibleBounds.isEmpty else { return }
-        // NSImageView rounds its drawing origin, shifting some glyphs by a pixel.
-        image.draw(
-            in: NSRect(
-                x: bounds.midX - visibleBounds.midX,
-                y: bounds.midY - visibleBounds.midY,
-                width: image.size.width, height: image.size.height
-            ))
+        if let glyph, !glyph.visibleBounds.isEmpty { glyph.image.draw(in: imageFrame(for: glyph)) }
     }
 
-    private static func visibleBounds(of image: NSImage, named name: String) -> NSRect {
-        if let bounds = visibleSymbolBounds[name] { return bounds }
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return NSRect(origin: .zero, size: image.size)
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size { stopMotion() }
+        super.setFrameSize(newSize)
+    }
+
+    func playMotion(delay: TimeInterval = 0) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            window != nil, !isHiddenOrHasHiddenAncestor, !bounds.isEmpty,
+            motionLayer == nil,
+            let glyph, !glyph.visibleBounds.isEmpty
+        else { return }
+        wantsLayer = true
+        guard let layer else { return }
+        let imageFrame = imageFrame(for: glyph)
+        let visible = glyph.visibleBounds.offsetBy(dx: imageFrame.minX, dy: imageFrame.minY)
+        let overlay = CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self, weak overlay] in
+            guard let self, let overlay, self.motionLayer === overlay else { return }
+            overlay.removeFromSuperlayer()
+            self.motionLayer = nil
         }
+        motionLayer = overlay
+        overlay.frame = bounds
+        overlay.contentsScale = window?.backingScaleFactor ?? 1
+        overlay.cornerRadius = bounds.width / 4
+        overlay.masksToBounds = true
+        overlay.opacity = 0
+        layer.addSublayer(overlay)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let tint = color.blended(withFraction: 0.32, of: .white) ?? color
+            SettingsGlyphMotion.play(
+                symbolName, in: overlay, image: glyph.image, imageFrame: imageFrame,
+                visible: visible, tint: tint, delay: delay
+            )
+        }
+        CATransaction.commit()
+    }
+
+    private func stopMotion() {
+        motionLayer?.removeFromSuperlayer()
+        motionLayer = nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopMotion() }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        stopMotion()
+    }
+
+    private func imageFrame(for glyph: Glyph) -> NSRect {
+        NSRect(
+            x: bounds.midX - glyph.visibleBounds.midX,
+            y: bounds.midY - glyph.visibleBounds.midY,
+            width: glyph.image.size.width,
+            height: glyph.image.size.height
+        )
+    }
+
+    private static func glyph(named name: String) -> Glyph? {
+        if let glyph = glyphs[name] { return glyph }
+        guard
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(
+                    .init(pointSize: SettingsMetrics.rowSymbolSize, weight: .medium)
+                        .applying(.init(paletteColors: [.white]))
+                        .applying(.preferringMonochrome()))
+        else { return nil }
+        let stencil = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let visible = stencil.map { visibleBounds(of: $0, size: image.size) } ?? NSRect(origin: .zero, size: image.size)
+        let glyph = Glyph(image: image, visibleBounds: visible)
+        glyphs[name] = glyph
+        return glyph
+    }
+
+    private static func visibleBounds(of cgImage: CGImage, size: NSSize) -> NSRect {
         let bitmap = NSBitmapImageRep(cgImage: cgImage)
         var minX = bitmap.pixelsWide, minY = bitmap.pixelsHigh, maxX = -1, maxY = -1
-        // Ignore the antialiased fringe when finding the glyph's visual center.
         for y in 0 ..< bitmap.pixelsHigh {
             for x in 0 ..< bitmap.pixelsWide where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
                 minX = min(minX, x); maxX = max(maxX, x)
@@ -259,20 +329,122 @@ final class SettingsIconView: NSView {
             }
         }
         guard maxX >= minX, maxY >= minY else { return .zero }
-        let scaleX = image.size.width / CGFloat(bitmap.pixelsWide)
-        let scaleY = image.size.height / CGFloat(bitmap.pixelsHigh)
-        let bounds = NSRect(
+        let scaleX = size.width / CGFloat(bitmap.pixelsWide)
+        let scaleY = size.height / CGFloat(bitmap.pixelsHigh)
+        return NSRect(
             x: CGFloat(minX) * scaleX,
             y: CGFloat(bitmap.pixelsHigh - maxY - 1) * scaleY,
             width: CGFloat(maxX - minX + 1) * scaleX,
             height: CGFloat(maxY - minY + 1) * scaleY)
-        visibleSymbolBounds[name] = bounds
-        return bounds
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        stopMotion()
         needsDisplay = true
+    }
+}
+
+@MainActor private enum SettingsGlyphMotion {
+    private static let duration: TimeInterval = 0.72
+
+    static func play(
+        _ name: String, in overlay: CALayer, image: NSImage, imageFrame: NSRect,
+        visible: NSRect, tint: NSColor, delay: TimeInterval
+    ) {
+        let start = CACurrentMediaTime() + delay
+        func animate(
+            _ layer: CALayer, _ keyPath: String, values: [Any], times: [NSNumber]? = nil, paced: Bool = false
+        ) {
+            let animation = CAKeyframeAnimation(keyPath: keyPath)
+            animation.values = values
+            animation.keyTimes = times
+            animation.calculationMode = paced ? .paced : .linear
+            animation.duration = duration
+            animation.beginTime = layer.convertTime(start, from: nil)
+            layer.add(animation, forKey: keyPath)
+        }
+
+        func point(_ horizontal: CGFloat, _ vertical: CGFloat) -> CGPoint {
+            CGPoint(x: visible.minX + visible.width * horizontal, y: visible.minY + visible.height * vertical)
+        }
+
+        if name == "terminal" || name == "terminal.fill" {
+            let cursor = CAShapeLayer()
+            let path = CGMutablePath()
+            path.move(to: point(0.38, 0.5))
+            path.addLine(to: point(0.55, 0.5))
+            cursor.frame = overlay.bounds
+            cursor.contentsScale = overlay.contentsScale
+            cursor.path = path
+            cursor.strokeColor = tint.cgColor
+            cursor.lineWidth = 1
+            cursor.lineCap = .round
+            overlay.addSublayer(cursor)
+            animate(cursor, "strokeEnd", values: [0, 1, 1], times: [0, 0.52, 1])
+        } else {
+            let surface = CALayer()
+            let mask = CALayer()
+            surface.frame = overlay.bounds
+            mask.frame = imageFrame
+            mask.contentsScale = overlay.contentsScale
+            mask.contents = image.layerContents(forContentsScale: mask.contentsScale)
+            surface.mask = mask
+            overlay.addSublayer(surface)
+
+            func light(at center: CGPoint, diameter: CGFloat) -> CAGradientLayer {
+                let light = CAGradientLayer()
+                light.type = .radial
+                light.startPoint = CGPoint(x: 0.5, y: 0.5)
+                light.endPoint = CGPoint(x: 1, y: 1)
+                light.colors = [tint.cgColor, tint.withAlphaComponent(0.86).cgColor, tint.withAlphaComponent(0).cgColor]
+                light.locations = [0, 0.36, 1]
+                light.bounds.size = CGSize(width: diameter, height: diameter)
+                light.position = center
+                surface.addSublayer(light)
+                return light
+            }
+
+            func sweep(_ points: [CGPoint], diameter: CGFloat = 7) {
+                let spot = light(at: points[0], diameter: diameter)
+                animate(spot, "position", values: points.map { NSValue(point: $0) }, paced: true)
+            }
+
+            func tap(_ center: CGPoint, peak: Double, diameter: CGFloat = 3.6) {
+                let spot = light(at: center, diameter: diameter)
+                animate(
+                    spot, "opacity", values: [0, 0, 1, 0, 0],
+                    times: [0, NSNumber(value: peak - 0.16), NSNumber(value: peak), NSNumber(value: peak + 0.22), 1]
+                )
+            }
+
+            switch name {
+            case "gearshape", "gearshape.fill", "arrow.clockwise", "arrow.triangle.2.circlepath":
+                let points = (0 ... 16).map { step in
+                    let angle = Double(step) / 16 * Double.pi * 1.5
+                    return point(0.5 + 0.38 * sin(angle), 0.5 + 0.38 * cos(angle))
+                }
+                sweep(points)
+            case "keyboard":
+                tap(point(0.32, 0.68), peak: 0.29)
+                tap(point(0.45, 0.68), peak: 0.59)
+            case "switch.2":
+                sweep([point(0.23, 0.81), point(0.33, 0.78), point(0.41, 0.69)], diameter: 5)
+            case "curlybraces":
+                tap(point(0.13, 0.51), peak: 0.29, diameter: 6)
+                tap(point(0.87, 0.51), peak: 0.59, diameter: 6)
+            case "sparkles":
+                tap(point(0.48, 0.85), peak: 0.27, diameter: 5)
+                tap(point(0.59, 0.37), peak: 0.58, diameter: 7)
+            case "globe", "network":
+                sweep([point(0.12, 0.48), point(0.5, 0.6), point(0.88, 0.48)])
+            case "arrow.down.circle", "arrow.down.circle.fill", "square.and.arrow.down":
+                sweep([point(0.5, 0.79), point(0.5, 0.21)], diameter: 9)
+            default:
+                sweep([point(0.16, 0.7), point(0.48, 0.57), point(0.81, 0.28)], diameter: 8)
+            }
+        }
+        animate(overlay, "opacity", values: [0, 1, 1, 0], times: [0, 0.15, 0.72, 1])
     }
 }
 

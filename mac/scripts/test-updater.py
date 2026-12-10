@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-updater-tests-") as directory:
         "xcrun", "swiftc", "-swift-version", "5", "-default-isolation", "MainActor",
         "-module-cache-path", module_cache,
         "-F", str(frameworks), "-typecheck", str(root / "mac/zshell/Updater.swift"),
+        str(root / "mac/tests/UpdaterSettingsStub.swift"),
     ], cwd=root, env=env, check=True)
     subprocess.run([
         "xcrun", "swiftc", "-swift-version", "5", "-default-isolation", "MainActor", "-D", "DEBUG",
@@ -46,6 +47,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-updater-tests-") as directory:
         "-F", str(frameworks), "-framework", "Sparkle",
         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
         str(root / "mac/zshell/Updater.swift"), str(root / "mac/tests/UpdaterTests.swift"),
+        str(root / "mac/tests/UpdaterSettingsStub.swift"),
         "-o", str(executable),
     ], cwd=root, env=env, check=True)
     shutil.copytree(frameworks / "Sparkle.framework", contents / "Frameworks/Sparkle.framework", symlinks=True)

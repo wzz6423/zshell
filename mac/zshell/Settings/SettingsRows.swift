@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import QuartzCore
 
 /// Multiline editors stay top-aligned so their first control remains beside
 /// the title, while buttons and other single-line controls center beside the text.
@@ -112,6 +113,10 @@ final class SettingsRow: NSView {
         if stack.orientation == .horizontal { stack.alignment = horizontalAlignment }
     }
 
+    func playMotion() {
+        labels.playMotion()
+    }
+
     private var horizontalAlignment: NSLayoutConstraint.Attribute {
         control is NSControl || actions != nil ? .centerY : labels.alignment
     }
@@ -132,10 +137,13 @@ final class SettingsRow: NSView {
 
 /// The icon stays beside the first line when a row includes an explanation.
 private final class SettingsLabelColumn: NSStackView {
+    private let icon: SettingsIconView
+
     init(text: NSView, symbolName: String, symbolColor: NSColor, alignment: NSLayoutConstraint.Attribute) {
+        let icon = SettingsIconView(symbolName: symbolName, color: symbolColor, size: SettingsMetrics.rowIconSize)
+        self.icon = icon
         super.init(frame: .zero)
 
-        let icon = SettingsIconView(symbolName: symbolName, color: symbolColor, size: SettingsMetrics.rowIconSize)
         addArrangedSubview(icon)
         addArrangedSubview(text)
         orientation = .horizontal
@@ -150,6 +158,10 @@ private final class SettingsLabelColumn: NSStackView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func playMotion() {
+        icon.playMotion()
     }
 }
 
@@ -307,6 +319,8 @@ final class SettingsButtonFlowRow: NSView {
 /// selector per button.
 final class SettingsActionButton: NSButton {
     private let handler: () -> Void
+    private var showsActivity = false
+    private weak var activityLayer: CALayer?
 
     init(title: String, action: @escaping () -> Void) {
         handler = action
@@ -322,6 +336,78 @@ final class SettingsActionButton: NSButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func setActivity(_ active: Bool) {
+        guard showsActivity != active else { return }
+        showsActivity = active
+        let center = NSWorkspace.shared.notificationCenter
+        let notification = NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
+        if active {
+            center.addObserver(self, selector: #selector(refreshActivity), name: notification, object: nil)
+        } else {
+            center.removeObserver(self, name: notification, object: nil)
+        }
+        refreshActivity()
+    }
+
+    override func layout() {
+        super.layout()
+        if showsActivity { refreshActivity() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if showsActivity { refreshActivity() }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        if showsActivity { refreshActivity() }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        if showsActivity { refreshActivity() }
+    }
+
+    @objc private func refreshActivity() {
+        guard showsActivity, let window, window.isVisible, !isHiddenOrHasHiddenAncestor,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else {
+            activityLayer?.removeFromSuperlayer()
+            return
+        }
+        let frame = bounds.insetBy(dx: 2, dy: 2)
+        guard frame.width > 0, frame.height > 0, frame != activityLayer?.frame else { return }
+        activityLayer?.removeFromSuperlayer()
+        wantsLayer = true
+        guard let layer else { return }
+        let clip = CALayer()
+        clip.frame = frame
+        clip.cornerRadius = min(6, frame.height / 2)
+        clip.masksToBounds = true
+        layer.addSublayer(clip)
+        activityLayer = clip
+
+        let glow = CAGradientLayer()
+        glow.startPoint = CGPoint(x: 0, y: 0.5)
+        glow.endPoint = CGPoint(x: 1, y: 0.5)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let tint = NSColor.controlAccentColor
+            glow.colors = [tint.withAlphaComponent(0), tint.withAlphaComponent(0.34), tint.withAlphaComponent(0)].map(\.cgColor)
+        }
+        let width = min(72, frame.width)
+        glow.frame = CGRect(x: -width, y: 0, width: width, height: frame.height)
+        clip.addSublayer(glow)
+
+        let sweep = CABasicAnimation(keyPath: "position.x")
+        sweep.fromValue = -width / 2
+        sweep.toValue = frame.width + width / 2
+        sweep.duration = 1.25
+        sweep.repeatCount = .infinity
+        sweep.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        glow.add(sweep, forKey: "activitySweep")
     }
 
     @objc private func invoke() {

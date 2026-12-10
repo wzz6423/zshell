@@ -99,14 +99,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         scroll.documentView = document
         document.translatesAutoresizingMaskIntoConstraints = false
 
-        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let versionLabel = NSTextField(labelWithString: version.flatMap { $0.isEmpty ? nil : $0 } ?? "unknown")
-        versionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        versionLabel.textColor = .secondaryLabelColor
-        versionLabel.lineBreakMode = .byTruncatingTail
-
-        for subview in [searchField, scroll, versionLabel] as [NSView] {
+        for subview in [searchField, scroll] as [NSView] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(subview)
         }
@@ -118,7 +111,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
             scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 16),
-            scroll.bottomAnchor.constraint(equalTo: versionLabel.topAnchor, constant: -10),
+            scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
             document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
@@ -129,9 +122,6 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
             categoryStack.widthAnchor.constraint(equalTo: stack.widthAnchor),
             resultStack.widthAnchor.constraint(equalTo: stack.widthAnchor),
             noResultsLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            versionLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Self.rowInset + 8),
-            versionLabel.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -Self.rowInset),
-            versionLabel.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
         ])
         view = container
         refreshLanguage()
@@ -334,6 +324,7 @@ private final class SettingsSidebarRow: NSButton {
             needsDisplay = true
             updateTint()
             setAccessibilityValue(isSelectedRow)
+            if isSelectedRow { iconView.playMotion() }
         }
     }
 

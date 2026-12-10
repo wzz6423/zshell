@@ -3,10 +3,12 @@
 //  zshell
 //
 
-import Combine
-import Foundation
 import AppKit
+import Combine
+import CryptoKit
+import Foundation
 import Sparkle
+import Translation
 
 enum UpdateFeedPreference {
     case giteeFirst
@@ -88,6 +90,13 @@ final class UpdateFeedResolver {
             task?.cancel()
             task = nil
         }
+    }
+
+    func cancelCheck() {
+        automaticCheck = nil
+        manualCheck = nil
+        task?.cancel()
+        task = nil
     }
 
     static func countryCodeForCurrentIP() async -> String? {
@@ -196,6 +205,10 @@ struct UpdateFeedFallbackState {
 final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
     var onCheckRequested: ((SPUUpdateCheck) -> Void)?
     var onAvailableUpdateChanged: ((String?) -> Void)?
+    var onUpdateFound: ((SUAppcastItem) -> Void)?
+    var onUpdateNotFound: ((Error) -> Void)?
+    var onPhaseChanged: ((UpdatePhase) -> Void)?
+    var onCycleError: ((Error) -> Void)?
     var shouldAutomaticallyInstall: () -> Bool = { false }
     private(set) var installAndRelaunch: (() -> Void)?
     private let configuration: UpdateFeedConfiguration
@@ -205,6 +218,7 @@ final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
     private var fallbackRetryCheck: SPUUpdateCheck?
     private var isDeferringCheck = false
     private var deferredCheck: SPUUpdateCheck?
+    private var canceled = false
 
     var shouldSuppressUpdaterError: Bool { state.canRetryFallback }
 
@@ -226,6 +240,7 @@ final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
         if fallbackRetryCheck == updateCheck {
             fallbackRetryCheck = nil
         } else {
+            canceled = false
             fallbackRetryCheck = nil
             state.beginCheck()
             guard let preference = resolver.preference else {
@@ -243,10 +258,12 @@ final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         onAvailableUpdateChanged?(item.displayVersionString)
+        onUpdateFound?(item)
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
         onAvailableUpdateChanged?(nil)
+        onUpdateNotFound?(error)
     }
 
     func updater(
@@ -260,13 +277,23 @@ final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
         _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
-        guard updater.automaticallyChecksForUpdates, updater.automaticallyDownloadsUpdates,
-            shouldAutomaticallyInstall()
-        else { return false }
+        onPhaseChanged?(.readyToInstall)
+        guard updater.automaticallyChecksForUpdates, updater.automaticallyDownloadsUpdates, shouldAutomaticallyInstall() else {
+            return false
+        }
         // Keep Sparkle's handler available if the application cancels its first quit request.
         installAndRelaunch = immediateInstallHandler
+        onPhaseChanged?(.installing)
         immediateInstallHandler()
         return true
+    }
+
+    func updater(_ updater: SPUUpdater, willDownloadUpdate item: SUAppcastItem, with request: NSMutableURLRequest) {
+        onPhaseChanged?(.downloading)
+    }
+
+    func updater(_ updater: SPUUpdater, willExtractUpdate item: SUAppcastItem) {
+        onPhaseChanged?(.extracting)
     }
 
     func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {
@@ -278,6 +305,10 @@ final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
         error: Error?
     ) {
         installAndRelaunch = nil
+        if canceled {
+            canceled = false
+            return
+        }
         if isDeferringCheck {
             isDeferringCheck = false
             let check = deferredCheck
@@ -293,12 +324,22 @@ final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
         guard updateCheck == .updates || updater.automaticallyChecksForUpdates else {
             state.beginCheck()
             fallbackRetryCheck = nil
+            if error != nil { onPhaseChanged?(.idle) }
             return
         }
         if state.finishCheck(failed: error != nil) {
             fallbackRetryCheck = updateCheck
             onCheckRequested?(updateCheck)
         } else {
+            if let error {
+                let code = (error as NSError).code
+                if code == Int(SUError.installationCanceledError.rawValue) || code == Int(SUError.installationAuthorizeLaterError.rawValue)
+                {
+                    onPhaseChanged?(.idle)
+                } else if code != Int(SUError.noUpdateError.rawValue) {
+                    onCycleError?(error)
+                }
+            }
             state.beginCheck()
             fallbackRetryCheck = nil
         }
@@ -311,37 +352,460 @@ final class UpdateFeedDelegate: NSObject, SPUUpdaterDelegate {
             state.beginCheck()
         }
     }
+
+    func cancelCheck() {
+        canceled = true
+        isDeferringCheck = false
+        deferredCheck = nil
+        fallbackRetryCheck = nil
+        state.beginCheck()
+        resolver.cancelCheck()
+    }
+
+    func installUpdate() {
+        installAndRelaunch?()
+    }
+}
+
+enum UpdatePhase: Equatable {
+    case idle, checking, available, downloading, extracting, readyToInstall, installing, upToDate, failed
+}
+
+nonisolated struct UpdateChangelogRelease: Codable, Equatable, Sendable {
+    let version: String
+    let notes: [String]
+}
+
+nonisolated struct UpdateChangelogContent: Codable, Equatable, Sendable {
+    let releases: [UpdateChangelogRelease]
+    let isTranslated: Bool
+}
+
+private nonisolated struct CachedUpdateChangelog: Codable, Sendable {
+    let sourceDigest: String
+    let content: UpdateChangelogContent
+}
+
+nonisolated enum UpdateChangelogParser {
+    static let maximumBytes = 1_000_000
+
+    static func parse(_ data: Data) -> [UpdateChangelogRelease]? {
+        guard data.count <= maximumBytes, let markdown = String(data: data, encoding: .utf8) else { return nil }
+        var releases: [UpdateChangelogRelease] = []
+        var version: String?
+        var notes: [String] = []
+
+        func appendRelease() {
+            guard let version, !notes.isEmpty else { return }
+            releases.append(UpdateChangelogRelease(version: version, notes: notes))
+            notes = []
+        }
+
+        for line in markdown.components(separatedBy: .newlines) {
+            if line.hasPrefix("## ["), let closingBracket = line.firstIndex(of: "]") {
+                appendRelease()
+                let start = line.index(line.startIndex, offsetBy: 4)
+                let heading = String(line[start ..< closingBracket])
+                version = heading.caseInsensitiveCompare("unreleased") == .orderedSame || heading.isEmpty ? nil : heading
+                continue
+            }
+            guard version != nil else { continue }
+            let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("- ") {
+                notes.append(String(line.dropFirst(2)))
+            } else if !line.hasPrefix("#"), !line.isEmpty, !notes.isEmpty {
+                notes[notes.count - 1] += " " + line
+            }
+        }
+        appendRelease()
+        return releases.isEmpty ? nil : releases
+    }
+}
+
+@MainActor
+final class UpdateChangelogService {
+    static let shared = UpdateChangelogService()
+    private nonisolated static let sources = [
+        URL(string: "https://gitee.com/wzz6423/zshell/raw/main/CHANGELOG.md")!,
+        URL(string: "https://raw.githubusercontent.com/wzz6423/zshell/main/CHANGELOG.md")!,
+    ]
+
+    private var tasks: [String: Task<UpdateChangelogContent, Error>] = [:]
+
+    func load(languageIdentifier: String) async throws -> UpdateChangelogContent {
+        if let task = tasks[languageIdentifier] { return try await task.value }
+
+        let task = Task { try await Self.fetch(languageIdentifier: languageIdentifier) }
+        tasks[languageIdentifier] = task
+        defer { tasks[languageIdentifier] = nil }
+        return try await task.value
+    }
+
+    @concurrent private static func fetch(languageIdentifier: String) async throws -> UpdateChangelogContent {
+        let cached = readCache(languageIdentifier: languageIdentifier)
+        do {
+            let (releases, data) = try await fetchMarkdown()
+            let digest = SHA256.hash(data: data).description
+            let isEnglish = languageIdentifier == "en"
+            if let cached, cached.sourceDigest == digest, isEnglish || cached.content.isTranslated {
+                return cached.content
+            }
+            let translated: [UpdateChangelogRelease]?
+            if #available(macOS 26, *), !isEnglish {
+                translated = try? await translate(releases, to: languageIdentifier)
+            } else {
+                translated = nil
+            }
+            let content = UpdateChangelogContent(releases: translated ?? releases, isTranslated: translated != nil)
+            writeCache(CachedUpdateChangelog(sourceDigest: digest, content: content), languageIdentifier: languageIdentifier)
+            return content
+        } catch {
+            guard let cached else { throw error }
+            return cached.content
+        }
+    }
+
+    @concurrent private static func fetchMarkdown() async throws -> ([UpdateChangelogRelease], Data) {
+        var lastError: Error?
+        for url in sources {
+            var request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 5)
+            request.setValue("text/markdown, text/plain", forHTTPHeaderField: "Accept")
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let response = response as? HTTPURLResponse, (200 ..< 300).contains(response.statusCode),
+                    let releases = UpdateChangelogParser.parse(data)
+                else { throw URLError(.cannotParseResponse) }
+                return (releases, data)
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError ?? URLError(.badServerResponse)
+    }
+
+    @available(macOS 26, *)
+    @concurrent private static func translate(
+        _ releases: [UpdateChangelogRelease], to languageIdentifier: String
+    ) async throws -> [UpdateChangelogRelease]? {
+        let source = Locale.Language(identifier: "en")
+        let target = Locale.Language(identifier: languageIdentifier)
+        let availability = LanguageAvailability()
+        guard await availability.status(from: source, to: target) == .installed else { return nil }
+
+        let session = TranslationSession(installedSource: source, target: target)
+        try await session.prepareTranslation()
+
+        struct Segment {
+            let release: Int
+            let note: Int
+            let part: Int
+            let sourceText: String
+        }
+
+        var notes = releases.map { release in
+            release.notes.map { $0.components(separatedBy: "`") }
+        }
+        var segments: [Segment] = []
+        for (releaseIndex, release) in notes.enumerated() {
+            for (noteIndex, note) in release.enumerated() {
+                for (partIndex, text) in note.enumerated() where partIndex.isMultiple(of: 2) && !text.isEmpty {
+                    segments.append(Segment(release: releaseIndex, note: noteIndex, part: partIndex, sourceText: text))
+                }
+            }
+        }
+
+        for start in stride(from: 0, to: segments.count, by: 32) {
+            let batch = Array(segments[start ..< min(start + 32, segments.count)])
+            let requests = batch.map { TranslationSession.Request(sourceText: $0.sourceText) }
+            let responses = try await session.translations(from: requests)
+            guard responses.count == batch.count else { throw URLError(.cannotParseResponse) }
+            for (segment, response) in zip(batch, responses) {
+                notes[segment.release][segment.note][segment.part] = response.targetText
+            }
+        }
+
+        return releases.enumerated().map { releaseIndex, release in
+            let translatedNotes = notes[releaseIndex].map { parts in
+                parts.enumerated().map { index, part in index.isMultiple(of: 2) ? part : "`\(part)`" }.joined()
+            }
+            return UpdateChangelogRelease(version: release.version, notes: translatedNotes)
+        }
+    }
+
+    private nonisolated static func readCache(languageIdentifier: String) -> CachedUpdateChangelog? {
+        guard let url = cacheURL(languageIdentifier: languageIdentifier),
+            let data = try? Data(contentsOf: url), data.count <= 2_000_000
+        else { return nil }
+        return try? JSONDecoder().decode(CachedUpdateChangelog.self, from: data)
+    }
+
+    private nonisolated static func writeCache(_ cache: CachedUpdateChangelog, languageIdentifier: String) {
+        guard let url = cacheURL(languageIdentifier: languageIdentifier),
+            let data = try? JSONEncoder().encode(cache), data.count <= 2_000_000
+        else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private nonisolated static func cacheURL(languageIdentifier: String) -> URL? {
+        guard let cacheDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+            let bundleIdentifier = Bundle.main.bundleIdentifier
+        else { return nil }
+        return cacheDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true)
+            .appendingPathComponent("changelog-\(languageIdentifier).json")
+    }
 }
 
 @MainActor
 final class UpdateUserDriver: SPUStandardUserDriver {
+    var onChange: (() -> Void)?
+    var onFocus: (() -> Void)?
     private let shouldSuppressUpdaterError: () -> Bool
-    private(set) var isShowingUpdate = false
+    private(set) var phase = UpdatePhase.idle
+    private(set) var downloadProgress: Double?
+    private(set) var availableUpdateVersion: String?
+    private(set) var releaseNotes: String?
+    private(set) var updateInformationURL: URL?
+    private(set) var errorMessage: String?
+    private var expectedLength: UInt64 = 0
+    private var receivedLength: UInt64 = 0
+    private var cancellation: (() -> Void)?
+    private var updateReply: ((SPUUserUpdateChoice) -> Void)?
+    private var retryTermination: (() -> Void)?
+    private var currentUpdateCanBeSkipped = false
+
+    var canPerformUpdateAction: Bool {
+        (phase == .available && updateInformationURL != nil) || updateReply != nil || retryTermination != nil
+    }
+    var canCancelUpdate: Bool { cancellation != nil || (phase == .available && updateReply != nil) }
+    var canSkipUpdate: Bool { phase == .available && currentUpdateCanBeSkipped && updateReply != nil }
 
     init(shouldSuppressUpdaterError: @escaping () -> Bool) {
         self.shouldSuppressUpdaterError = shouldSuppressUpdaterError
         super.init(hostBundle: .main, delegate: nil)
     }
 
+    func setPhase(_ phase: UpdatePhase) {
+        self.phase = phase
+        downloadProgress = nil
+        errorMessage = nil
+        if phase == .upToDate {
+            clearAvailableUpdate()
+        }
+        onChange?()
+    }
+
+    func foundUpdate(_ item: SUAppcastItem) {
+        availableUpdateVersion = item.displayVersionString
+        releaseNotes = Self.releaseNotesText(item.itemDescription, format: item.itemDescriptionFormat)
+        updateInformationURL = item.isInformationOnlyUpdate ? item.infoURL : nil
+        currentUpdateCanBeSkipped = !item.isCriticalUpdate || item.isMajorUpgrade
+        setPhase(.available)
+    }
+
+    func fail(_ error: Error) {
+        clearActions()
+        setPhase(.failed)
+        errorMessage = error.localizedDescription
+        onChange?()
+    }
+
+    func performUpdateAction() {
+        if phase == .available, let url = updateInformationURL {
+            NSWorkspace.shared.open(url)
+            let reply = updateReply
+            clearActions()
+            onChange?()
+            reply?(.dismiss)
+        } else if let reply = updateReply {
+            clearActions()
+            setPhase(phase == .available ? .downloading : .installing)
+            reply(.install)
+        } else if let retry = retryTermination {
+            retry()
+        }
+    }
+
+    func cancelUpdate() {
+        let cancel = cancellation
+        let reply = updateReply
+        clearActions()
+        setPhase(.idle)
+        if let cancel { cancel() } else { reply?(.dismiss) }
+    }
+
+    func skipUpdate() {
+        guard canSkipUpdate, let reply = updateReply else { return }
+        clearActions()
+        clearAvailableUpdate()
+        setPhase(.idle)
+        reply(.skip)
+    }
+
+    override func show(_ request: SPUUpdatePermissionRequest, reply: @escaping (SUUpdatePermissionResponse) -> Void) {
+        reply(SUUpdatePermissionResponse(automaticUpdateChecks: false, sendSystemProfile: false))
+    }
+
+    override func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
+        clearActions()
+        self.cancellation = cancellation
+        setPhase(.checking)
+    }
+
     override func showUpdateFound(
         with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
         reply: @escaping (SPUUserUpdateChoice) -> Void
     ) {
-        isShowingUpdate = true
-        super.showUpdateFound(with: appcastItem, state: state, reply: reply)
+        clearActions()
+        foundUpdate(appcastItem)
+        updateReply = reply
+        if state.stage == .downloaded || state.stage == .installing { phase = .readyToInstall }
+        onChange?()
     }
 
-    override func dismissUpdateInstallation() {
-        isShowingUpdate = false
-        super.dismissUpdateInstallation()
+    override func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {
+        let encoding: String.Encoding
+        if let charset = downloadData.textEncodingName {
+            let converted = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
+            encoding =
+                converted == kCFStringEncodingInvalidId
+                ? .utf8 : String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(converted))
+        } else {
+            encoding = .utf8
+        }
+        releaseNotes = Self.releaseNotesText(String(data: downloadData.data, encoding: encoding), format: downloadData.mimeType)
+        onChange?()
+    }
+
+    override func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {}
+
+    override func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
+        clearActions()
+        let nsError = error as NSError
+        if nsError.domain == SUSparkleErrorDomain, nsError.code == Int(SUError.noUpdateError.rawValue) {
+            reportNoUpdate(error)
+        } else if shouldSuppressUpdaterError() {
+            setPhase(.checking)
+        } else {
+            fail(error)
+        }
+        acknowledgement()
+    }
+
+    func reportNoUpdate(_ error: Error) {
+        let reason = ((error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber)
+            .flatMap { SPUNoUpdateFoundReason(rawValue: $0.int32Value) }
+        switch reason {
+        case .systemIsTooOld, .systemIsTooNew, .hardwareDoesNotSupportARM64:
+            clearAvailableUpdate()
+            fail(error)
+        default:
+            setPhase(.upToDate)
+        }
     }
 
     override func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
-        if shouldSuppressUpdaterError() {
-            acknowledgement()
+        if !shouldSuppressUpdaterError() { fail(error) }
+        acknowledgement()
+    }
+
+    override func showDownloadInitiated(cancellation: @escaping () -> Void) {
+        clearActions()
+        self.cancellation = cancellation
+        expectedLength = 0
+        receivedLength = 0
+        setPhase(.downloading)
+    }
+
+    override func showDownloadDidReceiveExpectedContentLength(_ expectedContentLength: UInt64) {
+        guard phase == .downloading else { return }
+        expectedLength = expectedContentLength
+        updateProgress()
+    }
+
+    override func showDownloadDidReceiveData(ofLength length: UInt64) {
+        guard phase == .downloading else { return }
+        let addition = receivedLength.addingReportingOverflow(length)
+        receivedLength = addition.overflow ? UInt64.max : addition.partialValue
+        updateProgress()
+    }
+
+    override func showDownloadDidStartExtractingUpdate() {
+        clearActions()
+        setPhase(.extracting)
+    }
+
+    override func showExtractionReceivedProgress(_ progress: Double) {}
+
+    override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        clearActions()
+        updateReply = reply
+        setPhase(.readyToInstall)
+    }
+
+    override func showInstallingUpdate(
+        withApplicationTerminated applicationTerminated: Bool,
+        retryTerminatingApplication: @escaping () -> Void
+    ) {
+        clearActions()
+        if !applicationTerminated { retryTermination = retryTerminatingApplication }
+        setPhase(.installing)
+    }
+
+    override func showUpdateInstalledAndRelaunched(_ relaunched: Bool, acknowledgement: @escaping () -> Void) {
+        clearActions()
+        availableUpdateVersion = nil
+        setPhase(.upToDate)
+        acknowledgement()
+    }
+
+    override func dismissUpdateInstallation() {
+        clearActions()
+        if phase == .installing {
+            setPhase(.idle)
         } else {
-            super.showUpdaterError(error, acknowledgement: acknowledgement)
+            onChange?()
         }
+    }
+
+    override func showUpdateInFocus() { onFocus?() }
+
+    private func clearActions() {
+        cancellation = nil
+        updateReply = nil
+        retryTermination = nil
+    }
+
+    private func clearAvailableUpdate() {
+        availableUpdateVersion = nil
+        releaseNotes = nil
+        updateInformationURL = nil
+    }
+
+    private func updateProgress() {
+        let previousPercent = downloadProgress.map { ($0 * 100).rounded() }
+        downloadProgress = expectedLength > 0 ? min(Double(receivedLength) / Double(expectedLength), 1) : nil
+        if previousPercent != downloadProgress.map({ ($0 * 100).rounded() }) { onChange?() }
+    }
+
+    static func releaseNotesText(_ text: String?, format: String?) -> String? {
+        guard var text, text.utf8.count <= 1_000_000 else { return nil }
+        let format = format?.lowercased().split(separator: ";").first.map(String.init) ?? "html"
+        switch format {
+        case "plain-text", "text/plain", "markdown", "text/markdown", "text/x-markdown": break
+        case "html", "text/html":
+            // Parse as inert text so remote release notes cannot load scripts or resources.
+            text = text.replacingOccurrences(
+                of: "(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>|<!--.*?-->", with: "", options: .regularExpression)
+            text = text.replacingOccurrences(of: "(?i)<(?:br|/p|/div|/li|/h[1-6])\\b[^>]*>", with: "\n", options: .regularExpression)
+            text = text.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+            for (entity, replacement) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+                text = text.replacingOccurrences(of: entity, with: replacement)
+            }
+        default: return nil
+        }
+        let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? nil : result
     }
 }
 
@@ -354,6 +818,7 @@ final class Updater: ObservableObject {
     private let feedDelegate: UpdateFeedDelegate
     private let userDriver: UpdateUserDriver
     private var pendingCheck: SPUUpdateCheck?
+    private var updateActionAfterCheck: String?
     private var sessionObservation: AnyCancellable?
     private var preferenceObservations: Set<AnyCancellable> = []
 
@@ -361,12 +826,45 @@ final class Updater: ObservableObject {
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var isUpdating = false
     @Published private(set) var allowsAutomaticUpdates = false
+    private(set) var phase = UpdatePhase.idle
+    private(set) var downloadProgress: Double?
+    private(set) var releaseNotes: String?
+    private(set) var errorMessage: String?
 
     @Published var automaticallyInstallsUpdates = UserDefaults.standard.bool(forKey: "ZshellAutomaticallyInstallsUpdates") {
         didSet { UserDefaults.standard.set(automaticallyInstallsUpdates, forKey: "ZshellAutomaticallyInstallsUpdates") }
     }
 
-    var updateActionTitle: String { String(localized: "Check for Updates…") }
+    var updateActionTitle: String {
+        switch phase {
+        case .idle, .upToDate: String(localized: "Check for Updates")
+        case .checking: String(localized: "Checking for Updates")
+        case .available:
+            userDriver.updateInformationURL != nil ? String(localized: "Learn More") : String(localized: "Download Update")
+        case .downloading: String(localized: "Downloading Update")
+        case .extracting: String(localized: "Preparing Update")
+        case .readyToInstall: String(localized: "Restart and Install")
+        case .installing:
+            userDriver.canPerformUpdateAction || feedDelegate.installAndRelaunch != nil
+                ? String(localized: "Restart and Install") : String(localized: "Installing Update")
+        case .failed: String(localized: "Try Again")
+        }
+    }
+
+    var canPerformUpdateAction: Bool {
+        switch phase {
+        case .available: userDriver.canPerformUpdateAction || canCheckForUpdates
+        case .readyToInstall: userDriver.canPerformUpdateAction || feedDelegate.installAndRelaunch != nil || canCheckForUpdates
+        case .installing: userDriver.canPerformUpdateAction || feedDelegate.installAndRelaunch != nil
+        case .idle, .upToDate, .failed: canCheckForUpdates && !isUpdating
+        default: false
+        }
+    }
+
+    var canCancelUpdate: Bool {
+        userDriver.canCancelUpdate || (phase == .checking && !updater.sessionInProgress)
+    }
+    var canSkipUpdate: Bool { userDriver.canSkipUpdate }
 
     @Published var automaticallyChecksForUpdates: Bool {
         didSet {
@@ -423,8 +921,15 @@ final class Updater: ObservableObject {
 
         delegate.shouldAutomaticallyInstall = { [weak self] in self?.automaticallyInstallsUpdates == true }
         delegate.onAvailableUpdateChanged = { [weak self] in self?.availableUpdateVersion = $0 }
+        delegate.onUpdateFound = { [weak driver] in driver?.foundUpdate($0) }
+        delegate.onUpdateNotFound = { [weak driver] in driver?.reportNoUpdate($0) }
+        delegate.onPhaseChanged = { [weak driver] in driver?.setPhase($0) }
+        delegate.onCycleError = { [weak driver] in driver?.fail($0) }
+        driver.onChange = { [weak self] in self?.syncFromDriver() }
+        driver.onFocus = { SettingsWindowController.shared.show(category: .updates) }
         delegate.onCheckRequested = { [weak self] check in
             guard let self else { return }
+            if check == .updates { self.userDriver.setPhase(.checking) }
             if self.pendingCheck != .updates { self.pendingCheck = check }
             self.schedulePendingCheck()
         }
@@ -434,50 +939,88 @@ final class Updater: ObservableObject {
 
         // Debug must not schedule network checks or display update prompts.
         #if !DEBUG
+            // Existing installations only have Sparkle's preferences until we record the first build.
+            let defaults = UserDefaults.standard
+            let previouslyLaunched = defaults.bool(forKey: "SUHasLaunchedBefore") || defaults.object(forKey: "SULastCheckTime") != nil
             do {
                 try updater.start()
                 if automaticallyChecksForUpdates {
                     updater.checkForUpdatesInBackground()
                 }
             } catch {
-                NSLog("Unable to start Sparkle: %@", error.localizedDescription)
+                driver.fail(error)
             }
+            showInstalledVersionNoticeIfNeeded(previouslyLaunched: previouslyLaunched)
         #endif
     }
 
     func showAvailableUpdate() {
-        #if !DEBUG
-            if let installAndRelaunch = feedDelegate.installAndRelaunch {
-                installAndRelaunch()
-            } else if updater.sessionInProgress {
-                if userDriver.isShowingUpdate {
-                    userDriver.showUpdateInFocus()
-                } else {
-                    let alert = NSAlert()
-                    alert.messageText = String(localized: "Updating Zshell")
-                    alert.informativeText =
-                        automaticallyChecksForUpdates && automaticallyDownloadsUpdates && automaticallyInstallsUpdates
-                        ? String(
-                            localized:
-                                "The update is being downloaded and verified in the background. Zshell will restart automatically when it is ready."
-                        )
-                        : String(
-                            localized:
-                                "The update is being prepared in the background. It will be installed when you quit Zshell, or you can install it manually when it is ready."
-                        )
-                    if let window = NSApp.keyWindow { alert.beginSheetModal(for: window) }
-                }
-            } else {
-                checkForUpdates()
-            }
-        #endif
+        SettingsWindowController.shared.show(category: .updates)
     }
 
     func checkForUpdates() {
+        showAvailableUpdate()
         #if !DEBUG
+            guard !updater.sessionInProgress else { return }
+            userDriver.setPhase(.checking)
             pendingCheck = .updates
             schedulePendingCheck()
         #endif
+    }
+
+    func performUpdateAction() {
+        guard canPerformUpdateAction else { return }
+        if userDriver.canPerformUpdateAction {
+            userDriver.performUpdateAction()
+        } else if feedDelegate.installAndRelaunch != nil {
+            userDriver.setPhase(.installing)
+            feedDelegate.installUpdate()
+        } else {
+            if phase == .available || phase == .readyToInstall { updateActionAfterCheck = availableUpdateVersion }
+            checkForUpdates()
+        }
+    }
+
+    func cancelUpdate() {
+        guard canCancelUpdate else { return }
+        updateActionAfterCheck = nil
+        pendingCheck = nil
+        feedDelegate.cancelCheck()
+        userDriver.cancelUpdate()
+    }
+
+    func skipUpdate() {
+        userDriver.skipUpdate()
+    }
+
+    private func syncFromDriver() {
+        // Sparkle can change the available actions without changing the phase.
+        objectWillChange.send()
+        phase = userDriver.phase
+        downloadProgress = userDriver.downloadProgress
+        if availableUpdateVersion != userDriver.availableUpdateVersion { availableUpdateVersion = userDriver.availableUpdateVersion }
+        releaseNotes = userDriver.releaseNotes
+        errorMessage = userDriver.errorMessage
+        if let requestedVersion = updateActionAfterCheck {
+            if (phase == .available || phase == .readyToInstall), userDriver.canPerformUpdateAction {
+                updateActionAfterCheck = nil
+                guard availableUpdateVersion == requestedVersion else { return }
+                userDriver.performUpdateAction()
+            } else if phase == .upToDate || phase == .failed {
+                updateActionAfterCheck = nil
+            }
+        }
+    }
+
+    private func showInstalledVersionNoticeIfNeeded(previouslyLaunched: Bool) {
+        let key = "zshell.lastLaunchedBuild"
+        guard let currentBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return }
+        let previousBuild = UserDefaults.standard.string(forKey: key)
+        UserDefaults.standard.set(currentBuild, forKey: key)
+        let upgraded = previousBuild.map { currentBuild.compare($0, options: .numeric) == .orderedDescending }
+        if upgraded ?? previouslyLaunched {
+            UpdateCompletionNoticeController.shared.show()
+        }
     }
 
     private func schedulePendingCheck() {
