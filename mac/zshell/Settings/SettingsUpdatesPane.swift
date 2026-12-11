@@ -222,7 +222,8 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         let wantsRestart = phase == .readyToInstall || (phase == .installing && updater.canPerformUpdateAction)
         let title = wantsRestart ? String(localized: "Restart to Finish Update") : updater.updateActionTitle
         let buttonTitle: String
-        if phase == .downloading, let progress = updater.downloadProgress {
+        let downloadProgress = phase == .downloading ? updater.downloadProgress : nil
+        if let progress = downloadProgress {
             let format = FloatingPointFormatStyle<Double>.Percent(locale: AppLocalization.current.locale)
             let percentage = progress.formatted(format.precision(.fractionLength(0)))
             buttonTitle = String(localized: "\(title) — \(percentage)")
@@ -231,9 +232,10 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         }
         let showsVersion = phase == .available || wantsRestart
         let subtitle = showsVersion ? newVersion.map { String(localized: "Version \($0)") } : nil
+        let symbol = wantsRestart ? "checkmark" : (downloadProgress == nil && !showsVersion ? "arrow.down.circle.fill" : "arrow.down")
         updateControl.present(
-            title: buttonTitle, subtitle: subtitle,
-            symbol: wantsRestart ? "checkmark" : (showsVersion ? "arrow.down" : "arrow.down.circle.fill"),
+            title: buttonTitle, subtitle: subtitle, symbol: symbol,
+            progress: downloadProgress,
             enabled: updater.canPerformUpdateAction, busy: isBusy,
             cancellable: updater.canCancelUpdate, wave: detectedUpdate || readyToInstall)
         updateControl.actionMenu = updater.canSkipUpdate ? updateMenu : nil

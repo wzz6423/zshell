@@ -375,8 +375,6 @@ private final class SettingsContentViewController: NSViewController {
     private let promptDescription = NSTextField(wrappingLabelWithString: "")
     private let clearSearchButton = NSButton(title: "", target: nil, action: nil)
     private var hasSearchResults: Bool?
-    private weak var outgoingSnapshot: NSImageView?
-    private weak var incomingBlur: SettingsBlurView?
 
     override func loadView() {
         let container = NSView()
@@ -440,7 +438,6 @@ private final class SettingsContentViewController: NSViewController {
         let paneView = pane.view
         paneView.translatesAutoresizingMaskIntoConstraints = false
         saveVisiblePosition()
-        let snapshot = animated ? snapshotOfVisiblePane() : nil
         removeVisiblePane()
         hasSearchResults = nil
         searchPrompt.isHidden = true
@@ -461,7 +458,7 @@ private final class SettingsContentViewController: NSViewController {
         }
         if animated {
             view.layoutSubtreeIfNeeded()
-            animatePaneEntry(paneView, over: snapshot)
+            animatePaneEntry(paneView)
         }
         return true
     }
@@ -499,8 +496,6 @@ private final class SettingsContentViewController: NSViewController {
     }
 
     private func removeVisiblePane() {
-        outgoingSnapshot?.removeFromSuperview()
-        incomingBlur?.removeFromSuperview()
         for child in children {
             child.view.layer?.removeAnimation(forKey: Self.paneMotionKey)
             child.view.removeFromSuperview()
@@ -508,36 +503,8 @@ private final class SettingsContentViewController: NSViewController {
         }
     }
 
-    private func snapshotOfVisiblePane() -> NSImageView? {
-        guard let pane = children.first?.view, !pane.bounds.isEmpty,
-            let bitmap = pane.bitmapImageRepForCachingDisplay(in: pane.bounds)
-        else { return nil }
-        // Keep the outgoing pane visible while its controls and focus leave
-        // the view hierarchy immediately.
-        pane.cacheDisplay(in: pane.bounds, to: bitmap)
-        let image = NSImage(size: pane.bounds.size)
-        image.addRepresentation(bitmap)
-        let snapshot = NSImageView(frame: pane.frame)
-        snapshot.image = image
-        snapshot.imageScaling = .scaleAxesIndependently
-        snapshot.autoresizingMask = [.width, .height]
-        snapshot.wantsLayer = true
-        snapshot.setAccessibilityElement(false)
-        return snapshot
-    }
-
-    private func animatePaneEntry(_ pane: NSView, over snapshot: NSImageView?) {
+    private func animatePaneEntry(_ pane: NSView) {
         guard let layer = pane.layer, !pane.bounds.isEmpty else { return }
-        if let snapshot {
-            view.addSubview(snapshot, positioned: .below, relativeTo: pane)
-            outgoingSnapshot = snapshot
-        }
-        let blur = SettingsBlurView()
-        blur.frame = pane.frame
-        blur.autoresizingMask = [.width, .height]
-        view.addSubview(blur, positioned: .above, relativeTo: pane)
-        incomingBlur = blur
-
         let duration = SettingsNavigationMotion.paneDuration
         let entry = CAAnimationGroup()
         entry.duration = duration
@@ -555,28 +522,7 @@ private final class SettingsContentViewController: NSViewController {
             ),
         ]
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak snapshot, weak blur] in
-            snapshot?.removeFromSuperview()
-            blur?.removeFromSuperview()
-        }
         layer.add(entry, forKey: Self.paneMotionKey)
-        snapshot?.layer?.opacity = 0
-        snapshot?.layer?.add(
-            SettingsNavigationMotion.keyframes(
-                "opacity", values: [1, 1, 0], times: [0, 0.23, 1], duration: duration
-            ),
-            forKey: "paneExit"
-        )
-        blur.layer?.opacity = 0
-        blur.layer?.add(
-            SettingsNavigationMotion.keyframes(
-                "opacity", values: [0, 0.68, 0], times: [0, 0.31, 1], duration: duration
-            ),
-            forKey: "paneDefocus"
-        )
-        CATransaction.commit()
     }
 
     @objc private func clearSearch(_ sender: Any?) {
