@@ -5,6 +5,7 @@
 
 import AppKit
 import Combine
+import CoreImage
 import QuartzCore
 
 /// Categories and setting search share native buttons so keyboard and
@@ -21,6 +22,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private let categoryStack = NSStackView()
     private let resultStack = NSStackView()
     private let noResultsLabel = NSTextField(wrappingLabelWithString: "")
+    private let selectionBackground = SettingsSidebarSelectionView()
     private let rows = SettingsSidebarSection.allCases.flatMap { section in
         section.categories.map { SettingsSidebarRow(category: $0) }
     }
@@ -30,6 +32,8 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private var selectedResult: String?
     private(set) var searchResults: [SettingsSearchResult] = []
     private var observations: Set<AnyCancellable> = []
+    private var focusResetWorkItem: DispatchWorkItem?
+    private var selectionFocusID: UUID?
 
     var isSearching: Bool {
         !searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -93,6 +97,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         stack.detachesHiddenViews = true
         let document = SettingsSidebarDocumentView()
         stack.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(selectionBackground)
         document.addSubview(stack)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -165,6 +170,10 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.removeObserver(self, name: name, object: view.window)
         }
+        focusResetWorkItem?.cancel()
+        focusResetWorkItem = nil
+        selectionFocusID = nil
+        for row in rows + resultRows { row.setFocusDepth(0, animated: false) }
     }
 
     func refreshLanguage() {
@@ -179,19 +188,13 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     func select(_ category: SettingsCategory, animated: Bool) {
         selected = category
         selectedResult = nil
-        updateSelection()
-        if animated, !isSearching, let row = rows.first(where: { $0.category == category }) {
-            playSelectionMotion(for: row)
-        }
+        updateSelection(animated: animated)
     }
 
     func select(_ result: SettingsSearchResult, animated: Bool) {
         selected = result.category
         selectedResult = resultID(result)
-        updateSelection()
-        if animated, let row = resultRows.first(where: \.isSelectedRow) {
-            playSelectionMotion(for: row)
-        }
+        updateSelection(animated: animated)
     }
 
     func clearSearch() {
@@ -226,7 +229,6 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private func updateSearchResults(onlyIfChanged: Bool = false) {
         let results = isSearching ? SettingsSearchIndex.results(for: searchField.stringValue) : []
         guard !onlyIfChanged || results != searchResults else { return }
-        scroll.endEmphasis()
         searchResults = results
         for row in resultRows {
             resultStack.removeArrangedSubview(row)
@@ -254,17 +256,61 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         onSearchResultsChanged?(searchResults)
     }
 
-    private func updateSelection() {
+    private func updateSelection(animated: Bool = false) {
         for row in rows { row.isSelectedRow = row.category == selected }
         for (row, result) in zip(resultRows, searchResults) {
             row.isSelectedRow = resultID(result) == selectedResult
         }
+        let activeRows = isSearching ? resultRows : rows
+        let focusedRow = activeRows.first { $0.isSelectedRow }
+        guard animated, let focusedRow, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            resetSelectionFocus(to: focusedRow, animated: false)
+            return
+        }
+
+        focusResetWorkItem?.cancel()
+        selectionFocusID = UUID()
+        updateFocus(on: focusedRow, rows: activeRows, animated: true)
+        updateSelectionBackground(for: focusedRow, raised: true, animated: true)
+        let focusID = selectionFocusID
+        let reset = DispatchWorkItem { [weak self, weak focusedRow] in
+            guard let self, self.selectionFocusID == focusID else { return }
+            self.selectionFocusID = nil
+            for row in self.rows + self.resultRows { row.setFocusDepth(0, animated: true) }
+            if let focusedRow { self.updateSelectionBackground(for: focusedRow, raised: false, animated: true) }
+        }
+        focusResetWorkItem = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsNavigationMotion.sidebarFocusDuration, execute: reset)
     }
 
-    private func playSelectionMotion(for row: SettingsSidebarRow) {
+    private func resetSelectionFocus(to row: SettingsSidebarRow?, animated: Bool) {
+        focusResetWorkItem?.cancel()
+        focusResetWorkItem = nil
+        selectionFocusID = nil
+        for candidate in rows + resultRows { candidate.setFocusDepth(0, animated: animated) }
+        if let row {
+            updateSelectionBackground(for: row, raised: false, animated: animated)
+        } else {
+            selectionBackground.isHidden = true
+        }
+    }
+
+    private func updateFocus(on focusedRow: SettingsSidebarRow, rows: [SettingsSidebarRow], animated: Bool) {
+        guard let center = rows.firstIndex(where: { $0 === focusedRow }) else { return }
+        for (index, row) in rows.enumerated() {
+            row.setFocusDepth(SettingsNavigationMotion.focusDepth(distance: abs(index - center)), animated: animated)
+        }
+    }
+
+    private func updateSelectionBackground(for row: SettingsSidebarRow, raised: Bool, animated: Bool) {
         view.layoutSubtreeIfNeeded()
-        scroll.emphasize(row)
-        row.playSelectionMotion()
+        guard let document = scroll.documentView else { return }
+        var frame = row.convert(row.bounds, to: document)
+        if raised {
+            frame.origin.x = document.bounds.minX
+            frame.size.width = document.bounds.width
+        }
+        selectionBackground.setFrame(frame, animated: animated)
     }
 
     private func move(from row: SettingsSidebarRow, by offset: Int) {
@@ -325,14 +371,74 @@ private final class SettingsSidebarDocumentView: NSView {
     override var isFlipped: Bool { true }
 }
 
+private final class SettingsSidebarSelectionView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func setFrame(_ frame: NSRect, animated: Bool) {
+        isHidden = false
+        guard frame != self.frame else { return }
+        let current = layer?.presentation()?.frame ?? self.frame
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.frame = frame
+        CATransaction.commit()
+        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            let layer, !current.isEmpty
+        else {
+            layer?.removeAnimation(forKey: "settings.selection.frame")
+            return
+        }
+
+        let position = CABasicAnimation(keyPath: "position")
+        position.fromValue = NSValue(point: NSPoint(x: current.midX, y: current.midY))
+        position.toValue = NSValue(point: NSPoint(x: frame.midX, y: frame.midY))
+        let size = CABasicAnimation(keyPath: "bounds.size")
+        size.fromValue = NSValue(size: current.size)
+        size.toValue = NSValue(size: frame.size)
+        let animation = CAAnimationGroup()
+        animation.animations = [position, size]
+        animation.duration = SettingsNavigationMotion.selectionDuration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(animation, forKey: "settings.selection.frame")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        NSColor.controlAccentColor.withAlphaComponent(dark ? 0.15 : 0.09).setFill()
+        path.fill()
+        NSColor.controlAccentColor.withAlphaComponent(dark ? 0.24 : 0.17).setStroke()
+        path.lineWidth = 0.6
+        path.stroke()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
 /// A full-width category or search result. Category colors stay recognizable
 /// while selection emphasis follows the window's key state.
 private final class SettingsSidebarRow: NSButton {
-    private static let selectionMotionKey = "settingsSelection"
-
     let category: SettingsCategory
     var onActivate: (() -> Void)?
     var onMove: ((Int) -> Void)?
+    private var hoverTrackingArea: NSTrackingArea?
+    private var focusDepth: CGFloat = 0
 
     var isSelectedRow = false {
         didSet {
@@ -340,7 +446,6 @@ private final class SettingsSidebarRow: NSButton {
             needsDisplay = true
             updateTint()
             setAccessibilityValue(isSelectedRow)
-            if !isSelectedRow { layer?.removeAnimation(forKey: Self.selectionMotionKey) }
         }
     }
 
@@ -423,24 +528,21 @@ private final class SettingsSidebarRow: NSButton {
     override var acceptsFirstResponder: Bool { true }
     override var focusRingMaskBounds: NSRect { bounds }
 
-    override func draw(_ dirtyRect: NSRect) {
-        // NSButtonCell would paint its own pressed state over the row's colors.
-        if isSelectedRow {
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
-            let tint: NSColor = isEmphasized ? .controlAccentColor : .labelColor
-            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            tint.withAlphaComponent(isDark ? 0.18 : 0.10).setFill()
-            path.fill()
-            let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            tint.withAlphaComponent(highContrast ? 1 : (isDark ? 0.42 : 0.24)).setStroke()
-            path.lineWidth = highContrast ? 1 : 0.5
-            path.stroke()
-        }
+    override func updateTrackingAreas() {
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let tracking = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(tracking)
+        hoverTrackingArea = tracking
+        super.updateTrackingAreas()
     }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+    override func mouseEntered(with event: NSEvent) {
+        iconView.playMotion()
     }
 
     override func drawFocusRingMask() {
@@ -462,32 +564,49 @@ private final class SettingsSidebarRow: NSButton {
         setAccessibilityLabel(category.title)
     }
 
-    func playSelectionMotion() {
-        guard !visibleRect.isEmpty else { return }
-        wantsLayer = true
-        guard let layer else { return }
-        var raised = CATransform3DMakeScale(1.035, 1.035, 1)
-        raised.m41 = 2
-        raised.m42 = layer.isGeometryFlipped ? -2 : 2
-        let resting = NSValue(caTransform3D: CATransform3DIdentity)
-        let lifted = NSValue(caTransform3D: raised)
-        let duration = SettingsNavigationMotion.selectionDuration
-        let times: [NSNumber] = [0, 0.24, 0.54, 1]
-        let animation = CAAnimationGroup()
-        animation.duration = duration
-        animation.animations = [
-            SettingsNavigationMotion.keyframes("transform", values: [resting, lifted, lifted, resting], times: times, duration: duration),
-            SettingsNavigationMotion.keyframes("shadowOpacity", values: [0, 0.24, 0.18, 0], times: times, duration: duration),
-        ]
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.shadowColor = NSColor.black.cgColor
-        layer.shadowRadius = 7
-        layer.shadowOffset = CGSize(width: 0, height: -2)
-        layer.shadowPath = CGPath(roundedRect: layer.bounds, cornerWidth: 8, cornerHeight: 8, transform: nil)
-        layer.add(animation, forKey: Self.selectionMotionKey)
-        CATransaction.commit()
-        iconView.playMotion()
+    func setFocusDepth(_ depth: CGFloat, animated: Bool) {
+        let depth = min(1, max(0, depth))
+        guard abs(depth - focusDepth) > 0.001 else { return }
+        focusDepth = depth
+        if depth > 0 {
+            wantsLayer = true
+            if let blur = CIFilter(name: "CIGaussianBlur") {
+                blur.setValue(depth * 1.6, forKey: kCIInputRadiusKey as String)
+                layer?.filters = [blur]
+            }
+            let alpha = Float(1 - depth * 0.46)
+            if animated {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = layer?.presentation()?.opacity ?? layer?.opacity ?? 1
+                fade.toValue = alpha
+                fade.duration = 0.18
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer?.opacity = alpha
+                layer?.add(fade, forKey: "settings.focus.depth")
+            } else {
+                layer?.opacity = alpha
+            }
+        } else {
+            layer?.filters = nil
+            layer?.removeAnimation(forKey: "settings.focus.depth")
+            if animated, let layer {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
+                fade.toValue = 1
+                fade.duration = 0.36
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer.opacity = 1
+                layer.add(fade, forKey: "settings.focus.depth")
+                DispatchQueue.main.asyncAfter(deadline: .now() + fade.duration + 0.02) { [weak self, weak layer] in
+                    guard let self, self.focusDepth == 0 else { return }
+                    layer?.removeAnimation(forKey: "settings.focus.depth")
+                    self.wantsLayer = false
+                }
+            } else {
+                layer?.opacity = 1
+                wantsLayer = false
+            }
+        }
     }
 
     @objc private func invoke() {

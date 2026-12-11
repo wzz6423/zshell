@@ -7,8 +7,34 @@ import AppKit
 import QuartzCore
 
 enum SettingsNavigationMotion {
-    static let selectionDuration: TimeInterval = 0.42
-    static let paneDuration: TimeInterval = 0.38
+    static let selectionDuration: TimeInterval = 0.26
+    static let selectionLensDuration: TimeInterval = 0.42
+    static let paneDuration: TimeInterval = 0.28
+    static let sidebarFocusDuration: TimeInterval = 0.64
+    static let maximumFocusDistance = 4
+
+    static func focusDepth(distance: Int) -> CGFloat {
+        min(1, CGFloat(max(0, distance)) / CGFloat(maximumFocusDistance))
+    }
+
+    static func paneTransition(direction: CGFloat, exiting: Bool) -> CAAnimationGroup {
+        let direction = direction >= 0 ? 1.0 : -1.0
+        let animation = CAAnimationGroup()
+        animation.duration = paneDuration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        let offset = CABasicAnimation(keyPath: "transform.translation.x")
+        offset.fromValue = exiting ? 0 : 26 * direction
+        offset.toValue = exiting ? -10 * direction : 0
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = exiting ? 1 : 0
+        opacity.toValue = exiting ? 0 : 1
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = exiting ? 1 : 0.99
+        scale.toValue = 1
+        animation.animations = [offset, opacity, scale]
+        animation.fillMode = .both
+        return animation
+    }
 
     static func keyframes(
         _ keyPath: String,
@@ -51,8 +77,6 @@ final class SettingsScrollView: NSScrollView {
     private static let edgeDepth: CGFloat = 42
     private let topBlur = SettingsBlurView()
     private let bottomBlur = SettingsBlurView()
-    private weak var selectionBlur: SettingsBlurView?
-    private var selectionViewport = NSRect.zero
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -89,55 +113,8 @@ final class SettingsScrollView: NSScrollView {
         if clipView === contentView { updateEffects() }
     }
 
-    func emphasize(_ row: NSView) {
-        endEmphasis()
-        let visible = contentView.frame
-        guard !visible.isEmpty, !row.visibleRect.isEmpty else { return }
-
-        let blur = SettingsBlurView()
-        blur.frame = visible
-        addSubview(blur, positioned: .above, relativeTo: contentView)
-        let sharp = row.convert(row.bounds, to: blur).insetBy(dx: -6, dy: -4).intersection(blur.bounds)
-        guard !sharp.isEmpty else {
-            blur.removeFromSuperview()
-            return
-        }
-        let size = blur.bounds.size
-        blur.maskImage = NSImage(size: size, flipped: false) { bounds in
-            let mask = NSBezierPath(rect: bounds)
-            mask.appendRoundedRect(sharp, xRadius: 10, yRadius: 10)
-            mask.windingRule = .evenOdd
-            NSColor.black.setFill()
-            mask.fill()
-            return true
-        }
-        selectionBlur = blur
-        selectionViewport = contentView.bounds
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak blur] in blur?.removeFromSuperview() }
-        blur.layer?.opacity = 0
-        blur.layer?.add(
-            SettingsNavigationMotion.keyframes(
-                "opacity", values: [0, 0.92, 0.82, 0], times: [0, 0.24, 0.54, 1],
-                duration: SettingsNavigationMotion.selectionDuration
-            ),
-            forKey: "selectionDefocus"
-        )
-        CATransaction.commit()
-    }
-
-    func endEmphasis() {
-        selectionBlur?.removeFromSuperview()
-        selectionBlur = nil
-    }
-
     private func updateEffects() {
         let clip = contentView.bounds
-        if let selectionBlur, clip != selectionViewport || contentView.frame != selectionBlur.frame {
-            endEmphasis()
-        }
         guard let documentView, !clip.isEmpty else {
             topBlur.isHidden = true
             bottomBlur.isHidden = true

@@ -163,23 +163,6 @@ class SettingsPaneViewController: NSViewController {
             .store(in: &observations)
     }
 
-    func animateVisibleIcons(after initialDelay: TimeInterval = 0) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, view.window != nil else { return }
-        view.superview?.layoutSubtreeIfNeeded()
-        view.layoutSubtreeIfNeeded()
-        var delay = initialDelay
-        func animateIcons(in view: NSView) {
-            guard !view.isHidden, !view.visibleRect.isEmpty else { return }
-            if let icon = view as? SettingsIconView {
-                icon.playMotion(delay: delay)
-                delay = min(initialDelay + 0.18, delay + 0.035)
-                return
-            }
-            for child in view.subviews { animateIcons(in: child) }
-        }
-        animateIcons(in: groupStack)
-    }
-
     /// The groups this pane shows, top to bottom. Called once, after the view
     /// loads.
     func makeGroups() -> [NSView] { [] }

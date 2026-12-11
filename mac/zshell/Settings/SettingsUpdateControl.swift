@@ -10,14 +10,18 @@ final class SettingsUpdateControl: NSView {
     private let border = CAShapeLayer()
     private let light = CAGradientLayer()
     private let lightMask = CAShapeLayer()
+    private let progressFill = CAGradientLayer()
     private let sweep = CAGradientLayer()
     private var activityBoundsSize = CGSize.zero
 
     private var isBusy = false
-    private var showsStatus = false
     private var showsCancel = false
+    private var progressValue: Double?
     private var pendingWave = false
+    private var pendingCompletionRipple = false
     private var morphsOutline = false
+    private weak var waveViewport: NSView?
+    private var completionRings: [CAShapeLayer] = []
 
     init(action: @escaping () -> Void, cancel: @escaping () -> Void) {
         actionButton = UpdateCaptionButton(action: action)
@@ -25,10 +29,12 @@ final class SettingsUpdateControl: NSView {
         super.init(frame: .zero)
 
         wantsLayer = true
+        clipsToBounds = false
         layer?.addSublayer(fill)
         layer?.addSublayer(border)
         fill.mask = fillMask
         light.mask = lightMask
+        light.addSublayer(progressFill)
         light.addSublayer(sweep)
         light.opacity = 0
         layer?.addSublayer(light)
@@ -55,31 +61,37 @@ final class SettingsUpdateControl: NSView {
 
     func present(
         title: String, subtitle: String?, symbol: String, progress: Double?, enabled: Bool,
-        busy: Bool, cancellable: Bool, wave: Bool
+        busy: Bool, cancellable: Bool, discoveryWave: Bool, completionRipple: Bool
     ) {
-        let statusChanged = showsStatus != (subtitle != nil)
         let cancelChanged = showsCancel != cancellable
         let activityChanged = isBusy != busy
-        let colorsChanged = statusChanged || actionButton.isEnabled != enabled || activityChanged
+        let colorsChanged = actionButton.isEnabled != enabled || activityChanged
         if cancelChanged { morphsOutline = true }
         isBusy = busy
-        showsStatus = subtitle != nil
         showsCancel = cancellable
+        progressValue = progress.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
+        if busy { pendingWave = false }
 
-        if wave {
+        if discoveryWave {
             pendingWave = true
             actionButton.transitionCaption()
             DispatchQueue.main.async { [weak self] in self?.playPendingWave() }
         }
-        let captionWidthChanged = actionButton.configure(title: title, subtitle: subtitle, symbol: symbol, progress: progress)
+        if completionRipple {
+            pendingCompletionRipple = true
+            actionButton.transitionCaption()
+            DispatchQueue.main.async { [weak self] in self?.playPendingCompletionRipple() }
+        }
+        let captionWidthChanged = actionButton.configure(title: title, subtitle: subtitle, symbol: symbol)
         actionButton.isEnabled = enabled
         if cancelButton.isHidden == cancellable {
             cancelButton.isHidden = !cancellable
             if cancellable { cancelButton.revealCancel() }
         }
-        let changesSize = statusChanged || cancelChanged || captionWidthChanged
+        let changesSize = cancelChanged || captionWidthChanged
         if changesSize { invalidateIntrinsicContentSize() }
         if colorsChanged { updateColors() }
+        updateProgressFill()
         updateActivityAnimation()
         if changesSize { needsLayout = true }
     }
@@ -91,7 +103,9 @@ final class SettingsUpdateControl: NSView {
         superview?.layoutSubtreeIfNeeded()
 
         let width = max(bounds.width * 0.67, 32)
+        waveViewport?.removeFromSuperview()
         let viewport = UpdateWaveViewport(frame: bounds)
+        waveViewport = viewport
         viewport.wantsLayer = true
         let blur = SettingsBlurView()
         blur.material = .popover
@@ -114,9 +128,6 @@ final class SettingsUpdateControl: NSView {
         band.locations = [0, 0.25, 0.51, 0.68, 1]
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock {
-            Task { @MainActor in viewport.removeFromSuperview() }
-        }
         addSubview(viewport)
         viewport.addSubview(blur)
         blur.layer?.addSublayer(band)
@@ -131,18 +142,60 @@ final class SettingsUpdateControl: NSView {
         sweep.duration = 0.87
         sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.28, 0.0, 0.34, 1)
         blur.layer?.add(sweep, forKey: "update.transition.wave")
-        let pop = CASpringAnimation(keyPath: "transform.scale")
-        pop.fromValue = 0.91
-        pop.toValue = 1
-        pop.stiffness = 290
-        pop.damping = 19
-        pop.duration = pop.settlingDuration
-        layer?.add(pop, forKey: "update.transition.scale")
         CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + sweep.duration + 0.05) { [weak viewport] in
+            viewport?.removeFromSuperview()
+        }
+    }
+
+    func playPendingCompletionRipple() {
+        guard pendingCompletionRipple, window?.isVisible == true, !bounds.isEmpty else { return }
+        pendingCompletionRipple = false
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        superview?.layoutSubtreeIfNeeded()
+        guard let layer else { return }
+
+        completionRings.forEach { $0.removeFromSuperlayer() }
+        let rings = [CAShapeLayer(), CAShapeLayer()]
+        completionRings = rings
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index, ring) in rings.enumerated() {
+            ring.frame = bounds.insetBy(dx: -7, dy: -7)
+            let start = ring.bounds.insetBy(dx: 7.6, dy: 7.6)
+            let end = ring.bounds.insetBy(dx: 0.6, dy: 0.6)
+            let startPath = CGPath(roundedRect: start, cornerWidth: start.height / 2, cornerHeight: start.height / 2, transform: nil)
+            let endPath = CGPath(roundedRect: end, cornerWidth: end.height / 2, cornerHeight: end.height / 2, transform: nil)
+            ring.path = endPath
+            ring.fillColor = NSColor.clear.cgColor
+            ring.strokeColor = NSColor.controlAccentColor.cgColor
+            ring.lineWidth = 1.1
+            ring.opacity = 0
+            layer.addSublayer(ring)
+
+            let expansion = CABasicAnimation(keyPath: "path")
+            expansion.fromValue = startPath
+            expansion.toValue = endPath
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.68
+            fade.toValue = 0
+            let animation = CAAnimationGroup()
+            animation.animations = [expansion, fade]
+            animation.duration = 0.56
+            animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + Double(index) * 0.16
+            animation.fillMode = .backwards
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            ring.add(animation, forKey: "update.completion.ripple")
+        }
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            rings.forEach { $0.removeFromSuperlayer() }
+            if self?.completionRings.first === rings.first { self?.completionRings.removeAll() }
+        }
     }
 
     override var intrinsicContentSize: NSSize {
-        let height = showsStatus ? 36.0 : 32.0
+        let height = 28.0
         let width = actionButton.requiredWidth + (showsCancel ? height : 0)
         return NSSize(width: width, height: height)
     }
@@ -183,12 +236,18 @@ final class SettingsUpdateControl: NSView {
         }
         sweep.frame = CGRect(x: -glowWidth, y: -bounds.height * 0.33, width: glowWidth, height: bounds.height * 1.66)
         light.opacity = isBusy ? 1 : 0
+        updateProgressFill()
         updateActivityAnimation()
         CATransaction.commit()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil {
+            waveViewport?.removeFromSuperview()
+            completionRings.forEach { $0.removeFromSuperlayer() }
+            completionRings.removeAll()
+        }
         updateActivityAnimation()
         needsLayout = true
     }
@@ -199,7 +258,8 @@ final class SettingsUpdateControl: NSView {
     }
 
     private func updateActivityAnimation() {
-        guard isBusy, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+        guard isBusy, progressValue == nil, window != nil, !isHiddenOrHasHiddenAncestor,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
             !bounds.isEmpty, sweep.bounds.width > 0
         else {
             sweep.removeAnimation(forKey: "update.activity")
@@ -207,7 +267,7 @@ final class SettingsUpdateControl: NSView {
         }
         guard sweep.animation(forKey: "update.activity") == nil else { return }
         let animation = CABasicAnimation(keyPath: "position.x")
-        animation.fromValue = -sweep.bounds.width * 0.12
+        animation.fromValue = -sweep.bounds.width / 2
         animation.toValue = bounds.width + sweep.bounds.width / 2
         animation.duration = 1.28
         animation.repeatCount = .infinity
@@ -219,33 +279,55 @@ final class SettingsUpdateControl: NSView {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let accent = NSColor(srgbRed: 0.04, green: 0.42, blue: 0.89, alpha: 1)
         let blue = dark ? NSColor(srgbRed: 0.37, green: 0.70, blue: 1, alpha: 1) : accent
-        let foreground = showsStatus ? NSColor.white : blue
+        let foreground = blue
         let enabled = actionButton.isEnabled || isBusy
         actionButton.caption.textColor = foreground.withAlphaComponent(enabled ? 1 : 0.48)
-        actionButton.subtitle.textColor = NSColor.white.withAlphaComponent(0.65)
-        actionButton.icon.contentTintColor = foreground.withAlphaComponent(enabled ? 1 : 0.48)
-        actionButton.setProgressColor(NSColor.controlAccentColor)
-        cancelButton.icon.contentTintColor = showsStatus || dark ? .white : .black
+        actionButton.icon.contentTintColor = .white
+        actionButton.icon.layer?.backgroundColor = accent.cgColor
+        actionButton.icon.layer?.cornerRadius = 8
+        cancelButton.icon.contentTintColor = dark ? .white : .black
         light.opacity = isBusy ? 1 : 0
 
-        let darkSurface = showsStatus || dark
-        let top = NSColor(white: darkSurface ? 0.18 : 1, alpha: 1)
-        let lower = NSColor(white: darkSurface ? 0.112 : 0.958, alpha: 1)
+        let top = NSColor(white: dark ? 0.22 : 1, alpha: 1)
+        let lower = NSColor(white: dark ? 0.14 : 0.96, alpha: 1)
         fill.colors = [lower.cgColor, top.cgColor, lower.cgColor]
         fill.locations = [0, 0.77, 1]
         border.fillColor = NSColor.clear.cgColor
-        border.lineWidth = 0.8
-        border.strokeColor = (darkSurface ? NSColor.white.withAlphaComponent(0.19) : NSColor.black.withAlphaComponent(0.15)).cgColor
+        border.lineWidth = 0.65
+        border.strokeColor = (dark ? NSColor.white.withAlphaComponent(0.16) : NSColor.black.withAlphaComponent(0.13)).cgColor
 
-        sweep.type = .radial
-        sweep.startPoint = CGPoint(x: 0.42, y: 0.50)
-        sweep.endPoint = CGPoint(x: 1, y: 1)
-        sweep.colors = [
-            NSColor(srgbRed: 0.10, green: 0.64, blue: 1, alpha: 0.72).cgColor,
-            NSColor(srgbRed: 0.27, green: 0.76, blue: 1, alpha: 0.36).cgColor,
+        progressFill.startPoint = CGPoint(x: 0, y: 0.5)
+        progressFill.endPoint = CGPoint(x: 1, y: 0.5)
+        progressFill.colors = [
+            NSColor.cyan.withAlphaComponent(dark ? 0.42 : 0.48).cgColor,
+            NSColor.systemBlue.withAlphaComponent(dark ? 0.25 : 0.20).cgColor,
             NSColor.clear.cgColor,
         ]
-        sweep.locations = [0, 0.56, 1]
+        progressFill.locations = [0, 0.68, 1]
+
+        sweep.type = .axial
+        sweep.startPoint = CGPoint(x: 0, y: 0.5)
+        sweep.endPoint = CGPoint(x: 1, y: 0.5)
+        sweep.colors = [
+            NSColor.clear.cgColor,
+            NSColor(srgbRed: 0.10, green: 0.64, blue: 1, alpha: 0.48).cgColor,
+            NSColor(srgbRed: 0.70, green: 0.88, blue: 1, alpha: 0.92).cgColor,
+            NSColor(srgbRed: 0.10, green: 0.64, blue: 1, alpha: 0.48).cgColor,
+            NSColor.clear.cgColor,
+        ]
+        sweep.locations = [0, 0.28, 0.50, 0.72, 1]
+    }
+
+    private func updateProgressFill() {
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        let actionWidth = max(0, bounds.width - (showsCancel ? bounds.height : 0))
+        let width = actionWidth * CGFloat(progressValue ?? 0)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        progressFill.frame = CGRect(x: rtl ? bounds.width - width : 0, y: 0, width: width, height: bounds.height)
+        progressFill.startPoint = CGPoint(x: rtl ? 1 : 0, y: 0.5)
+        progressFill.endPoint = CGPoint(x: rtl ? 0 : 1, y: 0.5)
+        CATransaction.commit()
     }
 
     private func outline() -> NSBezierPath {
@@ -298,25 +380,10 @@ private final class UpdateWaveViewport: NSView {
 }
 
 private final class UpdateCaptionButton: NSButton {
-    private static let statusSymbolSize: CGFloat = 20
-
     let icon = NSImageView()
     let caption = NSTextField(labelWithString: "")
-    let subtitle = NSTextField(labelWithString: "")
-    private let progressTrack = CAShapeLayer()
-    private let progressRing = CAShapeLayer()
     private let actionHandler: () -> Void
     private var symbolName = ""
-    private var showsSubtitle = false
-    private var progressValue: Double?
-
-    private lazy var labels: NSStackView = {
-        let stack = NSStackView(views: [caption, subtitle])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 1
-        return stack
-    }()
 
     init(action: @escaping () -> Void) {
         actionHandler = action
@@ -327,113 +394,55 @@ private final class UpdateCaptionButton: NSButton {
         self.action = #selector(invoke)
         setAccessibilityRole(.button)
         caption.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        subtitle.font = .systemFont(ofSize: 10, weight: .medium)
-        for label in [caption, subtitle] {
-            label.lineBreakMode = .byTruncatingTail
-            label.setAccessibilityElement(false)
-        }
+        caption.lineBreakMode = .byTruncatingTail
+        caption.maximumNumberOfLines = 1
+        caption.setAccessibilityElement(false)
         icon.setAccessibilityElement(false)
         icon.imageScaling = .scaleNone
         icon.wantsLayer = true
-        progressTrack.fillColor = NSColor.clear.cgColor
-        progressTrack.lineWidth = 1.25
-        progressTrack.isHidden = true
-        progressRing.fillColor = NSColor.clear.cgColor
-        progressRing.strokeEnd = 0
-        progressRing.lineWidth = 1.25
-        progressRing.lineCap = .round
-        progressRing.isHidden = true
-        progressRing.setAffineTransform(CGAffineTransform(rotationAngle: -.pi / 2))
         addSubview(icon)
-        addSubview(labels)
-        layer?.addSublayer(progressTrack)
-        layer?.addSublayer(progressRing)
+        addSubview(caption)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     var requiredWidth: CGFloat {
-        let textWidth = max(caption.intrinsicContentSize.width, subtitle.isHidden ? 0 : subtitle.intrinsicContentSize.width)
-        return ceil(textWidth) + (subtitle.isHidden ? 48 : 55)
+        ceil(caption.cell?.cellSize.width ?? caption.intrinsicContentSize.width) + 42
     }
 
-    func configure(title: String, subtitle: String?, symbol: String, progress: Double?) -> Bool {
+    func configure(title: String, subtitle: String?, symbol: String) -> Bool {
         let previousWidth = requiredWidth
         if self.title != title {
             self.title = title
             caption.stringValue = title
             setAccessibilityLabel(title)
         }
-        if self.subtitle.stringValue != (subtitle ?? "") {
-            self.subtitle.stringValue = subtitle ?? ""
+        if accessibilityHelp() != subtitle {
             setAccessibilityHelp(subtitle)
+            toolTip = subtitle
         }
-        let hasSubtitle = subtitle != nil
-        if showsSubtitle != hasSubtitle || symbolName != symbol {
-            showsSubtitle = hasSubtitle
+        if symbolName != symbol {
             symbolName = symbol
-            self.subtitle.isHidden = !showsSubtitle
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: showsSubtitle ? 11 : 17, weight: .semibold))
-            icon.layer?.backgroundColor = NSColor.white.withAlphaComponent(showsSubtitle ? 0.14 : 0).cgColor
-            icon.layer?.cornerRadius = showsSubtitle ? Self.statusSymbolSize / 2 : 0
-        }
-        let clampedProgress = progress.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
-        if progressValue != clampedProgress {
-            let previousProgress = progressRing.presentation()?.strokeEnd ?? progressRing.strokeEnd
-            let hadProgress = progressValue != nil
-            progressValue = clampedProgress
-            progressTrack.isHidden = clampedProgress == nil
-            progressRing.isHidden = clampedProgress == nil
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            progressRing.strokeEnd = CGFloat(clampedProgress ?? 0)
-            CATransaction.commit()
-            if let clampedProgress, hadProgress, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let animation = CABasicAnimation(keyPath: "strokeEnd")
-                animation.fromValue = previousProgress
-                animation.toValue = clampedProgress
-                animation.duration = 0.16
-                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                progressRing.add(animation, forKey: "update.progress")
-            } else {
-                progressRing.removeAnimation(forKey: "update.progress")
-            }
+                .withSymbolConfiguration(.init(pointSize: 9, weight: .bold))
         }
         let widthChanged = previousWidth != requiredWidth
         if widthChanged { needsLayout = true }
         return widthChanged
     }
 
-    func setProgressColor(_ color: NSColor) {
-        progressRing.strokeColor = color.cgColor
-        progressTrack.strokeColor = color.withAlphaComponent(0.26).cgColor
-    }
-
     override func layout() {
         super.layout()
         let centered = caption.isHidden
         let rtl = userInterfaceLayoutDirection == .rightToLeft
-        let symbolSize = centered ? 14.0 : (subtitle.isHidden ? 17.0 : Self.statusSymbolSize)
-        let symbolX = centered ? (bounds.width - symbolSize) / 2 : (rtl ? bounds.width - 12 - symbolSize : 12)
+        let symbolSize = centered ? 11.0 : 16.0
+        let symbolX = centered ? (bounds.width - symbolSize) / 2 : (rtl ? bounds.width - 10 - symbolSize : 10)
         icon.frame = NSRect(x: symbolX, y: (bounds.height - symbolSize) / 2, width: symbolSize, height: symbolSize)
-        updateProgressRingPath()
-        let fitting = labels.fittingSize
-        let labelWidth = min(fitting.width, max(0, bounds.width - symbolSize - 33))
-        let labelX = rtl ? icon.frame.minX - 7 - labelWidth : icon.frame.maxX + 7
-        labels.frame = NSRect(x: labelX, y: (bounds.height - fitting.height) / 2, width: labelWidth, height: fitting.height)
-    }
-
-    private func updateProgressRingPath() {
-        let frame = icon.frame.insetBy(dx: -3, dy: -3)
-        guard progressRing.frame != frame else { return }
-        progressTrack.frame = frame
-        progressRing.frame = frame
-        let bounds = progressRing.bounds.insetBy(dx: progressRing.lineWidth / 2, dy: progressRing.lineWidth / 2)
-        let path = CGPath(ellipseIn: bounds, transform: nil)
-        progressTrack.path = path
-        progressRing.path = path
+        let textSize = caption.cell?.cellSize ?? caption.intrinsicContentSize
+        let labelWidth = min(ceil(textSize.width), max(0, bounds.width - 42))
+        let labelX = rtl ? icon.frame.minX - 6 - labelWidth : icon.frame.maxX + 6
+        caption.frame = NSRect(x: labelX, y: (bounds.height - textSize.height) / 2, width: labelWidth, height: textSize.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {}
@@ -461,8 +470,8 @@ private final class UpdateCaptionButton: NSButton {
         transition.type = .fade
         transition.duration = 0.38
         transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        labels.wantsLayer = true
-        labels.layer?.add(transition, forKey: "update.caption.transition")
+        caption.wantsLayer = true
+        caption.layer?.add(transition, forKey: "update.caption.transition")
         icon.wantsLayer = true
         icon.layer?.add(transition, forKey: "update.symbol.transition")
     }
@@ -475,7 +484,7 @@ final class SettingsFeedbackLink: NSButton {
     private let destination: URL
     private let content: NSStackView
 
-    init(title: String, symbol: String, url: URL) {
+    init(title: String, symbol: String? = nil, brandIcon: String? = nil, url: URL) {
         destination = url
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
@@ -483,8 +492,8 @@ final class SettingsFeedbackLink: NSButton {
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.setAccessibilityElement(false)
-        let mark = Self.imageView(symbol, size: 13)
-        let arrow = Self.imageView("arrow.up.right", size: 10)
+        let mark = Self.imageView(symbol: symbol, brandIcon: brandIcon, size: 13)
+        let arrow = Self.imageView(symbol: "arrow.up.right", brandIcon: nil, size: 10)
         arrow.contentTintColor = .secondaryLabelColor
         content = NSStackView(views: [mark, label])
         super.init(frame: .zero)
@@ -529,10 +538,20 @@ final class SettingsFeedbackLink: NSButton {
         super.hitTest(point) == nil ? nil : self
     }
 
-    private static func imageView(_ name: String, size: CGFloat) -> NSImageView {
+    private static func imageView(symbol: String?, brandIcon: String?, size: CGFloat) -> NSImageView {
         let view = NSImageView()
-        view.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
+        if let brandIcon,
+            let url = Bundle.main.url(forResource: brandIcon, withExtension: "svg"),
+            let image = NSImage(contentsOf: url)
+        {
+            image.size = NSSize(width: size, height: size)
+            image.isTemplate = brandIcon == "github-mark"
+            view.image = image
+            view.contentTintColor = .labelColor
+        } else if let symbol {
+            view.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
+        }
         view.setAccessibilityElement(false)
         view.setContentHuggingPriority(.required, for: .horizontal)
         return view

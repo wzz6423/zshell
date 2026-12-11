@@ -54,10 +54,10 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
             url: URL(string: "https://github.com/wzz6423/zshell/issues/new")!)
         let links = NSStackView(views: [
             SettingsFeedbackLink(
-                title: "GitHub", symbol: "chevron.left.forwardslash.chevron.right",
+                title: "GitHub", brandIcon: "github-mark",
                 url: URL(string: "https://github.com/wzz6423/zshell")!),
             SettingsFeedbackLink(
-                title: "Gitee", symbol: "point.3.connected.trianglepath.dotted",
+                title: "Gitee", brandIcon: "gitee",
                 url: URL(string: "https://gitee.com/wzz6423/zshell")!),
         ])
         links.spacing = 9
@@ -190,11 +190,12 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         super.viewDidAppear()
         loadReleaseNotes()
         playPendingCompletionWave()
+        playPendingMotion()
     }
 
-    override func animateVisibleIcons(after initialDelay: TimeInterval = 0) {
-        super.animateVisibleIcons(after: initialDelay)
+    func playPendingMotion() {
         updateControl.playPendingWave()
+        updateControl.playPendingCompletionRipple()
     }
 
     override func viewWillDisappear() {
@@ -217,7 +218,9 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         let versionChanged = newVersion != lastAvailableVersion
         let notesChanged = updater.releaseNotes != lastReleaseNotes
         let detectedUpdate = phase == .available && (lastPhase != .available || versionChanged)
-        let readyToInstall = phase == .readyToInstall && lastPhase != .readyToInstall
+        let downloadCompleted =
+            lastPhase == .downloading
+            && [.extracting, .readyToInstall, .installing].contains(phase)
         let isBusy = [.checking, .downloading, .extracting, .installing].contains(phase)
         let wantsRestart = phase == .readyToInstall || (phase == .installing && updater.canPerformUpdateAction)
         let title = wantsRestart ? String(localized: "Restart to Finish Update") : updater.updateActionTitle
@@ -232,12 +235,13 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         }
         let showsVersion = phase == .available || wantsRestart
         let subtitle = showsVersion ? newVersion.map { String(localized: "Version \($0)") } : nil
-        let symbol = wantsRestart ? "checkmark" : (downloadProgress == nil && !showsVersion ? "arrow.down.circle.fill" : "arrow.down")
+        let symbol = wantsRestart ? "checkmark" : "arrow.down"
         updateControl.present(
             title: buttonTitle, subtitle: subtitle, symbol: symbol,
             progress: downloadProgress,
             enabled: updater.canPerformUpdateAction, busy: isBusy,
-            cancellable: updater.canCancelUpdate, wave: detectedUpdate || readyToInstall)
+            cancellable: isBusy && updater.canCancelUpdate,
+            discoveryWave: detectedUpdate, completionRipple: downloadCompleted)
         updateControl.actionMenu = updater.canSkipUpdate ? updateMenu : nil
 
         lastAvailableVersion = newVersion
@@ -245,6 +249,8 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
 
         statusLabel.textColor = phase == .failed ? .systemRed : .secondaryLabelColor
         switch phase {
+        case .available, .readyToInstall:
+            statusLabel.stringValue = subtitle ?? ""
         case .upToDate:
             statusLabel.stringValue = String(localized: "Up to Date")
         case .failed:
@@ -260,7 +266,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         }
         if versionChanged || notesChanged { renderTimeline(animatedVersion: versionChanged ? newVersion : nil) }
 
-        if lastPhase == .downloading, phase == .extracting || phase == .readyToInstall {
+        if downloadCompleted {
             pendingCompletionWave = newVersion
             playPendingCompletionWave()
         }

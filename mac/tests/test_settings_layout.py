@@ -239,6 +239,7 @@ final class ProbePane: SettingsPaneViewController {
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         var samples: [[String: Any]] = []
+        var sidebarMotionStarted = false
         for language in AppLanguage.allCases where language != .system {
             AppLocalization.apply(language)
             let pane = ProbePane()
@@ -255,6 +256,19 @@ final class ProbePane: SettingsPaneViewController {
                 sidebar.trailingAnchor.constraint(equalTo: sidebarContent.trailingAnchor),
                 sidebar.topAnchor.constraint(equalTo: sidebarContent.topAnchor),
             ])
+            sidebarContent.layoutSubtreeIfNeeded()
+            let sidebarIcon = descendants(sidebar).compactMap { $0 as? SettingsIconView }.first!
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if !reduceMotion {
+                let event = NSEvent.enterExitEvent(
+                    with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: sidebarWindow.windowNumber, context: nil, eventNumber: 1,
+                    trackingNumber: 1, userData: nil)!
+                sidebar.mouseEntered(with: event)
+            }
+            sidebarMotionStarted = sidebarIcon.layer?.sublayers?.contains { overlay in
+                overlay.sublayers?.contains { $0.animation(forKey: "zshell.settings.icon.glyph") != nil } ?? false
+            } ?? false
             let recommendations = SettingsRecommendationsPane()
             let recommendationWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 640),
                                                 styleMask: [.titled], backing: .buffered, defer: false)
@@ -426,7 +440,12 @@ final class ProbePane: SettingsPaneViewController {
                     .map { glyphGeometry(named: $0, size: size, appearance: appearance) }
             }
         }
-        FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: ["samples": samples, "glyphs": glyphs]))
+        FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: [
+            "samples": samples,
+            "glyphs": glyphs,
+            "reduceMotion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            "sidebarMotionStarted": sidebarMotionStarted,
+        ]))
     }
 }
 '''
@@ -502,6 +521,8 @@ class SettingsLayoutTests(unittest.TestCase):
                     self.assertAlmostEqual(glyph["visibleHeight"], glyph["referenceHeight"], delta=1, msg=glyph)
             self.assertEqual(len({sample["language"] for sample in samples}), 17)
             self.assertEqual(len(samples), 17 * 5 * 3)
+            if not result["reduceMotion"]:
+                self.assertTrue(result["sidebarMotionStarted"])
             for sample in samples:
                 with self.subTest(language=sample["language"], width=sample["width"],
                                   has_error=sample["hasError"]):

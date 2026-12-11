@@ -270,11 +270,12 @@ final class SettingsIconView: NSView {
         overlay.masksToBounds = true
         movingGlyph.frame = imageFrame(for: glyph)
         movingGlyph.contents = stencil
+        movingGlyph.contentsScale = window?.backingScaleFactor ?? 2
         layer.addSublayer(overlay)
         overlay.addSublayer(movingGlyph)
         motionLayer = overlay
         needsDisplay = true
-        SettingsGlyphMotion.play(symbolName, on: movingGlyph, tile: layer, delay: delay)
+        SettingsGlyphMotion.play(symbolName, on: movingGlyph, delay: delay)
         CATransaction.commit()
     }
 
@@ -348,41 +349,99 @@ final class SettingsIconView: NSView {
 }
 
 @MainActor private enum SettingsGlyphMotion {
-    static func play(_ symbol: String, on glyph: CALayer, tile: CALayer, delay: TimeInterval) {
-        let animation = CAKeyframeAnimation()
-        switch symbol {
-        case "gearshape", "gearshape.fill", "arrow.clockwise", "arrow.triangle.2.circlepath":
-            animation.keyPath = "transform.rotation.z"
-            animation.values = [0.0, -0.20, 0.76, -0.09, 0.0]
-        case "arrow.down.circle", "arrow.down.circle.fill", "square.and.arrow.down", "shippingbox":
-            animation.keyPath = "transform.translation.y"
-            animation.values = [0.0, 1.2, -3.6, 0.75, 0.0]
-        case "terminal", "terminal.fill", "curlybraces":
-            animation.keyPath = "transform.translation.x"
-            animation.values = [0.0, -2.2, 2.4, -0.6, 0.0]
-        case "keyboard", "switch.2":
-            animation.keyPath = "transform.scale.y"
-            animation.values = [1.0, 0.83, 1.18, 0.95, 1.0]
-        default:
-            animation.keyPath = "transform.rotation.z"
-            animation.values = [0.0, -0.15, 0.28, -0.09, 0.0]
-        }
-        let start = CACurrentMediaTime() + delay
-        animation.beginTime = glyph.convertTime(start, from: nil)
-        animation.duration = 0.64
-        animation.keyTimes = [0, 0.16, 0.46, 0.78, 1]
-        animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
-        glyph.add(animation, forKey: "zshell.settings.icon.glyph")
+    private enum Behavior {
+        case spin, gear, wiggle, lift, quarterTurn, pulse, write, horizontal, pop
 
-        let spring = CASpringAnimation(keyPath: "transform.scale")
-        spring.fromValue = 0.84
-        spring.toValue = 1
-        spring.initialVelocity = 2.5
-        spring.damping = 12
-        spring.stiffness = 300
-        spring.beginTime = tile.convertTime(start, from: nil)
-        spring.duration = spring.settlingDuration
-        tile.add(spring, forKey: "zshell.settings.icon.tile")
+        init(symbol: String) {
+            switch symbol {
+            case "arrow.clockwise", "arrow.triangle.2.circlepath", "arrow.3.trianglepath", "arrow.uturn.backward": self = .spin
+            case "gearshape", "gearshape.fill": self = .gear
+            case "bell", "bell.fill", "bell.badge.fill", "bell.slash.fill", "lock", "lock.shield",
+                "line.3.horizontal.decrease.circle", "line.3.horizontal.decrease", "pawprint.fill",
+                "wrench.and.screwdriver", "wrench.and.screwdriver.fill", "hammer", "puzzlepiece.extension",
+                "hand.tap", "hand.draw.fill", "hand.raised.fill", "pin", "pin.fill", "pin.slash", "link",
+                "paperclip", "trash", "trash.fill":
+                self = .wiggle
+            case "square.and.arrow.up", "arrow.up.circle", "arrow.down", "arrow.down.circle", "arrow.down.circle.fill",
+                "arrow.down.square.fill", "square.and.arrow.down", "tray.and.arrow.down", "tray.full", "tray.full.fill",
+                "doc.on.clipboard", "doc.on.doc", "clipboard", "clipboard.fill", "folder", "folder.fill",
+                "folder.badge.plus", "paperplane", "paperplane.fill", "photo", "photo.stack.fill", "video", "video.fill",
+                "film.fill", "shippingbox", "shippingbox.fill":
+                self = .lift
+            case "plus", "plus.circle", "square.grid.2x2", "sun.max.fill": self = .quarterTurn
+            case "heart", "heart.fill", "waveform", "waveform.circle.fill", "waveform.path.ecg", "speaker.wave.2",
+                "speaker.wave.2.fill", "mic.fill", "record.circle", "cpu", "network", "globe",
+                "gauge.with.dots.needle.67percent", "chart.bar.fill", "chart.bar.xaxis", "chart.xyaxis.line", "power",
+                "power.circle.fill":
+                self = .pulse
+            case "square.and.pencil", "note.text", "doc.text", "doc.text.fill", "doc.text.image", "doc.richtext",
+                "doc.viewfinder", "text.alignleft", "envelope", "envelope.fill", "calendar", "calendar.badge.clock",
+                "keyboard", "keyboard.badge.ellipsis", "terminal", "terminal.fill", "character.bubble":
+                self = .write
+            case "backward.fill", "forward.fill", "arrowshape.turn.up.left", "arrow.triangle.branch",
+                "arrow.left.arrow.right.square", "chevron.left", "chevron.right", "slider.horizontal.3", "switch.2":
+                self = .horizontal
+            default: self = .pop
+            }
+        }
+
+        var duration: TimeInterval {
+            switch self {
+            case .spin: 0.56
+            case .gear: 0.52
+            case .wiggle, .write: 0.54
+            case .lift: 0.46
+            case .quarterTurn, .horizontal: 0.44
+            case .pulse: 0.58
+            case .pop: 0.40
+            }
+        }
+
+        func transform(at phase: Double, flipped: Bool) -> CATransform3D {
+            guard phase > 0, phase < 1 else { return CATransform3DIdentity }
+            let bell = sin(phase * .pi)
+            let eased = 0.5 - 0.5 * cos(phase * .pi)
+            var degrees = 0.0, offsetX = 0.0, offsetY = 0.0, scale = 1.0
+            switch self {
+            case .spin:
+                degrees = eased * 360; scale += bell * 0.06
+            case .gear:
+                degrees = eased * 90; scale += bell * 0.05
+            case .wiggle:
+                degrees = sin(phase * .pi * 3) * 14 * bell; offsetY = -bell * 0.8; scale += bell * 0.06
+            case .lift:
+                degrees = sin(phase * .pi * 2) * 3.5; offsetY = -bell * 2.2; scale += bell * 0.08
+            case .quarterTurn:
+                degrees = eased * 90; scale += bell * 0.12
+            case .pulse:
+                let beat = phase < 0.5 ? sin(phase * .pi * 2) * 0.16 : sin((phase - 0.5) * .pi * 2) * 0.10
+                scale += max(0, beat)
+            case .write:
+                degrees = -9 * bell; offsetX = sin(phase * .pi * 4) * 1.4 * bell
+                offsetY = -abs(sin(phase * .pi * 2)) * 0.9 * bell; scale += bell * 0.05
+            case .horizontal:
+                offsetX = sin(phase * .pi * 2) * 2.2; scale += bell * 0.05
+            case .pop:
+                degrees = bell * 7; offsetY = -bell; scale += bell * 0.12
+            }
+            let sign = flipped ? 1.0 : -1.0
+            var transform = CATransform3DMakeTranslation(offsetX, offsetY * sign, 0)
+            transform = CATransform3DRotate(transform, degrees * sign * .pi / 180, 0, 0, 1)
+            return CATransform3DScale(transform, scale, scale, 1)
+        }
+    }
+
+    static func play(_ symbol: String, on glyph: CALayer, delay: TimeInterval) {
+        let behavior = Behavior(symbol: symbol)
+        let frames = Int(ceil(behavior.duration * 30))
+        let animation = CAKeyframeAnimation(keyPath: "transform")
+        animation.values = (0 ... frames).map {
+            NSValue(caTransform3D: behavior.transform(at: Double($0) / Double(frames), flipped: glyph.isGeometryFlipped))
+        }
+        animation.beginTime = glyph.convertTime(CACurrentMediaTime() + delay, from: nil)
+        animation.duration = behavior.duration
+        animation.fillMode = .backwards
+        glyph.add(animation, forKey: "zshell.settings.icon.glyph")
     }
 }
 
@@ -415,6 +474,7 @@ private final class SettingsRowWrapper: NSView {
     private lazy var separatorHeight = separator.heightAnchor.constraint(equalToConstant: 1)
     private lazy var rowTop = row.topAnchor.constraint(equalTo: separator.bottomAnchor)
     private lazy var rowBottom = row.bottomAnchor.constraint(equalTo: bottomAnchor)
+    private var hoverTrackingArea: NSTrackingArea?
 
     init(row: NSView) {
         self.row = row
@@ -440,6 +500,33 @@ private final class SettingsRowWrapper: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let tracking = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(tracking)
+        hoverTrackingArea = tracking
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        layoutSubtreeIfNeeded()
+        func animateIcons(in view: NSView) {
+            guard !view.isHidden, !view.visibleRect.isEmpty, (view as? NSControl)?.isEnabled != false else { return }
+            if let icon = view as? SettingsIconView {
+                icon.playMotion()
+                return
+            }
+            for child in view.subviews { animateIcons(in: child) }
+        }
+        animateIcons(in: row)
     }
 
     func setVisiblePosition(isFirst: Bool, isLast: Bool) {

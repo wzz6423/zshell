@@ -180,7 +180,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         if content.category == nil { select(restoredCategory) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        if isOpening { content.animateVisibleIcons() }
+        if isOpening { (content.visiblePane as? SettingsUpdatesPane)?.playPendingMotion() }
     }
 
     func show(category: SettingsCategory, section: String? = nil) {
@@ -267,7 +267,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         let isBrowserAccess = category == .browserAccess
         let category: SettingsCategory = isBrowserAccess ? .browser : category
         let canAnimate = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let changedPane = content.show(category, animated: canAnimate)
+        let direction = navigationDirection(to: category)
+        let changedPane = content.show(category, animated: canAnimate, direction: direction)
         if let result {
             sidebar.select(result, animated: canAnimate && changedPane)
             content.reveal(result)
@@ -284,7 +285,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             historyIndex = history.count - 1
         }
         updateNavigation()
-        if canAnimate, changedPane { content.animateVisibleIcons(after: 0.13) }
+    }
+
+    private func navigationDirection(to category: SettingsCategory) -> CGFloat {
+        guard let current = content.category,
+            let currentIndex = SettingsCategory.allCases.firstIndex(of: current),
+            let targetIndex = SettingsCategory.allCases.firstIndex(of: category)
+        else { return 1 }
+        return targetIndex >= currentIndex ? 1 : -1
     }
 
     private func updateSearchState(_ results: [SettingsSearchResult]) {
@@ -364,11 +372,13 @@ private final class SettingsWindow: NSWindow {
 /// Holds the visible pane. Cached panes and saved offsets keep each category's
 /// scroll position through navigation, search, and language changes.
 private final class SettingsContentViewController: NSViewController {
-    private static let paneMotionKey = "settingsPaneEntry"
-
     var onClearSearch: (() -> Void)?
     private(set) var category: SettingsCategory?
+    var visiblePane: SettingsPaneViewController? { activePane }
     private var panes: [SettingsCategory: SettingsPaneViewController] = [:]
+    private var activePane: SettingsPaneViewController?
+    private var outgoingPanes: [SettingsPaneViewController] = []
+    private var paneTransitionID = UUID()
     private var scrollPositions: [SettingsCategory: NSPoint] = [:]
     private let searchPrompt = NSStackView()
     private let promptTitle = NSTextField(labelWithString: "")
@@ -416,7 +426,7 @@ private final class SettingsContentViewController: NSViewController {
         for (category, pane) in panes where pane.isViewLoaded {
             if let scroll = pane.view as? NSScrollView { scrollPositions[category] = scroll.contentView.bounds.origin }
         }
-        let visibleCategory = children.isEmpty ? nil : category
+        let visibleCategory = activePane == nil ? nil : category
         removeVisiblePane()
         panes.removeAll()
         if let visibleCategory { show(visibleCategory) }
@@ -424,7 +434,7 @@ private final class SettingsContentViewController: NSViewController {
     }
 
     @discardableResult
-    func show(_ category: SettingsCategory, animated: Bool = false) -> Bool {
+    func show(_ category: SettingsCategory, animated: Bool = false, direction: CGFloat = 1) -> Bool {
         let pane =
             panes[category]
             ?? {
@@ -433,16 +443,30 @@ private final class SettingsContentViewController: NSViewController {
                 panes[category] = pane
                 return pane
             }()
-        guard self.category != category || children.first !== pane else { return false }
+        guard self.category != category || activePane !== pane else { return false }
 
         let paneView = pane.view
         paneView.translatesAutoresizingMaskIntoConstraints = false
         saveVisiblePosition()
-        removeVisiblePane()
+        finishOutgoingPanes()
+        let outgoingPane = activePane
+        if let outgoingPane {
+            outgoingPane.view.layer?.removeAllAnimations()
+            if animated {
+                outgoingPanes = [outgoingPane]
+                animatePaneExit(outgoingPane.view, direction: direction)
+            } else {
+                removePane(outgoingPane)
+            }
+        }
         hasSearchResults = nil
         searchPrompt.isHidden = true
         addChild(pane)
-        view.addSubview(paneView)
+        if let outgoingView = outgoingPane?.view, animated {
+            view.addSubview(paneView, positioned: .above, relativeTo: outgoingView)
+        } else {
+            view.addSubview(paneView)
+        }
         NSLayoutConstraint.activate([
             paneView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             paneView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -450,6 +474,7 @@ private final class SettingsContentViewController: NSViewController {
             paneView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         self.category = category
+        activePane = pane
         if let position = scrollPositions[category], let scroll = paneView as? NSScrollView {
             view.layoutSubtreeIfNeeded()
             scroll.layoutSubtreeIfNeeded()
@@ -458,13 +483,17 @@ private final class SettingsContentViewController: NSViewController {
         }
         if animated {
             view.layoutSubtreeIfNeeded()
-            animatePaneEntry(paneView)
+            animatePaneEntry(paneView, direction: direction)
+            let transitionID = paneTransitionID
+            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsNavigationMotion.paneDuration + 0.03) {
+                [weak self, weak outgoingPane] in
+                guard let self, self.paneTransitionID == transitionID, let outgoingPane else { return }
+                self.removePane(outgoingPane)
+                self.outgoingPanes.removeAll { $0 === outgoingPane }
+                paneView.layer?.removeAnimation(forKey: "settingsPaneEntry")
+            }
         }
         return true
-    }
-
-    func animateVisibleIcons(after delay: TimeInterval = 0) {
-        (children.first as? SettingsPaneViewController)?.animateVisibleIcons(after: delay)
     }
 
     func reveal(_ result: SettingsSearchResult) {
@@ -491,38 +520,37 @@ private final class SettingsContentViewController: NSViewController {
     }
 
     private func saveVisiblePosition() {
-        guard let category, let scroll = children.first?.view as? NSScrollView else { return }
+        guard let category, let scroll = activePane?.view as? NSScrollView else { return }
         scrollPositions[category] = scroll.contentView.bounds.origin
     }
 
     private func removeVisiblePane() {
-        for child in children {
-            child.view.layer?.removeAnimation(forKey: Self.paneMotionKey)
-            child.view.removeFromSuperview()
-            child.removeFromParent()
-        }
+        paneTransitionID = UUID()
+        finishOutgoingPanes()
+        if let activePane { removePane(activePane) }
+        activePane = nil
     }
 
-    private func animatePaneEntry(_ pane: NSView) {
-        guard let layer = pane.layer, !pane.bounds.isEmpty else { return }
-        let duration = SettingsNavigationMotion.paneDuration
-        let entry = CAAnimationGroup()
-        entry.duration = duration
-        let slide = SettingsNavigationMotion.keyframes(
-            "transform.translation.x", values: [76, 76, 0], times: [0, 0.12, 1], duration: duration
-        )
-        slide.timingFunctions = [
-            CAMediaTimingFunction(name: .linear),
-            CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1),
-        ]
-        entry.animations = [
-            slide,
-            SettingsNavigationMotion.keyframes(
-                "opacity", values: [0, 0, 0.94, 1], times: [0, 0.12, 0.65, 1], duration: duration
-            ),
-        ]
+    private func finishOutgoingPanes() {
+        paneTransitionID = UUID()
+        for pane in outgoingPanes { removePane(pane) }
+        outgoingPanes.removeAll()
+    }
 
-        layer.add(entry, forKey: Self.paneMotionKey)
+    private func removePane(_ pane: SettingsPaneViewController) {
+        pane.view.layer?.removeAllAnimations()
+        pane.view.removeFromSuperview()
+        pane.removeFromParent()
+    }
+
+    private func animatePaneEntry(_ pane: NSView, direction: CGFloat) {
+        guard let layer = pane.layer, !pane.bounds.isEmpty else { return }
+        layer.add(SettingsNavigationMotion.paneTransition(direction: direction, exiting: false), forKey: "settingsPaneEntry")
+    }
+
+    private func animatePaneExit(_ pane: NSView, direction: CGFloat) {
+        guard let layer = pane.layer, !pane.bounds.isEmpty else { return }
+        layer.add(SettingsNavigationMotion.paneTransition(direction: direction, exiting: true), forKey: "settingsPaneExit")
     }
 
     @objc private func clearSearch(_ sender: Any?) {
