@@ -22,10 +22,9 @@ class SettingsPaneViewController: NSViewController {
     private var category: SettingsCategory?
     private var observations: Set<AnyCancellable> = []
 
-    var transitionContent: NSView? { groupStack }
+    var transitionViews: [NSView] { [categoryTitle, groupStack] }
     var isTransitioningOut = false {
         didSet {
-            categoryTitle.isHidden = isTransitioningOut
             (view as? SettingsScrollView)?.isTransitioningOut = isTransitioningOut
         }
     }
@@ -40,6 +39,8 @@ class SettingsPaneViewController: NSViewController {
         categoryTitle.stringValue = category?.title ?? ""
         categoryTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         categoryTitle.translatesAutoresizingMaskIntoConstraints = false
+        categoryTitle.wantsLayer = true
+        categoryTitle.layerUsesCoreImageFilters = true
         content.addSubview(categoryTitle)
 
         groupStack.orientation = .vertical
@@ -47,6 +48,7 @@ class SettingsPaneViewController: NSViewController {
         groupStack.spacing = SettingsMetrics.groupSpacing
         groupStack.detachesHiddenViews = true
         groupStack.wantsLayer = true
+        groupStack.layerUsesCoreImageFilters = true
         groupStack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(groupStack)
 

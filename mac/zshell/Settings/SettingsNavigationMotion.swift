@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import CoreImage
 import QuartzCore
 
 enum SettingsNavigationMotion {
@@ -11,15 +12,21 @@ enum SettingsNavigationMotion {
     static let selectionBounce: CGFloat = 0.15 + 0.08
     static let paneDuration: TimeInterval = 0.28
     static let paneSettlingDuration = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0).settlingDuration
+    private static let blurKeyPath = "filters.CIGaussianBlur.inputRadius"
 
     struct PaneState {
         let offsetX: CGFloat
+        let scale: CGFloat
         let opacity: Float
+        let blurRadius: CGFloat
 
-        static let identity = PaneState(offsetX: 0, opacity: 1)
+        static let identity = PaneState(offsetX: 0, scale: 1, opacity: 1, blurRadius: 0)
 
-        var transform: CATransform3D {
-            CATransform3DMakeTranslation(offsetX, 0, 0)
+        func transform(in layer: CALayer) -> CATransform3D {
+            var transform = CATransform3DMakeScale(scale, scale, 1)
+            transform.m41 = offsetX + (1 - scale) * layer.bounds.width * (0.5 - layer.anchorPoint.x)
+            transform.m42 = (1 - scale) * layer.bounds.height * (0.5 - layer.anchorPoint.y)
+            return transform
         }
     }
 
@@ -32,9 +39,12 @@ enum SettingsNavigationMotion {
 
     static func paneState(of layer: CALayer) -> PaneState {
         let visible = layer.presentation() ?? layer
+        let scale = CGFloat(visible.transform.m11)
         return PaneState(
-            offsetX: CGFloat(visible.transform.m41),
-            opacity: visible.opacity
+            offsetX: CGFloat(visible.transform.m41) - (1 - scale) * layer.bounds.width * (0.5 - layer.anchorPoint.x),
+            scale: scale,
+            opacity: visible.opacity,
+            blurRadius: (visible.value(forKeyPath: blurKeyPath) as? NSNumber)?.doubleValue ?? 0
         )
     }
 
@@ -45,8 +55,9 @@ enum SettingsNavigationMotion {
         CATransaction.setDisableActions(true)
         layer.removeAnimation(forKey: "settingsPaneEntry")
         layer.removeAnimation(forKey: "settingsPaneExit")
-        layer.transform = state.transform
+        layer.transform = state.transform(in: layer)
         layer.opacity = state.opacity
+        setBlur(state.blurRadius, on: layer)
         CATransaction.commit()
         return state
     }
@@ -58,6 +69,7 @@ enum SettingsNavigationMotion {
         layer.removeAnimation(forKey: "settingsPaneExit")
         layer.transform = CATransform3DIdentity
         layer.opacity = 1
+        layer.filters = nil
         CATransaction.commit()
     }
 
@@ -67,34 +79,52 @@ enum SettingsNavigationMotion {
         let start = state ?? (exiting ? interruptPaneTransition(layer) : nil)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.transform = CATransform3DIdentity
+        let end = exiting ? PaneState(offsetX: direction >= 0 ? -10 : 10, scale: 1, opacity: 0, blurRadius: 2) : .identity
+        layer.transform = end.transform(in: layer)
         layer.opacity = exiting ? 0 : 1
-        let animation = paneTransition(direction: direction, exiting: exiting, from: start)
+        setBlur(end.blurRadius, on: layer)
+        let animation = paneTransition(direction: direction, exiting: exiting, in: layer, from: start)
         animation.beginTime = layer.convertTime(beginTime, from: nil)
         layer.add(animation, forKey: exiting ? "settingsPaneExit" : "settingsPaneEntry")
         CATransaction.commit()
     }
 
-    static func paneTransition(direction: CGFloat, exiting: Bool, from state: PaneState? = nil) -> CAAnimationGroup {
+    static func paneTransition(
+        direction: CGFloat, exiting: Bool, in layer: CALayer, from state: PaneState? = nil
+    ) -> CAAnimationGroup {
         let direction = direction >= 0 ? 1.0 : -1.0
-        let start = state ?? (exiting ? .identity : PaneState(offsetX: 14 * direction, opacity: 0))
-        let end = exiting ? PaneState(offsetX: -14 * direction, opacity: 0) : .identity
+        let start = state ?? (exiting ? .identity : PaneState(offsetX: 26 * direction, scale: 0.99, opacity: 0, blurRadius: 3.5))
+        let end = exiting ? PaneState(offsetX: -10 * direction, scale: 1, opacity: 0, blurRadius: 2) : .identity
         let animation = CAAnimationGroup()
         animation.duration = paneSettlingDuration
         animation.timingFunction = CAMediaTimingFunction(name: .linear)
-        let offset = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
-        offset.keyPath = "transform.translation.x"
-        offset.fromValue = start.offsetX
-        offset.toValue = end.offsetX
-        offset.duration = paneSettlingDuration
+        let transform = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
+        transform.keyPath = "transform"
+        transform.fromValue = NSValue(caTransform3D: start.transform(in: layer))
+        transform.toValue = NSValue(caTransform3D: end.transform(in: layer))
+        transform.duration = paneSettlingDuration
         let opacity = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
         opacity.keyPath = "opacity"
         opacity.fromValue = start.opacity
         opacity.toValue = end.opacity
         opacity.duration = paneSettlingDuration
-        animation.animations = [offset, opacity]
+        let blur = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
+        blur.keyPath = blurKeyPath
+        blur.fromValue = start.blurRadius
+        blur.toValue = end.blurRadius
+        blur.duration = paneSettlingDuration
+        animation.animations = [transform, opacity, blur]
         animation.fillMode = .backwards
         return animation
+    }
+
+    private static func setBlur(_ radius: CGFloat, on layer: CALayer) {
+        let blur =
+            (layer.filters as? [CIFilter])?.first { $0.name == "CIGaussianBlur" }
+            ?? CIFilter(name: "CIGaussianBlur")!
+        blur.name = "CIGaussianBlur"
+        blur.setValue(radius, forKey: kCIInputRadiusKey)
+        layer.filters = [blur]
     }
 }
 

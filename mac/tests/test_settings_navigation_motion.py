@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = r'''
 import AppKit
 import Combine
+import ObjectiveC
 import QuartzCore
 
 final class AppSettings: ObservableObject { static let shared = AppSettings() }
@@ -48,9 +49,19 @@ final class EdgeProbeDocument: NSView {
     override var isFlipped: Bool { true }
 }
 
+extension NSWorkspace {
+    @objc func navigationProbeReduceMotion() -> Bool {
+        ProcessInfo.processInfo.arguments.contains("--reduce-motion")
+    }
+}
+
 @main struct NavigationProbe {
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        method_exchangeImplementations(
+            class_getInstanceMethod(NSWorkspace.self, #selector(getter: NSWorkspace.accessibilityDisplayShouldReduceMotion))!,
+            class_getInstanceMethod(NSWorkspace.self, #selector(NSWorkspace.navigationProbeReduceMotion))!
+        )
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let edgeHost = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 220))
         edgeHost.wantsLayer = true
@@ -106,20 +117,30 @@ final class EdgeProbeDocument: NSView {
                      "The bottom endpoint must fade the physical top and keep its content visible")
         edgeWindow.orderOut(nil)
 
+        let transitionLayer = CALayer()
+        transitionLayer.bounds = NSRect(x: 0, y: 0, width: 500, height: 1200)
+        transitionLayer.anchorPoint = .zero
         for direction: CGFloat in [1, -1] {
             for exiting in [false, true] {
-                let animation = SettingsNavigationMotion.paneTransition(direction: direction, exiting: exiting)
+                let animation = SettingsNavigationMotion.paneTransition(direction: direction, exiting: exiting, in: transitionLayer)
                 let motions = animation.animations!.compactMap { $0 as? CASpringAnimation }
-                precondition(Set(motions.compactMap(\.keyPath)) == ["transform.translation.x", "opacity"],
-                             "Pages must move and fade without scaling or vertical movement")
+                precondition(Set(motions.compactMap(\.keyPath)) == [
+                    "transform", "opacity", "filters.CIGaussianBlur.inputRadius",
+                ], "Pages must match the reference's translation, scale, opacity, and blur")
                 precondition(motions.allSatisfy { abs($0.perceptualDuration - 0.28) < 0.001 && $0.bounce == 0 },
                              "Page motion must use the 0.28-second smooth spring")
-                let offset = motions.first { $0.keyPath == "transform.translation.x" }!
-                let from = (offset.fromValue as! NSNumber).doubleValue
-                let to = (offset.toValue as! NSNumber).doubleValue
-                precondition(abs(from - (exiting ? 0 : 14 * direction)) < 0.001)
-                precondition(abs(to - (exiting ? -14 * direction : 0)) < 0.001,
-                             "Incoming and outgoing pages must use equal 14-point travel")
+                let transform = motions.first { $0.keyPath == "transform" }!
+                let from = (transform.fromValue as! NSValue).caTransform3DValue
+                let to = (transform.toValue as! NSValue).caTransform3DValue
+                precondition(abs(from.m41 - (exiting ? 0 : 26 * direction + 2.5)) < 0.001)
+                precondition(abs(to.m41 - (exiting ? -10 * direction : 0)) < 0.001,
+                             "Incoming and outgoing pages must use the reference's asymmetric travel")
+                precondition(abs(from.m11 - (exiting ? 1 : 0.99)) < 0.001 && abs(to.m11 - 1) < 0.001)
+                precondition(abs(from.m42 - (exiting ? 0 : 6)) < 0.001 && abs(to.m42) < 0.001,
+                             "Pages must scale around their centers without changing AppKit's layer anchors")
+                let blur = motions.first { $0.keyPath == "filters.CIGaussianBlur.inputRadius" }!
+                precondition(abs((blur.fromValue as! NSNumber).doubleValue - (exiting ? 0 : 3.5)) < 0.001)
+                precondition(abs((blur.toValue as! NSNumber).doubleValue - (exiting ? 2 : 0)) < 0.001)
             }
         }
         let controller = SettingsContentViewController()
@@ -133,8 +154,9 @@ final class EdgeProbeDocument: NSView {
         let first = controller.visiblePane!
         let scroll = first.view as! SettingsScrollView
         let document = scroll.documentView!
-        let firstContent = first.transitionContent!
+        let firstContent = first.transitionViews[1]
         let firstLayer = firstContent.layer!
+        let firstTitleLayer = first.transitionViews[0].layer!
         let firstTitle = document.subviews.compactMap { $0 as? NSTextField }.first!
         let firstContentFrame = firstContent.frame
         precondition(!scroll.drawsBackground && !scroll.contentView.drawsBackground,
@@ -148,66 +170,107 @@ final class EdgeProbeDocument: NSView {
             controller.show(.appearance, animated: true, direction: 1)
             RunLoop.main.run(until: Date().addingTimeInterval(0.04))
             let returningState = SettingsNavigationMotion.paneState(of: firstLayer)
+            let returningTitleState = SettingsNavigationMotion.paneState(of: firstTitleLayer)
+            let returningTransform = firstLayer.presentation()!.transform
+            let returningTitleTransform = firstTitleLayer.presentation()!.transform
             precondition(returningState.opacity > 0.05, "The return must interrupt a visible outgoing page")
+            precondition(returningTitleState.opacity > 0.05, "The return must interrupt the outgoing title")
             controller.show(.general, animated: true, direction: -1)
             let returnMotion = firstLayer.animation(forKey: "settingsPaneEntry") as! CAAnimationGroup
             let returnSprings = returnMotion.animations!.compactMap { $0 as? CASpringAnimation }
-            let returnOffset = returnSprings.first { $0.keyPath == "transform.translation.x" }!
+            let returnTransform = returnSprings.first { $0.keyPath == "transform" }!
             let returnOpacity = returnSprings.first { $0.keyPath == "opacity" }!
-            let returnOffsetValue = (returnOffset.fromValue as! NSNumber).doubleValue
+            let returnTransformValue = (returnTransform.fromValue as! NSValue).caTransform3DValue
             let returnOpacityValue = (returnOpacity.fromValue as! NSNumber).floatValue
-            precondition(abs(returningState.offsetX - returnOffsetValue) < 2,
+            precondition(abs(returningTransform.m41 - returnTransformValue.m41) < 2,
                          "Returning to an outgoing page must resume its visible position")
+            precondition(abs(returningTransform.m11 - returnTransformValue.m11) < 0.001,
+                         "Returning to an outgoing page must resume its visible scale")
             precondition(abs(returningState.opacity - returnOpacityValue) < 0.05,
                          "Returning to an outgoing page must resume its visible opacity")
+            let returnBlur = returnSprings.first { $0.keyPath == "filters.CIGaussianBlur.inputRadius" }!
+            precondition(abs(returningState.blurRadius - (returnBlur.fromValue as! NSNumber).doubleValue) < 0.1,
+                         "Returning to an outgoing page must resume its visible blur")
+            let returnTitleMotion = firstTitleLayer.animation(forKey: "settingsPaneEntry") as! CAAnimationGroup
+            let titleTransform = returnTitleMotion.animations!.compactMap { $0 as? CASpringAnimation }
+                .first { $0.keyPath == "transform" }!
+            let titleOpacity = returnTitleMotion.animations!.compactMap { $0 as? CASpringAnimation }
+                .first { $0.keyPath == "opacity" }!
+            precondition(abs(returningTitleTransform.m41 - (titleTransform.fromValue as! NSValue).caTransform3DValue.m41) < 2)
+            precondition(abs(returningTitleState.opacity - (titleOpacity.fromValue as! NSNumber).floatValue) < 0.05,
+                         "Returning to an outgoing page must resume its title state")
             precondition(!firstTitle.isHidden && !first.isTransitioningOut,
-                         "Returning during exit must restore the current title")
+                         "Returning during exit must keep the current title visible")
             RunLoop.main.run(until: Date().addingTimeInterval(SettingsNavigationMotion.paneSettlingDuration + 0.05))
         }
         controller.show(.appearance, animated: true, direction: 1)
         let incoming = controller.visiblePane!
-        let incomingContent = incoming.transitionContent!
+        let incomingContent = incoming.transitionViews[1]
         let incomingLayer = incomingContent.layer!
+        let incomingTitleLayer = incoming.transitionViews[0].layer!
         let incomingDocument = (incoming.view as! NSScrollView).documentView!
         let incomingTitle = incomingDocument.subviews.compactMap { $0 as? NSTextField }.first!
         precondition(incomingContent !== incomingDocument && !incomingTitle.isDescendant(of: incomingContent),
-                     "Only setting groups belong to the page transition")
-        precondition(firstTitle.isHidden == !reduceMotion && !incomingTitle.isHidden && incomingTitle.stringValue == "appearance",
-                     "The incoming title must replace the outgoing title immediately")
+                     "The title and groups must have separate transition layers")
+        precondition(!firstTitle.isHidden && !incomingTitle.isHidden && incomingTitle.stringValue == "appearance",
+                     "Incoming and outgoing titles must remain visible during their transitions")
         precondition(first.isTransitioningOut == !reduceMotion && scroll.isTransitioningOut == !reduceMotion,
-                     "Outgoing panes must hide their title and scroll effects together")
+                     "Outgoing panes must disable scroll effects without hiding the title")
         precondition(firstContent.frame == firstContentFrame,
-                     "Hiding an outgoing title must preserve the setting group layout")
+                     "Page motion must preserve the setting group layout")
         precondition(incoming.view.layer?.animation(forKey: "settingsPaneEntry") == nil,
                      "Scroll chrome must stay stationary")
         precondition((incomingLayer.animation(forKey: "settingsPaneEntry") != nil) == !reduceMotion,
                      "Page motion must respect Reduce Motion")
+        precondition((incomingTitleLayer.animation(forKey: "settingsPaneEntry") != nil) == !reduceMotion,
+                     "The title and setting groups must transition together")
         precondition(firstLayer.opacity == (reduceMotion ? 1 : 0),
                      "An exiting page must fade out or detach immediately with Reduce Motion")
         if !reduceMotion { RunLoop.main.run(until: Date().addingTimeInterval(0.10)) }
         let before = SettingsNavigationMotion.paneState(of: incomingLayer)
+        let beforeTitle = SettingsNavigationMotion.paneState(of: incomingTitleLayer)
+        let beforeTransform = (incomingLayer.presentation() ?? incomingLayer).transform
+        let beforeTitleTransform = (incomingTitleLayer.presentation() ?? incomingTitleLayer).transform
+        if !reduceMotion {
+            precondition(before.scale > 0.99 && before.scale < 1 && before.blurRadius > 0.05 && before.blurRadius < 3.5,
+                         "The native presentation layer must actually interpolate scale and blur")
+            precondition(abs(before.scale - beforeTitle.scale) < 0.001 && abs(before.blurRadius - beforeTitle.blurRadius) < 0.1,
+                         "The title and groups must share the same transition clock")
+        }
         let clipLayer = (incoming.view as! NSScrollView).contentView.layer!
         precondition(clipLayer.filters?.isEmpty != false,
                      "Page navigation must leave long scrolled content sharp")
         controller.show(.terminal, animated: true, direction: 1)
         let finalDocument = (controller.visiblePane!.view as! NSScrollView).documentView!
         let finalTitle = finalDocument.subviews.compactMap { $0 as? NSTextField }.first!
-        precondition(incomingTitle.isHidden == !reduceMotion && !finalTitle.isHidden && finalTitle.stringValue == "terminal",
-                     "Rapid navigation must leave only the latest mounted title visible")
+        precondition(!incomingTitle.isHidden && !finalTitle.isHidden && finalTitle.stringValue == "terminal",
+                     "Rapid navigation must retain both page titles through the transition")
         let exitOffset: CGFloat
         if reduceMotion {
-            exitOffset = before.offsetX
+            exitOffset = beforeTransform.m41
             precondition(controller.children.count == 1 && incoming.view.superview == nil && first.view.superview == nil,
                          "Reduce Motion must mount only the final page without retaining outgoing pages")
             precondition(incomingLayer.animationKeys()?.isEmpty != false && incomingLayer.opacity == 1,
                          "Reduce Motion must leave cached pages reset without transition animations")
         } else {
             let interrupted = incomingLayer.animation(forKey: "settingsPaneExit") as! CAAnimationGroup
-            let offset = interrupted.animations!.compactMap { $0 as? CABasicAnimation }
-                .first { $0.keyPath == "transform.translation.x" }!
-            exitOffset = CGFloat((offset.fromValue as! NSNumber).doubleValue)
-            precondition(abs(before.offsetX - exitOffset) < 3,
+            let transform = interrupted.animations!.compactMap { $0 as? CABasicAnimation }
+                .first { $0.keyPath == "transform" }!
+            let exitTransform = (transform.fromValue as! NSValue).caTransform3DValue
+            exitOffset = exitTransform.m41
+            precondition(abs(beforeTransform.m41 - exitOffset) < 3,
                          "Interrupted navigation must continue from the presented page position")
+            precondition(abs(beforeTransform.m11 - exitTransform.m11) < 0.001,
+                         "Interrupted navigation must continue from the presented page scale")
+            let exitBlur = interrupted.animations!.compactMap { $0 as? CABasicAnimation }
+                .first { $0.keyPath == "filters.CIGaussianBlur.inputRadius" }!
+            precondition(abs(before.blurRadius - (exitBlur.fromValue as! NSNumber).doubleValue) < 0.1,
+                         "Interrupted navigation must continue from the presented page blur")
+            let titleExit = incomingTitleLayer.animation(forKey: "settingsPaneExit") as! CAAnimationGroup
+            let titleExitTransform = titleExit.animations!.compactMap { $0 as? CABasicAnimation }
+                .first { $0.keyPath == "transform" }!
+            precondition(abs(beforeTitleTransform.m41 - (titleExitTransform.fromValue as! NSValue).caTransform3DValue.m41) < 3,
+                         "The title exit must continue from its presented position")
             precondition(incomingLayer.opacity == 0,
                          "Exit completion must not briefly expose the cached page")
             RunLoop.main.run(until: Date().addingTimeInterval(0.29))
@@ -218,7 +281,9 @@ final class EdgeProbeDocument: NSView {
         precondition(controller.children.count == 1, "Only the final page may remain mounted")
         precondition(!incoming.isTransitioningOut && !incomingTitle.isHidden,
                      "Detached cached panes must restore their title state")
-        precondition(controller.visiblePane!.transitionContent!.layer!.animationKeys()?.isEmpty != false)
+        precondition(controller.visiblePane!.transitionViews.allSatisfy { $0.layer?.animationKeys()?.isEmpty != false })
+        precondition(controller.visiblePane!.transitionViews.allSatisfy { $0.layer?.filters?.isEmpty != false },
+                     "Settled title and content layers must not retain blur filters")
         precondition((incoming.view as! NSScrollView).contentView.layer!.filters?.isEmpty != false,
                      "Detached cached panes must not retain filters")
         precondition((controller.visiblePane!.view as! NSScrollView).contentView.layer!.filters?.isEmpty != false,
@@ -275,7 +340,7 @@ final class EdgeProbeDocument: NSView {
         precondition(selection.layer!.animationKeys()?.isEmpty != false && selection.frame == finalFrame,
                      "Immediate selection must cancel a spring even when the target frame is unchanged")
         let result: [String: Any] = [
-            "interruptedOffset": Double(before.offsetX), "exitOffset": Double(exitOffset),
+            "interruptedOffset": Double(beforeTransform.m41), "exitOffset": Double(exitOffset),
             "restoredOffset": Double(restored.contentView.bounds.minY), "mountedPanes": controller.children.count,
             "reduceMotion": reduceMotion,
         ]
@@ -309,12 +374,16 @@ class SettingsNavigationMotionTests(unittest.TestCase):
                 str(source / "SettingsNavigationMotion.swift"),
                 str(source / "SettingsPaneViewController.swift"), str(fixture), "-o", str(binary),
             ], check=True, capture_output=True, text=True)
-            process = subprocess.run([str(binary)], capture_output=True, text=True, timeout=15)
-            self.assertEqual(process.returncode, 0, process.stderr)
-            result = json.loads(process.stdout)
-            self.assertLess(abs(result["interruptedOffset"] - result["exitOffset"]), 3)
-            self.assertAlmostEqual(result["restoredOffset"], 280, delta=1)
-            self.assertEqual(result["mountedPanes"], 1)
+            for reduce_motion in [False, True]:
+                with self.subTest(reduce_motion=reduce_motion):
+                    arguments = [str(binary)] + (["--reduce-motion"] if reduce_motion else [])
+                    process = subprocess.run(arguments, capture_output=True, text=True, timeout=15)
+                    self.assertEqual(process.returncode, 0, process.stderr)
+                    result = json.loads(process.stdout)
+                    self.assertLess(abs(result["interruptedOffset"] - result["exitOffset"]), 3)
+                    self.assertAlmostEqual(result["restoredOffset"], 280, delta=1)
+                    self.assertEqual(result["mountedPanes"], 1)
+                    self.assertEqual(result["reduceMotion"], reduce_motion)
 
 
 if __name__ == "__main__":

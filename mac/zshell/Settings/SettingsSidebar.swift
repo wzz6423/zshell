@@ -32,6 +32,9 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private var selectedResult: String?
     private(set) var searchResults: [SettingsSearchResult] = []
     private var observations: Set<AnyCancellable> = []
+    private var focusPulse = SettingsSidebarFocusPulse()
+    private var originalScrollerAlpha: CGFloat?
+    private var isUpdatingSelection = false
 
     var isSearching: Bool {
         !searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -70,7 +73,8 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
             header.trailingAnchor.constraint(lessThanOrEqualTo: group.trailingAnchor, constant: -8).isActive = true
             for row in groupRows {
                 row.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
-                row.onActivate = { [weak self] in self?.onSelect?(row.category) }
+                let category = row.category
+                row.onActivate = { [weak self] in self?.activate(category) }
                 row.onMove = { [weak self, weak row] offset in
                     guard let row else { return }
                     self?.move(from: row, by: offset)
@@ -103,6 +107,14 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         scroll.autohidesScrollers = true
         scroll.documentView = document
         document.translatesAutoresizingMaskIntoConstraints = false
+        scroll.contentView.postsBoundsChangedNotifications = true
+        focusPulse.observeScrollOffset(scroll.contentView.bounds.minY)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(scrollBoundsChanged(_:)),
+            name: NSView.boundsDidChangeNotification,
+            object: scroll.contentView
+        )
 
         for subview in [searchField, scroll] as [NSView] {
             subview.translatesAutoresizingMaskIntoConstraints = false
@@ -145,6 +157,11 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         .sink { [weak self] _ in
             guard let self else { return }
             for row in self.rows + self.resultRows { row.needsDisplay = true }
+            self.selectionBackground.refreshMaterial()
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.focusPulse.select(reduceMotion: true)
+                self.updateSelection()
+            }
             if self.isSearching { self.updateSearchResults(onlyIfChanged: true) }
         }
         .store(in: &observations)
@@ -163,13 +180,23 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         }
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard !isUpdatingSelection,
+            let row = (isSearching ? resultRows : rows).first(where: { $0.isSelectedRow })
+        else { return }
+        updateSelectionBackground(for: row, animated: false, layout: false, onlyIfFrameChanged: true)
+    }
+
     override func viewWillDisappear() {
         super.viewWillDisappear()
         // Removing every observer also unregisters the search field's delegate.
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.removeObserver(self, name: name, object: view.window)
         }
-        selectionBackground.layer?.removeAnimation(forKey: "settings.selection.frame")
+        focusPulse.select(reduceMotion: true)
+        updateSelection()
+        selectionBackground.cancelAnimations()
     }
 
     func refreshLanguage() {
@@ -184,12 +211,14 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     func select(_ category: SettingsCategory, animated: Bool) {
         selected = category
         selectedResult = nil
+        if animated { focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
         updateSelection(animated: animated)
     }
 
     func select(_ result: SettingsSearchResult, animated: Bool) {
         selected = result.category
         selectedResult = resultID(result)
+        if animated { focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
         updateSelection(animated: animated)
     }
 
@@ -232,7 +261,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         }
         resultRows = searchResults.map { result in
             let row = SettingsSidebarRow(result: result)
-            row.onActivate = { [weak self] in self?.onSelectResult?(result) }
+            row.onActivate = { [weak self] in self?.activate(result) }
             row.onMove = { [weak self, weak row] offset in
                 guard let row else { return }
                 self?.move(from: row, by: offset)
@@ -257,20 +286,72 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         for (row, result) in zip(resultRows, searchResults) {
             row.isSelectedRow = resultID(result) == selectedResult
         }
+        updateFocus(animated: animated)
         let activeRows = isSearching ? resultRows : rows
         guard let row = activeRows.first(where: { $0.isSelectedRow }) else {
             selectionBackground.isHidden = true
-            selectionBackground.layer?.removeAnimation(forKey: "settings.selection.frame")
+            selectionBackground.cancelAnimations()
             return
         }
         updateSelectionBackground(for: row, animated: animated)
     }
 
-    private func updateSelectionBackground(for row: SettingsSidebarRow, animated: Bool) {
-        view.layoutSubtreeIfNeeded()
+    private func updateSelectionBackground(
+        for row: SettingsSidebarRow, animated: Bool, layout: Bool = true, onlyIfFrameChanged: Bool = false
+    ) {
+        isUpdatingSelection = true
+        defer { isUpdatingSelection = false }
+        if layout { view.layoutSubtreeIfNeeded() }
         guard let document = scroll.documentView else { return }
-        let frame = row.convert(row.bounds, to: document)
-        selectionBackground.setFrame(frame, animated: animated)
+        var frame = row.convert(row.bounds, to: document)
+        if focusPulse.isRaised {
+            frame.size.width = max(frame.width, scroll.contentView.bounds.maxX - frame.minX)
+        }
+        guard !onlyIfFrameChanged || frame != selectionBackground.frame else { return }
+        selectionBackground.setSelectionFrame(
+            frame, raised: focusPulse.isRaised, glowColor: row.category.iconColor, animated: animated
+        )
+    }
+
+    private func activate(_ category: SettingsCategory) {
+        onSelect?(category)
+        focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        updateSelection(animated: true)
+    }
+
+    private func activate(_ result: SettingsSearchResult) {
+        onSelectResult?(result)
+        focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        updateSelection(animated: true)
+    }
+
+    @objc private func scrollBoundsChanged(_ notification: Notification) {
+        let wasRaised = focusPulse.isRaised
+        focusPulse.observeScrollOffset(scroll.contentView.bounds.minY)
+        if focusPulse.isRaised != wasRaised { updateSelection(animated: true) }
+    }
+
+    private func updateFocus(animated: Bool) {
+        let activeRows = isSearching ? resultRows : rows
+        let center = activeRows.firstIndex(where: { $0.isSelectedRow })
+        let raised = focusPulse.isRaised && center != nil
+        for (index, row) in activeRows.enumerated() {
+            let depth = raised ? min(1, CGFloat(abs(index - (center ?? index))) / 4) : 0
+            setSettingsSidebarFocus(row, blur: depth * 2.9, opacity: 1 - depth * 0.46, raised: raised, animated: animated)
+        }
+        for header in headers.values {
+            setSettingsSidebarFocus(
+                header, blur: raised && !isSearching ? 1.6 : 0,
+                opacity: raised && !isSearching ? 0.56 : 1, raised: raised, animated: animated
+            )
+        }
+        if raised {
+            if originalScrollerAlpha == nil { originalScrollerAlpha = scroll.verticalScroller?.alphaValue }
+            scroll.verticalScroller?.alphaValue = 0
+        } else if let originalScrollerAlpha {
+            scroll.verticalScroller?.alphaValue = originalScrollerAlpha
+            self.originalScrollerAlpha = nil
+        }
     }
 
     private func move(from row: SettingsSidebarRow, by offset: Int) {
@@ -331,11 +412,59 @@ private final class SettingsSidebarDocumentView: NSView {
     override var isFlipped: Bool { true }
 }
 
+private struct SettingsSidebarFocusPulse {
+    private(set) var isRaised = false
+    private var lastScrollOffset: CGFloat?
+
+    mutating func select(reduceMotion: Bool) {
+        isRaised = !reduceMotion
+    }
+
+    mutating func observeScrollOffset(_ offset: CGFloat) {
+        if let lastScrollOffset, abs(offset - lastScrollOffset) > 0.5 { isRaised = false }
+        lastScrollOffset = offset
+    }
+}
+
 private final class SettingsSidebarSelectionView: NSView {
+    private let surface = NSView()
+    private let material: NSView
+    private let glow = CAGradientLayer()
+    private let outline = CAShapeLayer()
+    private let trailingFade = CAGradientLayer()
+    private var isRaised = false
+    private var glowColor: NSColor = .systemGray
+
     override init(frame: NSRect) {
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            glass.cornerRadius = 8
+            material = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.blendingMode = .withinWindow
+            effect.state = .active
+            material = effect
+        }
         super.init(frame: frame)
         wantsLayer = true
+        surface.wantsLayer = true
+        material.wantsLayer = true
+        surface.addSubview(material)
+        addSubview(surface)
+        surface.layer?.addSublayer(glow)
+        surface.layer?.mask = outline
+        surface.layer?.masksToBounds = true
+        outline.mask = trailingFade
+        glow.type = .radial
+        glow.locations = [0, NSNumber(value: 2.0 / 88), NSNumber(value: 45.0 / 88), 1]
+        trailingFade.startPoint = NSPoint(x: 0, y: 0.5)
+        trailingFade.endPoint = NSPoint(x: 1, y: 0.5)
+        trailingFade.locations = [0, 0.72, 1]
         setAccessibilityElement(false)
+        refreshMaterial()
     }
 
     @available(*, unavailable)
@@ -346,15 +475,46 @@ private final class SettingsSidebarSelectionView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    func setSelectionFrame(_ frame: NSRect, raised: Bool, glowColor: NSColor, animated: Bool) {
+        let previousPath = outline.presentation()?.path ?? outline.path
+        let previousFade = trailingFade.presentation()?.colors ?? trailingFade.colors
+        let shapeChanged = isRaised != raised || bounds.size != frame.size
+        isRaised = raised
+        self.glowColor = glowColor
+        refreshMaterial()
+        setFrame(frame, animated: animated)
+        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, shapeChanged, let previousPath else {
+            if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                outline.removeAllAnimations()
+                trailingFade.removeAllAnimations()
+            }
+            return
+        }
+        let shape = CASpringAnimation(perceptualDuration: raised ? 0.32 : 0.56, bounce: 0)
+        shape.keyPath = "path"
+        shape.fromValue = previousPath
+        shape.toValue = outline.path
+        shape.duration = shape.settlingDuration
+        outline.add(shape, forKey: "settings.selection.outline")
+        let fade = CABasicAnimation(keyPath: "colors")
+        fade.fromValue = previousFade
+        fade.toValue = trailingFade.colors
+        fade.duration = shape.duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        trailingFade.add(fade, forKey: "settings.selection.fade")
+    }
+
     func setFrame(_ frame: NSRect, animated: Bool) {
         let animated = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         isHidden = false
-        guard frame != self.frame || !animated else { return }
         let current = layer?.presentation()?.frame ?? self.frame
+        let frameChanged = frame != self.frame
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.frame = frame
+        layoutSurface()
         CATransaction.commit()
+        guard frameChanged || !animated else { return }
         guard animated, let layer, !current.isEmpty
         else {
             layer?.removeAnimation(forKey: "settings.selection.frame")
@@ -392,21 +552,134 @@ private final class SettingsSidebarSelectionView: NSView {
         layer.add(animation, forKey: "settings.selection.frame")
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+    func cancelAnimations() {
+        layer?.removeAnimation(forKey: "settings.selection.frame")
+        outline.removeAllAnimations()
+        trailingFade.removeAllAnimations()
+    }
+
+    func refreshMaterial() {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        NSColor.controlAccentColor.withAlphaComponent(dark ? 0.18 : 0.10).setFill()
-        path.fill()
-        NSColor.controlAccentColor.withAlphaComponent(dark ? 0.42 : 0.24).setStroke()
-        path.lineWidth = 0.5
-        path.stroke()
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        material.isHidden = reduceTransparency
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            surface.layer?.backgroundColor = reduceTransparency ? NSColor.controlBackgroundColor.cgColor : nil
+            let center = glowColor.withAlphaComponent(dark ? 0.28 : 0.20).cgColor
+            glow.colors = [center, center, glowColor.withAlphaComponent(dark ? 0.10 : 0.06).cgColor, NSColor.clear.cgColor]
+        }
+        if #available(macOS 27, *), let glass = material as? NSGlassEffectView {
+            glass.effectIsInteractive = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+        CATransaction.commit()
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layoutSurface()
+        CATransaction.commit()
+    }
+
+    private func layoutSurface() {
+        surface.frame = bounds
+        material.frame = surface.bounds
+        outline.frame = surface.bounds
+        trailingFade.frame = surface.bounds
+        glow.frame = surface.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        glow.startPoint = NSPoint(x: 0.14, y: 0.5)
+        glow.endPoint = NSPoint(x: 0.14 + 88 / bounds.width, y: 0.5 + 88 / surface.bounds.height)
+        let radius: CGFloat = isRaised ? 9 : 8
+        if #available(macOS 26, *), let glass = material as? NSGlassEffectView { glass.cornerRadius = radius }
+        let opening: CGFloat = isRaised ? 1 : 0
+        let end = radius - opening * 42
+        let curveWidth = min(radius + opening * 32, max(radius, bounds.width * 0.36))
+        let left = bounds.minX, right = bounds.maxX
+        let top = bounds.minY, bottom = bounds.maxY
+        let path = CGMutablePath()
+        path.move(to: NSPoint(x: right, y: top + end))
+        path.addQuadCurve(to: NSPoint(x: right - curveWidth, y: top), control: NSPoint(x: right, y: top))
+        path.addLine(to: NSPoint(x: left + radius, y: top))
+        path.addQuadCurve(to: NSPoint(x: left, y: top + radius), control: NSPoint(x: left, y: top))
+        path.addLine(to: NSPoint(x: left, y: bottom - radius))
+        path.addQuadCurve(to: NSPoint(x: left + radius, y: bottom), control: NSPoint(x: left, y: bottom))
+        path.addLine(to: NSPoint(x: right - curveWidth, y: bottom))
+        path.addQuadCurve(to: NSPoint(x: right, y: bottom - end), control: NSPoint(x: right, y: bottom))
+        path.closeSubpath()
+        outline.path = path
+        trailingFade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.black.withAlphaComponent(isRaised ? 0 : 1).cgColor]
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        refreshMaterial()
     }
+}
+
+private func setSettingsSidebarFocus(_ view: NSView, blur: CGFloat, opacity: CGFloat, raised: Bool, animated: Bool) {
+    view.wantsLayer = true
+    view.layerUsesCoreImageFilters = true
+    guard let layer = view.layer else { return }
+    let filterName = "CIGaussianBlur"
+    let previousFilter = layer.filters?.first as? CIFilter
+    let previousBlur = (previousFilter?.value(forKey: kCIInputRadiusKey) as? NSNumber)?.doubleValue ?? 0
+    let targetOpacity = Float(opacity)
+    let animated = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    guard abs(previousBlur - blur) > 0.001 || layer.opacity != targetOpacity else {
+        if !animated {
+            layer.removeAnimation(forKey: "settings.sidebar.focus")
+            if blur == 0 { layer.filters = nil }
+        }
+        return
+    }
+    let current = layer.presentation() ?? layer
+    let currentBlur = ((current.filters?.first as? CIFilter)?.value(forKey: kCIInputRadiusKey) as? NSNumber)?.doubleValue ?? previousBlur
+    let currentOpacity = current.opacity
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if blur > 0 || animated {
+        let filter = CIFilter(name: "CIGaussianBlur")!
+        filter.name = filterName
+        filter.setValue(blur, forKey: kCIInputRadiusKey)
+        layer.filters = [filter]
+    } else {
+        layer.filters = nil
+    }
+    layer.opacity = targetOpacity
+    CATransaction.commit()
+    guard animated else {
+        layer.removeAnimation(forKey: "settings.sidebar.focus")
+        return
+    }
+    let radius = CASpringAnimation(perceptualDuration: raised ? 0.18 : 0.36, bounce: 0)
+    radius.keyPath = "filters.\(filterName).inputRadius"
+    radius.fromValue = currentBlur
+    radius.toValue = blur
+    radius.duration = radius.settlingDuration
+    let alpha = CASpringAnimation(perceptualDuration: raised ? 0.18 : 0.36, bounce: 0)
+    alpha.keyPath = "opacity"
+    alpha.fromValue = currentOpacity
+    alpha.toValue = targetOpacity
+    alpha.duration = radius.duration
+    let animation = CAAnimationGroup()
+    animation.animations = [radius, alpha]
+    animation.duration = radius.duration
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak layer] in
+        guard blur == 0, let layer,
+            let filter = layer.filters?.first as? CIFilter,
+            (filter.value(forKey: kCIInputRadiusKey) as? NSNumber)?.doubleValue == 0
+        else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.filters = nil
+        CATransaction.commit()
+    }
+    layer.add(animation, forKey: "settings.sidebar.focus")
+    CATransaction.commit()
 }
 
 /// A full-width category or search result. Category colors stay recognizable
