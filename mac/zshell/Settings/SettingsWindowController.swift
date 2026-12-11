@@ -288,11 +288,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     }
 
     private func navigationDirection(to category: SettingsCategory) -> CGFloat {
-        guard let current = content.category,
-            let currentIndex = SettingsCategory.allCases.firstIndex(of: current),
-            let targetIndex = SettingsCategory.allCases.firstIndex(of: category)
-        else { return 1 }
-        return targetIndex >= currentIndex ? 1 : -1
+        guard let current = content.category else { return 1 }
+        return SettingsNavigationMotion.direction(
+            from: current, to: category, order: SettingsSidebarViewController.navigationOrder
+        )
     }
 
     private func updateSearchState(_ results: [SettingsSearchResult]) {
@@ -387,7 +386,7 @@ private final class SettingsContentViewController: NSViewController {
     private var hasSearchResults: Bool?
 
     override func loadView() {
-        let container = NSView()
+        let container = SettingsPaneViewportView()
         container.clipsToBounds = true
         container.wantsLayer = true
         let symbol = NSImageView()
@@ -435,6 +434,7 @@ private final class SettingsContentViewController: NSViewController {
 
     @discardableResult
     func show(_ category: SettingsCategory, animated: Bool = false, direction: CGFloat = 1) -> Bool {
+        let animated = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let pane =
             panes[category]
             ?? {
@@ -448,13 +448,18 @@ private final class SettingsContentViewController: NSViewController {
         let paneView = pane.view
         paneView.translatesAutoresizingMaskIntoConstraints = false
         saveVisiblePosition()
+        let entryState: SettingsNavigationMotion.PaneState?
+        if animated, outgoingPanes.contains(where: { $0 === pane }), let layer = pane.transitionContent?.layer {
+            entryState = SettingsNavigationMotion.paneState(of: layer)
+        } else {
+            entryState = nil
+        }
         finishOutgoingPanes()
         let outgoingPane = activePane
         if let outgoingPane {
-            outgoingPane.view.layer?.removeAllAnimations()
             if animated {
                 outgoingPanes = [outgoingPane]
-                animatePaneExit(outgoingPane.view, direction: direction)
+                outgoingPane.isTransitioningOut = true
             } else {
                 removePane(outgoingPane)
             }
@@ -483,14 +488,23 @@ private final class SettingsContentViewController: NSViewController {
         }
         if animated {
             view.layoutSubtreeIfNeeded()
-            animatePaneEntry(paneView, direction: direction)
+            paneView.layoutSubtreeIfNeeded()
+            paneView.displayIfNeeded()
+            let beginTime = CACurrentMediaTime()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if let outgoingPane { animatePane(outgoingPane, direction: direction, exiting: true, beginTime: beginTime) }
+            animatePane(pane, direction: direction, exiting: false, beginTime: beginTime, from: entryState)
+            CATransaction.commit()
             let transitionID = paneTransitionID
-            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsNavigationMotion.paneDuration + 0.03) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsNavigationMotion.paneSettlingDuration + 0.03) {
                 [weak self, weak outgoingPane] in
-                guard let self, self.paneTransitionID == transitionID, let outgoingPane else { return }
-                self.removePane(outgoingPane)
-                self.outgoingPanes.removeAll { $0 === outgoingPane }
-                paneView.layer?.removeAnimation(forKey: "settingsPaneEntry")
+                guard let self, self.paneTransitionID == transitionID else { return }
+                if let outgoingPane {
+                    self.removePane(outgoingPane)
+                    self.outgoingPanes.removeAll { $0 === outgoingPane }
+                }
+                if let layer = pane.transitionContent?.layer { SettingsNavigationMotion.resetPaneTransition(layer) }
             }
         }
         return true
@@ -538,19 +552,18 @@ private final class SettingsContentViewController: NSViewController {
     }
 
     private func removePane(_ pane: SettingsPaneViewController) {
-        pane.view.layer?.removeAllAnimations()
         pane.view.removeFromSuperview()
         pane.removeFromParent()
+        if let layer = pane.transitionContent?.layer { SettingsNavigationMotion.resetPaneTransition(layer) }
+        pane.isTransitioningOut = false
     }
 
-    private func animatePaneEntry(_ pane: NSView, direction: CGFloat) {
-        guard let layer = pane.layer, !pane.bounds.isEmpty else { return }
-        layer.add(SettingsNavigationMotion.paneTransition(direction: direction, exiting: false), forKey: "settingsPaneEntry")
-    }
-
-    private func animatePaneExit(_ pane: NSView, direction: CGFloat) {
-        guard let layer = pane.layer, !pane.bounds.isEmpty else { return }
-        layer.add(SettingsNavigationMotion.paneTransition(direction: direction, exiting: true), forKey: "settingsPaneExit")
+    private func animatePane(
+        _ pane: SettingsPaneViewController, direction: CGFloat, exiting: Bool, beginTime: CFTimeInterval,
+        from state: SettingsNavigationMotion.PaneState? = nil
+    ) {
+        guard let content = pane.transitionContent, let layer = content.layer, !content.bounds.isEmpty else { return }
+        SettingsNavigationMotion.animatePane(layer, direction: direction, exiting: exiting, beginTime: beginTime, from: state)
     }
 
     @objc private func clearSearch(_ sender: Any?) {

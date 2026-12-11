@@ -47,7 +47,19 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         label.setAccessibilityLabel(String(localized: "Version"))
         return label
     }()
-    private lazy var versionRow = SettingsStackRow(views: [versionLabel, updateControl])
+    private lazy var versionRow: SettingsStackRow = {
+        statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.maximumNumberOfLines = 1
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let labels = NSStackView(views: [versionLabel, statusLabel])
+        labels.spacing = 8
+        labels.alignment = .firstBaseline
+        labels.detachesHiddenViews = true
+        versionLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return SettingsStackRow(views: [labels, updateControl])
+    }()
     private lazy var feedbackGroup: SettingsGroup = {
         let feedback = SettingsFeedbackLink(
             title: String(localized: "Send Feedback"), symbol: "bubble.left",
@@ -63,13 +75,6 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         links.spacing = 9
         links.distribution = .fillEqually
         return SettingsGroup(rows: [SettingsCustomRow(feedback), SettingsCustomRow(links)])
-    }()
-    private lazy var statusRow: SettingsStackRow = {
-        statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.maximumNumberOfLines = 2
-        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return SettingsStackRow(views: [statusLabel])
     }()
     private lazy var automaticCheckRow = SettingsRow(
         title: String(localized: "Automatically check for updates"),
@@ -92,7 +97,6 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         automaticDownloadRow,
         automaticInstallRow,
         versionRow,
-        statusRow,
     ])
     private lazy var previousPageButton = SettingsActionButton(title: String(localized: "Previous")) { [weak self] in
         guard let self, self.currentPage > 0 else { return }
@@ -218,11 +222,9 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         let versionChanged = newVersion != lastAvailableVersion
         let notesChanged = updater.releaseNotes != lastReleaseNotes
         let detectedUpdate = phase == .available && (lastPhase != .available || versionChanged)
-        let downloadCompleted =
-            lastPhase == .downloading
-            && [.extracting, .readyToInstall, .installing].contains(phase)
         let isBusy = [.checking, .downloading, .extracting, .installing].contains(phase)
         let wantsRestart = phase == .readyToInstall || (phase == .installing && updater.canPerformUpdateAction)
+        let downloadCompleted = wantsRestart && lastPhase != .readyToInstall && lastPhase != .installing
         let title = wantsRestart ? String(localized: "Restart to Finish Update") : updater.updateActionTitle
         let buttonTitle: String
         let downloadProgress = phase == .downloading ? updater.downloadProgress : nil
@@ -258,7 +260,8 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         default:
             statusLabel.stringValue = ""
         }
-        updateGroup.setRowHidden(statusLabel.stringValue.isEmpty, at: 4)
+        statusLabel.isHidden = statusLabel.stringValue.isEmpty
+        statusLabel.toolTip = statusLabel.stringValue
 
         if versionChanged {
             pendingCompletionWave = nil

@@ -8,87 +8,122 @@ import QuartzCore
 
 enum SettingsNavigationMotion {
     static let selectionDuration: TimeInterval = 0.26
-    static let selectionLensDuration: TimeInterval = 0.42
+    static let selectionBounce: CGFloat = 0.15 + 0.08
     static let paneDuration: TimeInterval = 0.28
-    static let sidebarFocusDuration: TimeInterval = 0.64
-    static let maximumFocusDistance = 4
+    static let paneSettlingDuration = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0).settlingDuration
 
-    static func focusDepth(distance: Int) -> CGFloat {
-        min(1, CGFloat(max(0, distance)) / CGFloat(maximumFocusDistance))
+    struct PaneState {
+        let offsetX: CGFloat
+        let opacity: Float
+
+        static let identity = PaneState(offsetX: 0, opacity: 1)
+
+        var transform: CATransform3D {
+            CATransform3DMakeTranslation(offsetX, 0, 0)
+        }
     }
 
-    static func paneTransition(direction: CGFloat, exiting: Bool) -> CAAnimationGroup {
-        let direction = direction >= 0 ? 1.0 : -1.0
-        let animation = CAAnimationGroup()
-        animation.duration = paneDuration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        let offset = CABasicAnimation(keyPath: "transform.translation.x")
-        offset.fromValue = exiting ? 0 : 26 * direction
-        offset.toValue = exiting ? -10 * direction : 0
-        let opacity = CABasicAnimation(keyPath: "opacity")
-        opacity.fromValue = exiting ? 1 : 0
-        opacity.toValue = exiting ? 0 : 1
-        let scale = CABasicAnimation(keyPath: "transform.scale")
-        scale.fromValue = exiting ? 1 : 0.99
-        scale.toValue = 1
-        animation.animations = [offset, opacity, scale]
-        animation.fillMode = .both
-        return animation
+    static func direction<Category: Equatable>(from current: Category, to target: Category, order: [Category]) -> CGFloat {
+        guard let currentIndex = order.firstIndex(of: current), let targetIndex = order.firstIndex(of: target) else {
+            return 1
+        }
+        return targetIndex >= currentIndex ? 1 : -1
     }
 
-    static func keyframes(
-        _ keyPath: String,
-        values: [Any],
-        times: [NSNumber],
-        duration: TimeInterval
-    ) -> CAKeyframeAnimation {
-        let animation = CAKeyframeAnimation(keyPath: keyPath)
-        animation.values = values
-        animation.keyTimes = times
-        animation.duration = duration
-        animation.timingFunctions = Array(
-            repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: times.count - 1
+    static func paneState(of layer: CALayer) -> PaneState {
+        let visible = layer.presentation() ?? layer
+        return PaneState(
+            offsetX: CGFloat(visible.transform.m41),
+            opacity: visible.opacity
         )
+    }
+
+    @discardableResult
+    static func interruptPaneTransition(_ layer: CALayer) -> PaneState {
+        let state = paneState(of: layer)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeAnimation(forKey: "settingsPaneEntry")
+        layer.removeAnimation(forKey: "settingsPaneExit")
+        layer.transform = state.transform
+        layer.opacity = state.opacity
+        CATransaction.commit()
+        return state
+    }
+
+    static func resetPaneTransition(_ layer: CALayer) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeAnimation(forKey: "settingsPaneEntry")
+        layer.removeAnimation(forKey: "settingsPaneExit")
+        layer.transform = CATransform3DIdentity
+        layer.opacity = 1
+        CATransaction.commit()
+    }
+
+    static func animatePane(
+        _ layer: CALayer, direction: CGFloat, exiting: Bool, beginTime: CFTimeInterval, from state: PaneState? = nil
+    ) {
+        let start = state ?? (exiting ? interruptPaneTransition(layer) : nil)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = CATransform3DIdentity
+        layer.opacity = exiting ? 0 : 1
+        let animation = paneTransition(direction: direction, exiting: exiting, from: start)
+        animation.beginTime = layer.convertTime(beginTime, from: nil)
+        layer.add(animation, forKey: exiting ? "settingsPaneExit" : "settingsPaneEntry")
+        CATransaction.commit()
+    }
+
+    static func paneTransition(direction: CGFloat, exiting: Bool, from state: PaneState? = nil) -> CAAnimationGroup {
+        let direction = direction >= 0 ? 1.0 : -1.0
+        let start = state ?? (exiting ? .identity : PaneState(offsetX: 14 * direction, opacity: 0))
+        let end = exiting ? PaneState(offsetX: -14 * direction, opacity: 0) : .identity
+        let animation = CAAnimationGroup()
+        animation.duration = paneSettlingDuration
+        animation.timingFunction = CAMediaTimingFunction(name: .linear)
+        let offset = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
+        offset.keyPath = "transform.translation.x"
+        offset.fromValue = start.offsetX
+        offset.toValue = end.offsetX
+        offset.duration = paneSettlingDuration
+        let opacity = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
+        opacity.keyPath = "opacity"
+        opacity.fromValue = start.opacity
+        opacity.toValue = end.opacity
+        opacity.duration = paneSettlingDuration
+        animation.animations = [offset, opacity]
+        animation.fillMode = .backwards
         return animation
     }
 }
 
-/// Samples the content behind an effect without taking focus or pointer events.
-final class SettingsBlurView: NSVisualEffectView {
-    init() {
-        super.init(frame: .zero)
-        material = .titlebar
-        blendingMode = .withinWindow
-        state = .active
-        wantsLayer = true
-        setAccessibilityElement(false)
+final class SettingsPaneViewportView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        dirtyRect.fill()
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// The two masks stay in the viewport as the document passes beneath them.
 final class SettingsScrollView: NSScrollView {
     private static let edgeDepth: CGFloat = 42
-    private let topBlur = SettingsBlurView()
-    private let bottomBlur = SettingsBlurView()
+    private let edgeMask = CAGradientLayer()
+    var isTransitioningOut = false {
+        didSet {
+            verticalScroller?.alphaValue = isTransitioningOut ? 0 : 1
+            updateEffects()
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        for (blur, top) in [(topBlur, true), (bottomBlur, false)] {
-            blur.maskImage = NSImage(size: NSSize(width: 1, height: Self.edgeDepth), flipped: false) { rect in
-                NSGradient(starting: .clear, ending: .black)?.draw(in: rect, angle: top ? 90 : -90)
-                return true
-            }
-            blur.isHidden = true
-            addSubview(blur, positioned: .above, relativeTo: contentView)
-        }
+        contentView.wantsLayer = true
     }
 
     @available(*, unavailable)
@@ -98,13 +133,6 @@ final class SettingsScrollView: NSScrollView {
 
     override func tile() {
         super.tile()
-        let viewport = contentView.frame
-        let depth = min(Self.edgeDepth, viewport.height / 2)
-        let topDepth = min(Self.edgeDepth + contentInsets.top, viewport.height / 2)
-        let topY = isFlipped ? viewport.minY : viewport.maxY - topDepth
-        let bottomY = isFlipped ? viewport.maxY - depth : viewport.minY
-        topBlur.frame = NSRect(x: viewport.minX, y: topY, width: viewport.width, height: topDepth)
-        bottomBlur.frame = NSRect(x: viewport.minX, y: bottomY, width: viewport.width, height: depth)
         updateEffects()
     }
 
@@ -115,16 +143,37 @@ final class SettingsScrollView: NSScrollView {
 
     private func updateEffects() {
         let clip = contentView.bounds
-        guard let documentView, !clip.isEmpty else {
-            topBlur.isHidden = true
-            bottomBlur.isHidden = true
+        guard let viewport = contentView.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard !isTransitioningOut, let documentView, !clip.isEmpty,
+            documentView.frame.height + contentInsets.top + contentInsets.bottom > clip.height
+        else {
+            viewport.mask = nil
             return
         }
-        let topDistance = clip.minY - documentView.frame.minY + contentInsets.top
-        let bottomDistance = documentView.frame.maxY - clip.maxY + contentInsets.bottom
-        for (blur, distance) in [(topBlur, topDistance), (bottomBlur, bottomDistance)] {
-            blur.isHidden = distance <= 0
-            if distance > 0 { blur.alphaValue = min(1, distance / 20) }
+        let before = clip.minY - documentView.frame.minY + contentInsets.top
+        let after = documentView.frame.maxY - clip.maxY + contentInsets.bottom
+        let topDistance = documentView.isFlipped ? before : after
+        let bottomDistance = documentView.isFlipped ? after : before
+        guard topDistance > 0 || bottomDistance > 0 else {
+            viewport.mask = nil
+            return
         }
+        let topAlpha = 1 - min(1, max(0, topDistance) / 20)
+        let bottomAlpha = 1 - min(1, max(0, bottomDistance) / 20)
+        let depth = min(Self.edgeDepth, clip.height / 2) / clip.height
+        edgeMask.colors = [
+            NSColor.black.withAlphaComponent(topAlpha).cgColor,
+            NSColor.black.cgColor,
+            NSColor.black.cgColor,
+            NSColor.black.withAlphaComponent(bottomAlpha).cgColor,
+        ]
+        edgeMask.locations = [0, NSNumber(value: depth), NSNumber(value: 1 - depth), 1]
+        edgeMask.startPoint = NSPoint(x: 0, y: contentView.isFlipped ? 0 : 1)
+        edgeMask.endPoint = NSPoint(x: 0, y: contentView.isFlipped ? 1 : 0)
+        edgeMask.frame = viewport.bounds
+        viewport.mask = edgeMask
     }
 }

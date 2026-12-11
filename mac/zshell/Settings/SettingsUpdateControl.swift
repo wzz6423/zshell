@@ -3,6 +3,7 @@ import QuartzCore
 
 /// The update action and its cancel button share the outline while a check or download is active.
 final class SettingsUpdateControl: NSView {
+    private static let stateTransitionDuration: TimeInterval = 0.28
     private let actionButton: UpdateCaptionButton
     private let cancelButton: UpdateCaptionButton
     private let fill = CAGradientLayer()
@@ -20,6 +21,10 @@ final class SettingsUpdateControl: NSView {
     private var pendingWave = false
     private var pendingCompletionRipple = false
     private var morphsOutline = false
+    private var animatesProgressFill = false
+    private var geometryTransitionStart: CFTimeInterval?
+    private var cancelTransitionID = UUID()
+    private var transitionID = UUID()
     private weak var waveViewport: NSView?
     private var completionRings: [CAShapeLayer] = []
 
@@ -36,7 +41,6 @@ final class SettingsUpdateControl: NSView {
         light.mask = lightMask
         light.addSublayer(progressFill)
         light.addSublayer(sweep)
-        light.opacity = 0
         layer?.addSublayer(light)
 
         addSubview(actionButton)
@@ -65,35 +69,50 @@ final class SettingsUpdateControl: NSView {
     ) {
         let cancelChanged = showsCancel != cancellable
         let activityChanged = isBusy != busy
+        let progressWasKnown = progressValue != nil
+        let captionChanged = actionButton.title != title && (!progressWasKnown || progress == nil)
         let colorsChanged = actionButton.isEnabled != enabled || activityChanged
+        if (cancelChanged || captionChanged), !bounds.isEmpty, window != nil {
+            geometryTransitionStart = CACurrentMediaTime()
+            actionButton.transitionCaption(at: geometryTransitionStart!)
+        }
         if cancelChanged { morphsOutline = true }
         isBusy = busy
         showsCancel = cancellable
         progressValue = progress.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
-        if busy { pendingWave = false }
+        let shouldResetEffects = busy || cancelChanged || (actionButton.title != title && !completionRipple)
+        if shouldResetEffects {
+            stopDiscoveryWave()
+            stopCompletionRipple()
+            pendingWave = false
+            pendingCompletionRipple = false
+        }
 
         if discoveryWave {
             pendingWave = true
-            actionButton.transitionCaption()
             DispatchQueue.main.async { [weak self] in self?.playPendingWave() }
         }
         if completionRipple {
             pendingCompletionRipple = true
-            actionButton.transitionCaption()
             DispatchQueue.main.async { [weak self] in self?.playPendingCompletionRipple() }
         }
-        let captionWidthChanged = actionButton.configure(title: title, subtitle: subtitle, symbol: symbol)
+        let captionWidthChanged = actionButton.configure(title: title, subtitle: subtitle, symbol: symbol, progress: progressValue)
         actionButton.isEnabled = enabled
-        if cancelButton.isHidden == cancellable {
-            cancelButton.isHidden = !cancellable
-            if cancellable { cancelButton.revealCancel() }
-        }
+        if cancelChanged { updateCancelVisibility(cancellable) }
         let changesSize = cancelChanged || captionWidthChanged
-        if changesSize { invalidateIntrinsicContentSize() }
+        if changesSize {
+            if captionWidthChanged, !captionChanged, !bounds.isEmpty, window != nil {
+                geometryTransitionStart = CACurrentMediaTime()
+            }
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+        }
+        animatesProgressFill = progressValue != nil || progressWasKnown
+        if progress != nil || progressWasKnown { needsLayout = true }
+        if activityChanged { needsLayout = true }
         if colorsChanged { updateColors() }
-        updateProgressFill()
         updateActivityAnimation()
-        if changesSize { needsLayout = true }
+        if shouldResetEffects { needsLayout = true }
     }
 
     func playPendingWave() {
@@ -103,19 +122,12 @@ final class SettingsUpdateControl: NSView {
         superview?.layoutSubtreeIfNeeded()
 
         let width = max(bounds.width * 0.67, 32)
-        waveViewport?.removeFromSuperview()
+        stopDiscoveryWave()
         let viewport = UpdateWaveViewport(frame: bounds)
         waveViewport = viewport
         viewport.wantsLayer = true
-        let blur = SettingsBlurView()
-        blur.material = .popover
-        blur.frame = CGRect(x: -width, y: 0, width: width, height: bounds.height)
-        blur.maskImage = NSImage(size: blur.bounds.size, flipped: false) { rect in
-            NSGradient(colors: [.clear, .black.withAlphaComponent(0.82), .clear])?.draw(in: rect, angle: 0)
-            return true
-        }
         let band = CAGradientLayer()
-        band.frame = blur.bounds
+        band.frame = CGRect(x: -width, y: 0, width: width, height: bounds.height)
         band.startPoint = CGPoint(x: 0, y: 0.63)
         band.endPoint = CGPoint(x: 1, y: 0.36)
         band.colors = [
@@ -129,23 +141,26 @@ final class SettingsUpdateControl: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         addSubview(viewport)
-        viewport.addSubview(blur)
-        blur.layer?.addSublayer(band)
         let mask = CAShapeLayer()
-        // The mask shares the animation's stationary capsule outline.
         mask.path = outline().cgPath
         viewport.layer?.mask = mask
+        viewport.layer?.addSublayer(band)
 
         let sweep = CABasicAnimation(keyPath: "position.x")
         sweep.fromValue = -width / 2
         sweep.toValue = bounds.width + width / 2
         sweep.duration = 0.87
         sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.28, 0.0, 0.34, 1)
-        blur.layer?.add(sweep, forKey: "update.transition.wave")
+        band.add(sweep, forKey: "update.transition.wave")
         CATransaction.commit()
         DispatchQueue.main.asyncAfter(deadline: .now() + sweep.duration + 0.05) { [weak viewport] in
             viewport?.removeFromSuperview()
         }
+    }
+
+    private func stopDiscoveryWave() {
+        waveViewport?.removeFromSuperview()
+        waveViewport = nil
     }
 
     func playPendingCompletionRipple() {
@@ -155,7 +170,7 @@ final class SettingsUpdateControl: NSView {
         superview?.layoutSubtreeIfNeeded()
         guard let layer else { return }
 
-        completionRings.forEach { $0.removeFromSuperlayer() }
+        stopCompletionRipple()
         let rings = [CAShapeLayer(), CAShapeLayer()]
         completionRings = rings
         CATransaction.begin()
@@ -188,26 +203,62 @@ final class SettingsUpdateControl: NSView {
             ring.add(animation, forKey: "update.completion.ripple")
         }
         CATransaction.commit()
+        let transitionID = self.transitionID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, self.transitionID == transitionID else { return }
             rings.forEach { $0.removeFromSuperlayer() }
-            if self?.completionRings.first === rings.first { self?.completionRings.removeAll() }
+            if self.completionRings.first === rings.first { self.completionRings.removeAll() }
         }
     }
 
+    private func stopCompletionRipple() {
+        transitionID = UUID()
+        completionRings.forEach { $0.removeFromSuperlayer() }
+        completionRings.removeAll()
+    }
+
     override var intrinsicContentSize: NSSize {
-        let height = 28.0
-        let width = actionButton.requiredWidth + (showsCancel ? height : 0)
-        return NSSize(width: width, height: height)
+        NSSize(width: actionButton.requiredWidth + (showsCancel ? 28 : 0), height: 28)
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        let start = layer?.presentation()?.frame ?? frame
+        super.setFrameOrigin(newOrigin)
+        animateFrameChange(on: self, from: start, to: frame)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let start = layer?.presentation()?.frame ?? frame
+        super.setFrameSize(newSize)
+        animateFrameChange(on: self, from: start, to: frame)
     }
 
     override func layout() {
         super.layout()
-        let previousWidth = fill.frame.width
+        let surfaceSizeChanged = fill.frame.size != bounds.size
+        let previousFillFrame = fill.presentation()?.frame ?? fill.frame
+        let previousBorderFrame = border.presentation()?.frame ?? border.frame
+        let previousLightFrame = light.presentation()?.frame ?? light.frame
         let previousOutline = border.presentation()?.path ?? border.path
         let endWidth = showsCancel ? bounds.height : 0
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        actionButton.frame = NSRect(x: rightToLeft ? endWidth : 0, y: 0, width: max(0, bounds.width - endWidth), height: bounds.height)
-        cancelButton.frame = NSRect(x: rightToLeft ? 0 : actionButton.frame.maxX, y: 0, width: endWidth, height: bounds.height)
+        let actionWidth = max(0, bounds.width - endWidth)
+        let actionFrame = NSRect(
+            x: rightToLeft ? endWidth : 0,
+            y: 0,
+            width: actionWidth,
+            height: bounds.height)
+        let cancelFrame = NSRect(
+            x: rightToLeft ? 0 : bounds.width - bounds.height,
+            y: 0,
+            width: bounds.height,
+            height: bounds.height)
+        let previousActionFrame = actionButton.layer?.presentation()?.frame ?? actionButton.frame
+        let previousCancelFrame = cancelButton.layer?.presentation()?.frame ?? cancelButton.frame
+        actionButton.frame = actionFrame
+        cancelButton.frame = cancelFrame
+        actionButton.layoutSubtreeIfNeeded()
+        cancelButton.layoutSubtreeIfNeeded()
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -218,16 +269,27 @@ final class SettingsUpdateControl: NSView {
         fillMask.path = path
         lightMask.path = path
         border.path = path
-        if morphsOutline, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let previousOutline {
-            var transform = CGAffineTransform(translationX: rightToLeft ? 0 : bounds.width - previousWidth, y: 0)
+        if (morphsOutline || surfaceSizeChanged),
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            let previousOutline, let geometryTransitionStart
+        {
             let morph = CABasicAnimation(keyPath: "path")
-            morph.fromValue = previousOutline.copy(using: &transform)
+            morph.fromValue = previousOutline
             morph.toValue = path
-            morph.duration = 0.24
+            let now = CACurrentMediaTime()
+            morph.duration = max(0.001, Self.stateTransitionDuration - (now - geometryTransitionStart))
+            morph.beginTime = border.convertTime(now, from: nil)
             morph.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             for shape in [fillMask, lightMask, border] { shape.add(morph, forKey: "update.shape") }
         }
         morphsOutline = false
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            animateFrameChange(on: actionButton, from: previousActionFrame, to: actionFrame)
+            animateFrameChange(on: cancelButton, from: previousCancelFrame, to: cancelFrame)
+            animateLayerFrameChange(on: fill, from: previousFillFrame, to: bounds)
+            animateLayerFrameChange(on: border, from: previousBorderFrame, to: bounds)
+            animateLayerFrameChange(on: light, from: previousLightFrame, to: bounds)
+        }
 
         let glowWidth = max(bounds.height * 2, 58)
         if activityBoundsSize != bounds.size {
@@ -235,18 +297,87 @@ final class SettingsUpdateControl: NSView {
             activityBoundsSize = bounds.size
         }
         sweep.frame = CGRect(x: -glowWidth, y: -bounds.height * 0.33, width: glowWidth, height: bounds.height * 1.66)
-        light.opacity = isBusy ? 1 : 0
-        updateProgressFill()
+        updateProgressFill(animated: animatesProgressFill)
+        animatesProgressFill = false
         updateActivityAnimation()
         CATransaction.commit()
+    }
+
+    private func animateFrameChange(on view: NSView, from start: NSRect, to end: NSRect) {
+        guard let layer = view.layer else { return }
+        animateLayerFrameChange(on: layer, from: start, to: end)
+    }
+
+    private func animateLayerFrameChange(on layer: CALayer, from start: NSRect, to end: NSRect) {
+        guard let geometryTransitionStart, CACurrentMediaTime() - geometryTransitionStart < Self.stateTransitionDuration,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            !start.isEmpty, !end.isEmpty, start != end
+        else { return }
+        let targetPosition = NSPoint(x: end.minX + end.width * layer.anchorPoint.x, y: end.minY + end.height * layer.anchorPoint.y)
+        if let current = layer.animation(forKey: "update.state.geometry") as? CAAnimationGroup,
+            let position = current.animations?.first as? CABasicAnimation,
+            let size = current.animations?.last as? CABasicAnimation,
+            (position.toValue as? NSValue)?.pointValue == targetPosition,
+            (size.toValue as? NSValue)?.sizeValue == end.size
+        {
+            return
+        }
+        let position = CABasicAnimation(keyPath: "position")
+        position.fromValue = NSValue(
+            point: NSPoint(x: start.minX + start.width * layer.anchorPoint.x, y: start.minY + start.height * layer.anchorPoint.y))
+        position.toValue = NSValue(point: targetPosition)
+        let size = CABasicAnimation(keyPath: "bounds.size")
+        size.fromValue = NSValue(size: start.size)
+        size.toValue = NSValue(size: end.size)
+        let animation = CAAnimationGroup()
+        animation.animations = [position, size]
+        let now = CACurrentMediaTime()
+        animation.duration = Self.stateTransitionDuration - (now - geometryTransitionStart)
+        animation.beginTime = layer.convertTime(now, from: nil)
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(animation, forKey: "update.state.geometry")
+    }
+
+    private func updateCancelVisibility(_ visible: Bool) {
+        cancelButton.isEnabled = visible
+        guard cancelButton.isHidden == visible || cancelButton.layer?.opacity != (visible ? 1 : 0) else { return }
+        cancelTransitionID = UUID()
+        let transitionID = cancelTransitionID
+        guard window != nil, !bounds.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            let layer = cancelButton.layer
+        else {
+            cancelButton.isHidden = !visible
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cancelButton.layer?.opacity = visible ? 1 : 0
+            CATransaction.commit()
+            return
+        }
+        let start = cancelButton.isHidden ? 0 : (layer.presentation()?.opacity ?? layer.opacity)
+        cancelButton.isHidden = false
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = start
+        animation.toValue = visible ? 1 : 0
+        animation.duration = Self.stateTransitionDuration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.opacity = visible ? 1 : 0
+        layer.add(animation, forKey: "update.state.opacity")
+        CATransaction.commit()
+        if !visible {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.stateTransitionDuration) { [weak self] in
+                guard let self, self.cancelTransitionID == transitionID, !self.showsCancel else { return }
+                self.cancelButton.isHidden = true
+            }
+        }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
-            waveViewport?.removeFromSuperview()
-            completionRings.forEach { $0.removeFromSuperlayer() }
-            completionRings.removeAll()
+            stopDiscoveryWave()
+            stopCompletionRipple()
         }
         updateActivityAnimation()
         needsLayout = true
@@ -279,15 +410,13 @@ final class SettingsUpdateControl: NSView {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let accent = NSColor(srgbRed: 0.04, green: 0.42, blue: 0.89, alpha: 1)
         let blue = dark ? NSColor(srgbRed: 0.37, green: 0.70, blue: 1, alpha: 1) : accent
-        let foreground = blue
-        let enabled = actionButton.isEnabled || isBusy
-        actionButton.caption.textColor = foreground.withAlphaComponent(enabled ? 1 : 0.48)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        actionButton.caption.textColor = blue
         actionButton.icon.contentTintColor = .white
         actionButton.icon.layer?.backgroundColor = accent.cgColor
         actionButton.icon.layer?.cornerRadius = 8
         cancelButton.icon.contentTintColor = dark ? .white : .black
-        light.opacity = isBusy ? 1 : 0
-
         let top = NSColor(white: dark ? 0.22 : 1, alpha: 1)
         let lower = NSColor(white: dark ? 0.14 : 0.96, alpha: 1)
         fill.colors = [lower.cgColor, top.cgColor, lower.cgColor]
@@ -316,17 +445,34 @@ final class SettingsUpdateControl: NSView {
             NSColor.clear.cgColor,
         ]
         sweep.locations = [0, 0.28, 0.50, 0.72, 1]
+        CATransaction.commit()
     }
 
-    private func updateProgressFill() {
+    private func updateProgressFill(animated: Bool = false) {
         let rtl = userInterfaceLayoutDirection == .rightToLeft
         let actionWidth = max(0, bounds.width - (showsCancel ? bounds.height : 0))
         let width = actionWidth * CGFloat(progressValue ?? 0)
+        let start = progressFill.presentation()?.frame ?? progressFill.frame
+        let originX = rtl ? bounds.width - width : 0
+        let frame = CGRect(x: originX, y: 0, width: width, height: bounds.height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        progressFill.frame = CGRect(x: rtl ? bounds.width - width : 0, y: 0, width: width, height: bounds.height)
+        progressFill.frame = frame
         progressFill.startPoint = CGPoint(x: rtl ? 1 : 0, y: 0.5)
         progressFill.endPoint = CGPoint(x: rtl ? 0 : 1, y: 0.5)
+        if animated, !start.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let position = CABasicAnimation(keyPath: "position")
+            position.fromValue = NSValue(point: NSPoint(x: start.midX, y: start.midY))
+            position.toValue = NSValue(point: NSPoint(x: frame.midX, y: frame.midY))
+            let size = CABasicAnimation(keyPath: "bounds.size")
+            size.fromValue = NSValue(size: start.size)
+            size.toValue = NSValue(size: frame.size)
+            let animation = CAAnimationGroup()
+            animation.animations = [position, size]
+            animation.duration = Self.stateTransitionDuration
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            progressFill.add(animation, forKey: "update.progress.fill")
+        }
         CATransaction.commit()
     }
 
@@ -384,6 +530,7 @@ private final class UpdateCaptionButton: NSButton {
     let caption = NSTextField(labelWithString: "")
     private let actionHandler: () -> Void
     private var symbolName = ""
+    private var percentagePadding: CGFloat = 0
 
     init(action: @escaping () -> Void) {
         actionHandler = action
@@ -408,15 +555,22 @@ private final class UpdateCaptionButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     var requiredWidth: CGFloat {
-        ceil(caption.cell?.cellSize.width ?? caption.intrinsicContentSize.width) + 42
+        ceil(caption.cell?.cellSize.width ?? caption.intrinsicContentSize.width) + percentagePadding + 42
     }
 
-    func configure(title: String, subtitle: String?, symbol: String) -> Bool {
+    func configure(title: String, subtitle: String?, symbol: String, progress: Double?) -> Bool {
         let previousWidth = requiredWidth
         if self.title != title {
             self.title = title
             caption.stringValue = title
             setAccessibilityLabel(title)
+        }
+        if progress != nil {
+            let digits = title.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) }.count
+            let digitWidth = ("0" as NSString).size(withAttributes: [.font: caption.font!]).width
+            percentagePadding = CGFloat(max(0, 3 - digits)) * digitWidth
+        } else {
+            percentagePadding = 0
         }
         if accessibilityHelp() != subtitle {
             setAccessibilityHelp(subtitle)
@@ -450,29 +604,21 @@ private final class UpdateCaptionButton: NSButton {
     override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill() }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        guard isEnabled else { return nil }
+        return super.hitTest(point) == nil ? nil : self
     }
 
-    func revealCancel() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let reveal = CASpringAnimation(keyPath: "transform.scale")
-        reveal.fromValue = 0.15
-        reveal.toValue = 1
-        reveal.stiffness = 260
-        reveal.damping = 17
-        reveal.duration = reveal.settlingDuration
-        layer?.add(reveal, forKey: "update.cancel.reveal")
-    }
-
-    func transitionCaption() {
+    func transitionCaption(at start: CFTimeInterval) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let transition = CATransition()
         transition.type = .fade
-        transition.duration = 0.38
+        transition.duration = 0.28
         transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         caption.wantsLayer = true
+        transition.beginTime = caption.layer?.convertTime(start, from: nil) ?? start
         caption.layer?.add(transition, forKey: "update.caption.transition")
         icon.wantsLayer = true
+        transition.beginTime = icon.layer?.convertTime(start, from: nil) ?? start
         icon.layer?.add(transition, forKey: "update.symbol.transition")
     }
 

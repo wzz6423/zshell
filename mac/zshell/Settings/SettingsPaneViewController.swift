@@ -22,9 +22,18 @@ class SettingsPaneViewController: NSViewController {
     private var category: SettingsCategory?
     private var observations: Set<AnyCancellable> = []
 
+    var transitionContent: NSView? { groupStack }
+    var isTransitioningOut = false {
+        didSet {
+            categoryTitle.isHidden = isTransitioningOut
+            (view as? SettingsScrollView)?.isTransitioningOut = isTransitioningOut
+        }
+    }
+
     override func loadView() {
         let content = SettingsPaneContentView()
         content.translatesAutoresizingMaskIntoConstraints = false
+        content.wantsLayer = true
 
         categoryTitle.font = .systemFont(ofSize: 22, weight: .semibold)
         categoryTitle.maximumNumberOfLines = 0
@@ -37,12 +46,14 @@ class SettingsPaneViewController: NSViewController {
         groupStack.alignment = .leading
         groupStack.spacing = SettingsMetrics.groupSpacing
         groupStack.detachesHiddenViews = true
+        groupStack.wantsLayer = true
         groupStack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(groupStack)
 
         let scroll = SettingsScrollView(frame: .zero)
-        scroll.drawsBackground = true
-        scroll.backgroundColor = .controlBackgroundColor
+        scroll.drawsBackground = false
+        scroll.contentView.wantsLayer = true
+        scroll.contentView.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.documentView = content
@@ -181,14 +192,4 @@ class SettingsPaneViewController: NSViewController {
 /// The scrolled content. Flipped so the groups stack from the top down.
 private final class SettingsPaneContentView: NSView {
     override var isFlipped: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlBackgroundColor.setFill()
-        bounds.fill()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
 }
