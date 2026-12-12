@@ -6,28 +6,15 @@
 import AppKit
 
 /// Chooses the icon shown for the running app in the Dock and app switcher.
-final class SettingsApplicationIconPicker: NSView {
-    private var options: [ApplicationIconOptionCard] = []
+final class SettingsApplicationIconPicker: SettingsCardPicker {
+    private let options: [ApplicationIconOptionCard]
 
     init(onChange: @escaping (ApplicationIcon) -> Void) {
-        super.init(frame: .zero)
-
         options = ApplicationIcon.allCases.map { icon in
             ApplicationIconOptionCard(applicationIcon: icon) { onChange(icon) }
         }
 
-        let stack = NSStackView(views: options)
-        stack.orientation = .horizontal
-        stack.alignment = .top
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        super.init(cards: options, spacing: 4, distribution: .gravityAreas)
     }
 
     @available(*, unavailable)
@@ -36,9 +23,7 @@ final class SettingsApplicationIconPicker: NSView {
     }
 
     func select(_ applicationIcon: ApplicationIcon) {
-        for option in options {
-            option.isSelectedCard = option.applicationIcon == applicationIcon
-        }
+        selectCard(options.first { $0.applicationIcon == applicationIcon })
     }
 }
 
@@ -59,7 +44,7 @@ private final class ApplicationIconOptionCard: SettingsCardButton {
         ])
 
         label = NSTextField(labelWithString: applicationIcon.title)
-        label.font = .systemFont(ofSize: NSFont.systemFontSize)
+        label.font = .systemFont(ofSize: 12, weight: .medium)
         label.textColor = .secondaryLabelColor
         label.maximumNumberOfLines = 1
 
@@ -100,10 +85,6 @@ private final class ApplicationIconOptionCard: SettingsCardButton {
     }
 
     override func didChangeSelection() {
-        label.font = .systemFont(
-            ofSize: NSFont.systemFontSize,
-            weight: isSelectedCard ? .semibold : .regular
-        )
         label.textColor = isSelectedCard ? .labelColor : .secondaryLabelColor
     }
 }

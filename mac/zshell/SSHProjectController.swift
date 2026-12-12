@@ -648,6 +648,8 @@ final class SSHProjectController: NSObject {
 
     private func applyDisplayMode(resizeWindow: Bool = true) {
         let showsSavedProjects = displayMode == .savedProjects
+        let incoming = showsSavedProjects ? listContainer : formContainer
+        let switching = incoming.isHidden && window?.isVisible == true
         listContainer.isHidden = !showsSavedProjects
         formContainer.isHidden = showsSavedProjects
         window?.title =
@@ -667,6 +669,7 @@ final class SSHProjectController: NSObject {
                 x: oldFrame.midX - window.frame.width / 2,
                 y: oldFrame.maxY - window.frame.height
             ))
+        if switching { AppWindowPresentation.animateOpening(incoming) }
     }
 
     private func formContentHeight() -> CGFloat {

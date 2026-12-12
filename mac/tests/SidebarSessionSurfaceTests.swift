@@ -198,6 +198,75 @@ extension NSApplication {
             muxSessions.allSatisfy { $0.persistentSessionID == $0.id && $0.shellPid.map { Darwin.kill($0, 0) == 0 } == true }
         }
         let survivorTabs = Array(project.tabs.prefix(2)).map(\.id)
+        do {
+            let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let originalTab = project.selectedTabID
+            let originalWidth = manager.diffWorkspaceLayout.host?.frame.width
+            func slides(_ view: NSView?, towardLeft: Bool) -> Bool {
+                guard let group = view?.layer?.animation(forKey: SidebarMotion.key) as? CAAnimationGroup else { return reduced }
+                guard let shift = group.animations?.first as? CABasicAnimation,
+                    let from = shift.fromValue as? NSNumber, let to = shift.toValue as? NSNumber
+                else { return false }
+                return !reduced && shift.keyPath == "transform.translation.x" && (to.doubleValue < from.doubleValue) == towardLeft
+            }
+            manager.panelTab = .info
+            manager.toggleSidebar()
+            try await wait("right sidebar mounts") { !descendants(host, as: RightPanelContainer.self).isEmpty }
+            guard let sidebar = descendants(host, as: RightPanelContainer.self).first,
+                let files = sidebar.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == String(localized: "Files") }),
+                let parent = host.superview, let viewport = manager.diffWorkspaceLayout.host
+            else { throw NSError(domain: "workspace motion hosts", code: 1) }
+            try check(slides(sidebar, towardLeft: true), "right sidebar enters from the right")
+            func fades() -> [TabFadeView] { parent.subviews.compactMap { $0 as? TabFadeView } }
+            try await wait("initial transition settles") { fades().isEmpty && muxSessions[2].surface.presentedFrame != nil }
+            try check(NSApp.sendAction(files.action!, to: files.target, from: files), "Files tab accepts a native click")
+            try await wait("Files replaces Info") { sidebar.subviews.contains { $0 is AppKitFileTreePanel } }
+            let transition = sidebar.layer?.animation(forKey: kCATransition) as? CATransition
+            try check(
+                (transition?.type == .fade) == !reduced && fades().isEmpty
+                    && project.selectedTabID == originalTab && host.layer?.animation(forKey: kCATransition) == nil,
+                "switching the right panel animates only its own layer")
+            try await wait("right panel settles") { sidebar.layer?.animation(forKey: kCATransition) == nil }
+            project.selectedTabID = survivorTabs[0]
+            let fade = fades().first
+            try check(
+                reduced
+                    ? fade == nil
+                    : fade?.frame == viewport.convert(viewport.bounds, to: parent)
+                        && fade?.layer?.sublayers?.first?.contents != nil && fade?.layer?.animation(forKey: "opacity") != nil
+                        && fade?.hitTest(.zero) == nil,
+                "a terminal switch fades the outgoing frame without capturing input")
+            try await wait("new tab mounts") { muxSessions[0].surface.superview is TerminalContainerView }
+            try check(
+                sidebar.layer?.animation(forKey: kCATransition) == nil && host.layer?.animation(forKey: kCATransition) == nil,
+                "terminal switches leave the sidebar and window layers alone")
+            project.selectedTabID = originalTab
+            try check(fades().count <= 1 && fade?.superview == nil, "switching again discards the previous overlay")
+            try await wait("terminal fade releases the outgoing frame") { fades().isEmpty }
+            manager.togglePanel(.files)
+            let rightExit = manager.rightSidebarMotion.outgoing
+            try check(
+                slides(rightExit, towardLeft: false) && rightExit?.hitTest(.zero) == nil,
+                "right sidebar slides out without intercepting input")
+            try await wait("right sidebar releases its image") { rightExit?.superview == nil && viewport.frame.width == originalWidth }
+            manager.toggleLeftSidebar()
+            let leftExit = manager.leftSidebarMotion.outgoing
+            try check(slides(leftExit, towardLeft: true), "left sidebar exits toward the left")
+            try await wait("project list detaches") { descendants(host, as: ProjectSidebarNSView.self).isEmpty }
+            try await Task.sleep(for: .milliseconds(50))
+            manager.toggleLeftSidebar()
+            try await wait("project list mounts") { !descendants(host, as: ProjectSidebarNSView.self).isEmpty }
+            let left = descendants(host, as: ProjectSidebarNSView.self).first
+            try check(
+                slides(left, towardLeft: false) && leftExit?.superview == nil,
+                "reopening the left sidebar interrupts its exit")
+            try await wait("sidebars settle") {
+                left?.layer?.animation(forKey: SidebarMotion.key) == nil && viewport.frame.width == originalWidth
+            }
+            try check(
+                project.selectedTabID == originalTab && muxSessions[2].surface.superview is TerminalContainerView && fades().isEmpty,
+                "sidebar changes preserve the active terminal without triggering a tab fade")
+        }
         let exiting = muxSessions[2]
         // Keep the Ghostty relay alive past its abnormal startup exit window.
         guard exiting.surface.sendText("/bin/sleep 1; exit"), exiting.surface.sendEnter() else {
@@ -304,12 +373,15 @@ extension NSApplication {
                 && second.shellPid.map { Darwin.kill($0, 0) == 0 } == true,
             "closing unfocused pane leaves focused sibling and its job alive")
         project.splitRight()
-        let third = project.selectedSession!; allSessions.append(third); third.title = "THIRD"
+        let third = project.selectedSession!; allSessions.append(third)
         try await wait("third PTY starts") { third.shellPid.map { Darwin.kill($0, 0) == 0 } == true }
         tab.isZoomed = true
         try await layout()
-        try check(descendants(host, as: PaneHeaderNSView.self).count == 1, "zoom mounts only its pane header")
-        try header("THIRD").closeButton.performClick(nil)
+        // A shell can publish its own title between PTY creation and the zoom layout.
+        try check(
+            tab.focusedContent?.id == third.id && descendants(host, as: PaneHeaderNSView.self).count == 1,
+            "zoom mounts only its pane header")
+        try header(third.title).closeButton.performClick(nil)
         try await wait("zoomed pane closes") { !project.sessions.contains { $0.id == third.id } }
         try check(
             tab.allPanes.count == 1 && tab.focusedContent?.id == second.id && !tab.isZoomed && !second.hasExited,
@@ -530,6 +602,16 @@ extension NSApplication {
             try noPrompt.finish()
             try check(FileManager.default.fileExists(atPath: silentWorktreeURL.path), "\(action) close preserves the worktree")
         }
+        try await wait("closed project leaves the sidebar") { descendants(sidebar, as: WorkspaceItemView.self).isEmpty }
+        manager.requestNewProject()
+        guard let created = manager.selectedProject, created !== project else { throw NSError(domain: "new project", code: 1) }
+        allSessions += created.sessions
+        try await wait("new project row mounts") { !descendants(sidebar, as: WorkspaceItemView.self).isEmpty }
+        let added = descendants(sidebar, as: WorkspaceItemView.self).first!
+        try check(
+            (added.layer?.animation(forKey: "opacity") != nil) == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            "new project appears with the sidebar row animation")
+        try await wait("new project row settles") { added.layer?.animation(forKey: "opacity") == nil && added.alphaValue == 1 }
         manager.projects.forEach { $0.terminateAll() }
         for session in allSessions { _ = await session.waitUntilTerminated() }
         try check(QuickTerminalOffscreen.isSafe(), "production probes stayed offscreen and never activated")

@@ -24,7 +24,8 @@ def main():
               if options.source_ref else (ROOT / SOURCE).read_text())
     # Keep the production table, row lifecycle, drawing, and tracking intact.
     # Only unrelated app/model dependencies are supplied by the fixture.
-    rows = source[source.index("private final class FileTreeTableView:"):]
+    rows = (source[source.index("private final class FileTreeTableView:"):source.index("private final class FileTreeMenuItem:")]
+            + source[source.index("private extension GitStatusModel.FileDecoration"):])
     fixture = r'''
 import AppKit
 
@@ -99,7 +100,7 @@ struct FileTreeHoverTests {
                                      styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: appearance)
-            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 160))
+            let scroll = SidebarListScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 160))
             scroll.drawsBackground = false
             let table = FileTreeTableView(frame: scroll.bounds)
             table.headerView = nil
@@ -112,6 +113,7 @@ struct FileTreeHoverTests {
             table.delegate = rows
             table.dataSource = rows
             scroll.documentView = table
+            scroll.applyMotion = { $0.applyRows(in: table) }
             window.contentView = scroll
             table.reloadData()
             table.layoutSubtreeIfNeeded()
@@ -145,6 +147,16 @@ struct FileTreeHoverTests {
                 check((alpha(cell) > 0) == (index == 4), "only the pointer row has hover: \(index)")
             }
             check(table.selectedRow == -1, "scrolling retains empty selection")
+            let upper = table.rowView(atRow: 2, makeIfNecessary: true)!
+            let lower = table.rowView(atRow: 8, makeIfNecessary: true)!
+            let originalFrame = upper.frame
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.03))
+            let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            check(((upper.layer?.sublayerTransform.m11 ?? 1) < 1) == !reduced
+                  && ((lower.layer?.sublayerTransform.m11 ?? 1) > 1) == !reduced,
+                  "upper files shrink and lower files grow unless motion is reduced")
+            check(((upper.layer?.opacity ?? 1) < 1) == !reduced && upper.frame == originalFrame,
+                  "file fade preserves the row's layout")
 
             scroll.contentView.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 12).minY))
             scroll.reflectScrolledClipView(scroll.contentView)
@@ -152,6 +164,9 @@ struct FileTreeHoverTests {
             check(alpha(next) == 0, "a clipped-out retained row loses hover")
             scroll.contentView.scroll(to: .zero)
             scroll.reflectScrolledClipView(scroll.contentView)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.03))
+            check((upper.layer?.sublayerTransform.m11 ?? 1) == 1 && (upper.layer?.opacity ?? 1) == 1,
+                  "returning to the top restores the file row")
             let reused = row(2)
             reused.mouseEntered(with: enter)
             window.pointer = NSPoint(x: -100, y: -100)
@@ -201,6 +216,7 @@ struct FileTreeHoverTests {
         binary = temporary / "file-tree-hover-tests"
         subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
                         "-default-isolation", "MainActor", "-warnings-as-errors",
+                        str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
                         "-module-cache-path", str(temporary / "modules"), str(helper),
                         "-o", str(binary)], cwd=ROOT, check=True, timeout=60)
         subprocess.run([str(binary)], cwd=ROOT, check=True, timeout=15)

@@ -21,15 +21,10 @@ final class EditorDraftRecoveryController: NSObject, NSWindowDelegate, NSTableVi
         guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
         if panel == nil { configure() }
         guard let panel else { return }
-        if self.host !== host { self.host?.removeChildWindow(panel) }
         self.manager = manager
         self.host = host
         localize()
-        panel.setFrameOrigin(
-            NSPoint(
-                x: host.frame.midX - panel.frame.width / 2,
-                y: host.frame.midY - panel.frame.height / 2))
-        host.addChildWindow(panel, ordered: .above)
+        AppWindowPresentation.attach(panel, to: host, placement: .centered)
         panel.makeKeyAndOrderFront(nil)
         refresh()
     }

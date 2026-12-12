@@ -65,7 +65,8 @@ Debug 构建是独立身份，可与已安装的正式版并存：
 - bundle 名 `zshell Debug.app`（`WRAPPER_NAME` 取自 `ZSHELL_DISPLAY_NAME`），图标 `AppIconDebug`
 - 配置写 `~/.config/zshell-dev/config.toml`，正式版是 `~/.config/zshell/config.toml`
 - 会话快照、侧栏宽度、Sparkle 偏好都按各自 bundle id 分开存
-- `Updater` 在 `DEBUG` 下不启动 Sparkle，更新流程无法在 Debug 里验证；要验更新走 `skills/zshell-release`
+- `Updater` 在 `DEBUG` 下不启动 Sparkle。用 `make run ZSHELL_DEBUG_UPDATE_PREVIEW=1`
+  在反馈与更新页模拟检查、下载和重启界面。验签和真实升级走 `skills/zshell-release`。
 
 ## 构建与运行
 

@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory(prefix="updater-preferences-") as directory:
         "-F", str(frameworks), "-framework", "Sparkle",
         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
         str(root / "mac/zshell/Updater.swift"), str(root / "mac/tests/UpdaterPreferencesTests.swift"),
+        str(root / "mac/tests/UpdaterSettingsStub.swift"),
         "-o", str(executable),
     ], cwd=root, env=env, check=True)
     shutil.copytree(frameworks / "Sparkle.framework", contents / "Frameworks/Sparkle.framework", symlinks=True)

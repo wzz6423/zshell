@@ -85,6 +85,11 @@ restarts a running one. Both show a short build status and Xcode warnings and
 errors by default. Use `make run VERBOSE=1` or `make update VERBOSE=1` for the full
 build output. The Rust build phases synchronize changed input contents
 into their sandboxed build directories so Cargo can reuse unchanged dependencies.
+
+Run `make run ZSHELL_DEBUG_UPDATE_PREVIEW=1` to exercise the update interface
+in Debug. In **Settings → Feedback & Updates**, check for the preview release,
+start or cancel the simulated download, and exercise the restart action. The
+preview only changes in-memory state.
 Verify the resulting bundle with:
 
 ```bash
@@ -137,6 +142,12 @@ renderer mirror. To verify the original failure, use `--source-ref <commit>
 --case exited`, or add `--built-app '/path/to/zshell Debug.app'` to exercise a
 compiled Debug module and its real terminal mirror. The fixture removes its
 binaries, module cache, and private state.
+
+Run `python3 -B mac/tests/test_terminal_ai_input_surfaces.py --persistent` after
+a Debug build to check prompt selection and cursor movement with both backends.
+The checks cover new shells, retained shells, reattachment, stale launch files,
+and a draft retained across reattachment. Set `ZSHELL_TEST_DERIVED_DATA` to use
+an isolated build. The fixture removes its private PTYs and temporary files.
 
 ### Memory soak checks
 

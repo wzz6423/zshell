@@ -95,11 +95,21 @@ final class TerminalManager: nonisolated ObservableObject {
             ProjectGroupStore.shared.update(group)
         }
     }
-    @Published var isPanelVisible = false
+    let rightSidebarMotion = SidebarMotion(edge: .right)
+    let leftSidebarMotion = SidebarMotion(edge: .left)
+    @Published var isPanelVisible = false {
+        willSet {
+            if newValue != isPanelVisible { rightSidebarMotion.prepare(showing: newValue, in: window) }
+        }
+    }
     @Published var panelTab: RightPanel = .files
     /// Visibility of the left project sidebar (⌘B). `isPanelVisible` above is
     /// the separate right panel.
-    @Published var isLeftSidebarVisible = true
+    @Published var isLeftSidebarVisible = true {
+        willSet {
+            if newValue != isLeftSidebarVisible { leftSidebarMotion.prepare(showing: newValue, in: window) }
+        }
+    }
     /// Debug FPS badge in the sidebar header. Deliberately not persisted:
     /// every launch starts with it hidden.
     @Published var isFPSCounterVisible = false

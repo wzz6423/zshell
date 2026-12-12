@@ -90,6 +90,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// Zshell is inactive. Retaining one frame is much cheaper than keeping the
     /// CAMetalLayer and its full triple-sized drawable pool alive.
     private var lastPresentedSurface: IOSurface?
+    var presentedFrame: Any? { lastPresentedSurface }
     private var pendingEvents: [(kind: UInt32, payload: Data)] = []
     private var trackingArea: NSTrackingArea?
     private var modifierMonitor: Any?

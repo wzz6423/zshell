@@ -93,6 +93,7 @@ final class RemoteHostsController: NSWindowController, NSTableViewDataSource, NS
         self.manager = manager
         table.reloadData()
         window?.center()
+        if let window { AppWindowPresentation.animateOpening(window) }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
     }

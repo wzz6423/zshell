@@ -211,6 +211,9 @@ protocol TerminalBackendSurface: NSView {
     /// them.
     func setSurfaceVisible(_ visible: Bool)
 
+    /// The last submitted image, without forcing a draw or reading pixels back from the GPU.
+    var presentedFrame: Any? { get }
+
     /// Re-reads `AppSettings` and `Theme`. Called whenever a live pane needs
     /// to pick up a new font, color theme, or input setting in place.
     func applyAppearance()
@@ -309,6 +312,8 @@ protocol TerminalBackendSurface: NSView {
 }
 
 extension TerminalBackendSurface {
+    var presentedFrame: Any? { layer?.presentation()?.contents ?? layer?.contents }
+
     func readSelectedText(maxBytes: Int) -> String? { nil }
     func readSelectedText() -> String? { readSelectedText(maxBytes: 262_144) }
     var commandOutputColumns: Int? { nil }

@@ -77,6 +77,7 @@ final class ProjectPullRequestReviewController: NSWindowController, NSWindowDele
         } else {
             window.center()
         }
+        AppWindowPresentation.animateOpening(window)
         showWindow(nil)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(editor)

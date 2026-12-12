@@ -24,9 +24,15 @@ private func pump(_ duration: TimeInterval) {
 @main
 struct TerminalPromptSelectionSurfaceTests {
     @MainActor static func main() throws {
+        if PTYMuxCommandLine.shouldRunChild { PTYMuxCommandLine.runChild() }
+        if PTYMuxCommandLine.shouldRunRelay { PTYMuxRelay.run() }
+        if PTYMuxCommandLine.shouldRunDaemon { PTYMuxCommandLine.runDaemon() }
         setbuf(stdout, nil)
         let app = PromptTestApplication.shared as! PromptTestApplication
+        app.setActivationPolicy(.prohibited)
+        QuickTerminalOffscreen.install()
         let backend = CommandLine.arguments[1]
+        let lifecycle = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "direct"
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("zshell-prompt-surface-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -62,9 +68,42 @@ struct TerminalPromptSelectionSurfaceTests {
         """.write(to: directory.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
         AppSettings.shared.terminalBackend = backend == "ghostty" ? .libghostty : .alacritty
         AppSettings.shared.terminalStartupProgram = ""
+        AppSettings.shared.preserveTerminalSessions = lifecycle != "direct"
+        let environment = ["ZDOTDIR": directory.path, "LC_ALL": "en_US.UTF-8"]
+        var restoredID: UUID?
+        if lifecycle == "stale" {
+            restoredID = UUID()
+            try PersistentCLIConnection.prepare(for: restoredID!)
+            let launch = PersistentCLIConnection.launchDirectory(for: restoredID!)
+            try FileManager.default.createDirectory(
+                at: launch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            try "99999999".write(to: launch.appendingPathComponent("shell.pid"), atomically: true, encoding: .utf8)
+        } else if lifecycle == "restore" || lifecycle == "draft" {
+            let original = TerminalSession(initialDirectory: directory.path, additionalEnvironment: environment)
+            let surface = original.surface
+            let window = PromptTestWindow(contentRect: surface.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = surface
+            window.makeFirstResponder(surface)
+            surface.setSurfaceVisible(true)
+            let deadline = Date().addingTimeInterval(5)
+            while !original.terminalPromptQueueIsReady && Date() < deadline { pump(0.01) }
+            guard original.terminalPromptQueueIsReady, let id = original.persistentSessionID else {
+                original.terminate()
+                throw NSError(domain: "PersistentPromptStartup", code: 1)
+            }
+            pump(0.2)
+            if lifecycle == "draft" { surface.sendText("0123456789abcdefghij"); pump(0.2) }
+            restoredID = id
+            original.prepareForApplicationQuit(preserve: true)
+            window.contentView = nil
+            pump(0.2)
+        }
         let session = TerminalSession(
             initialDirectory: directory.path,
-            additionalEnvironment: ["ZDOTDIR": directory.path, "LC_ALL": "en_US.UTF-8"]
+            restoredSessionID: restoredID,
+            additionalEnvironment: environment,
+            isRestoredSession: restoredID != nil,
+            allowsPersistence: lifecycle != "direct"
         )
         let view = session.surface
         let window = PromptTestWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -164,6 +203,10 @@ struct TerminalPromptSelectionSurfaceTests {
         guard session.terminalPromptSelectionIsReady else {
             throw NSError(domain: "PromptStartup", code: 1)
         }
+        precondition(
+            session.reconnectedToPersistentPTY == (lifecycle == "restore" || lifecycle == "draft"),
+            "Restoration must use the existing shell; stale launch files must start a new shell")
+        precondition((session.persistentSessionID != nil) == (lifecycle != "direct"))
         pump(0.1)
         var failures = 0
         func verify(_ expected: String, _ label: String) throws {
@@ -173,6 +216,19 @@ struct TerminalPromptSelectionSurfaceTests {
             let passed = actual == expected
             if !passed { failures += 1 }
             print("\(passed ? "PASS" : "FAIL"): \(backend) zsh \(label): \(actual)")
+        }
+        if lifecycle == "draft" {
+            try mouse(.leftMouseDown, 5)
+            try mouse(.leftMouseUp, 5)
+            key("x", code: 7)
+            pump(0.15)
+            try verify("01234x56789abcdefghij", "reattached draft click insertion")
+            try mouse(.leftMouseDown, 2)
+            try mouse(.leftMouseDragged, 8)
+            try mouse(.leftMouseUp, 8)
+            key("z", code: 6)
+            pump(0.15)
+            try verify("01z789abcdefghij", "reattached draft replacement")
         }
         for (draft, start, end, text, code, expected, label) in [
             ("0123456789abcdefghij", 5, 5, "x", UInt16(7), "01234x56789abcdefghij", "click insertion"),
@@ -448,5 +504,6 @@ struct TerminalPromptSelectionSurfaceTests {
         pump(0.15)
         try verify("01x89abcdefghij", "replacement after another command")
         if failures > 0 { exit(1) }
+        print("PROMPT_SELECTION \(backend) \(lifecycle) passed")
     }
 }

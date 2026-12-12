@@ -1074,7 +1074,7 @@ private struct BottomToolbarView: View {
         .buttonStyle(.plain)
         .onHover { isBranchButtonHovered = $0 }
         .background {
-            InstantPopoverPresenter(
+            BranchPopoverPresenter(
                 isPresented: $isShowingBranches,
                 preferredEdge: .maxY,
                 onPresent: {
@@ -1417,7 +1417,7 @@ private struct ToolbarContextMenuEvent: @unchecked Sendable {
 /// A single AppKit-owned popover avoids SwiftUI's re-entrant presentation path:
 /// rapid binding changes reconcile against `isShown`, and generation checks
 /// prevent a stale close callback from dismissing a newer presentation.
-private struct InstantPopoverPresenter<PopoverContent: View>: NSViewRepresentable {
+private struct BranchPopoverPresenter<PopoverContent: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let preferredEdge: NSRectEdge
     let onPresent: () -> Void
@@ -1439,29 +1439,28 @@ private struct InstantPopoverPresenter<PopoverContent: View>: NSViewRepresentabl
     }
 
     final class Coordinator: NSObject, NSPopoverDelegate {
-        var parent: InstantPopoverPresenter
+        var parent: BranchPopoverPresenter
         let popover: NSPopover
         let hostingController: NSHostingController<PopoverContent>
         private var presentationGeneration: UInt = 0
 
-        init(parent: InstantPopoverPresenter) {
+        init(parent: BranchPopoverPresenter) {
             self.parent = parent
             popover = NSPopover()
             hostingController = NSHostingController(rootView: parent.content())
             super.init()
-            popover.animates = false
             popover.behavior = .transient
             popover.delegate = self
             popover.contentViewController = hostingController
         }
 
-        func reconcile(parent: InstantPopoverPresenter, anchor: NSView) {
+        func reconcile(parent: BranchPopoverPresenter, anchor: NSView) {
             self.parent = parent
             hostingController.rootView = parent.content()
-            popover.animates = false
 
             if parent.isPresented {
                 guard !popover.isShown, anchor.window != nil else { return }
+                popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                 presentationGeneration &+= 1
                 hostingController.view.layoutSubtreeIfNeeded()
                 let fittingSize = hostingController.view.fittingSize
@@ -1476,10 +1475,6 @@ private struct InstantPopoverPresenter<PopoverContent: View>: NSViewRepresentabl
             } else if popover.isShown {
                 popover.close()
             }
-        }
-
-        func popoverWillShow(_ notification: Notification) {
-            popover.animates = false
         }
 
         func popoverDidShow(_ notification: Notification) {

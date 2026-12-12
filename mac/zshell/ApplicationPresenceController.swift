@@ -98,7 +98,7 @@ final class ApplicationPresenceController: NSObject, NSMenuDelegate, NSMenuItemV
         }
         menu.addItem(.separator())
         addItem(String(localized: "Settings…"), action: #selector(showSettings), to: menu)
-        addItem(Updater.shared.updateActionTitle, action: #selector(checkForUpdates), to: menu)
+        addItem(String(localized: "Check for Updates"), action: #selector(checkForUpdates), to: menu)
         menu.addItem(.separator())
         addItem(String(localized: "Quit and End All Sessions"), action: #selector(quitAndEndAllSessions), to: menu)
         let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Zshell"

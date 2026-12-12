@@ -12,7 +12,8 @@ struct PTYMuxCursorRestoreTests {
         let pid = getpid()
         try String(pid).write(to: ready, atomically: true, encoding: .utf8)
         let snapshot = Data("\u{1b}cprompt> \u{1b}[1;9H\u{1b}7\u{1b}[2 q".utf8)
-        let expected = Data("\u{1b}cprompt> \u{1b}[1;9H\u{1b}7\u{1b}[0 q".utf8)
+        let inputStart = Data("\u{1b}]133;P;k=i\u{7}\u{1b}]133;B\u{7}".utf8)
+        let expected = Data("\u{1b}cprompt> \u{1b}[1;9H\u{1b}7\u{1b}[0 q".utf8) + inputStart
 
         func fixture(foreground: pid_t? = pid, launchDirectory: URL? = directory) -> PTYMuxCursorRestore {
             PTYMuxCursorRestore(shellPID: pid, foregroundPID: foreground, launchDirectoryURL: launchDirectory)
@@ -43,15 +44,18 @@ struct PTYMuxCursorRestoreTests {
         check(restore.process(live) == live, "later application cursor changes pass through")
         let current = Data("\u{1b}cprompt> \u{1b}[0 q".utf8)
         var currentRestore = fixture()
-        check(currentRestore.process(current) == current, "current daemon default cursor stays unchanged")
+        check(currentRestore.process(current) == current + inputStart, "restore input on the same line without changing the default cursor")
         var currentDaemon = PTYMuxCursorRestore(
             shellPID: pid, foregroundPID: pid,
             launchDirectoryURL: directory, restoresDefaultCursor: true)
-        check(currentDaemon.process(snapshot) == snapshot, "current daemons preserve explicit prompt cursor overrides")
+        check(
+            currentDaemon.process(snapshot + live) == snapshot + inputStart + live,
+            "current daemons preserve explicit prompt cursor overrides and mark input before live output")
+        check(currentDaemon.process(live) == live, "a prompt boundary is restored only once")
         for style in [0, 1, 3, 4, 5, 6] {
             var explicit = fixture()
             let bytes = Data("\u{1b}cprompt> \u{1b}[\(style) q".utf8)
-            check(explicit.process(bytes) == bytes, "other initial cursor styles pass through: \(style)")
+            check(explicit.process(bytes) == bytes + inputStart, "other initial cursor styles pass through: \(style)")
             check(explicit.process(snapshot) == snapshot, "live block styles stay unchanged after style \(style)")
         }
 

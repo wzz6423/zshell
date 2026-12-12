@@ -5,6 +5,9 @@ ARCH ?= $(shell uname -m)
 DERIVED_DATA := $(CURDIR)/build/debug
 DEBUG_APP := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/zshell Debug.app
 DEBUG_BUNDLE_ID := sh.zshell.dev
+ifeq ($(ZSHELL_DEBUG_UPDATE_PREVIEW),1)
+DEBUG_OPEN_ENV := --env ZSHELL_DEBUG_UPDATE_PREVIEW=1
+endif
 VERBOSE ?= 0
 # Xcode can replay all shell phase output when that phase emits a warning.
 ifneq ($(VERBOSE),1)
@@ -46,7 +49,7 @@ run:
 	@printf '%s\n' 'Building zshell Debug ($(ARCH))'
 	@$(XCODEBUILD) $(XCODEBUILD_OUTPUT_FLAGS) -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration "$(CONFIGURATION)" -destination 'platform=macOS,arch=$(ARCH)' -derivedDataPath "$(DERIVED_DATA)" build $(XCODEBUILD_NESTED_SANDBOX_FLAGS)
 	@printf '%s\n' 'Launching zshell Debug'
-	@/usr/bin/env -u ZSHELL_CLI_STATE -u ZSHELL_CLI_TOKEN /usr/bin/open -n "$(DEBUG_APP)"
+	@/usr/bin/env -u ZSHELL_CLI_STATE -u ZSHELL_CLI_TOKEN /usr/bin/open -n $(DEBUG_OPEN_ENV) "$(DEBUG_APP)"
 
 update:
 	@$(MAKE) --no-print-directory stop

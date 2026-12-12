@@ -74,6 +74,7 @@ final class TerminalNotificationCenterController: NSObject, NSMenuItemValidation
             AppWindowPresentation.position(window, relativeTo: host, placement: .centered)
         }
         controller.select(filter: filter)
+        AppWindowPresentation.animateOpening(window)
         windowController?.showWindow(nil)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(controller.table)

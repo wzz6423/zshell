@@ -142,6 +142,11 @@ final class RecentCommitsNSView: NSView {
     private(set) var requiredHeight: CGFloat = 0
 
     override var isFlipped: Bool { true }
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        motion.applyRows(orderedRows, as: .sidebar)
+    }
+
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: requiredHeight)
     }
