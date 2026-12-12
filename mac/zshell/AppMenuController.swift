@@ -54,7 +54,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             application, title: { String(localized: "About \(appName)") }, action: #selector(NSApplication.orderFrontStandardAboutPanel(_:))
         )
         command(
-            application, title: { Updater.shared.updateActionTitle },
+            application, title: { String(localized: "Check for Updates") },
             enabled: {
                 Updater.shared.canCheckForUpdates && !Updater.shared.isUpdating
             }

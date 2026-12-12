@@ -55,11 +55,12 @@ final class SettingsBrowserPane: SettingsPaneViewController, NSTextViewDelegate 
         }
         validationLabel.textColor = .systemRed
         validationLabel.isHidden = true
-        let editor = NSStackView(views: [listEditor, validationLabel, applyButton])
+        let applyRow = SettingsStackRow(views: [NSView(), applyButton])
+        let editor = NSStackView(views: [listEditor, validationLabel, applyRow])
         editor.orientation = .vertical
         editor.alignment = .leading
         editor.spacing = 8
-        for view in [listEditor, validationLabel] { view.widthAnchor.constraint(equalTo: editor.widthAnchor).isActive = true }
+        for view in [listEditor, validationLabel, applyRow] { view.widthAnchor.constraint(equalTo: editor.widthAnchor).isActive = true }
         observe(BrowserContentBlocker.shared.$status.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.syncFromSettings() })
         let filters = SettingsGroup(
             header: String(localized: "Filter Lists"),

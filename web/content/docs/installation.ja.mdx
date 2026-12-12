@@ -39,13 +39,13 @@ brew upgrade --cask --greedy-auto-updates zshell
 
 インストール前に署名付きフィードと更新パッケージを検証し、インストール済みのアーキテクチャを維持します。Rosetta 上で動く Intel 版は Apple Silicon 版へ移行します。
 
-<strong>設定 → 更新（Updates）</strong>（<kbd>Cmd</kbd>+<kbd>,</kbd>）で自動確認と<strong>更新を自動ダウンロード（Automatically download updates）</strong>を設定できます。
+<strong>設定 → フィードバックとアップデート（Feedback & Updates）</strong>（<kbd>Cmd</kbd>+<kbd>,</kbd>）で自動確認と<strong>更新を自動ダウンロード（Automatically download updates）</strong>を設定できます。
 ダウンロードは初期状態ではオンで、自動確認が有効な場合に使えます。ダウンロードをオンにすると、独立した<strong>更新を自動インストール（Automatically install updates）</strong>が現れます。インストールは初期状態ではオフです。
 インストールをオフにしている場合、更新はバックグラウンドでダウンロードされ、Zshell を終了するときに適用されます。両方をオンにすると、準備できた更新を自動インストールして Zshell を再起動します。
 再起動中に実行中のターミナルプロセスは停止し、Zshell が開き直すとワークスペースが復元されます。
 ダウンロードをオフにするとインストールのスイッチが隠れ、自動再起動も行いません。ただし選択内容は保持され、次にダウンロードを有効にしたときに戻ります。両方の選択はアプリの再起動後も保持されます。
 更新があると、プロジェクトサイドバー下部のフィードバックボタンの左に更新アイコンが表示されます。クリックすると更新や進捗を開いたり、保留中の再起動を再試行したりできます。
-手動で確認するには<strong>更新を確認…（Check for Updates…）</strong>を選びます。上記の Homebrew コマンドからも明示的に更新できます。
+手動で確認するには<strong>アップデートを確認（Check for Updates）</strong>を選びます。上記の Homebrew コマンドからも明示的に更新できます。
 
 ## おすすめのツール [#recommended-tools]
 
@@ -56,7 +56,7 @@ brew upgrade --cask --greedy-auto-updates zshell
 ツールのインストールには Homebrew を使います。Homebrew がない場合は導入手順へのリンクが表示されます。確認だけで勝手にインストールや更新を行うことはありません。
 Homebrew 以外から入れたツールには <strong>Homebrew 管理外（Outside Homebrew）</strong>と表示されます。
 <strong>Homebrew を使用（Use Homebrew）</strong>は Homebrew 管理のコピーをインストールしますが、シェルの `PATH` によっては既存のコピーが引き続き優先されます。
-インストール状況を変えたあとは<strong>再読み込み（Refresh）</strong>で確認し直せます。Zshell 自体は<strong>設定 → 更新</strong>で管理します。
+インストール状況を変えたあとは<strong>再読み込み（Refresh）</strong>で確認し直せます。Zshell 自体は<strong>設定 → フィードバックとアップデート</strong>で管理します。
 
 ローカルのノートとリッチテキスト編集用に [Quiet.md](https://github.com/s1dashu/quiet-md) も推奨しています。**プロジェクト**と**ダウンロード**ボタンから公式リポジトリとリリースページを開き、Apple Silicon または Intel Mac 用のパッケージを選べます。
 

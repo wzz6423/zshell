@@ -17,6 +17,9 @@ final class AgentCLISupportSettingsView: NSView {
     private let errorLabel = NSTextField(wrappingLabelWithString: "")
     private let toggle = NSSwitch(frame: .zero)
     private let textStack = NSStackView()
+    private let icon = SettingsIconView(
+        symbolName: "point.3.connected.trianglepath.dotted",
+        color: SettingsCategory.automation.iconColor, size: SettingsMetrics.rowIconSize)
 
     private var appliedEnabled = false
     var changeHandler: ((Bool) throws -> Void)?
@@ -50,16 +53,13 @@ final class AgentCLISupportSettingsView: NSView {
 
         textStack.translatesAutoresizingMaskIntoConstraints = false
         toggle.translatesAutoresizingMaskIntoConstraints = false
-        let icon = SettingsIconView(
-            symbolName: "point.3.connected.trianglepath.dotted",
-            color: SettingsCategory.automation.iconColor, size: SettingsMetrics.rowIconSize)
         addSubview(icon)
         addSubview(textStack)
         addSubview(toggle)
 
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor),
-            icon.centerYAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor, constant: SettingsMetrics.rowIconBaselineOffset),
+            icon.centerYAnchor.constraint(equalTo: textStack.centerYAnchor),
             textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsMetrics.iconLabelGap),
             textStack.topAnchor.constraint(equalTo: topAnchor),
             textStack.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -86,6 +86,7 @@ final class AgentCLISupportSettingsView: NSView {
             appliedEnabled = requested
             errorLabel.stringValue = ""
             errorLabel.isHidden = true
+            icon.playMotion()
         } catch {
             toggle.state = appliedEnabled ? .on : .off
             errorLabel.stringValue = error.localizedDescription

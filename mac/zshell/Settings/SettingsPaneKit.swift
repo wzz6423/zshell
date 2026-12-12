@@ -5,29 +5,100 @@
 
 import AppKit
 import Combine
+import QuartzCore
 
 /// Shared geometry for the settings panes.
 enum SettingsMetrics {
-    static let paneInset: CGFloat = 28
-    static let groupSpacing: CGFloat = 24
-    static let groupInset: CGFloat = 18
-    static let groupCornerRadius: CGFloat = 16
-    static let headerSpacing: CGFloat = 16
+    static let paneInset: CGFloat = 26
+    static let paneVerticalInset: CGFloat = 24
+    static let groupSpacing: CGFloat = 22
+    static let groupInset: CGFloat = 16
+    static let groupCornerRadius: CGFloat = 14
+    static let headerSpacing: CGFloat = 10
     static let rowVerticalInset: CGFloat = 12
     /// Smallest gap between a row's label column and its control.
     static let labelControlGap: CGFloat = 16
     /// Numeric readout beside a slider, wide enough for "100%".
     static let sliderValueWidth: CGFloat = 44
-    static let rowTitleFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    static let rowTitleFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
     static let rowIconSize: CGFloat = 32
     static let rowSymbolSize: CGFloat = 15
-    static let iconLabelGap: CGFloat = 12
-    /// Baseline constraints measure down from the first line's typographic center.
-    static let rowIconBaselineOffset = -(rowTitleFont.ascender + rowTitleFont.descender) / 2
+    static let iconLabelGap: CGFloat = 10
     /// Sidebar row height and the width reserved for its symbol, so titles line
     /// up whatever glyph precedes them.
-    static let sidebarRowHeight: CGFloat = 36
+    static let sidebarRowHeight: CGFloat = 38
     static let sidebarSymbolWidth: CGFloat = 24
+}
+
+final class SettingsGlassBackground: NSView {
+    private let material: NSView
+    private let cornerRadius: CGFloat
+    var tintColor: NSColor? {
+        didSet { refreshAppearance() }
+    }
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            material = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.blendingMode = .withinWindow
+            effect.state = .active
+            material = effect
+        }
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+        wantsLayer = true
+        layer?.cornerCurve = .continuous
+        addSubview(material)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(refreshAppearance),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
+        refreshAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        material.frame = bounds
+        layer?.cornerRadius = cornerRadius
+        if #available(macOS 26, *), let glass = material as? NSGlassEffectView {
+            glass.cornerRadius = cornerRadius
+        } else {
+            material.wantsLayer = true
+            material.layer?.cornerRadius = cornerRadius
+            material.layer?.masksToBounds = true
+        }
+    }
+
+    @objc private func refreshAppearance() {
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        material.isHidden = reduceTransparency
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = reduceTransparency ? NSColor.controlBackgroundColor.cgColor : nil
+            if #available(macOS 26, *), let glass = material as? NSGlassEffectView {
+                glass.tintColor = tintColor
+            }
+        }
+        if #available(macOS 27, *), let glass = material as? NSGlassEffectView {
+            glass.effectIsInteractive = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshAppearance()
+    }
 }
 
 enum SettingsRowSymbols {
@@ -202,20 +273,22 @@ enum SettingsIconColors {
 /// SF Symbols have optical alignment insets. A plain view keeps the colored
 /// tile square instead of drawing around an image view's expanded frame.
 final class SettingsIconView: NSView {
-    private static var visibleSymbolBounds: [String: NSRect] = [:]
+    private struct Glyph {
+        let image: NSImage
+        let stencil: CGImage?
+        let visibleBounds: NSRect
+    }
+
+    private static var glyphs: [String: Glyph] = [:]
     private let color: NSColor
-    private let symbol: NSImage?
-    private let visibleBounds: NSRect
+    private let symbolName: String
+    private let glyph: Glyph?
+    private weak var motionLayer: CALayer?
 
     init(symbolName: String, color: NSColor, size: CGFloat) {
         self.color = color
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(
-                .init(pointSize: SettingsMetrics.rowSymbolSize, weight: .medium)
-                    .applying(.init(paletteColors: [.white]))
-                    .applying(.preferringMonochrome()))
-        visibleBounds = image.map { Self.visibleBounds(of: $0, named: symbolName) } ?? .zero
-        symbol = image
+        self.symbolName = symbolName
+        glyph = Self.glyph(named: symbolName)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -234,24 +307,94 @@ final class SettingsIconView: NSView {
         color.setFill()
         let radius = bounds.width / 4
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        guard let image = symbol, !visibleBounds.isEmpty else { return }
-        // NSImageView rounds its drawing origin, shifting some glyphs by a pixel.
-        image.draw(
-            in: NSRect(
-                x: bounds.midX - visibleBounds.midX,
-                y: bounds.midY - visibleBounds.midY,
-                width: image.size.width, height: image.size.height
-            ))
+        if motionLayer == nil, let glyph, !glyph.visibleBounds.isEmpty {
+            glyph.image.draw(in: imageFrame(for: glyph))
+        }
     }
 
-    private static func visibleBounds(of image: NSImage, named name: String) -> NSRect {
-        if let bounds = visibleSymbolBounds[name] { return bounds }
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return NSRect(origin: .zero, size: image.size)
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size { stopMotion() }
+        super.setFrameSize(newSize)
+    }
+
+    func playMotion(delay: TimeInterval = 0) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            window != nil, !isHiddenOrHasHiddenAncestor, !bounds.isEmpty,
+            motionLayer == nil,
+            let glyph, let stencil = glyph.stencil, !glyph.visibleBounds.isEmpty
+        else { return }
+        wantsLayer = true
+        guard let layer else { return }
+        let overlay = CALayer()
+        let movingGlyph = CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self, weak overlay] in
+            Task { @MainActor in
+                guard let self, let overlay, self.motionLayer === overlay else { return }
+                self.stopMotion()
+            }
         }
+        overlay.frame = bounds
+        overlay.cornerRadius = bounds.width / 4
+        overlay.masksToBounds = true
+        movingGlyph.frame = imageFrame(for: glyph)
+        movingGlyph.contents = stencil
+        movingGlyph.contentsScale = window?.backingScaleFactor ?? 2
+        layer.addSublayer(overlay)
+        overlay.addSublayer(movingGlyph)
+        motionLayer = overlay
+        needsDisplay = true
+        SettingsGlyphMotion.play(symbolName, on: movingGlyph, delay: delay)
+        CATransaction.commit()
+    }
+
+    private func stopMotion() {
+        guard let motionLayer else { return }
+        motionLayer.removeFromSuperlayer()
+        layer?.removeAnimation(forKey: "zshell.settings.icon.tile")
+        self.motionLayer = nil
+        needsDisplay = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopMotion() }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        stopMotion()
+    }
+
+    private func imageFrame(for glyph: Glyph) -> NSRect {
+        NSRect(
+            x: bounds.midX - glyph.visibleBounds.midX,
+            y: bounds.midY - glyph.visibleBounds.midY,
+            width: glyph.image.size.width,
+            height: glyph.image.size.height
+        )
+    }
+
+    private static func glyph(named name: String) -> Glyph? {
+        if let glyph = glyphs[name] { return glyph }
+        guard
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(
+                    .init(pointSize: SettingsMetrics.rowSymbolSize, weight: .medium)
+                        .applying(.init(paletteColors: [.white]))
+                        .applying(.preferringMonochrome()))
+        else { return nil }
+        let stencil = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let visible = stencil.map { visibleBounds(of: $0, size: image.size) } ?? NSRect(origin: .zero, size: image.size)
+        let glyph = Glyph(image: image, stencil: stencil, visibleBounds: visible)
+        glyphs[name] = glyph
+        return glyph
+    }
+
+    private static func visibleBounds(of cgImage: CGImage, size: NSSize) -> NSRect {
         let bitmap = NSBitmapImageRep(cgImage: cgImage)
         var minX = bitmap.pixelsWide, minY = bitmap.pixelsHigh, maxX = -1, maxY = -1
-        // Ignore the antialiased fringe when finding the glyph's visual center.
         for y in 0 ..< bitmap.pixelsHigh {
             for x in 0 ..< bitmap.pixelsWide where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
                 minX = min(minX, x); maxX = max(maxX, x)
@@ -259,20 +402,116 @@ final class SettingsIconView: NSView {
             }
         }
         guard maxX >= minX, maxY >= minY else { return .zero }
-        let scaleX = image.size.width / CGFloat(bitmap.pixelsWide)
-        let scaleY = image.size.height / CGFloat(bitmap.pixelsHigh)
-        let bounds = NSRect(
+        let scaleX = size.width / CGFloat(bitmap.pixelsWide)
+        let scaleY = size.height / CGFloat(bitmap.pixelsHigh)
+        return NSRect(
             x: CGFloat(minX) * scaleX,
             y: CGFloat(bitmap.pixelsHigh - maxY - 1) * scaleY,
             width: CGFloat(maxX - minX + 1) * scaleX,
             height: CGFloat(maxY - minY + 1) * scaleY)
-        visibleSymbolBounds[name] = bounds
-        return bounds
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        stopMotion()
         needsDisplay = true
+    }
+}
+
+@MainActor private enum SettingsGlyphMotion {
+    private enum Behavior {
+        case spin, gear, wiggle, lift, quarterTurn, pulse, write, horizontal, pop
+
+        init(symbol: String) {
+            switch symbol {
+            case "arrow.clockwise", "arrow.triangle.2.circlepath", "arrow.3.trianglepath", "arrow.uturn.backward": self = .spin
+            case "gearshape", "gearshape.fill": self = .gear
+            case "bell", "bell.fill", "bell.badge.fill", "bell.slash.fill", "lock", "lock.shield",
+                "line.3.horizontal.decrease.circle", "line.3.horizontal.decrease", "pawprint.fill",
+                "wrench.and.screwdriver", "wrench.and.screwdriver.fill", "hammer", "puzzlepiece.extension",
+                "hand.tap", "hand.draw.fill", "hand.raised.fill", "pin", "pin.fill", "pin.slash", "link",
+                "paperclip", "trash", "trash.fill":
+                self = .wiggle
+            case "square.and.arrow.up", "arrow.up.circle", "arrow.down", "arrow.down.circle", "arrow.down.circle.fill",
+                "arrow.down.square.fill", "square.and.arrow.down", "tray.and.arrow.down", "tray.full", "tray.full.fill",
+                "doc.on.clipboard", "doc.on.doc", "clipboard", "clipboard.fill", "folder", "folder.fill",
+                "folder.badge.plus", "paperplane", "paperplane.fill", "photo", "photo.stack.fill", "video", "video.fill",
+                "film.fill", "shippingbox", "shippingbox.fill":
+                self = .lift
+            case "plus", "plus.circle", "square.grid.2x2", "sun.max.fill": self = .quarterTurn
+            case "heart", "heart.fill", "waveform", "waveform.circle.fill", "waveform.path.ecg", "speaker.wave.2",
+                "speaker.wave.2.fill", "mic.fill", "record.circle", "cpu", "network", "globe",
+                "gauge.with.dots.needle.67percent", "chart.bar.fill", "chart.bar.xaxis", "chart.xyaxis.line", "power",
+                "power.circle.fill":
+                self = .pulse
+            case "square.and.pencil", "note.text", "doc.text", "doc.text.fill", "doc.text.image", "doc.richtext",
+                "doc.viewfinder", "text.alignleft", "envelope", "envelope.fill", "calendar", "calendar.badge.clock",
+                "keyboard", "keyboard.badge.ellipsis", "terminal", "terminal.fill", "character.bubble":
+                self = .write
+            case "backward.fill", "forward.fill", "arrowshape.turn.up.left", "arrow.triangle.branch",
+                "arrow.left.arrow.right.square", "chevron.left", "chevron.right", "slider.horizontal.3", "switch.2":
+                self = .horizontal
+            default: self = .pop
+            }
+        }
+
+        var duration: TimeInterval {
+            switch self {
+            case .spin: 0.56
+            case .gear: 0.52
+            case .wiggle, .write: 0.54
+            case .lift: 0.46
+            case .quarterTurn, .horizontal: 0.44
+            case .pulse: 0.58
+            case .pop: 0.40
+            }
+        }
+
+        func transform(at phase: Double, flipped: Bool) -> CATransform3D {
+            guard phase > 0, phase < 1 else { return CATransform3DIdentity }
+            let bell = sin(phase * .pi)
+            let eased = 0.5 - 0.5 * cos(phase * .pi)
+            var degrees = 0.0, offsetX = 0.0, offsetY = 0.0, scale = 1.0
+            switch self {
+            case .spin:
+                degrees = eased * 360; scale += bell * 0.06
+            case .gear:
+                degrees = eased * 90; scale += bell * 0.05
+            case .wiggle:
+                degrees = sin(phase * .pi * 3) * 14 * bell; offsetY = -bell * 0.8; scale += bell * 0.06
+            case .lift:
+                degrees = sin(phase * .pi * 2) * 3.5; offsetY = -bell * 2.2; scale += bell * 0.08
+            case .quarterTurn:
+                degrees = eased * 90; scale += bell * 0.12
+            case .pulse:
+                let beat = phase < 0.5 ? sin(phase * .pi * 2) * 0.16 : sin((phase - 0.5) * .pi * 2) * 0.10
+                scale += max(0, beat)
+            case .write:
+                degrees = -9 * bell; offsetX = sin(phase * .pi * 4) * 1.4 * bell
+                offsetY = -abs(sin(phase * .pi * 2)) * 0.9 * bell; scale += bell * 0.05
+            case .horizontal:
+                offsetX = sin(phase * .pi * 2) * 2.2; scale += bell * 0.05
+            case .pop:
+                degrees = bell * 7; offsetY = -bell; scale += bell * 0.12
+            }
+            let sign = flipped ? 1.0 : -1.0
+            var transform = CATransform3DMakeTranslation(offsetX, offsetY * sign, 0)
+            transform = CATransform3DRotate(transform, degrees * sign * .pi / 180, 0, 0, 1)
+            return CATransform3DScale(transform, scale, scale, 1)
+        }
+    }
+
+    static func play(_ symbol: String, on glyph: CALayer, delay: TimeInterval) {
+        let behavior = Behavior(symbol: symbol)
+        let frames = Int(ceil(behavior.duration * 30))
+        let animation = CAKeyframeAnimation(keyPath: "transform")
+        animation.values = (0 ... frames).map {
+            NSValue(caTransform3D: behavior.transform(at: Double($0) / Double(frames), flipped: glyph.isGeometryFlipped))
+        }
+        animation.beginTime = glyph.convertTime(CACurrentMediaTime() + delay, from: nil)
+        animation.duration = behavior.duration
+        animation.fillMode = .backwards
+        glyph.add(animation, forKey: "zshell.settings.icon.glyph")
     }
 }
 
@@ -287,7 +526,8 @@ final class SettingsSeparatorView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.separatorColor.setFill()
-        bounds.fill()
+        let scale = window?.backingScaleFactor ?? 2
+        NSRect(x: bounds.minX, y: floor(bounds.midY * scale) / scale, width: bounds.width, height: 1 / scale).fill()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -300,11 +540,12 @@ final class SettingsSeparatorView: NSView {
 /// it from the row above. Both live here so hiding a conditional row takes its
 /// separator with it.
 private final class SettingsRowWrapper: NSView {
-    private let row: NSView
+    let row: NSView
     private let separator = SettingsSeparatorView()
     private lazy var separatorHeight = separator.heightAnchor.constraint(equalToConstant: 1)
     private lazy var rowTop = row.topAnchor.constraint(equalTo: separator.bottomAnchor)
     private lazy var rowBottom = row.bottomAnchor.constraint(equalTo: bottomAnchor)
+    private var hoverTrackingArea: NSTrackingArea?
 
     init(row: NSView) {
         self.row = row
@@ -317,7 +558,8 @@ private final class SettingsRowWrapper: NSView {
 
         NSLayoutConstraint.activate([
             separator.topAnchor.constraint(equalTo: topAnchor),
-            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.leadingAnchor.constraint(
+                equalTo: leadingAnchor, constant: SettingsMetrics.rowIconSize + SettingsMetrics.iconLabelGap + 4),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
             separatorHeight,
             row.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -332,6 +574,33 @@ private final class SettingsRowWrapper: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func updateTrackingAreas() {
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let tracking = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(tracking)
+        hoverTrackingArea = tracking
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        layoutSubtreeIfNeeded()
+        func animateIcons(in view: NSView) {
+            guard !view.isHidden, !view.visibleRect.isEmpty, (view as? NSControl)?.isEnabled != false else { return }
+            if let icon = view as? SettingsIconView {
+                icon.playMotion()
+                return
+            }
+            for child in view.subviews { animateIcons(in: child) }
+        }
+        animateIcons(in: row)
+    }
+
     func setVisiblePosition(isFirst: Bool, isLast: Bool) {
         separator.isHidden = isFirst
         separatorHeight.constant = isFirst ? 0 : 1
@@ -344,12 +613,18 @@ private final class SettingsRowWrapper: NSView {
 /// `alignment = .width` otherwise leaves narrow groups hugging their content.
 final class SettingsGroup: NSView {
     let headerTitle: String?
+    private var headerLabel: NSTextField?
     private let rowStack = NSStackView()
     private var wrappers: [SettingsRowWrapper] = []
+    private let continuesAbove: Bool
+    private let continuesBelow: Bool
 
-    init(header: String? = nil, rows: [NSView]) {
+    init(header: String? = nil, rows: [NSView], continuesAbove: Bool = false, continuesBelow: Bool = false) {
         headerTitle = header
+        self.continuesAbove = continuesAbove
+        self.continuesBelow = continuesBelow
         super.init(frame: .zero)
+        if continuesAbove || continuesBelow { clipsToBounds = true }
 
         rowStack.orientation = .vertical
         rowStack.alignment = .leading
@@ -367,11 +642,12 @@ final class SettingsGroup: NSView {
         var constraints: [NSLayoutConstraint] = [
             rowStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsMetrics.groupInset),
             rowStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SettingsMetrics.groupInset),
-            rowStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -SettingsMetrics.groupInset),
+            rowStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: continuesBelow ? 0 : -SettingsMetrics.groupInset),
         ]
 
         if let header {
             let label = NSTextField(wrappingLabelWithString: header)
+            headerLabel = label
             label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
             label.maximumNumberOfLines = 0
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -387,7 +663,7 @@ final class SettingsGroup: NSView {
                 ),
             ]
         } else {
-            constraints.append(rowStack.topAnchor.constraint(equalTo: topAnchor, constant: SettingsMetrics.groupInset))
+            constraints.append(rowStack.topAnchor.constraint(equalTo: topAnchor, constant: continuesAbove ? 0 : SettingsMetrics.groupInset))
         }
 
         NSLayoutConstraint.activate(constraints)
@@ -400,12 +676,17 @@ final class SettingsGroup: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(0.035).setFill()
-        NSBezierPath(
-            roundedRect: bounds,
-            xRadius: SettingsMetrics.groupCornerRadius,
-            yRadius: SettingsMetrics.groupCornerRadius
-        ).fill()
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        NSColor.labelColor.withAlphaComponent(dark ? 0.045 : 0.025).setFill()
+        // Table rows draw adjoining slices of one card, rounding only its outer corners.
+        let radius = SettingsMetrics.groupCornerRadius
+        var card = bounds
+        if continuesAbove { card.size.height += radius }
+        if continuesBelow {
+            card.origin.y -= radius
+            card.size.height += radius
+        }
+        NSBezierPath(roundedRect: card, xRadius: radius, yRadius: radius).fill()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -413,9 +694,25 @@ final class SettingsGroup: NSView {
         needsDisplay = true
     }
 
+    func forEachScrollItem(_ visit: (NSView) -> Void) {
+        if let headerLabel { visit(headerLabel) }
+        for wrapper in wrappers where !wrapper.isHidden {
+            // Scale controls around their own centers so they stay over their click targets.
+            for child in wrapper.row.subviews {
+                if let stack = child as? NSStackView {
+                    stack.arrangedSubviews.forEach(visit)
+                } else if child.subviews.contains(where: { $0 is SettingsIconView }) {
+                    child.subviews.forEach(visit)
+                } else {
+                    visit(child)
+                }
+            }
+        }
+    }
+
     /// Shows or hides one row along with the separator above it.
     func setRowHidden(_ hidden: Bool, at index: Int) {
-        guard wrappers.indices.contains(index) else { return }
+        guard wrappers.indices.contains(index), wrappers[index].isHidden != hidden else { return }
         wrappers[index].isHidden = hidden
         updateVisibleRows()
     }
@@ -424,7 +721,7 @@ final class SettingsGroup: NSView {
         let visible = wrappers.filter { !$0.isHidden }
         isHidden = visible.isEmpty
         for (index, wrapper) in visible.enumerated() {
-            wrapper.setVisiblePosition(isFirst: index == 0, isLast: index == visible.count - 1)
+            wrapper.setVisiblePosition(isFirst: index == 0 && !continuesAbove, isLast: index == visible.count - 1 && !continuesBelow)
         }
     }
 }

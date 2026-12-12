@@ -17,6 +17,7 @@ final class AgentReviewWindowController: NSWindowController, NSWindowDelegate {
         let root = URL(fileURLWithPath: repositoryRoot).resolvingSymlinksInPath().path
         let controller = windows[root] ?? AgentReviewWindowController(repositoryRoot: root)
         windows[root] = controller
+        if let window = controller.window { AppWindowPresentation.animateOpening(window) }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
     }

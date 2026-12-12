@@ -1,30 +1,5 @@
 import AppKit
 import Combine
-import SwiftUI
-
-/// SwiftUI only mounts the panel; AppKit owns its layout and update cadence.
-struct SessionInfoPanel: NSViewRepresentable {
-    @ObservedObject var model: SessionInfoModel
-    let session: TerminalSession?
-    let remoteProject: Project?
-    let externalEditor: ExternalEditor
-    let showsVimHints: Bool
-    let fontScale: CGFloat
-
-    func makeNSView(context: Context) -> SessionInfoPanelView {
-        SessionInfoPanelView()
-    }
-
-    func updateNSView(_ view: SessionInfoPanelView, context: Context) {
-        view.configure(
-            model: model, session: session, remoteProject: remoteProject,
-            editor: externalEditor, showsVimHints: showsVimHints, fontScale: fontScale)
-    }
-
-    static func dismantleNSView(_ view: SessionInfoPanelView, coordinator: ()) {
-        view.stopPolling()
-    }
-}
 
 @MainActor
 final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {

@@ -12,14 +12,56 @@ enum FeatureCommandSettingsTests {
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = pane
+        window.setContentSize(NSSize(width: 650, height: 640))
+        window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        window.orderBack(nil)
         defer { window.close() }
-        pane.view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
         func descendants(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(descendants)
         }
-        let allViews = descendants(pane.view)
-        let rows = allViews.compactMap { $0 as? SettingsRow }
         let check = SettingsReloadTests.check
+        let table = (pane.view as! NSScrollView).documentView as! NSTableView
+        let initialRows = descendants(table).compactMap { $0 as? SettingsRow }
+        check(!initialRows.isEmpty && initialRows.count < AppCommand.allCases.count / 2, "only nearby command rows load on opening")
+        func reveal(_ command: AppCommand) -> SettingsRow {
+            check(
+                pane.revealSearchResult(command.title, in: command.category.title, identifier: command.rawValue),
+                "settings locates the precise command row: \(command.rawValue)")
+            window.displayIfNeeded()
+            let matches = descendants(table).compactMap { $0 as? SettingsRow }.filter {
+                $0.identifier?.rawValue == command.rawValue && !$0.bounds.intersection($0.visibleRect).isEmpty
+            }
+            check(matches.count == 1, "search shows one visible native row for \(command.rawValue)")
+            return matches[0]
+        }
+        func checkRowLayout() {
+            SettingsReloadTests.wait(
+                {
+                    window.displayIfNeeded()
+                    let visible = table.rows(in: table.visibleRect)
+                    return visible.length > 0
+                        && (visible.location ..< visible.upperBound).allSatisfy { index in
+                            guard let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) else { return false }
+                            let frame = table.rect(ofRow: index)
+                            guard abs(cell.fittingSize.height - frame.height) < 1, abs(cell.frame.width - frame.width) < 1 else {
+                                return false
+                            }
+                            return descendants(cell).compactMap { $0 as? SettingsRow }.allSatisfy {
+                                frame.contains($0.convert($0.bounds, to: table))
+                            }
+                        }
+                }, "shortcut rows fit their cells after scrolling, switching panes and resizing")
+        }
+        checkRowLayout()
+        _ = reveal(.workspaceTemplates)
+        window.contentViewController = nil
+        window.contentViewController = pane
+        for width in [650, 480, 650] {
+            window.setContentSize(NSSize(width: width, height: 640))
+            _ = reveal(.workspaceTemplates)
+            checkRowLayout()
+        }
         for modifiers: NSEvent.ModifierFlags in [.control, [.control, .shift]] {
             let binding = CommandShortcut(character: "\t", modifiers: modifiers)
             for characters in ["\t", "\u{19}", ""] {
@@ -61,19 +103,15 @@ enum FeatureCommandSettingsTests {
         check(
             AppCommand.gitCommit.defaultShortcut == CommandShortcut(character: "\r", modifiers: .command),
             "Git commit preserves its existing contextual default")
-        check(
-            Set(rows.compactMap { $0.identifier?.rawValue }) == Set(AppCommand.allCases.map(\.rawValue)),
-            "every catalog command owns one discoverable native settings row")
-        for command in AppCommand.allCases {
-            check(
-                pane.revealSearchResult(command.title, in: command.category.title, identifier: command.rawValue),
-                "settings locates the precise command row: \(command.rawValue)")
+        for category in AppCommand.Category.allCases {
+            for command in AppCommand.allCases where command.category == category { _ = reveal(command) }
         }
+        check(pane.revealSearchResult(String(localized: "Restore Default Shortcuts")), "search locates the reset button")
 
         check(settings.setCommandShortcut(nil, for: .newSession) == nil, "default restoration fixture releases the session shortcut")
         let sessionDefault = AppCommand.newSession.defaultShortcut!
         check(settings.setCommandShortcut(sessionDefault, for: .clearTerminal) == nil, "another command can use a released default")
-        let sessionRow = rows.first { $0.identifier?.rawValue == AppCommand.newSession.rawValue }!
+        let sessionRow = reveal(.newSession)
         let resetButton = descendants(sessionRow).compactMap { $0 as? SettingsActionButton }
             .first { $0.title == String(localized: "Reset") }!
         pane.syncFromSettings()
@@ -100,7 +138,7 @@ enum FeatureCommandSettingsTests {
         settings.resetCommandShortcuts()
         for fixedCommand in [AppCommand.switchProject, .switchTab] {
             check(!fixedCommand.supportsShortcut, "fixed numeric families have no shortcut recorder")
-            let fixedRow = rows.first { $0.identifier?.rawValue == fixedCommand.rawValue }!
+            let fixedRow = reveal(fixedCommand)
             check(!descendants(fixedRow).contains { $0 is CommandShortcutRecorder }, "fixed numeric rows only expose the feature switch")
             check(
                 settings.setCommandShortcut(CommandShortcut(character: "y", modifiers: [.command, .option]), for: fixedCommand) == .invalid,
@@ -129,7 +167,7 @@ enum FeatureCommandSettingsTests {
         let command = AppCommand.newSession
         settings.setCommandEnabled(false, for: command)
         pane.syncFromSettings()
-        let row = rows.first { $0.identifier?.rawValue == command.rawValue }!
+        let row = reveal(command)
         let controls = descendants(row)
         check(
             controls.compactMap { $0 as? SettingsSwitch }.first?.isOn == false,

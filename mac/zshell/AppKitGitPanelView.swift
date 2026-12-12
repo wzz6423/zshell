@@ -5,30 +5,6 @@
 
 import AppKit
 import Combine
-import SwiftUI
-
-struct GitPanelView: NSViewRepresentable {
-    let model: GitStatusModel
-    let session: TerminalSession?
-    let isRemote: Bool
-    let fontScale: CGFloat
-    let openFile: (String) -> Void
-    let openToSide: (String) -> Void
-    let openDiff: (GitStatusModel.Entry, Bool) -> Void
-    let openCommitDiff: (GitStatusModel.RecentCommit, GitStatusModel.RecentCommit.FileChange) -> Void
-    let openWorktree: (String) -> Void
-
-    func makeNSView(context: Context) -> GitPanelNSView { GitPanelNSView() }
-
-    func updateNSView(_ view: GitPanelNSView, context: Context) {
-        view.configure(
-            model: model, session: session, isRemote: isRemote, fontScale: fontScale,
-            openFile: openFile, openToSide: openToSide, openDiff: openDiff,
-            openCommitDiff: openCommitDiff, openWorktree: openWorktree)
-    }
-
-    static func dismantleNSView(_ view: GitPanelNSView, coordinator: ()) { view.detach() }
-}
 
 enum GitPanelEntryKind: Equatable { case merge, staged, unstaged }
 
@@ -59,7 +35,7 @@ final class GitPanelNSView: NSView {
         let height: (CGFloat) -> CGFloat
     }
 
-    private let scrollView = NSScrollView()
+    private let scrollView = SidebarListScrollView()
     private let document = GitPanelDocumentView()
     private let header = GitPanelHeaderView()
     private let tracking = GitPanelTrackingView()
@@ -125,6 +101,13 @@ final class GitPanelNSView: NSView {
         scrollView.horizontalScrollElasticity = .none
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.documentView = document
+        scrollView.applyMotion = { [weak self] motion in
+            guard let self else { return }
+            for list in [mergeList, stagedList, changesList] where motion.intersectsEdge(list) {
+                list.applyScrollMotion(motion)
+            }
+            if motion.intersectsEdge(history) { history.applyScrollMotion(motion) }
+        }
         addSubview(scrollView)
         pullRequestContainer.addSubview(pullRequest)
         for view in [
@@ -1926,6 +1909,10 @@ final class GitPanelChangesView: NSView, NSTableViewDataSource, NSTableViewDeleg
     private var repositoryID = ""
     private var callbacks: ((GitStatusModel.Entry) -> GitPanelEntryCallbacks)?
     var requiredHeight: CGFloat { CGFloat(entries.count) * tableView.rowHeight }
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        motion.applyRows(in: tableView)
+    }
     override var isFlipped: Bool { true }
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

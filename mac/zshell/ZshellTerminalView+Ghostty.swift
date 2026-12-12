@@ -137,6 +137,10 @@ extension ZshellTerminalView {
                 * TerminalScrollSettings.ghosttyWheelMultiplier
             builder.withCustom("mouse-scroll-multiplier", "precision:\(TOML.number(trackpadScroll)),discrete:\(TOML.number(mouseScroll))")
             builder.withCursorStyle(profileAppearance.effectiveCursorShape.ghosttyValue)
+            if profileAppearance.effectiveCursorShape == .bar {
+                let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+                builder.withCustom("adjust-cursor-thickness", String(Int(scale)))
+            }
             builder.withCursorStyleBlink(profileAppearance.effectiveCursorBlinking)
             // Zshell's insets around the grid live inside ghostty as
             // window-padding so its color follows the selected extension
@@ -191,7 +195,8 @@ extension ZshellTerminalView {
             // terminal output, so clicks can move the shell cursor without
             // stealing mouse events from full-screen terminal programs.
             builder.withCustom("shell-integration", launchShellIntegration)
-            builder.withCustom("cursor-click-to-move", !isReadOnly && nativeCursorClickToMove ? "true" : "false")
+            let nativeClick = !isReadOnly && nativeCursorClickToMove && !usesPersistentPromptEditing
+            builder.withCustom("cursor-click-to-move", nativeClick ? "true" : "false")
             // Disable reporting in place so native hover and selection never
             // generate TUI mouse input while the surface is locked.
             builder.withCustom("mouse-reporting", isReadOnly ? "false" : "true")

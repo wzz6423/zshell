@@ -11,7 +11,7 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
     private var rows: [RecommendedTool: SettingsRow] = [:]
     private var buttons: [RecommendedTool: SettingsActionButton] = [:]
     private var timer: Timer?
-    private let progress = NSProgressIndicator()
+    private var lastActiveTool: RecommendedTool?
     private let status = NSTextField(wrappingLabelWithString: "")
     private lazy var refreshButton = SettingsActionButton(title: String(localized: "Refresh")) { [weak self] in
         guard let self else { return }
@@ -45,8 +45,6 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
     }()
 
     override func makeGroups() -> [NSView] {
-        progress.style = .spinning
-        progress.controlSize = .small
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         status.textColor = .secondaryLabelColor
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -55,7 +53,7 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
             rows: [
                 managementRow,
                 homebrewRow,
-                SettingsStackRow(views: [status, progress]),
+                SettingsStackRow(views: [status]),
             ])
         return [management]
             + RecommendedToolGroup.allCases.map { group in
@@ -90,7 +88,7 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
     private func makeRow(_ tool: RecommendedTool) -> NSView {
         let button = SettingsActionButton(title: String(localized: "Install")) { [weak self] in
             if let url = tool.downloadURL {
-                NSWorkspace.shared.open(url)
+                if NSWorkspace.shared.open(url) { self?.rows[tool]?.playMotion() }
                 return
             }
             guard let self else { return }
@@ -127,6 +125,7 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
             hasUpdatableTools: !service.updatableTools.isEmpty
         )
         refreshButton.isEnabled = !service.isBusy
+        refreshButton.setActivity(service.isRefreshing)
         let hidesInstallAll = !recommendations.installMissing
         let hidesUpdateAll = !recommendations.updateAll
         if installAllButton.isHidden != hidesInstallAll || updateAllButton.isHidden != hidesUpdateAll {
@@ -143,8 +142,6 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
             service.homebrewURL == nil
                 ? String(localized: "Install Homebrew, then click Refresh to enable one-click installation.")
                 : String(localized: "Tools are downloaded, installed, and updated through your Homebrew installation."))
-        progress.isHidden = !service.isBusy
-        if service.isBusy { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
         if let tool = service.activeTool {
             status.stringValue = String(localized: "Installing or updating \(tool.name)…")
         } else if service.isRefreshing {
@@ -157,9 +154,15 @@ final class SettingsRecommendationsPane: SettingsPaneViewController {
             status.stringValue = String(localized: "\(service.updatableTools.count) updates available")
         }
         status.textColor = service.error == nil ? .secondaryLabelColor : .systemRed
+        let completedTool = lastActiveTool != service.activeTool ? lastActiveTool : nil
+        lastActiveTool = service.activeTool
         for tool in RecommendedTool.allCases {
             guard let row = rows[tool], let button = buttons[tool] else { continue }
             let state = service.states[tool] ?? RecommendedToolState()
+            button.setActivity(service.activeTool == tool)
+            if completedTool == tool, state.location == .homebrew, state.error == nil {
+                row.playMotion()
+            }
             var detail = tool.purpose
             if let version = state.installedVersion {
                 detail += "\n" + String(localized: "Installed: \(version)")

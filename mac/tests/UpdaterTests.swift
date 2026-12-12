@@ -9,7 +9,11 @@ struct UpdaterTests {
         application.setActivationPolicy(.prohibited)
         Task {
             do {
-                try await runTests()
+                if ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_PREVIEW"] == "1" {
+                    try await runUpdatePreviewTest()
+                } else {
+                    try await runTests()
+                }
                 exit(0)
             } catch {
                 print("Updater tests failed: \(error)")
@@ -17,6 +21,44 @@ struct UpdaterTests {
             }
         }
         application.run()
+    }
+
+    @MainActor static func runUpdatePreviewTest() async throws {
+        let updater = Updater.shared
+        precondition(
+            updater.isPreviewingUpdate && updater.canCheckForUpdates && updater.canPerformUpdateAction,
+            "Preview enables the check button")
+
+        updater.performUpdateAction()
+        precondition(updater.phase == .checking && updater.canCancelUpdate, "Preview check is cancellable")
+        updater.cancelUpdate()
+        precondition(updater.phase == .idle && updater.canPerformUpdateAction, "Canceling a check releases the button")
+
+        updater.performUpdateAction()
+        try await waitUntil { updater.phase == .available }
+        let previewVersion = updater.availableUpdateVersion
+        precondition(previewVersion != nil && updater.canPerformUpdateAction, "Preview exposes a downloadable update")
+
+        updater.performUpdateAction()
+        try await waitUntil { (updater.downloadProgress ?? 0) > 0 }
+        precondition(updater.phase == .downloading && updater.canCancelUpdate, "Preview shows cancellable download progress")
+        updater.cancelUpdate()
+        precondition(updater.phase == .idle && updater.availableUpdateVersion == nil, "Canceling a download clears the preview version")
+
+        updater.performUpdateAction()
+        try await waitUntil { updater.phase == .available }
+        updater.performUpdateAction()
+        try await waitUntil { updater.phase == .extracting }
+        precondition(updater.availableUpdateVersion == previewVersion, "Preview preserves the timeline version through extraction")
+        try await waitUntil { updater.phase == .readyToInstall }
+        precondition(updater.canPerformUpdateAction, "Preview exposes the install action")
+        updater.performUpdateAction()
+        precondition(updater.phase == .installing, "Preview shows installation in progress")
+        try await waitUntil { updater.phase == .upToDate }
+        precondition(updater.availableUpdateVersion == nil && updater.canPerformUpdateAction, "Preview completes and can be repeated")
+        precondition(!UserDefaults.standard.bool(forKey: "SUHasLaunchedBefore"), "Preview never starts Sparkle")
+        precondition(UserDefaults.standard.object(forKey: "SULastCheckTime") == nil, "Preview never starts a Sparkle check")
+        print("Updater preview test passed")
     }
 
     @MainActor static func runTests() async throws {
@@ -309,7 +351,7 @@ struct UpdaterTests {
         expect(
             !installDelegate.updater(
                 installUpdater, willInstallUpdateOnQuit: updateItem,
-                immediateInstallationBlock: install), "downloads alone retain install-on-quit behavior")
+                immediateInstallationBlock: install), "downloads leave install-on-quit under Sparkle's control")
         expect(installations == 0, "downloads alone must not restart the app")
         var autoInstall = true
         installDelegate.shouldAutomaticallyInstall = { autoInstall }
@@ -320,21 +362,156 @@ struct UpdaterTests {
         expect(installations == 1, "prepared update installs and relaunches immediately")
         installDelegate.installAndRelaunch?()
         expect(installations == 2, "a canceled termination can be retried from the sidebar")
+        installDelegate.installUpdate()
+        installDelegate.installUpdate()
+        expect(installations == 4, "Sparkle's install-on-quit handler remains available for canceled termination retries")
         installDelegate.updater(installUpdater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
         expect(installDelegate.installAndRelaunch == nil, "completed cycles release the installation handler")
         autoInstall = false
         expect(
             !installDelegate.updater(
                 installUpdater, willInstallUpdateOnQuit: updateItem,
-                immediateInstallationBlock: install), "disabling installation before preparation prevents restart")
-        expect(installations == 2, "installation opt-out must not invoke the handler")
+                immediateInstallationBlock: install), "disabling automatic installation retains manual installation")
+        expect(installations == 4, "installation opt-out must not invoke the handler")
         autoInstall = true
         installUpdater.automaticallyChecksForUpdates = false
         expect(
             !installDelegate.updater(
                 installUpdater, willInstallUpdateOnQuit: updateItem,
                 immediateInstallationBlock: install), "disabled checks prevent auto restart")
-        expect(installations == 2, "disabling checks during download must not restart the app")
+        expect(installations == 4, "disabling checks during download must not restart the app")
+        var disabledCyclePhase: UpdatePhase?
+        installDelegate.onPhaseChanged = { disabledCyclePhase = $0 }
+        installDelegate.updater(installUpdater, didFinishUpdateCycleFor: .updatesInBackground, error: failure)
+        expect(disabledCyclePhase == .idle, "a failed background cycle releases the check button after opt-out")
+
+        let embeddedDriver = UpdateUserDriver { false }
+        var cancellations = 0
+        embeddedDriver.showUserInitiatedUpdateCheck { cancellations += 1 }
+        expect(embeddedDriver.phase == .checking && embeddedDriver.canCancelUpdate, "manual check is cancellable inline")
+        embeddedDriver.cancelUpdate()
+        embeddedDriver.cancelUpdate()
+        expect(cancellations == 1 && embeddedDriver.phase == .idle, "check cancellation is consumed once")
+        embeddedDriver.showDownloadInitiated { cancellations += 1 }
+        embeddedDriver.showDownloadDidReceiveData(ofLength: 10)
+        expect(embeddedDriver.downloadProgress == nil, "unknown content length has no fabricated progress")
+        embeddedDriver.showDownloadDidReceiveExpectedContentLength(100)
+        embeddedDriver.showDownloadDidReceiveData(ofLength: 30)
+        expect(embeddedDriver.downloadProgress == 0.4, "download progress accumulates incremental bytes")
+        embeddedDriver.showDownloadDidReceiveExpectedContentLength(200)
+        expect(embeddedDriver.downloadProgress == 0.2, "revised content length recalculates progress")
+        embeddedDriver.showDownloadDidReceiveExpectedContentLength(0)
+        expect(embeddedDriver.downloadProgress == nil, "zero content length restores indeterminate progress")
+        embeddedDriver.cancelUpdate()
+        expect(cancellations == 2 && !embeddedDriver.canCancelUpdate, "download cancellation consumes its callback")
+        embeddedDriver.showDownloadDidReceiveExpectedContentLength(100)
+        embeddedDriver.showDownloadDidReceiveData(ofLength: 50)
+        expect(embeddedDriver.downloadProgress == nil, "late download progress cannot revive canceled progress")
+        embeddedDriver.showDownloadInitiated {}
+        embeddedDriver.showDownloadDidReceiveExpectedContentLength(10)
+        embeddedDriver.showDownloadDidReceiveData(ofLength: UInt64.max)
+        embeddedDriver.showDownloadDidReceiveData(ofLength: 1)
+        expect(embeddedDriver.downloadProgress == 1, "oversized and overflow progress stays bounded")
+        embeddedDriver.showDownloadDidStartExtractingUpdate()
+        expect(embeddedDriver.phase == .extracting && !embeddedDriver.canCancelUpdate, "extraction clears download cancellation")
+        var choices: [SPUUserUpdateChoice] = []
+        embeddedDriver.showReady(toInstallAndRelaunch: { choices.append($0) })
+        embeddedDriver.performUpdateAction()
+        embeddedDriver.performUpdateAction()
+        expect(choices == [.install] && embeddedDriver.phase == .installing, "installation choice is consumed once")
+        embeddedDriver.showUpdaterError(failure) { cancellations += 1 }
+        expect(embeddedDriver.phase == .failed && embeddedDriver.errorMessage != nil, "inline failure exposes its message")
+        expect(!embeddedDriver.canPerformUpdateAction && !embeddedDriver.canCancelUpdate, "failure clears stale actions")
+        embeddedDriver.dismissUpdateInstallation()
+        expect(embeddedDriver.phase == .failed, "Sparkle dismissal preserves the inline error")
+        let noUpdate = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue))
+        embeddedDriver.showUpdateNotFoundWithError(noUpdate) {}
+        expect(embeddedDriver.phase == .upToDate && embeddedDriver.errorMessage == nil, "no update clears the previous error")
+        let unsupported = NSError(
+            domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue),
+            userInfo: [
+                SPUNoUpdateFoundReasonKey: Int(SPUNoUpdateFoundReason.systemIsTooOld.rawValue),
+                NSLocalizedDescriptionKey: "This update requires a newer version of macOS.",
+            ])
+        embeddedDriver.foundUpdate(updateItem)
+        embeddedDriver.showUpdateNotFoundWithError(unsupported) {}
+        expect(
+            embeddedDriver.phase == .failed && embeddedDriver.errorMessage == unsupported.localizedDescription
+                && embeddedDriver.availableUpdateVersion == nil,
+            "an incompatible update keeps Sparkle's explanation visible and clears the update indicator")
+        embeddedDriver.foundUpdate(updateItem)
+        embeddedDriver.setPhase(.upToDate)
+        expect(embeddedDriver.availableUpdateVersion == nil, "no update clears the driver's previous version")
+        embeddedDriver.showUserInitiatedUpdateCheck {}
+        embeddedDriver.dismissUpdateInstallation()
+        expect(embeddedDriver.phase == .checking, "region deferral keeps the inline check visible")
+        var retryTerminations = 0
+        embeddedDriver.showInstallingUpdate(withApplicationTerminated: false) { retryTerminations += 1 }
+        embeddedDriver.performUpdateAction()
+        embeddedDriver.performUpdateAction()
+        expect(retryTerminations == 2, "termination can be retried after the app cancels quitting")
+        embeddedDriver.dismissUpdateInstallation()
+        expect(!embeddedDriver.canPerformUpdateAction, "session dismissal releases termination retry")
+        embeddedDriver.setPhase(.downloading)
+        expect(embeddedDriver.downloadProgress == nil, "background download stays indeterminate")
+        expect(UpdateUserDriver.releaseNotesText("# Changes", format: "markdown") == "# Changes", "markdown release notes remain text")
+        expect(
+            UpdateUserDriver.releaseNotesText(
+                "<p>Safe &amp; local</p><script>network()</script><img src='https://example.com'>", format: "text/html") == "Safe & local",
+            "HTML notes become inert text without scripts or resources")
+        expect(UpdateUserDriver.releaseNotesText("binary", format: "application/octet-stream") == nil, "non-text notes are rejected")
+        expect(
+            UpdateUserDriver.releaseNotesText(String(repeating: "a", count: 1_000_001), format: "plain-text") == nil,
+            "release note text is bounded")
+        let changelogMarkdown = "## [1.2.3]\n\n### Added\n- A setting for updates.\n  It follows the selected language.\n"
+        let changelog = UpdateChangelogParser.parse(Data(changelogMarkdown.utf8))
+        expect(
+            changelog == [UpdateChangelogRelease(version: "1.2.3", notes: ["A setting for updates. It follows the selected language."])],
+            "release notes parse into versioned entries")
+        let changelogContent = UpdateChangelogContent(releases: changelog ?? [], isTranslated: true)
+        let encodedChangelog = try JSONEncoder().encode(changelogContent)
+        let decodedChangelog = try JSONDecoder().decode(UpdateChangelogContent.self, from: encodedChangelog)
+        expect(
+            decodedChangelog == changelogContent,
+            "translated release notes survive the cache format")
+        for (stage, expectedPhase) in [
+            (SPUUserUpdateStage.notDownloaded, UpdatePhase.available), (.downloaded, .readyToInstall), (.installing, .readyToInstall),
+        ] {
+            let updateState = SPUUserUpdateState(coder: UpdaterStateCoder(stage: stage))!
+            embeddedDriver.showUpdateFound(with: updateItem, state: updateState) { choices.append($0) }
+            expect(embeddedDriver.phase == expectedPhase, "public Sparkle stage maps to inline update phase")
+            embeddedDriver.performUpdateAction()
+            embeddedDriver.performUpdateAction()
+        }
+        expect(choices == [.install, .install, .install, .install], "found update action replies once for each Sparkle stage")
+        let skippableState = SPUUserUpdateState(coder: UpdaterStateCoder(stage: .notDownloaded))!
+        embeddedDriver.showUpdateFound(with: updateItem, state: skippableState) { choices.append($0) }
+        expect(embeddedDriver.canSkipUpdate, "a regular available update can be skipped")
+        embeddedDriver.skipUpdate()
+        embeddedDriver.skipUpdate()
+        expect(
+            choices == [.install, .install, .install, .install, .skip]
+                && embeddedDriver.phase == .idle && embeddedDriver.availableUpdateVersion == nil,
+            "skipping consumes the reply and removes the available version")
+        var finalErrors = 0
+        let errorDelegate = UpdateFeedDelegate(configuration: configuration, resolver: resolver)
+        errorDelegate.onCycleError = { _ in finalErrors += 1 }
+        expect(allowsCheck(errorDelegate, installUpdater, .updates), "error test starts a manual cycle")
+        errorDelegate.updater(installUpdater, didFinishUpdateCycleFor: .updates, error: failure)
+        expect(finalErrors == 0, "primary failure waits for mirror fallback")
+        expect(allowsCheck(errorDelegate, installUpdater, .updates), "error test starts fallback")
+        errorDelegate.updater(installUpdater, didFinishUpdateCycleFor: .updates, error: failure)
+        expect(finalErrors == 1, "both mirrors failing exposes one final error")
+        var canceledRetries = 0
+        errorDelegate.onCheckRequested = { _ in canceledRetries += 1 }
+        errorDelegate.cancelCheck()
+        errorDelegate.updater(installUpdater, didFinishUpdateCycleFor: .updates, error: failure)
+        expect(canceledRetries == 0 && finalErrors == 1, "canceling suppresses fallback and late cycle errors")
+        let settingsPresentations = SettingsWindowController.shared.presentations
+        expect(!Updater.shared.isPreviewingUpdate && !Updater.shared.canCheckForUpdates, "ordinary Debug keeps Sparkle disabled")
+        Updater.shared.checkForUpdates()
+        expect(SettingsWindowController.shared.presentations == settingsPresentations + 1, "checking opens the inline updates settings")
+        expect(Updater.shared.phase == .idle, "ordinary Debug does not run a check")
 
         let integrationLookup = PendingCountryLookup()
         var integrationClock = Date()
@@ -348,6 +525,7 @@ struct UpdaterTests {
             "updater:didFinishUpdateCycleForUpdateCheck:error:", "updater:didFindValidUpdate:",
             "updaterDidNotFindUpdate:error:", "updater:userDidMakeChoice:forUpdate:state:",
             "updater:willInstallUpdateOnQuit:immediateInstallationBlock:",
+            "updater:willDownloadUpdate:withRequest:", "updater:willExtractUpdate:",
         ] {
             expect(
                 integrationDelegate.responds(to: NSSelectorFromString(selector)),
@@ -421,6 +599,14 @@ struct UpdaterTests {
             return false
         }
     }
+}
+
+private final class UpdaterStateCoder: NSCoder {
+    let stage: SPUUserUpdateStage
+    init(stage: SPUUserUpdateStage) { self.stage = stage }
+    override var allowsKeyedCoding: Bool { true }
+    override func decodeInteger(forKey key: String) -> Int { stage.rawValue }
+    override func decodeBool(forKey key: String) -> Bool { true }
 }
 
 @MainActor

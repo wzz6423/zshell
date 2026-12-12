@@ -1,3 +1,4 @@
+import Dispatch
 @testable import GhosttyTerminal
 import Testing
 
@@ -99,6 +100,21 @@ struct TerminalLifecycleTests {
         let appliesAfterReset = gate.shouldApply(initial)
 
         #expect(appliesAfterReset)
+    }
+
+    @Test
+    func `a main-thread wakeup cannot reenter the renderer`() async {
+        let controller = TerminalController()
+        var deliveries = 0
+        controller.onWakeup = { deliveries += 1 }
+
+        terminalControllerWakeupCallback(userdata: Unmanaged.passUnretained(controller).toOpaque())
+        #expect(deliveries == 0)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        #expect(deliveries == 1)
+        withExtendedLifetime(controller) {}
     }
 
     @Test

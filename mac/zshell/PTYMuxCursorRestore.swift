@@ -4,14 +4,16 @@ import Foundation
 struct PTYMuxCursorRestore {
     private let shellPID: pid_t?
     private let launchDirectoryURL: URL?
+    private let restoresDefaultCursor: Bool
     private var pending = Data()
     private var isPending: Bool
 
     init(shellPID: pid_t?, foregroundPID: pid_t?, launchDirectoryURL: URL?, restoresDefaultCursor: Bool = false) {
         self.shellPID = shellPID
         self.launchDirectoryURL = launchDirectoryURL
+        self.restoresDefaultCursor = restoresDefaultCursor
         isPending =
-            !restoresDefaultCursor && shellPID != nil && shellPID == foregroundPID
+            shellPID != nil && shellPID == foregroundPID
             && Self.isShellPrompt(shellPID: shellPID, directory: launchDirectoryURL)
     }
 
@@ -27,10 +29,13 @@ struct PTYMuxCursorRestore {
                 // A daemon can outlive an app update and still serialize the
                 // default prompt cursor as a steady block. Only repair its
                 // first snapshot; live programs keep their own cursor styles.
-                if pending[index + 2] == 0x32,
-                    Self.isShellPrompt(shellPID: shellPID, directory: launchDirectoryURL)
-                {
-                    pending[index + 2] = 0x30
+                if Self.isShellPrompt(shellPID: shellPID, directory: launchDirectoryURL) {
+                    if !restoresDefaultCursor, pending[index + 2] == 0x32 {
+                        pending[index + 2] = 0x30
+                    }
+                    // The snapshot restores cells and the cursor, but omits OSC 133.
+                    // Re-establish the input boundary before any coalesced live output.
+                    pending.insert(contentsOf: "\u{1b}]133;P;k=i\u{7}\u{1b}]133;B\u{7}".utf8, at: index + 5)
                 }
                 return finish()
             }

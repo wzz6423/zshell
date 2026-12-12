@@ -75,7 +75,7 @@ class TerminalCursorSettingsTests(unittest.TestCase):
         directory = Path(cls.build.name)
         settings = (REPO / "mac/zshell/AppSettings.swift").read_text()
         reads = re.findall(
-            r'cursorShape = TerminalCursorShape\(\s*'
+            r'cursorShape =\s*TerminalCursorShape\(\s*'
             r'rawValue: toml\["terminal\.cursor-shape"\]\?\.string \?\? ""\s*'
             r'\) \?\? \.\w+',
             settings,

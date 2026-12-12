@@ -87,11 +87,7 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
         table.setAccessibilityLabel(String(localized: "Search Terminal Logs"))
         searchField.stringValue = ""
         status.stringValue = String(localized: "Search the current terminal buffers.")
-        panel.setFrameOrigin(
-            NSPoint(
-                x: host.frame.midX - panel.frame.width / 2,
-                y: host.frame.midY - panel.frame.height / 2))
-        host.addChildWindow(panel, ordered: .above)
+        AppWindowPresentation.attach(panel, to: host, placement: .centered)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in

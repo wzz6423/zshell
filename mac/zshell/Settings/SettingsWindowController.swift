@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import QuartzCore
 
 /// One page of settings. Categories exist so a setting can be found by where
 /// it acts, rather than by scrolling one long form.
@@ -32,7 +33,7 @@ enum SettingsCategory: String, CaseIterable {
         case .browserAccess: String(localized: "Browser Access")
         case .automation: String(localized: "AI")
         case .recommendations: String(localized: "Recommendations")
-        case .updates: String(localized: "Updates")
+        case .updates: String(localized: "Feedback & Updates")
         }
     }
 
@@ -160,10 +161,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 
         sidebar.onSelect = { [weak self] category in self?.select(category) }
         sidebar.onSelectResult = { [weak self] result in
-            guard let self else { return }
-            self.select(result.category)
-            self.sidebar.select(result)
-            self.content.reveal(result)
+            self?.select(result.category, result: result)
         }
         sidebar.onSearchResultsChanged = { [weak self] results in self?.updateSearchState(results) }
         content.onClearSearch = { [weak self] in self?.sidebar.clearSearch() }
@@ -178,19 +176,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     }
 
     func show() {
+        let isOpening = window?.isVisible != true
         if content.category == nil { select(restoredCategory) }
+        if let window { AppWindowPresentation.animateOpening(window) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        if isOpening { (content.visiblePane as? SettingsUpdatesPane)?.playPendingMotion() }
     }
 
     func show(category: SettingsCategory, section: String? = nil) {
         sidebar.clearSearch()
-        select(category)
+        select(category, section: section)
         show()
-        if let section {
-            let category: SettingsCategory = category == .browserAccess ? .browser : category
-            content.reveal(SettingsSearchResult(category: category, title: section, section: section, searchText: ""))
-        }
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -262,16 +259,26 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             ?? .general
     }
 
-    private func select(_ category: SettingsCategory, recordHistory: Bool = true) {
+    private func select(
+        _ category: SettingsCategory,
+        recordHistory: Bool = true,
+        result: SettingsSearchResult? = nil,
+        section: String? = nil
+    ) {
         let isBrowserAccess = category == .browserAccess
         let category: SettingsCategory = isBrowserAccess ? .browser : category
-        content.show(category)
-        sidebar.select(category)
-        UserDefaults.standard.set(category.rawValue, forKey: Self.categoryDefaultsKey)
-        if isBrowserAccess {
-            let section = String(localized: "Browser Access")
-            content.reveal(SettingsSearchResult(category: .browser, title: section, section: section, searchText: ""))
+        let canAnimate = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        content.show(category, animated: canAnimate)
+        if let result {
+            sidebar.select(result, animated: canAnimate)
+            content.reveal(result)
+        } else {
+            sidebar.select(category, animated: canAnimate)
+            if let section = section ?? (isBrowserAccess ? String(localized: "Browser Access") : nil) {
+                content.reveal(SettingsSearchResult(category: category, title: section, section: section, searchText: ""))
+            }
         }
+        UserDefaults.standard.set(category.rawValue, forKey: Self.categoryDefaultsKey)
         if recordHistory, historyIndex < 0 || history[historyIndex] != category {
             history.removeSubrange((historyIndex + 1) ..< history.count)
             history.append(category)
@@ -359,7 +366,11 @@ private final class SettingsWindow: NSWindow {
 private final class SettingsContentViewController: NSViewController {
     var onClearSearch: (() -> Void)?
     private(set) var category: SettingsCategory?
+    var visiblePane: SettingsPaneViewController? { activePane }
     private var panes: [SettingsCategory: SettingsPaneViewController] = [:]
+    private var activePane: SettingsPaneViewController?
+    private var outgoingPanes: [SettingsPaneViewController] = []
+    private var paneTransitionID = UUID()
     private var scrollPositions: [SettingsCategory: NSPoint] = [:]
     private let searchPrompt = NSStackView()
     private let promptTitle = NSTextField(labelWithString: "")
@@ -368,7 +379,9 @@ private final class SettingsContentViewController: NSViewController {
     private var hasSearchResults: Bool?
 
     override func loadView() {
-        let container = NSView()
+        let container = SettingsPaneViewportView()
+        container.clipsToBounds = true
+        container.wantsLayer = true
         let symbol = NSImageView()
         symbol.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 32, weight: .regular))
@@ -405,14 +418,15 @@ private final class SettingsContentViewController: NSViewController {
         for (category, pane) in panes where pane.isViewLoaded {
             if let scroll = pane.view as? NSScrollView { scrollPositions[category] = scroll.contentView.bounds.origin }
         }
-        let visibleCategory = children.isEmpty ? nil : category
+        let visibleCategory = activePane == nil ? nil : category
         removeVisiblePane()
         panes.removeAll()
         if let visibleCategory { show(visibleCategory) }
         if let hasSearchResults { updateSearchPrompt(hasResults: hasSearchResults) }
     }
 
-    func show(_ category: SettingsCategory) {
+    func show(_ category: SettingsCategory, animated: Bool = false) {
+        let animated = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let pane =
             panes[category]
             ?? {
@@ -421,16 +435,35 @@ private final class SettingsContentViewController: NSViewController {
                 panes[category] = pane
                 return pane
             }()
-        guard self.category != category || children.first !== pane else { return }
+        guard self.category != category || activePane !== pane else { return }
 
         let paneView = pane.view
         paneView.translatesAutoresizingMaskIntoConstraints = false
         saveVisiblePosition()
-        removeVisiblePane()
+        let entryStates: [SettingsNavigationMotion.PaneState]?
+        if animated, outgoingPanes.contains(where: { $0 === pane }) {
+            entryStates = pane.transitionViews.compactMap(\.layer).map { SettingsNavigationMotion.paneState(of: $0) }
+        } else {
+            entryStates = nil
+        }
+        finishOutgoingPanes()
+        let outgoingPane = activePane
+        if let outgoingPane {
+            if animated {
+                outgoingPanes = [outgoingPane]
+                outgoingPane.isTransitioningOut = true
+            } else {
+                removePane(outgoingPane)
+            }
+        }
         hasSearchResults = nil
         searchPrompt.isHidden = true
         addChild(pane)
-        view.addSubview(paneView)
+        if let outgoingView = outgoingPane?.view, animated {
+            view.addSubview(paneView, positioned: .above, relativeTo: outgoingView)
+        } else {
+            view.addSubview(paneView)
+        }
         NSLayoutConstraint.activate([
             paneView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             paneView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -438,11 +471,30 @@ private final class SettingsContentViewController: NSViewController {
             paneView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         self.category = category
-        if let position = scrollPositions[category], let scroll = paneView as? NSScrollView {
-            view.layoutSubtreeIfNeeded()
-            scroll.layoutSubtreeIfNeeded()
+        activePane = pane
+        let position = scrollPositions[category]
+        if animated || position != nil { view.layoutSubtreeIfNeeded() }
+        if let position, let scroll = paneView as? NSScrollView, scroll.contentView.bounds.origin != position {
             scroll.contentView.scroll(to: position)
             scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if animated {
+            let beginTime = CACurrentMediaTime()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if let outgoingPane { animatePane(outgoingPane, exiting: true, beginTime: beginTime) }
+            animatePane(pane, exiting: false, beginTime: beginTime, from: entryStates)
+            CATransaction.commit()
+            let transitionID = paneTransitionID
+            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsNavigationMotion.paneSettlingDuration + 0.03) {
+                [weak self, weak outgoingPane] in
+                guard let self, self.paneTransitionID == transitionID else { return }
+                if let outgoingPane {
+                    self.removePane(outgoingPane)
+                    self.outgoingPanes.removeAll { $0 === outgoingPane }
+                }
+                pane.transitionViews.compactMap(\.layer).forEach { SettingsNavigationMotion.resetPaneTransition($0) }
+            }
         }
     }
 
@@ -470,14 +522,41 @@ private final class SettingsContentViewController: NSViewController {
     }
 
     private func saveVisiblePosition() {
-        guard let category, let scroll = children.first?.view as? NSScrollView else { return }
+        guard let category, let scroll = activePane?.view as? NSScrollView else { return }
         scrollPositions[category] = scroll.contentView.bounds.origin
     }
 
     private func removeVisiblePane() {
-        for child in children {
-            child.view.removeFromSuperview()
-            child.removeFromParent()
+        paneTransitionID = UUID()
+        finishOutgoingPanes()
+        if let activePane { removePane(activePane) }
+        activePane = nil
+    }
+
+    private func finishOutgoingPanes() {
+        paneTransitionID = UUID()
+        for pane in outgoingPanes { removePane(pane) }
+        outgoingPanes.removeAll()
+    }
+
+    private func removePane(_ pane: SettingsPaneViewController) {
+        pane.view.removeFromSuperview()
+        pane.removeFromParent()
+        pane.transitionViews.compactMap(\.layer).forEach { SettingsNavigationMotion.resetPaneTransition($0) }
+        pane.isTransitioningOut = false
+    }
+
+    private func animatePane(
+        _ pane: SettingsPaneViewController, exiting: Bool, beginTime: CFTimeInterval,
+        from states: [SettingsNavigationMotion.PaneState]? = nil
+    ) {
+        for (index, transitionView) in pane.transitionViews.enumerated()
+        where !transitionView.bounds.isEmpty {
+            guard let layer = transitionView.layer else { continue }
+            SettingsNavigationMotion.animatePane(
+                layer, exiting: exiting, beginTime: beginTime,
+                from: states.flatMap { index < $0.count ? $0[index] : nil }
+            )
         }
     }
 

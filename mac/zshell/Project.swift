@@ -59,7 +59,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     private var cachedUsageOrder: [PaneTab]?
     private var tabSelectionCycle: WorkspaceSelectionCycle?
     private var isRestoringTabs = false
-    @Published private var activeTabID: UUID?
+    @Published private(set) var activeTabID: UUID?
     var selectedTabID: UUID? {
         get { activeTabID }
         set { selectTab(newValue, countingUsage: true) }

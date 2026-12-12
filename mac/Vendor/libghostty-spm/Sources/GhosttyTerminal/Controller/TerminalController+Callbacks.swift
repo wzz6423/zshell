@@ -51,8 +51,10 @@ private enum TerminalCallbacks {
         guard let userdata else { return }
         let controller = Unmanaged<TerminalController>.fromOpaque(userdata)
             .takeUnretainedValue()
-        terminalRunOnMain {
-            controller.handleWakeup()
+        // A synchronous surface draw can wake us while holding Ghostty's renderer lock.
+        // Tick only after it returns: scrollbar delegates may read the same surface.
+        DispatchQueue.main.async { [weak controller] in
+            controller?.handleWakeup()
         }
     }
 

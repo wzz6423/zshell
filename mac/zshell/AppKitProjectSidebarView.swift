@@ -102,6 +102,8 @@ final class ProjectSidebarNSView: NSView {
     private let windowDrag = WorkspaceWindowDragView()
     private let scrollView = NSScrollView()
     private let document = ProjectSidebarDocumentView()
+    private let selection = WorkspaceSelectionView(frame: .zero)
+    private let edgeMotion = ScrollEdgeMotion()
     private let sidebarButton = WorkspaceChromeButton(symbol: "sidebar.left", label: AppCommand.toggleLeftSidebar.title)
     private let searchButton = WorkspaceChromeButton(symbol: "magnifyingglass", label: String(localized: "Search Projects and Tabs"))
     private var searchPopover: NSPopover?
@@ -113,6 +115,8 @@ final class ProjectSidebarNSView: NSView {
     private let menuPresenter = AppKitContextMenuMonitorView()
     private var footerButtons: [WorkspaceChromeButton] = []
     private var rows: [Item: WorkspaceItemView] = [:]
+    private var closingRows: [Item: (view: WorkspaceItemView, id: UUID)] = [:]
+    private var animateRowLayout = false
     private var order: [Item] = []
     private var observations: [AnyCancellable] = []
     private var refreshScheduled = false
@@ -147,6 +151,7 @@ final class ProjectSidebarNSView: NSView {
         scrollView.scrollerStyle = .overlay
         scrollView.verticalScroller = ProjectSidebarScroller()
         scrollView.documentView = document
+        document.addSubview(selection)
         scrollView.contentView.postsBoundsChangedNotifications = true
         document.onDoubleClick = { [weak self] event in
             guard let self, AppSettings.shared.sidebarDoubleClickNewSession,
@@ -205,7 +210,7 @@ final class ProjectSidebarNSView: NSView {
         tabDrag.$sidebarDropHighlight.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateDropHighlights() }
             .store(in: &observations)
         NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: scrollView.contentView)
-            .sink { [weak self] _ in self?.publishDropFrames() }.store(in: &observations)
+            .sink { [weak self] _ in self?.updateVisibleRows() }.store(in: &observations)
         fpsCounter.$fps.sink { [weak self] fps in self?.fpsLabel.stringValue = "\(fps) fps" }.store(in: &observations)
         registerForDraggedTypes([.fileURL])
         setAccessibilityElement(false)
@@ -232,7 +237,7 @@ final class ProjectSidebarNSView: NSView {
         let popover = NSPopover()
         let controller = WorkspaceSearchViewController(manager: manager, popover: popover)
         popover.behavior = .transient
-        popover.animates = false
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.contentViewController = controller
         popover.delegate = controller
         searchPopover = popover
@@ -252,17 +257,40 @@ final class ProjectSidebarNSView: NSView {
     func refresh() {
         let items = manager.sidebarRows()
         let projects = Dictionary(uniqueKeysWithValues: manager.projects.map { ($0.id, $0) })
-        let valid = Set(items)
-        for key in rows.keys where !valid.contains(key) { rows.removeValue(forKey: key)?.removeFromSuperview() }
-        if order != items { revealSelection = true }
+        if order != items {
+            let valid = Set(items)
+            let disclosureChanged = groupStore.groups.contains { group in
+                guard let previous = rows[.group(group.id)]?.groupCollapsed else { return false }
+                return previous != group.isCollapsed
+            }
+            if !disclosureChanged { revealSelection = true }
+            animateRowLayout =
+                (disclosureChanged || items.count > order.count) && draggedItem == nil && window?.isVisible == true
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            for key in rows.keys where !valid.contains(key) {
+                guard let row = rows.removeValue(forKey: key) else { continue }
+                if animateRowLayout, row.frame.intersects(document.visibleRect) {
+                    closeGroupRow(row, for: key)
+                } else {
+                    row.removeFromSuperview()
+                }
+            }
+        }
         order = items
         let shortcuts = Dictionary(
             uniqueKeysWithValues: items.lazy.compactMap(\.projectID).prefix(9).enumerated().map {
                 ($0.element, "⌘\($0.offset + 1)")
             })
         for item in items {
-            let row = rows[item] ?? WorkspaceItemView(frame: .zero)
-            if rows[item] == nil { rows[item] = row; document.addSubview(row) }
+            let row = rows[item] ?? closingRows.removeValue(forKey: item)?.view ?? WorkspaceItemView(frame: .zero)
+            if rows[item] == nil {
+                rows[item] = row
+                if row.superview == nil {
+                    document.addSubview(row)
+                    if animateRowLayout { row.alphaValue = 0 }
+                }
+                row.setAccessibilityElement(true)
+            }
             switch item {
             case .project(let id):
                 guard let project = projects[id] else { continue }
@@ -322,6 +350,25 @@ final class ProjectSidebarNSView: NSView {
         updateDropHighlights()
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func closeGroupRow(_ row: WorkspaceItemView, for item: Item) {
+        // Keep the view available for a reversal, but exclude it from input and drop targets immediately.
+        let id = UUID()
+        closingRows[item] = (row, id)
+        row.setAccessibilityElement(false)
+        row.wantsLayer = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            row.animator().alphaValue = 0
+            row.animator().setFrameOrigin(NSPoint(x: row.frame.minX, y: row.frame.minY - 10))
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.closingRows[item]?.id == id else { return }
+                self.closingRows.removeValue(forKey: item)?.view.removeFromSuperview()
+            }
+        }
     }
 
     private func configure(_ row: WorkspaceItemView, project: Project, shortcut: String?) {
@@ -455,6 +502,7 @@ final class ProjectSidebarNSView: NSView {
 
     override func layout() {
         super.layout()
+        manager.leftSidebarMotion.layout(self)
         material.frame = bounds
         outline.frame = bounds
         outline.footerHeight = bottomBarHeight
@@ -498,7 +546,16 @@ final class ProjectSidebarNSView: NSView {
                 x = 8
                 y += 5
             }
-            row.frame = NSRect(x: x, y: y, width: width, height: height)
+            let frame = NSRect(x: x, y: y, width: width, height: height)
+            if animateRowLayout, row.frame != frame || row.alphaValue == 0,
+                frame.intersects(document.visibleRect) || row.frame.intersects(document.visibleRect)
+                    || (row.frame.isEmpty && item.projectID == manager.selectedProjectID)
+            {
+                SelectionMotion.positionGroupRow(row, at: frame)
+            } else {
+                if row.frame != frame { row.frame = frame }
+                if row.alphaValue != 1 { row.alphaValue = 1 }
+            }
             y += height + 3
         }
         document.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: max(scrollView.contentSize.height, y + 6))
@@ -506,7 +563,9 @@ final class ProjectSidebarNSView: NSView {
             revealSelection = false
             if let id = manager.selectedProjectID, let row = rows[.project(id)] { row.scrollToVisible(row.bounds) }
         }
-        publishDropFrames()
+        selection.follow(lastSelection.flatMap { rows[.project($0)] }, animated: draggedItem == nil, groupLayout: animateRowLayout)
+        animateRowLayout = false
+        updateVisibleRows()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -533,13 +592,17 @@ final class ProjectSidebarNSView: NSView {
         tabDrag.updateSidebarFrames(projects: [:], groups: [:], ungrouped: nil)
     }
 
-    private func publishDropFrames() {
+    private func updateVisibleRows() {
         guard window != nil else { return }
+        let viewport = document.visibleRect
+        let dropArea = viewport.insetBy(dx: 0, dy: -4)
+        var visibleRows: [WorkspaceItemView] = []
         var projects: [UUID: CGRect] = [:], groups: [UUID: CGRect] = [:]
-        for (item, row) in rows {
+        for (item, row) in rows where row.frame.intersects(dropArea) {
+            visibleRows.append(row)
             switch item {
             case .project(let id):
-                let visible = row.bounds.intersection(row.convert(document.visibleRect, from: document))
+                let visible = row.bounds.intersection(row.convert(viewport, from: document))
                 guard !visible.isEmpty else { continue }
                 projects[id] = row.workspaceGlobalRect(visible)
             case .group(let id):
@@ -548,10 +611,14 @@ final class ProjectSidebarNSView: NSView {
                     y: row.frame.minY - 4,
                     width: document.bounds.width,
                     height: row.frame.height + 8
-                ).intersection(document.visibleRect)
+                ).intersection(viewport)
                 guard !dropTarget.isEmpty else { continue }
                 groups[id] = document.workspaceGlobalRect(dropTarget)
             }
+        }
+        edgeMotion.update(in: scrollView, enabled: draggedItem == nil) { motion in
+            motion.apply(selection, as: .sidebar)
+            for row in visibleRows where !row.isRenaming { motion.apply(row, as: .sidebar) }
         }
         let newProjectButton = footerButtons[0]
         tabDrag.updateSidebarFrames(
@@ -605,7 +672,9 @@ final class ProjectSidebarNSView: NSView {
     }
 
     private func updateDrag(item: Item, event: NSEvent) {
+        let starting = draggedItem == nil
         draggedItem = item
+        if starting { updateVisibleRows() }
         let candidate = self.item(at: event, extendingGroupTargets: true)
         if case .group = item {
             dropItem = candidate.flatMap(topLevelItem(containing:))
@@ -707,6 +776,7 @@ final class ProjectSidebarNSView: NSView {
 
     private func cancelDrag() {
         draggedItem = nil
+        updateVisibleRows()
         dropItem = nil
         isUngroupedWorkspaceDropTarget = false
         isUngroupedFooterDropTarget = false

@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import QuartzCore
 
 /// Multiline editors stay top-aligned so their first control remains beside
 /// the title, while buttons and other single-line controls center beside the text.
@@ -51,8 +52,7 @@ final class SettingsRow: NSView {
         labels = SettingsLabelColumn(
             text: textStack,
             symbolName: symbolName ?? descriptor.name,
-            symbolColor: symbolColor ?? descriptor.category.iconColor,
-            alignment: description?.isEmpty == false ? .top : .centerY
+            symbolColor: symbolColor ?? descriptor.category.iconColor
         )
         super.init(frame: .zero)
 
@@ -108,12 +108,16 @@ final class SettingsRow: NSView {
         descriptionLabel.stringValue = text
         guard descriptionLabel.isHidden != text.isEmpty else { return }
         descriptionLabel.isHidden = text.isEmpty
-        labels.alignment = text.isEmpty ? .centerY : .top
         if stack.orientation == .horizontal { stack.alignment = horizontalAlignment }
     }
 
+    func playMotion() {
+        labels.playMotion()
+    }
+
     private var horizontalAlignment: NSLayoutConstraint.Attribute {
-        control is NSControl || actions != nil ? .centerY : labels.alignment
+        if control is NSControl || actions != nil { return .centerY }
+        return descriptionLabel?.isHidden == false ? .top : .centerY
     }
 
     override func layout() {
@@ -130,16 +134,18 @@ final class SettingsRow: NSView {
     }
 }
 
-/// The icon stays beside the first line when a row includes an explanation.
 private final class SettingsLabelColumn: NSStackView {
-    init(text: NSView, symbolName: String, symbolColor: NSColor, alignment: NSLayoutConstraint.Attribute) {
+    private let icon: SettingsIconView
+
+    init(text: NSView, symbolName: String, symbolColor: NSColor) {
+        let icon = SettingsIconView(symbolName: symbolName, color: symbolColor, size: SettingsMetrics.rowIconSize)
+        self.icon = icon
         super.init(frame: .zero)
 
-        let icon = SettingsIconView(symbolName: symbolName, color: symbolColor, size: SettingsMetrics.rowIconSize)
         addArrangedSubview(icon)
         addArrangedSubview(text)
         orientation = .horizontal
-        self.alignment = alignment
+        alignment = .centerY
         spacing = SettingsMetrics.iconLabelGap
         distribution = .fill
         setHuggingPriority(.defaultLow, for: .horizontal)
@@ -151,12 +157,23 @@ private final class SettingsLabelColumn: NSStackView {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    func playMotion() {
+        icon.playMotion()
+    }
 }
 
 /// A row of views laid out left to right, the first one taking the slack. For
 /// rows whose left side isn't a plain title — a notice, a badge and its
 /// explanation.
 final class SettingsStackRow: NSView {
+    convenience init(centered views: [NSView]) {
+        let leading = NSView()
+        let trailing = NSView()
+        self.init(views: [leading] + views + [trailing])
+        leading.widthAnchor.constraint(equalTo: trailing.widthAnchor).isActive = true
+    }
+
     init(views: [NSView], alignment: NSLayoutConstraint.Attribute = .centerY) {
         super.init(frame: .zero)
 
@@ -208,7 +225,7 @@ final class SettingsCustomRow: NSView {
     }
 }
 
-/// A row holding a single button at the leading edge.
+/// A standalone action aligned with the trailing controls of the surrounding rows.
 final class SettingsButtonRow: NSView {
     let button: NSButton
 
@@ -221,8 +238,8 @@ final class SettingsButtonRow: NSView {
         NSLayoutConstraint.activate([
             button.topAnchor.constraint(equalTo: topAnchor),
             button.bottomAnchor.constraint(equalTo: bottomAnchor),
-            button.leadingAnchor.constraint(equalTo: leadingAnchor),
-            button.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            button.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
     }
 
@@ -269,18 +286,26 @@ final class SettingsButtonFlowRow: NSView {
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
+        var line: [(NSButton, NSRect)] = []
+        func placeLine() {
+            let offset = availableWidth - x + spacing
+            for (button, frame) in line { button.frame = frame.offsetBy(dx: offset, dy: 0) }
+            line.removeAll(keepingCapacity: true)
+        }
         for button in buttons where !button.isHidden {
             let preferred = preferredSize(of: button)
             let width = min(preferred.width, availableWidth)
             if x > 0, x + width > availableWidth {
+                placeLine()
                 x = 0
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            button.frame = NSRect(x: x, y: y, width: width, height: preferred.height)
+            line.append((button, NSRect(x: x, y: y, width: width, height: preferred.height)))
             x += width + spacing
             rowHeight = max(rowHeight, preferred.height)
         }
+        placeLine()
         let height = y + rowHeight
         if height != contentHeight {
             contentHeight = height
@@ -307,14 +332,20 @@ final class SettingsButtonFlowRow: NSView {
 /// selector per button.
 final class SettingsActionButton: NSButton {
     private let handler: () -> Void
+    private var showsActivity = false
+    private weak var activityLayer: CALayer?
 
     init(title: String, action: @escaping () -> Void) {
         handler = action
         super.init(frame: .zero)
         self.title = title
-        bezelStyle = .rounded
+        if #available(macOS 26, *) {
+            bezelStyle = .glass
+        } else {
+            bezelStyle = .rounded
+        }
         controlSize = .small
-        font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         target = self
         self.action = #selector(invoke)
     }
@@ -322,6 +353,78 @@ final class SettingsActionButton: NSButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func setActivity(_ active: Bool) {
+        guard showsActivity != active else { return }
+        showsActivity = active
+        let center = NSWorkspace.shared.notificationCenter
+        let notification = NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
+        if active {
+            center.addObserver(self, selector: #selector(refreshActivity), name: notification, object: nil)
+        } else {
+            center.removeObserver(self, name: notification, object: nil)
+        }
+        refreshActivity()
+    }
+
+    override func layout() {
+        super.layout()
+        if showsActivity { refreshActivity() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if showsActivity { refreshActivity() }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        if showsActivity { refreshActivity() }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        if showsActivity { refreshActivity() }
+    }
+
+    @objc private func refreshActivity() {
+        guard showsActivity, let window, window.isVisible, !isHiddenOrHasHiddenAncestor,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else {
+            activityLayer?.removeFromSuperlayer()
+            return
+        }
+        let frame = bounds.insetBy(dx: 2, dy: 2)
+        guard frame.width > 0, frame.height > 0, frame != activityLayer?.frame else { return }
+        activityLayer?.removeFromSuperlayer()
+        wantsLayer = true
+        guard let layer else { return }
+        let clip = CALayer()
+        clip.frame = frame
+        clip.cornerRadius = min(6, frame.height / 2)
+        clip.masksToBounds = true
+        layer.addSublayer(clip)
+        activityLayer = clip
+
+        let glow = CAGradientLayer()
+        glow.startPoint = CGPoint(x: 0, y: 0.5)
+        glow.endPoint = CGPoint(x: 1, y: 0.5)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let tint = NSColor.controlAccentColor
+            glow.colors = [tint.withAlphaComponent(0), tint.withAlphaComponent(0.34), tint.withAlphaComponent(0)].map(\.cgColor)
+        }
+        let width = min(72, frame.width)
+        glow.frame = CGRect(x: -width, y: 0, width: width, height: frame.height)
+        clip.addSublayer(glow)
+
+        let sweep = CABasicAnimation(keyPath: "position.x")
+        sweep.fromValue = -width / 2
+        sweep.toValue = frame.width + width / 2
+        sweep.duration = 1.25
+        sweep.repeatCount = .infinity
+        sweep.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        glow.add(sweep, forKey: "activitySweep")
     }
 
     @objc private func invoke() {
@@ -394,31 +497,34 @@ final class SettingsSliderRow: NSView {
         }
 
         let descriptor = SettingsRowSymbols.icon(for: accessibilityLabel ?? title)
-        let labels = SettingsLabelColumn(
-            text: titleLabel,
+        let icon = SettingsIconView(
             symbolName: symbolName ?? descriptor.name,
-            symbolColor: symbolColor ?? descriptor.category.iconColor,
-            alignment: description?.isEmpty == false ? .top : .centerY
+            color: symbolColor ?? descriptor.category.iconColor, size: SettingsMetrics.rowIconSize
         )
-        var views: [NSView] = [labels, slider, valueLabel]
+        var views: [NSView] = [titleLabel, slider, valueLabel]
         if let stepper { views.append(stepper) }
         let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 8
         stack.distribution = .fill
-        labels.setContentHuggingPriority(.required, for: .horizontal)
-        labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        // The description spans the slider, so the icon centers on the entire row.
+        addSubview(icon)
         var constraints = [
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(greaterThanOrEqualTo: icon.heightAnchor),
+            stack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsMetrics.iconLabelGap),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor),
             valueLabel.widthAnchor.constraint(equalToConstant: SettingsMetrics.sliderValueWidth),
-            labels.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, multiplier: 0.42),
+            titleLabel.widthAnchor.constraint(
+                lessThanOrEqualTo: widthAnchor, multiplier: 0.42, constant: -SettingsMetrics.rowIconSize - SettingsMetrics.iconLabelGap),
         ]
         if let description, !description.isEmpty {
             let label = NSTextField(wrappingLabelWithString: description)
@@ -541,8 +647,9 @@ final class SettingsPopUpButton<Value: Equatable>: NSPopUpButton {
         }
         self.onChange = onChange
         super.init(frame: .zero, pullsDown: false)
+        if #available(macOS 26, *) { bezelStyle = .glass }
         controlSize = .regular
-        font = .systemFont(ofSize: NSFont.systemFontSize)
+        font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         for item in items {
             switch item {
             case let .value(title, _):

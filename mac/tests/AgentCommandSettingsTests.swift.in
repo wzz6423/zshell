@@ -404,11 +404,25 @@ __HOTKEY_METHODS__
         QuickLaunchStore.shared.add(entry)
         let saved = try Data(contentsOf: QuickLaunchStore.fileURL)
         let quick = QuickLaunchPanelController.shared
+        func checkOpening(_ panel: NSWindow) {
+            let layer = panel.contentView?.superview?.layer
+            let group = layer?.animation(forKey: AppWindowPresentation.openingKey) as? CAAnimationGroup
+            let paths = group?.animations?.compactMap { ($0 as? CABasicAnimation)?.keyPath }
+            check(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? group == nil : paths == ["transform", "opacity"],
+                "quick launch and entry editor respect the motion preference")
+            check(panel.isVisible && panel.parent === window && layer?.opacity == 1, "opening preserves the host and final opacity")
+        }
         quick.show(manager: manager)
         let quickPanel = NSApp.windows.compactMap { $0 as? QuickLaunchPanel }.first!
         check(quickPanel.isVisible, "quick launch opens when enabled")
+        checkOpening(quickPanel)
+        quick.addEntry()
+        let newEditor = NSApp.windows.first { $0.isVisible && $0.delegate is QuickLaunchEditorController }!
+        checkOpening(newEditor)
+        newEditor.close()
         quick.editSelectedEntry()
-        let editorWindow = NSApp.windows.first { $0.delegate is QuickLaunchEditorController }!
+        let editorWindow = NSApp.windows.first { $0.isVisible && $0.delegate is QuickLaunchEditorController }!
+        checkOpening(editorWindow)
         settings.disabledCommands.insert(.quickLaunch)
         quick.perform(NSSelectorFromString("launchClicked"), with: nil)
         await waitFor("settings change hides the quick launch panel") { !quickPanel.isVisible }

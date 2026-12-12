@@ -61,42 +61,31 @@ struct RightSidebarView: View {
         return nil
     }
 
-    /// The panel matching the selected tab. Split out of `body` so the type
-    /// checker handles three small expressions instead of one ViewBuilder
-    /// holding every panel's full argument list.
-    @ViewBuilder
-    private var activePanel: some View {
+    private func updatePanel(_ host: RightPanelContainer) {
+        let scale = CGFloat(settings.sidebarFontSize / AppSettings.defaultSidebarFontSize * settings.interfaceScale)
+        host.updateTabs(manager: manager, scale: scale)
         switch manager.panelTab {
         case .files:
-            filesPanel
-        case .git:
-            gitPanel
+            let files: AppKitFileTreePanel = host.show {
+                let panel = AppKitFileTreePanel()
+                panel.configure(manager: manager, git: git)
+                return panel
+            }
+            files.update(
+                rootBadge: rootBadge, currentFilePath: openFilePath, fontScale: scale,
+                openSearchResult: { openSearchResult($0) })
         case .info:
-            infoPanel
+            host.show { SessionInfoPanelView() }.configure(
+                model: info, session: manager.selectedSession, remoteProject: isProjectRemote ? manager.selectedProject : nil,
+                editor: settings.externalEditor, showsVimHints: settings.vimCommandHints, fontScale: scale)
+        case .git:
+            configureGit(host.show { GitPanelNSView() }, scale: scale)
         }
     }
 
-    private var filesPanel: some View {
-        FileTreePanelView(
-            manager: manager,
-            git: git,
-            rootBadge: rootBadge,
-            currentFilePath: openFilePath,
-            fontScale: CGFloat(
-                settings.sidebarFontSize / AppSettings.defaultSidebarFontSize
-                    * settings.interfaceScale),
-            openSearchResult: { openSearchResult($0) }
-        )
-    }
-
-    private var gitPanel: some View {
-        GitPanelView(
-            model: git,
-            session: manager.selectedSession,
-            isRemote: isProjectRemote,
-            fontScale: CGFloat(
-                settings.sidebarFontSize / AppSettings.defaultSidebarFontSize
-                    * settings.interfaceScale),
+    private func configureGit(_ panel: GitPanelNSView, scale: CGFloat) {
+        panel.configure(
+            model: git, session: manager.selectedSession, isRemote: isProjectRemote, fontScale: scale,
             openFile: { manager.openFile($0) },
             openToSide: { manager.openFileToSide($0) },
             openDiff: { entry, staged in
@@ -122,31 +111,14 @@ struct RightSidebarView: View {
         )
     }
 
-    private var infoPanel: some View {
-        SessionInfoPanel(
-            model: info,
-            session: manager.selectedSession,
-            remoteProject: isProjectRemote ? manager.selectedProject : nil,
-            externalEditor: settings.externalEditor,
-            showsVimHints: settings.vimCommandHints,
-            fontScale: CGFloat(
-                settings.sidebarFontSize / AppSettings.defaultSidebarFontSize
-                    * settings.interfaceScale)
-        )
-    }
-
     var body: some View {
         HStack(spacing: 0) {
             if manager.isPanelVisible {
                 RightSidebarDivider(backgroundColor: Theme.sidebar, dividerColor: Theme.divider)
                     .frame(width: 1)
 
-                VStack(spacing: 0) {
-                    tabBar
-                    activePanel
-                }
-                .frame(width: width)
-                .background(Color(nsColor: Theme.sidebar))
+                RightPanelContent(update: updatePanel)
+                    .frame(width: width)
             }
         }
         .overlay(alignment: .leading) {
@@ -202,76 +174,6 @@ struct RightSidebarView: View {
         .onChange(of: manager.selectedSession?.workingDirectory) { syncModels() }
         // Same for pinning/unpinning the project directory.
         .onChange(of: manager.selectedProject?.customDirectory) { syncModels() }
-        .environment(
-            \.sidebarFontScale,
-            CGFloat(
-                settings.sidebarFontSize / AppSettings.defaultSidebarFontSize
-                    * settings.interfaceScale
-            )
-        )
-        // Native button and control labels without a designed hierarchy use
-        // the configured base size directly.
-        .environment(\.font, .system(size: CGFloat(settings.sidebarFontSize * settings.interfaceScale)))
-    }
-
-    private var tabBar: some View {
-        HStack(spacing: 4) {
-            tabButton(
-                .info,
-                systemImage: "info.circle",
-                title: String(localized: "Info"),
-                help: String(localized: "Info (⇧⌘I)")
-            )
-            tabButton(
-                .files,
-                systemImage: "folder",
-                title: String(localized: "Files"),
-                help: String(localized: "Files (⇧⌘E)")
-            )
-            tabButton(
-                .git,
-                systemImage: "arrow.triangle.branch",
-                title: String(localized: "Git"),
-                help: String(localized: "Git (⇧⌘G)")
-            )
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-    }
-
-    private func tabButton(_ panel: RightPanel, systemImage: String, title: String, help: String) -> some View {
-        let isActive = manager.panelTab == panel
-        return Button {
-            manager.panelTab = panel
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage)
-                    .sidebarFont(size: 10, weight: .medium)
-                Text(title)
-                    .sidebarFont(size: 11, weight: .regular)
-            }
-            .foregroundStyle(isActive ? .primary : .secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isActive ? Color.primary.opacity(0.12) : .clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(title)
-        .accessibilityValue(isActive ? "Selected" : "Not selected")
-    }
-
-    private func panelTitle(_ panel: RightPanel) -> String {
-        switch panel {
-        case .files: String(localized: "Files")
-        case .git: String(localized: "Git")
-        case .info: String(localized: "Info")
-        }
     }
 
     private func syncModels() {
@@ -404,6 +306,131 @@ struct RightSidebarView: View {
 }
 
 // MARK: - Shared panel chrome
+
+private struct RightPanelContent: NSViewRepresentable {
+    let update: (RightPanelContainer) -> Void
+
+    func makeNSView(context: Context) -> RightPanelContainer { RightPanelContainer() }
+    func updateNSView(_ view: RightPanelContainer, context: Context) { update(view) }
+    static func dismantleNSView(_ view: RightPanelContainer, coordinator: ()) { view.clear() }
+}
+
+/// The panel host survives a selection change. Only its contents and selected tab blend.
+final class RightPanelContainer: NSView {
+    private static let tabs: [RightPanel] = [.info, .files, .git]
+    private let buttons = tabs.map { _ in NSButton() }
+    private weak var manager: TerminalManager?
+    private var selection: RightPanel?
+    private var scale: CGFloat = 0
+    private var language = ""
+    private var panel: NSView?
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        for button in buttons {
+            button.isBordered = false
+            button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
+            button.cell?.lineBreakMode = .byTruncatingTail
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 6
+            button.target = self
+            button.action = #selector(selectTab(_:))
+            addSubview(button)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func selectTab(_ sender: NSButton) {
+        guard let index = buttons.firstIndex(of: sender), Self.tabs[index] != selection else { return }
+        manager?.panelTab = Self.tabs[index]
+    }
+
+    func updateTabs(manager: TerminalManager, scale: CGFloat) {
+        self.manager = manager
+        layer?.backgroundColor = Theme.sidebar.cgColor
+        let language = AppLocalization.current.identifier
+        guard selection != manager.panelTab || self.scale != scale || self.language != language else { return }
+        if selection != nil, selection != manager.panelTab, window?.isVisible == true,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer
+        {
+            SelectionMotion.crossfade(layer)
+        }
+        self.language = language
+        self.scale = scale
+        selection = manager.panelTab
+        let labels = [
+            ("info.circle", String(localized: "Info"), String(localized: "Info (⇧⌘I)")),
+            ("folder", String(localized: "Files"), String(localized: "Files (⇧⌘E)")),
+            ("arrow.triangle.branch", String(localized: "Git"), String(localized: "Git (⇧⌘G)")),
+        ]
+        for (index, button) in buttons.enumerated() {
+            let (symbol, title, help) = labels[index]
+            let selected = Self.tabs[index] == selection
+            let color = selected ? NSColor.labelColor : .secondaryLabelColor
+            button.attributedTitle = NSAttributedString(
+                string: title, attributes: [.foregroundColor: color, .font: NSFont.systemFont(ofSize: 11 * scale)])
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 10 * scale, weight: .medium))
+            button.contentTintColor = color
+            button.toolTip = help
+            button.setAccessibilityLabel(title)
+            button.setAccessibilitySelected(selected)
+        }
+        updateHighlight()
+        needsLayout = true
+    }
+
+    private func updateHighlight() {
+        for (index, button) in buttons.enumerated() {
+            button.layer?.backgroundColor = Self.tabs[index] == selection ? NSColor.labelColor.withAlphaComponent(0.12).cgColor : nil
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        layer?.backgroundColor = Theme.sidebar.cgColor
+        updateHighlight()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // The hosting view can finish the first layout before attaching this panel.
+        if window != nil { needsLayout = true }
+    }
+
+    override func layout() {
+        super.layout()
+        manager?.rightSidebarMotion.layout(self)
+        let height = SidebarLayoutMetrics(fontScale: scale).lineHeight(designedFontSize: 11, minimum: 14) + 10
+        let width = max(0, (bounds.width - 24) / CGFloat(buttons.count))
+        for (index, button) in buttons.enumerated() {
+            button.frame = NSRect(x: 8 + CGFloat(index) * (width + 4), y: 12, width: width, height: height)
+        }
+        panel?.frame = NSRect(x: 0, y: height + 16, width: bounds.width, height: max(0, bounds.height - height - 16))
+    }
+
+    func show<Panel: NSView>(_ makePanel: () -> Panel) -> Panel {
+        if let current = panel as? Panel { return current }
+        clear()
+        let next = makePanel()
+        addSubview(next)
+        panel = next
+        needsLayout = true
+        return next
+    }
+
+    func clear() {
+        (panel as? GitPanelNSView)?.detach()
+        (panel as? SessionInfoPanelView)?.stopPolling()
+        panel?.removeFromSuperview()
+        panel = nil
+    }
+}
 
 private struct RightSidebarDivider: NSViewRepresentable {
     let backgroundColor: NSColor

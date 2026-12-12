@@ -1,30 +1,5 @@
 import AppKit
 import Combine
-import SwiftUI
-
-struct FileTreePanelView: NSViewRepresentable {
-    let manager: TerminalManager
-    let git: GitStatusModel
-    let rootBadge: (text: String, description: String)?
-    let currentFilePath: String?
-    let fontScale: CGFloat
-    let openSearchResult: (FileContentSearchModel.Match) -> Void
-
-    func makeNSView(context: Context) -> AppKitFileTreePanel {
-        let panel = AppKitFileTreePanel()
-        panel.configure(manager: manager, git: git)
-        panel.update(
-            rootBadge: rootBadge, currentFilePath: currentFilePath,
-            fontScale: fontScale, openSearchResult: openSearchResult)
-        return panel
-    }
-
-    func updateNSView(_ panel: AppKitFileTreePanel, context: Context) {
-        panel.update(
-            rootBadge: rootBadge, currentFilePath: currentFilePath,
-            fontScale: fontScale, openSearchResult: openSearchResult)
-    }
-}
 
 @MainActor
 final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
@@ -38,7 +13,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
     private let retryButton = NSButton()
     private let header = FileTreeHeaderView()
     private let notice = NSView()
-    private let scrollView = NSScrollView()
+    private let scrollView = SidebarListScrollView()
     private let table = FileTreeTableView()
     private var searchPanel: FileContentSearchPanel?
     private weak var manager: TerminalManager?
@@ -128,6 +103,10 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground = false
         scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.applyMotion = { [weak self] motion in
+            guard let self, activeEdit == nil else { return }
+            motion.applyRows(in: table)
+        }
         for view in [header, notice, scrollView] { addSubview(view) }
         setAccessibilityElement(false)
         refreshLanguage()
@@ -154,7 +133,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
                 self.git?.refresh()
             },
             NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: scrollView.contentView)
-                .sink { [weak self] _ in self?.updateVisibleRows() },
+                .sink { [weak self] _ in self?.updateVisibleRows(hoverOnly: true) },
             NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
                 .merge(with: NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification))
                 .sink { [weak self] notification in
@@ -335,6 +314,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         searchPanel?.frame = content
         table.sizeLastColumnToFit()
         updateVisibleRows()
+        scrollView.scheduleMotion()
     }
 
     private func refreshLanguage() {
@@ -386,12 +366,12 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
-    private func updateVisibleRows() {
+    private func updateVisibleRows(hoverOnly: Bool = false) {
         let visible = table.rows(in: table.visibleRect)
         guard visible.location != NSNotFound else { return }
         for row in visible.location ..< NSMaxRange(visible) where items.indices.contains(row) {
             if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? FileTreeRowView {
-                configure(cell, at: row)
+                if hoverOnly { cell.synchronizeHoverWithMouse() } else { configure(cell, at: row) }
             }
         }
     }
@@ -662,6 +642,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
                 ? (item.isDirectory ? String(localized: "Folder name") : String(localized: "File name")) : String(localized: "Name"))
         field.delegate = self
         activeEdit = (item, field)
+        scrollView.scheduleMotion()
         guard !editFocusScheduled else { return }
         editFocusScheduled = true
         DispatchQueue.main.async { [weak self, weak field] in
@@ -678,6 +659,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         guard !commit || AppSettings.shared.isCommandEnabled(command) else { return }
         let name = edit.field.currentEditor()?.string ?? edit.field.stringValue
         activeEdit = nil
+        scrollView.scheduleMotion()
         edit.field.delegate = nil
         let currentEdit = model.renamingPath == edit.item.path || (edit.item.isDraft && model.draft != nil)
         if currentEdit, commit, canMutate {
@@ -969,7 +951,7 @@ private final class FileTreeRowView: NSView {
     override func mouseEntered(with event: NSEvent) { synchronizeHoverWithMouse() }
     override func mouseExited(with event: NSEvent) { setHovered(false) }
 
-    private func synchronizeHoverWithMouse() {
+    func synchronizeHoverWithMouse() {
         guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else {
             setHovered(false)
             return
