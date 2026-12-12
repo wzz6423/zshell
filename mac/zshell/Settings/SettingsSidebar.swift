@@ -634,9 +634,7 @@ private final class SettingsSidebarSelectionView: NSView {
             let center = glowColor.withAlphaComponent(dark ? 0.28 : 0.20).cgColor
             glow.colors = [center, center, glowColor.withAlphaComponent(dark ? 0.10 : 0.06).cgColor, NSColor.clear.cgColor]
         }
-        if #available(macOS 27, *), let glass = material as? NSGlassEffectView {
-            glass.effectIsInteractive = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        }
+        setGlassEffectInteraction(on: material, enabled: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         CATransaction.commit()
     }
 

@@ -89,9 +89,7 @@ final class SettingsGlassBackground: NSView {
                 glass.tintColor = tintColor
             }
         }
-        if #available(macOS 27, *), let glass = material as? NSGlassEffectView {
-            glass.effectIsInteractive = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        }
+        setGlassEffectInteraction(on: material, enabled: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         needsDisplay = true
     }
 
@@ -99,6 +97,13 @@ final class SettingsGlassBackground: NSView {
         super.viewDidChangeEffectiveAppearance()
         refreshAppearance()
     }
+}
+
+func setGlassEffectInteraction(on view: NSView, enabled: Bool) {
+    guard #available(macOS 27, *), let glass = view as? NSGlassEffectView else { return }
+    let setter = NSSelectorFromString("setEffectIsInteractive:")
+    guard glass.responds(to: setter) else { return }
+    glass.setValue(NSNumber(value: enabled), forKey: "effectIsInteractive")
 }
 
 enum SettingsRowSymbols {

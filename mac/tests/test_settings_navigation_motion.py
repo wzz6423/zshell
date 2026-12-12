@@ -348,13 +348,18 @@ class SettingsNavigationMotionTests(unittest.TestCase):
         sidebar = (source / "SettingsSidebar.swift").read_text()
         sidebar = sidebar[sidebar.index("private enum SettingsSidebarSection:"):sidebar.index("private final class SettingsSidebarDocumentView:")]
         sidebar = sidebar.replace("private enum SettingsSidebarSection:", "enum SettingsSidebarSection:", 1)
+        pane_kit = (source / "SettingsPaneKit.swift").read_text()
+        glass_interaction = pane_kit[
+            pane_kit.index("func setGlassEffectInteraction("):
+            pane_kit.index("\nenum SettingsRowSymbols")
+        ]
         selection = (source / "SettingsSidebar.swift").read_text()
         selection = selection[selection.index("private final class SettingsSidebarSelectionView:"):selection.index("/// A full-width category or search result.")]
         selection = selection.replace("private final class SettingsSidebarSelectionView:", "final class SettingsSidebarSelectionView:", 1)
         with tempfile.TemporaryDirectory(prefix="zshell-navigation-motion-") as directory:
             root = Path(directory)
             fixture = root / "Fixture.swift"
-            fixture.write_text(FIXTURE + controller + sidebar + selection)
+            fixture.write_text(FIXTURE + glass_interaction + controller + sidebar + selection)
             binary = root / "navigation-probe"
             subprocess.run([
                 "xcrun", "swiftc", "-parse-as-library", "-default-isolation", "MainActor",
