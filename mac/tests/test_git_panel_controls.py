@@ -293,6 +293,23 @@ import AppKit
         pump(panel)
         let visibleCells = descendants(changeTable).filter { $0.identifier?.rawValue == "gitChangeRow" }
         check(visibleCells.count < 150, "long file lists instantiate only a bounded number of native cells")
+        func checkScrollMotion(_ rows: [NSView], _ name: String) {
+            let viewport = scroll.contentView.bounds
+            let visible = rows.filter { $0.convert($0.bounds, to: scroll.documentView).intersects(viewport) }
+            let edge = visible.min { $0.convert($0.bounds, to: scroll.documentView).minY
+                                  < $1.convert($1.bounds, to: scroll.documentView).minY }
+            let middle = visible.first { $0.convert($0.bounds, to: scroll.documentView).contains(
+                NSPoint(x: viewport.midX, y: viewport.midY)) }
+            let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            func scale(_ row: NSView?) -> CGFloat {
+                (row is NSTableRowView ? row?.layer?.sublayerTransform.m11 : row?.layer?.transform.m11) ?? 1
+            }
+            check(edge != nil && (scale(edge) < 1) == !reduced && ((edge?.layer?.opacity ?? 1) < 1) == !reduced,
+                  "\(name) rows shrink and fade at the upper edge unless motion is reduced")
+            check(middle != nil && scale(middle) == 1 && (middle?.layer?.opacity ?? 1) == 1,
+                  "\(name) rows in the middle remain at full size and opacity")
+        }
+        checkScrollMotion(descendants(changeTable).compactMap { $0 as? NSTableRowView }, "changed file")
         for scale in [0.9, 1.0, 1.5, 2.0, 24.0 / 14.0 * 1.5] {
             for width in [162.0, 180.0, 240.0, 500.0] {
                 window.setContentSize(NSSize(width: width, height: 500))
@@ -448,6 +465,16 @@ import AppKit
         scroll.reflectScrolledClipView(scroll.contentView)
         pump(panel)
         check(model.loadMoreCount > 0, "shared page scroll still requests the next history page")
+        model.hasMoreRecentCommits = false
+        model.recentCommits = (0..<60).map {
+            GitStatusModel.RecentCommit(hash: "commit-\($0)", shortHash: "\($0)", subject: "fixture", author: "Test",
+                                        date: Date(), parentHash: nil, references: [], files: [], omittedFileCount: 0)
+        }
+        pump(panel)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: history.convert(history.bounds, to: scroll.documentView).minY + 240))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        pump(panel)
+        checkScrollMotion(history.subviews, "commit history")
         fileFilter.stringValue = "never-matches"
         fileFilter.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: fileFilter))
         pump(panel)
@@ -472,7 +499,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-git-panel-controls-") as directo
     probe_file = temporary / "Probe.swift"
     probe_file.write_text(source("mac/zshell/AppKitGitPanelView.swift") + probe)
     executable = temporary / "git-panel-controls-tests"
-    files = ["CenteredIconButtonCell.swift", "AppKitWorktreeSectionView.swift", "AppKitGitFilterView.swift",
+    files = ["ScrollEdgeMotion.swift", "CenteredIconButtonCell.swift", "AppKitWorktreeSectionView.swift", "AppKitGitFilterView.swift",
              "AppKitGitPullRequestView.swift", "RecentCommitsView.swift", "RowButtonTableView.swift", "SidebarLayoutMetrics.swift"]
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-default-isolation", "MainActor",
                     "-module-cache-path", str(temporary / "modules"), str(support_file), str(probe_file),

@@ -37,11 +37,9 @@ final class AgentRecognitionRulesController: NSWindowController, NSTableViewData
         guard let host = AppWindowPresentation.hostWindow() else { return }
         if window == nil { configure() }
         guard let window else { return }
-        hostWindow?.removeChildWindow(window)
         hostWindow = host
         reload()
-        window.setFrameOrigin(NSPoint(x: host.frame.midX - window.frame.width / 2, y: host.frame.midY - window.frame.height / 2))
-        host.addChildWindow(window, ordered: .above)
+        AppWindowPresentation.attach(window, to: host, placement: .centered)
         showWindow(nil)
         window.makeKeyAndOrderFront(nil)
     }

@@ -26,6 +26,13 @@ final class SettingsShortcutsPane: SettingsPaneViewController, NSTableViewDataSo
 
     override var transitionViews: [NSView] { [table] }
 
+    override func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        table.enumerateAvailableRowViews { [self] row, index in
+            guard motion.intersectsEdge(row), let content = cells[index]?.view.subviews.first else { return }
+            motion.apply(content, as: index == 0 ? .title : .content)
+        }
+    }
+
     override func loadView() {
         let scroll = makeScrollView()
         table.headerView = nil

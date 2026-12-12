@@ -28,7 +28,6 @@ enum SettingsNavigationMotion {
         CATransaction.setDisableActions(true)
         layer.removeAnimation(forKey: "settingsPaneEntry")
         layer.removeAnimation(forKey: "settingsPaneExit")
-        layer.transform = CATransform3DIdentity
         layer.opacity = state.opacity
         layer.filters = nil
         CATransaction.commit()
@@ -40,7 +39,6 @@ enum SettingsNavigationMotion {
         CATransaction.setDisableActions(true)
         layer.removeAnimation(forKey: "settingsPaneEntry")
         layer.removeAnimation(forKey: "settingsPaneExit")
-        layer.transform = CATransform3DIdentity
         layer.opacity = 1
         layer.filters = nil
         CATransaction.commit()
@@ -52,7 +50,6 @@ enum SettingsNavigationMotion {
         let start = state ?? (exiting ? interruptPaneTransition(layer) : nil)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.transform = CATransform3DIdentity
         layer.opacity = exiting ? 0 : 1
         layer.filters = nil
         let animation = paneTransition(exiting: exiting, from: start)
@@ -137,6 +134,9 @@ final class SettingsPaneViewportView: NSView {
 final class SettingsScrollView: NSScrollView {
     private static let edgeDepth: CGFloat = 42
     private let edgeMask = CAGradientLayer()
+    private let edgeMotion = ScrollEdgeMotion()
+    private var scaleUpdatePending = false
+    var scaleItems: ((ScrollEdgeMotion) -> Void)?
     var isTransitioningOut = false {
         didSet {
             verticalScroller?.alphaValue = isTransitioningOut ? 0 : 1
@@ -160,12 +160,30 @@ final class SettingsScrollView: NSScrollView {
         updateEffects()
     }
 
+    override func layout() {
+        super.layout()
+        // AppKit finalizes stack and table row frames after the scroll view's layout pass.
+        guard !scaleUpdatePending else { return }
+        scaleUpdatePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            scaleUpdatePending = false
+            if window != nil { updateScale() }
+        }
+    }
+
+    func updateScale() {
+        guard !isTransitioningOut, let scaleItems else { return }
+        edgeMotion.update(in: self, items: scaleItems)
+    }
+
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         if clipView === contentView { updateEffects() }
     }
 
     private func updateEffects() {
+        updateScale()
         let clip = contentView.bounds
         guard let viewport = contentView.layer else { return }
         CATransaction.begin()

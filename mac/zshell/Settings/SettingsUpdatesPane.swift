@@ -419,8 +419,46 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     }
 }
 
+/// Measure bullets only when the width changes, keeping Auto Layout work proportional to the release count.
+private final class SettingsReleaseNotesView: NSView {
+    private var measuredWidth: CGFloat = 0
+    private var contentHeight: CGFloat = 0
+
+    init(notes: [String]) {
+        super.init(frame: .zero)
+        for note in notes {
+            let label = NSTextField(wrappingLabelWithString: "• \(note)")
+            label.font = .systemFont(ofSize: NSFont.systemFontSize)
+            addSubview(label)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var isFlipped: Bool { true }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: contentHeight) }
+
+    override func layout() {
+        super.layout()
+        guard bounds.width > 0, bounds.width != measuredWidth else { return }
+        measuredWidth = bounds.width
+        let available = NSRect(x: 0, y: 0, width: measuredWidth, height: CGFloat.greatestFiniteMagnitude)
+        var y: CGFloat = 0
+        for case let label as NSTextField in subviews {
+            if y > 0 { y += 6 }
+            let height = ceil(label.cell?.cellSize(forBounds: available).height ?? label.intrinsicContentSize.height)
+            label.frame = NSRect(x: 0, y: y, width: measuredWidth, height: height)
+            y += height
+        }
+        if contentHeight != y {
+            contentHeight = y
+            invalidateIntrinsicContentSize()
+        }
+    }
+}
+
 @MainActor
-private final class SettingsReleaseNodeView: NSView {
+private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container {
     let version: String
 
     private let gutter = NSView()
@@ -450,19 +488,7 @@ private final class SettingsReleaseNodeView: NSView {
         details.addArrangedSubview(title)
 
         if !release.notes.isEmpty {
-            // Keep Auto Layout work proportional to the number of releases, not the number of bullets.
-            let notes = NSTextField(wrappingLabelWithString: "")
-            let style = NSMutableParagraphStyle()
-            style.paragraphSpacing = 6
-            style.baseWritingDirection = .natural
-            notes.attributedStringValue = NSAttributedString(
-                string: release.notes.map { "• \($0)" }.joined(separator: "\n"),
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
-                    .foregroundColor: NSColor.labelColor,
-                    .paragraphStyle: style,
-                ])
-            notes.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let notes = SettingsReleaseNotesView(notes: release.notes)
             details.addArrangedSubview(notes)
             notes.widthAnchor.constraint(equalTo: details.widthAnchor).isActive = true
         }
@@ -488,6 +514,16 @@ private final class SettingsReleaseNodeView: NSView {
 
     private var dotCenter: NSPoint {
         gutter.convert(NSPoint(x: gutter.bounds.midX, y: gutter.bounds.maxY - 7), to: self)
+    }
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        for item in details.arrangedSubviews {
+            if let notes = item as? SettingsReleaseNotesView {
+                motion.applyRows(notes.subviews, as: .content)
+            } else {
+                motion.apply(item)
+            }
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

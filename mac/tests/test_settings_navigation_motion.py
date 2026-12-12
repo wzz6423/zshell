@@ -21,11 +21,14 @@ enum SettingsMetrics {
     static let paneVerticalInset: CGFloat = 24
     static let groupSpacing: CGFloat = 22
 }
-class SettingsGroup: NSView { var headerTitle: String? }
+class SettingsGroup: NSView {
+    var headerTitle: String?
+    func forEachScrollItem(_ visit: (NSView) -> Void) { subviews.forEach(visit) }
+}
 class SettingsRow: NSView {}
 class SettingsSliderRow: NSView {}
 class SettingsCustomRow: NSView {}
-class SettingsButtonRow: NSView {}
+class SettingsButtonRow: NSView { let button = NSButton() }
 class SettingsStackRow: NSView {}
 enum SettingsCategory: String, CaseIterable {
     case general, shortcuts, appearance, permissions, terminal, editor, browser, automation, recommendations, updates
@@ -76,6 +79,10 @@ extension NSWorkspace {
         let edgeDocument = EdgeProbeDocument(frame: NSRect(x: 0, y: 0, width: 240, height: 1000))
         edgeDocument.wantsLayer = true
         edgeDocument.layer!.backgroundColor = NSColor.black.cgColor
+        let item = NSView(frame: NSRect(x: 12, y: 300, width: 200, height: 24))
+        item.wantsLayer = true
+        edgeDocument.addSubview(item)
+        edgeScroll.scaleItems = { $0.apply(item) }
         edgeScroll.documentView = edgeDocument
         edgeHost.addSubview(edgeScroll)
         let edgeWindow = NSWindow(
@@ -106,6 +113,27 @@ extension NSWorkspace {
             }
             return (gray(21), gray(100), gray(199))
         }
+
+        func checkScale(_ offset: CGFloat, _ expected: CGFloat) {
+            _ = edgePixels(offset: offset)
+            let transform = item.layer!.transform
+            precondition(abs(transform.m11 - (reduceMotion ? 1 : expected)) < 0.0001 && transform.m11 == transform.m22,
+                         "The visible row must follow both edges and reset in the middle")
+            precondition(item.frame.minY == 300 && abs(item.layer!.frame.midX - item.frame.midX) < 0.01,
+                         "Motion must preserve layout and scale around the center")
+        }
+        checkScale(121, 1.039204)
+        checkScale(200, 1.0016)
+        checkScale(222, 1)
+        checkScale(274, 0.975)
+        checkScale(323, 0.90199)
+        checkScale(600, 1)
+        checkScale(274, 0.975)
+        checkScale(222, 1)
+        checkScale(274, 0.975)
+        edgeDocument.frame.size.height = 180
+        checkScale(0, 1)
+        edgeDocument.frame.size.height = 1000
 
         let topEdge = edgePixels(offset: 0)
         precondition(topEdge.top < 0.05 && topEdge.bottom > 0.90,
@@ -332,6 +360,7 @@ class SettingsNavigationMotionTests(unittest.TestCase):
                 "xcrun", "swiftc", "-parse-as-library", "-default-isolation", "MainActor",
                 "-module-cache-path", str(root / "modules"),
                 str(source.parent / "SelectionMotion.swift"),
+                str(source.parent / "ScrollEdgeMotion.swift"),
                 str(source / "SettingsNavigationMotion.swift"),
                 str(source / "SettingsPaneViewController.swift"), str(fixture), "-o", str(binary),
             ], check=True, capture_output=True, text=True)

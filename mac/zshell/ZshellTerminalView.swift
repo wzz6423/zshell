@@ -70,6 +70,9 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     /// The final login shell behind Zshell's `/bin/sh -c` launch shim.
     var launchShellIntegration = "none"
     var supportsInputSelection = false
+    // A replayed PTY lacks Ghostty's per-cell prompt marks. Use the same
+    // ZLE movement for clicks and drags so a live marker cannot move twice.
+    var usesPersistentPromptEditing: Bool { supportsInputSelection && foregroundProcessProvider != nil }
     var nativeCursorClickToMove = true
     private var inputSelectionDragActive = false
     private var promptInputStart: (row: UInt64, column: Int)?
@@ -692,7 +695,14 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         aiInputEditor.endPointer(
             at: aiContext?.caret, in: aiContext?.snapshot, dragged: pointerSelectionDragged
         )
-        if hadInputSelection, let anchor = promptSelectionAnchor,
+        if usesPersistentPromptEditing, !pointerSelectionDragged, promptSelectionAnchor != nil,
+            let endpoint = promptCaret(for: event, allowZeroClick: true),
+            let snapshot = readViewportTextSnapshot(),
+            let movement = promptCursorMovement(from: (snapshot.cursorRow, snapshot.cursorColumn), to: endpoint),
+            !movement.isEmpty
+        {
+            performBindingAction("text:" + movement)
+        } else if hadInputSelection, let anchor = promptSelectionAnchor,
             let endpoint = promptCaret(for: event, allowZeroClick: true),
             let snapshot = readViewportTextSnapshot(),
             let toAnchor = promptCursorMovement(
@@ -1002,6 +1012,8 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         guard promptInputStart == nil, canEditPromptSelection, events?.terminalPromptQueueIsReady == true,
             let snapshot = readViewportTextSnapshot()
         else { return }
+        // The daemon may already be ready while this view still shows a blank grid.
+        if usesPersistentPromptEditing, snapshot.cursorRow == 0, snapshot.cursorColumn == 0 { return }
         let top =
             (lastScroll?.totalRows ?? 0)
             - min(
@@ -1020,7 +1032,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         guard canEditPromptSelection,
             event.clickCount == 1 || (allowZeroClick && event.clickCount == 0),
             event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-            let start = promptInputStart, let snapshot = readViewportTextSnapshot()
+            let snapshot = readViewportTextSnapshot()
         else { return nil }
         let point = convert(event.locationInWindow, from: nil)
         let row = Int(((bounds.height - point.y - snapshot.origin.y) / snapshot.cellSize.height).rounded(.down))
@@ -1035,9 +1047,14 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             snapshot.lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? 0
         )
         guard snapshot.lines.indices.contains(row), column >= 0, column <= snapshot.columns,
-            row <= lastInputRow,
-            (top + UInt64(row), column) >= (start.row, start.column)
+            row <= lastInputRow
         else { return nil }
+        if let start = promptInputStart {
+            guard (top + UInt64(row), column) >= (start.row, start.column) else { return nil }
+        } else {
+            // A reattached draft has no empty-buffer marker. Only its cursor row is known.
+            guard usesPersistentPromptEditing, row == snapshot.cursorRow else { return nil }
+        }
         return (row, column)
     }
 

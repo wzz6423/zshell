@@ -178,6 +178,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     func show() {
         let isOpening = window?.isVisible != true
         if content.category == nil { select(restoredCategory) }
+        if let window { AppWindowPresentation.animateOpening(window) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
         if isOpening { (content.visiblePane as? SettingsUpdatesPane)?.playPendingMotion() }

@@ -59,7 +59,7 @@ final class AgentCLISupportSettingsView: NSView {
 
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor),
-            icon.centerYAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor, constant: SettingsMetrics.rowIconBaselineOffset),
+            icon.centerYAnchor.constraint(equalTo: textStack.centerYAnchor),
             textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsMetrics.iconLabelGap),
             textStack.topAnchor.constraint(equalTo: topAnchor),
             textStack.bottomAnchor.constraint(equalTo: bottomAnchor),

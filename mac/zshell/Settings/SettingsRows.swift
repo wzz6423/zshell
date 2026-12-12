@@ -52,8 +52,7 @@ final class SettingsRow: NSView {
         labels = SettingsLabelColumn(
             text: textStack,
             symbolName: symbolName ?? descriptor.name,
-            symbolColor: symbolColor ?? descriptor.category.iconColor,
-            alignment: description?.isEmpty == false ? .top : .centerY
+            symbolColor: symbolColor ?? descriptor.category.iconColor
         )
         super.init(frame: .zero)
 
@@ -109,7 +108,6 @@ final class SettingsRow: NSView {
         descriptionLabel.stringValue = text
         guard descriptionLabel.isHidden != text.isEmpty else { return }
         descriptionLabel.isHidden = text.isEmpty
-        labels.alignment = text.isEmpty ? .centerY : .top
         if stack.orientation == .horizontal { stack.alignment = horizontalAlignment }
     }
 
@@ -118,7 +116,8 @@ final class SettingsRow: NSView {
     }
 
     private var horizontalAlignment: NSLayoutConstraint.Attribute {
-        control is NSControl || actions != nil ? .centerY : labels.alignment
+        if control is NSControl || actions != nil { return .centerY }
+        return descriptionLabel?.isHidden == false ? .top : .centerY
     }
 
     override func layout() {
@@ -135,11 +134,10 @@ final class SettingsRow: NSView {
     }
 }
 
-/// The icon stays beside the first line when a row includes an explanation.
 private final class SettingsLabelColumn: NSStackView {
     private let icon: SettingsIconView
 
-    init(text: NSView, symbolName: String, symbolColor: NSColor, alignment: NSLayoutConstraint.Attribute) {
+    init(text: NSView, symbolName: String, symbolColor: NSColor) {
         let icon = SettingsIconView(symbolName: symbolName, color: symbolColor, size: SettingsMetrics.rowIconSize)
         self.icon = icon
         super.init(frame: .zero)
@@ -147,7 +145,7 @@ private final class SettingsLabelColumn: NSStackView {
         addArrangedSubview(icon)
         addArrangedSubview(text)
         orientation = .horizontal
-        self.alignment = alignment
+        alignment = .centerY
         spacing = SettingsMetrics.iconLabelGap
         distribution = .fill
         setHuggingPriority(.defaultLow, for: .horizontal)
@@ -499,31 +497,34 @@ final class SettingsSliderRow: NSView {
         }
 
         let descriptor = SettingsRowSymbols.icon(for: accessibilityLabel ?? title)
-        let labels = SettingsLabelColumn(
-            text: titleLabel,
+        let icon = SettingsIconView(
             symbolName: symbolName ?? descriptor.name,
-            symbolColor: symbolColor ?? descriptor.category.iconColor,
-            alignment: description?.isEmpty == false ? .top : .centerY
+            color: symbolColor ?? descriptor.category.iconColor, size: SettingsMetrics.rowIconSize
         )
-        var views: [NSView] = [labels, slider, valueLabel]
+        var views: [NSView] = [titleLabel, slider, valueLabel]
         if let stepper { views.append(stepper) }
         let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 8
         stack.distribution = .fill
-        labels.setContentHuggingPriority(.required, for: .horizontal)
-        labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        // The description spans the slider, so the icon centers on the entire row.
+        addSubview(icon)
         var constraints = [
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(greaterThanOrEqualTo: icon.heightAnchor),
+            stack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsMetrics.iconLabelGap),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor),
             valueLabel.widthAnchor.constraint(equalToConstant: SettingsMetrics.sliderValueWidth),
-            labels.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, multiplier: 0.42),
+            titleLabel.widthAnchor.constraint(
+                lessThanOrEqualTo: widthAnchor, multiplier: 0.42, constant: -SettingsMetrics.rowIconSize - SettingsMetrics.iconLabelGap),
         ]
         if let description, !description.isEmpty {
             let label = NSTextField(wrappingLabelWithString: description)

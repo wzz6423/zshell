@@ -83,7 +83,7 @@ final class AgentPaletteController: NSObject {
             return
         }
         guard AppSettings.shared.isCommandEnabled(.agentPalette) else { return }
-        guard let contentView = window.contentView else { return }
+        guard let contentView = window.contentView, let container = contentView.superview else { return }
 
         self.manager = manager
         self.window = window
@@ -96,7 +96,8 @@ final class AgentPaletteController: NSObject {
         }
 
         overlay.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(overlay)
+        // NSHostingView replaces its managed layers during a workspace refresh.
+        container.addSubview(overlay, positioned: .above, relativeTo: contentView)
         NSLayoutConstraint.activate([
             overlay.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
@@ -110,6 +111,8 @@ final class AgentPaletteController: NSObject {
         }
         searchField.stringValue = ""
         refresh()
+        overlay.layoutSubtreeIfNeeded()
+        AppWindowPresentation.animateOpening(panel)
         window.makeFirstResponder(searchField)
     }
 

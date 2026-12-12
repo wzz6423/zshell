@@ -143,6 +143,12 @@ renderer mirror. To verify the original failure, use `--source-ref <commit>
 compiled Debug module and its real terminal mirror. The fixture removes its
 binaries, module cache, and private state.
 
+Run `python3 -B mac/tests/test_terminal_ai_input_surfaces.py --persistent` after
+a Debug build to check prompt selection and cursor movement with both backends.
+The checks cover new shells, retained shells, reattachment, stale launch files,
+and a draft retained across reattachment. Set `ZSHELL_TEST_DERIVED_DATA` to use
+an isolated build. The fixture removes its private PTYs and temporary files.
+
 ### Memory soak checks
 
 Use the PID-scoped sampler for long-running lifecycle or terminal memory checks:

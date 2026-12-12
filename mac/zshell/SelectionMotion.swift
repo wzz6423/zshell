@@ -8,19 +8,28 @@ import QuartzCore
 
 enum SelectionMotion {
     static let key = "selection.frame"
+    static let fadeDuration: TimeInterval = 0.18
     private static let selectionDuration: TimeInterval = 0.26
     private static let selectionBounce: CGFloat = 0.15 + 0.08
 
-    // Fading the incoming layer keeps the active pane as the sole input target.
-    static func reveal(_ layer: CALayer) {
-        let key = "workspace.content.reveal"
-        let fade = CABasicAnimation(keyPath: "opacity")
-        let current = layer.animation(forKey: key) == nil ? nil : layer.presentation()?.opacity
-        fade.fromValue = current ?? layer.opacity * 0.55
-        fade.toValue = layer.opacity
-        fade.duration = 0.18
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        layer.add(fade, forKey: key)
+    static func crossfade(_ layer: CALayer) {
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = fadeDuration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: kCATransition)
+    }
+
+    @MainActor
+    static func positionGroupRow(_ view: NSView, at frame: NSRect) {
+        view.wantsLayer = true
+        if view.frame.isEmpty { view.frame = frame.offsetBy(dx: 0, dy: -10) }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.20
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            view.animator().frame = frame
+            view.animator().alphaValue = 1
+        }
     }
 
     static func move(_ layer: CALayer, from current: NSRect, to frame: NSRect) {

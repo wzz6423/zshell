@@ -24,8 +24,6 @@ enum SettingsMetrics {
     static let rowIconSize: CGFloat = 32
     static let rowSymbolSize: CGFloat = 15
     static let iconLabelGap: CGFloat = 10
-    /// Baseline constraints measure down from the first line's typographic center.
-    static let rowIconBaselineOffset = -(rowTitleFont.ascender + rowTitleFont.descender) / 2
     /// Sidebar row height and the width reserved for its symbol, so titles line
     /// up whatever glyph precedes them.
     static let sidebarRowHeight: CGFloat = 38
@@ -542,7 +540,7 @@ final class SettingsSeparatorView: NSView {
 /// it from the row above. Both live here so hiding a conditional row takes its
 /// separator with it.
 private final class SettingsRowWrapper: NSView {
-    private let row: NSView
+    let row: NSView
     private let separator = SettingsSeparatorView()
     private lazy var separatorHeight = separator.heightAnchor.constraint(equalToConstant: 1)
     private lazy var rowTop = row.topAnchor.constraint(equalTo: separator.bottomAnchor)
@@ -615,6 +613,7 @@ private final class SettingsRowWrapper: NSView {
 /// `alignment = .width` otherwise leaves narrow groups hugging their content.
 final class SettingsGroup: NSView {
     let headerTitle: String?
+    private var headerLabel: NSTextField?
     private let rowStack = NSStackView()
     private var wrappers: [SettingsRowWrapper] = []
     private let continuesAbove: Bool
@@ -648,6 +647,7 @@ final class SettingsGroup: NSView {
 
         if let header {
             let label = NSTextField(wrappingLabelWithString: header)
+            headerLabel = label
             label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
             label.maximumNumberOfLines = 0
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -692,6 +692,22 @@ final class SettingsGroup: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
+    }
+
+    func forEachScrollItem(_ visit: (NSView) -> Void) {
+        if let headerLabel { visit(headerLabel) }
+        for wrapper in wrappers where !wrapper.isHidden {
+            // Scale controls around their own centers so they stay over their click targets.
+            for child in wrapper.row.subviews {
+                if let stack = child as? NSStackView {
+                    stack.arrangedSubviews.forEach(visit)
+                } else if child.subviews.contains(where: { $0 is SettingsIconView }) {
+                    child.subviews.forEach(visit)
+                } else {
+                    visit(child)
+                }
+            }
+        }
     }
 
     /// Shows or hides one row along with the separator above it.

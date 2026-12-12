@@ -42,6 +42,7 @@ nonisolated struct TerminalNotificationAuthorization: Sendable {
         str(ROOT / "mac/zshell/Settings/SettingsPermissionDragHelper.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsPermissionsPane.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsPaneViewController.swift"),
+        str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsNavigationMotion.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsPaneKit.swift"),
         str(ROOT / "mac/zshell/Settings/SettingsRows.swift"),

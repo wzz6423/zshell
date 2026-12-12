@@ -39,7 +39,7 @@ final class MainHeaderNSView: NSView {
     private var observations: [AnyCancellable] = []
     private var refreshScheduled = false
     private let presentsWindowOverlay: Bool
-    private var displayedTabID: UUID?
+    private weak var outgoingTab: TabFadeView?
     private weak var overlayHeader: MainHeaderNSView?
     private var overlayObservers: [NSObjectProtocol] = []
     override var isFlipped: Bool { true }
@@ -57,6 +57,19 @@ final class MainHeaderNSView: NSView {
         rightButton.onAction = { [weak manager] in manager?.toggleSidebar() }
         zoomButton.onAction = { [weak manager] in manager?.exitPaneZoom() }
         strip.onWidthChange = { [weak self] in self?.needsLayout = true }
+        if presentsWindowOverlay {
+            // Published emits before the old panes move into the parking host and release their drawables.
+            manager.$selectedProjectID.removeDuplicates()
+                .map { [weak manager] id in
+                    manager?.projects.first { $0.id == id }?.$activeTabID.eraseToAnyPublisher()
+                        ?? Just<UUID?>(nil).eraseToAnyPublisher()
+                }
+                .switchToLatest()
+                .removeDuplicates()
+                .dropFirst()
+                .sink { [weak self] id in self?.fadeOutgoingTab(switchingTo: id) }
+                .store(in: &observations)
+        }
         for publisher in [
             manager.objectWillChange.eraseToAnyPublisher(),
             AppSettings.shared.objectWillChange.eraseToAnyPublisher(),
@@ -161,8 +174,23 @@ final class MainHeaderNSView: NSView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== window { outgoingTab?.removeFromSuperview() }
         if presentsWindowOverlay, newWindow !== window { removeWindowOverlay() }
         super.viewWillMove(toWindow: newWindow)
+    }
+
+    private func fadeOutgoingTab(switchingTo id: UUID?) {
+        outgoingTab?.removeFromSuperview()
+        guard let id, let tab = manager.selectedProject?.selectedTab, tab.id != id,
+            let window, window.isVisible, !window.inLiveResize, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            let viewport = manager.diffWorkspaceLayout.host, viewport.window === window,
+            let content = window.contentView, let parent = content.superview
+        else { return }
+
+        let fade = TabFadeView(frame: viewport.convert(viewport.bounds, to: parent))
+        parent.addSubview(fade, positioned: .above, relativeTo: content)
+        outgoingTab = fade
+        fade.show(tab.sessions)
     }
 
     private func scheduleRefresh() {
@@ -177,10 +205,6 @@ final class MainHeaderNSView: NSView {
     func refresh() {
         raiseHostAboveTerminal()
         let project = manager.selectedProject
-        let tabID = project?.selectedTabID
-        // The title-bar overlay mirrors this header. Only the original drives pane transitions.
-        let switched = presentsWindowOverlay && displayedTabID != nil && displayedTabID != tabID
-        displayedTabID = tabID
         let scale = CGFloat(AppSettings.shared.interfaceScale)
         leftButton.isHidden = manager.isLeftSidebarVisible
         rightButton.isHidden = project == nil
@@ -203,27 +227,6 @@ final class MainHeaderNSView: NSView {
             guard let self else { return }
             raiseHostAboveTerminal()
             syncWindowOverlay()
-            if switched, let tabID { revealSelectedTab(tabID) }
-        }
-    }
-
-    private func revealSelectedTab(_ id: UUID) {
-        guard let tab = manager.selectedProject?.selectedTab, tab.id == id,
-            let window, window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        else { return }
-        var diffHost = manager.diffWorkspaceLayout.host
-        for pane in tab.allPanes where !tab.isZoomed || tab.focusedPaneID == pane.id {
-            let content: NSView?
-            switch pane.content {
-            case .session(let session): content = session.surface
-            case .file(let file): content = file.editorView
-            case .browser(let browser): content = browser.webView
-            case .diff:
-                // All visible diffs share one native host.
-                content = diffHost
-                diffHost = nil
-            }
-            if content?.window === window, let layer = content?.layer { SelectionMotion.reveal(layer) }
         }
     }
 
@@ -286,6 +289,39 @@ final class MainHeaderNSView: NSView {
     }
 
     deinit { removeWindowOverlay() }
+}
+
+/// Keep only the outgoing images. The new tab owns input and its live surfaces immediately.
+final class TabFadeView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(_ sessions: [TerminalSession]) {
+        wantsLayer = true
+        setAccessibilityElement(false)
+        layer?.masksToBounds = true
+        for session in sessions {
+            let surface = session.surface
+            guard surface.window === window, surface.superview is TerminalContainerView,
+                !surface.isHiddenOrHasHiddenAncestor, let contents = surface.presentedFrame
+            else { continue }
+            let image = CALayer()
+            image.contents = contents
+            image.contentsScale = surface.layer?.contentsScale ?? 1
+            image.frame = surface.convert(surface.bounds, to: self)
+            layer?.addSublayer(image)
+        }
+        guard layer?.sublayers?.isEmpty == false else {
+            removeFromSuperview()
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = SelectionMotion.fadeDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            self?.removeFromSuperview()
+        }
+    }
 }
 
 private final class SessionStripScrollView: NSScrollView {

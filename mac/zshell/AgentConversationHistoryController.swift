@@ -89,7 +89,6 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
         guard let host = AppWindowPresentation.hostWindow(relativeTo: manager.presentationWindow) else { return }
         if panel == nil { configure() }
         guard let panel else { return }
-        hostWindow?.removeChildWindow(panel)
         if self.manager !== manager || presentationCommand != command { cancelConversationTask() }
         presentationCommand = command
         self.manager = manager
@@ -101,11 +100,7 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
         searchField.stringValue = ""
         statusLabel.stringValue = ""
         localize()
-        let origin = NSPoint(
-            x: host.frame.midX - panel.frame.width / 2,
-            y: host.frame.midY - panel.frame.height / 2)
-        panel.setFrameOrigin(origin)
-        host.addChildWindow(panel, ordered: .above)
+        AppWindowPresentation.attach(panel, to: host, placement: .centered)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
     }

@@ -211,6 +211,7 @@ class SettingsUpdateMotionTests(unittest.TestCase):
             subprocess.run([
                 "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
                 "-default-isolation", "MainActor", "-module-cache-path", str(root / "Modules"),
+                str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
                 str(ROOT / "mac/zshell/Settings/SettingsNavigationMotion.swift"),
                 str(ROOT / "mac/zshell/Settings/SettingsUpdateControl.swift"),
                 str(harness), "-o", str(binary),

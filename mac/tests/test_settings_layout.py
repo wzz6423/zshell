@@ -154,29 +154,22 @@ final class ChoiceWindow: NSWindow {
         [view] + view.subviews.flatMap(descendants)
     }
 
-    enum TitleAlignment { case firstLine, center, top }
-
-    @MainActor static func iconMatchesTitle(in row: NSView, size: CGFloat = 32, alignment: TitleAlignment = .firstLine) -> Bool {
+    @MainActor static func iconIsCentered(in row: NSView, size: CGFloat = 32) -> Bool {
         guard let icon = descendants(row).compactMap({ $0 as? SettingsIconView }).first,
               let title = descendants(row).compactMap({ $0 as? NSTextField }).first(where: {
                   $0.font?.pointSize == NSFont.systemFontSize
-              }), let font = title.font else { return false }
+              }) else { return false }
         let bounds = row.convert(icon.bounds, from: icon)
-        let titleBounds = row.convert(title.bounds, from: title)
-        let aligned: Bool
-        switch alignment {
-        case .firstLine:
-            let center = titleBounds.maxY - title.firstBaselineOffsetFromTop + (font.ascender + font.descender) / 2
-            aligned = abs(bounds.midY - center) <= 1
-        case .center:
-            aligned = abs(bounds.midY - titleBounds.midY) <= 1 && abs(bounds.midY - row.bounds.midY) <= 1
-        case .top:
-            aligned = abs(bounds.maxY - titleBounds.maxY) <= 1 && bounds.minY >= 0 && bounds.maxY <= row.bounds.maxY + 1
+        var text = row.convert(title.bounds, from: title)
+        if let stack = title.superview as? NSStackView, stack.orientation == .vertical {
+            text = row.convert(stack.bounds, from: stack)
+        } else if row is SettingsSliderRow, let detail = row.subviews.first(where: { $0 is NSTextField }) {
+            text = text.union(detail.frame)
         }
         return abs(bounds.width - size) < 0.5
             && abs(bounds.width - bounds.height) < 0.5
-            && aligned
-            && bounds.maxX < titleBounds.minX && bounds.minX >= 0
+            && abs(bounds.midY - text.midY) <= 1
+            && bounds.maxX < text.minX && bounds.minX >= 0
     }
 
     @MainActor static func iconRendersGlyph(in row: NSView) -> Bool {
@@ -430,7 +423,18 @@ final class ChoiceWindow: NSWindow {
         RunLoop.main.run(until: Date().addingTimeInterval(0.55))
         precondition(descendants(controller.view).allSatisfy { radius($0) == 0 },
                      "Scrolling must restore clear rows and section headers")
+        let edgeScales = categoryRows.map { $0.layer?.transform.m11 ?? 1 }
+        if reduceMotion {
+            precondition(edgeScales.allSatisfy { $0 == 1 })
+        } else {
+            precondition(edgeScales.contains { $0 < 1 } && edgeScales.contains { $0 > 1 },
+                         "Sidebar items must shrink at the top and grow at the bottom after focus clears")
+        }
         let searchField = descendants(controller.view).compactMap { $0 as? NSSearchField }.first!
+        controller.focusSearch()
+        precondition(searchField.focusRingType == .none && searchField.currentEditor() != nil
+                     && focusWindow.firstResponder === searchField.currentEditor(),
+                     "Settings search must accept keyboard focus without a blue ring")
         searchField.stringValue = "font"
         controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
         focusWindow.displayIfNeeded()
@@ -521,6 +525,7 @@ final class ChoiceWindow: NSWindow {
                 window.setContentSize(NSSize(width: width, height: 460))
                 recommendationWindow.setContentSize(NSSize(width: width, height: 640))
                 for hasError in [false, true, false] {
+                    pane.backend.select(hasError ? .alacritty : .libghostty)
                     pane.cellWidth.setValue(hasError ? 2 : 0.75)
                     pane.contrast.setValue(hasError ? 21 : 1)
                     pane.wrappedTitle.setDescription(hasError
@@ -562,6 +567,14 @@ final class ChoiceWindow: NSWindow {
                         $0.orientation == .horizontal && $0.arrangedSubviews.first is NSImageView
                             && $0.arrangedSubviews.last is NSTextField
                     }
+                    let selectedBackend = descendants(pane.backend).compactMap { $0 as? SettingsCardButton }
+                        .first { $0.isSelectedCard }!
+                    let backdrop = pane.backend.selectionBackground
+                    let glow = backdrop.layer!.sublayers!.compactMap { $0 as? CAGradientLayer }.first!
+                    let tint = NSColor(cgColor: (glow.colors as! [CGColor])[0])!.usingColorSpace(.sRGB)!
+                    precondition(glow.frame == backdrop.bounds && glow.cornerRadius > 0 && tint.blueComponent > tint.redComponent
+                        && backdrop.frame == pane.backend.convert(selectedBackend.bounds, from: selectedBackend).insetBy(dx: 1, dy: 1),
+                        "The blue glow must stay on the selected backend as the picker resizes")
                     let labels = text.arrangedSubviews.compactMap { $0 as? NSTextField }
                         .filter { !$0.isHidden }
                     let wrappedLabels = descendants(pane.wrappedTitle).compactMap { $0 as? NSTextField }.filter { !$0.isHidden }
@@ -595,21 +608,18 @@ final class ChoiceWindow: NSWindow {
                             abs($0.frame.width - $0.fittingSize.width) <= 2 && $0.frame.minX >= 0
                                 && $0.frame.maxX <= toolActions.bounds.maxX + 2
                         },
-                        "cellWidthIconSquare": iconMatchesTitle(in: pane.cellWidth, alignment: .center),
+                        "cellWidthIconSquare": iconIsCentered(in: pane.cellWidth),
                         "cellWidthSliderFits": slider.frame.width > 40 && slider.frame.maxX <= pane.cellWidth.bounds.maxX,
                         "cellWidthLabelsFit": descendants(sliderStack).compactMap { $0 as? NSTextField }.allSatisfy {
                             $0.frame.height + 1 >= $0.cell!.cellSize(forBounds: NSRect(
                                 x: 0, y: 0, width: $0.frame.width, height: 10000
                             )).height
                         },
-                        "contrastIconSquare": iconMatchesTitle(in: pane.contrast, alignment: .top),
-                        "wrappedTitleAligned": iconMatchesTitle(in: pane.wrappedTitle, alignment: hasError ? .top : .center),
-                        "sharedIconsMatchTitleTops": [pane.presence, pane.gitProxy, pane.proxyAddress, pane.backendRow].allSatisfy {
-                                iconMatchesTitle(in: $0, alignment: .top)
-                            },
-                        "sharedTitlesCentered": [pane.editorRow, pane.ordinarySlider].allSatisfy {
-                            iconMatchesTitle(in: $0, alignment: .center)
-                        },
+                        "contrastIconSquare": iconIsCentered(in: pane.contrast),
+                        "wrappedTitleAligned": iconIsCentered(in: pane.wrappedTitle),
+                        "sharedIconsCentered": [pane.presence, pane.gitProxy, pane.proxyAddress, pane.backendRow, toolRow]
+                            .allSatisfy { iconIsCentered(in: $0) },
+                        "sharedTitlesCentered": [pane.editorRow, pane.ordinarySlider].allSatisfy { iconIsCentered(in: $0) },
                         "generalLabelsFit": [pane.presence, pane.gitProxy, pane.proxyAddress].allSatisfy { row in
                             let stack = row.subviews.first as! NSStackView
                             return descendants(stack.arrangedSubviews.first!).compactMap { $0 as? NSTextField }.allSatisfy {
@@ -630,10 +640,11 @@ final class ChoiceWindow: NSWindow {
                                 ? backendRect.maxY <= backendLabelRect.minY
                                     && abs(backendRect.width - pane.backendRow.bounds.width) <= 1
                                 : backendRect.minX >= backendLabelRect.maxX),
-                        "customIconsMatchTitles": [pane.support, pane.cursorShape, pane.cursorBlinking]
-                            .allSatisfy { iconMatchesTitle(in: $0) },
+                        "supportIconCentered": iconIsCentered(in: pane.support),
+                        "customIconsMatchTitles": [pane.cursorShape, pane.cursorBlinking]
+                            .allSatisfy { iconIsCentered(in: $0) },
                         "externalEditorIconVisible": iconRendersGlyph(in: pane.editorRow),
-                        "sidebarIconMatchesTitle": iconMatchesTitle(in: sidebar, size: 24),
+                        "sidebarIconMatchesTitle": [sidebar, result].allSatisfy { iconIsCentered(in: $0, size: 24) },
                         "backendIconsMatchTitles": backendHeaders.filter { $0.arrangedSubviews.count == 2
                             && ($0.arrangedSubviews.last as? NSTextField)?.font?.pointSize == NSFont.systemFontSize
                         }.count == TerminalBackend.selectable.count && backendHeaders.filter {
@@ -742,6 +753,7 @@ class SettingsLayoutTests(unittest.TestCase):
                 str(source / "Settings/SettingsPaneKit.swift"),
                 str(source / "Settings/SettingsPaneViewController.swift"),
                 str(source / "SelectionMotion.swift"),
+                str(source / "ScrollEdgeMotion.swift"),
                 str(source / "Settings/SettingsNavigationMotion.swift"),
                 str(harness), "-o", str(binary),
             ], check=True, capture_output=True, text=True)
@@ -773,11 +785,12 @@ class SettingsLayoutTests(unittest.TestCase):
                     self.assertTrue(sample["cellWidthLabelsFit"], sample)
                     self.assertTrue(sample["contrastIconSquare"], sample)
                     self.assertTrue(sample["wrappedTitleAligned"], sample)
-                    self.assertTrue(sample["sharedIconsMatchTitleTops"], sample)
+                    self.assertTrue(sample["sharedIconsCentered"], sample)
                     self.assertTrue(sample["sharedTitlesCentered"], sample)
                     self.assertTrue(sample["generalLabelsFit"], sample)
                     self.assertTrue(sample["generalControlsCentered"], sample)
                     self.assertTrue(sample["compoundLayoutFits"], sample)
+                    self.assertTrue(sample["supportIconCentered"], sample)
                     self.assertTrue(sample["customIconsMatchTitles"], sample)
                     self.assertTrue(sample["externalEditorIconVisible"], sample)
                     self.assertTrue(sample["wrappedTitleFits"], sample)

@@ -4,11 +4,13 @@
 //
 
 import AppKit
+import QuartzCore
 
 /// Keeps every available engine visible, following the same selection model as
 /// the Appearance cards while leaving room for capability differences.
 final class SettingsBackendPicker: SettingsCardPicker {
     private let options: [BackendOptionCard]
+    private let glow = CAGradientLayer()
 
     init(onChange: @escaping (TerminalBackend) -> Void) {
         options = TerminalBackend.selectable.map { backend in
@@ -16,7 +18,38 @@ final class SettingsBackendPicker: SettingsCardPicker {
         }
 
         super.init(cards: options, spacing: 6)
+        glow.type = .radial
+        glow.startPoint = CGPoint(x: 0.18, y: 0.78)
+        glow.endPoint = CGPoint(x: 1, y: -0.24)
+        glow.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        glow.cornerCurve = .continuous
+        glow.borderWidth = 1
+        selectionBackground.layer?.addSublayer(glow)
+        refreshGlow()
         widthAnchor.constraint(lessThanOrEqualToConstant: 310).isActive = true
+    }
+
+    override func layout() {
+        super.layout()
+        glow.frame = selectionBackground.bounds
+        glow.cornerRadius = selectionBackground.layer?.cornerRadius ?? 0
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshGlow()
+    }
+
+    private func refreshGlow() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let blue = NSColor.systemBlue
+            glow.colors = [
+                blue.withAlphaComponent(dark ? 0.38 : 0.23).cgColor,
+                blue.withAlphaComponent(dark ? 0.12 : 0.06).cgColor,
+            ]
+            glow.borderColor = blue.withAlphaComponent(dark ? 0.8 : 0.65).cgColor
+        }
     }
 
     @available(*, unavailable)

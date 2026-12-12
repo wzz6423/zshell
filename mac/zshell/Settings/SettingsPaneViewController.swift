@@ -44,7 +44,13 @@ class SettingsPaneViewController: NSViewController {
         scroll.contentView.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.scaleItems = { [weak self] in self?.applyScrollMotion($0) }
         return scroll
+    }
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        motion.apply(categoryTitle, as: .title)
+        for view in groupStack.arrangedSubviews { motion.apply(view) }
     }
 
     override func loadView() {
@@ -192,6 +198,18 @@ class SettingsPaneViewController: NSViewController {
     /// something besides `AppSettings`.
     func observe(_ cancellable: AnyCancellable) {
         cancellable.store(in: &observations)
+    }
+}
+
+extension SettingsGroup: ScrollEdgeMotion.Container {
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        forEachScrollItem { motion.apply($0) }
+    }
+}
+
+extension SettingsButtonRow: ScrollEdgeMotion.Container {
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        motion.apply(button)
     }
 }
 

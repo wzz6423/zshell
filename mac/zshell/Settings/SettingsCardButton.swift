@@ -8,7 +8,7 @@ import QuartzCore
 
 /// A single glass surface travels underneath the whole row so it never obscures a neighboring preview.
 class SettingsCardPicker: NSView {
-    private let selectionBackground = SettingsGlassBackground(cornerRadius: SettingsCardButton.corner)
+    let selectionBackground = SettingsGlassBackground(cornerRadius: SettingsCardButton.corner)
     private var selectedCard: SettingsCardButton?
     private var selectionConstraints: [NSLayoutConstraint] = []
 

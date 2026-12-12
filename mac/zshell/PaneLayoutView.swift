@@ -656,8 +656,8 @@ private struct PaneFramePreferenceKey: PreferenceKey {
     }
 }
 
-private extension NSView {
-    /// A bitmap of the view's current rendering, used as the drag thumbnail.
+extension NSView {
+    /// Capture only the pane being dragged or the sidebar about to leave the window.
     func paneSnapshot() -> NSImage? {
         guard bounds.width > 0, bounds.height > 0,
             let rep = bitmapImageRepForCachingDisplay(in: bounds)

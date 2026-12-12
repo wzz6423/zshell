@@ -253,8 +253,9 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
             sessionID: sessionID, additionalEnvironment: launchEnvironment,
             usesGitProxy: remoteConnection == nil
         )
-        var canPersist = preserve
-        if preserve {
+        var canPersist =
+            preserve && (existingPTY != nil || artifacts.directoryURL == PersistentCLIConnection.launchDirectory(for: sessionID))
+        if canPersist {
             do {
                 environment = try ZshellCLIService.shared.persistentTerminalEnvironment(
                     for: sessionID,
@@ -931,13 +932,31 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
         let directory =
             persistentSessionID.map(PersistentCLIConnection.launchDirectory(for:))
             ?? fileManager.temporaryDirectory.appendingPathComponent("zshell-terminal-\(UUID().uuidString)", isDirectory: true)
+        var createdDirectory = false
         do {
-            if let persistentSessionID { try PersistentCLIConnection.prepare(for: persistentSessionID) }
+            if let persistentSessionID {
+                try PersistentCLIConnection.prepare(for: persistentSessionID)
+                if fileManager.fileExists(atPath: directory.path) {
+                    // A reboot can leave launch files behind. A failed reconnect alone
+                    // does not prove the old shell is gone (the daemon may be busy).
+                    try PersistentCLIConnection.verifyPrivateDirectory(directory)
+                    try PTYMuxCommandLine.startDaemonIfNeeded()
+                    let response = try PTYMuxCommandLine.exchange(method: "list", timeout: 0.2)
+                    guard let sessions = response.result?.arrayValue,
+                        !sessions.contains(where: {
+                            $0.objectValue?["id"]?.stringValue == persistentSessionID.uuidString
+                                && $0.objectValue?["running"]?.boolValue == true
+                        })
+                    else { throw CocoaError(.fileWriteFileExists) }
+                    try fileManager.removeItem(at: directory)
+                }
+            }
             try fileManager.createDirectory(
                 at: directory,
                 withIntermediateDirectories: false,
                 attributes: [.posixPermissions: 0o700]
             )
+            createdDirectory = true
             let pidFile = directory.appendingPathComponent("shell.pid")
             var replayFile: URL?
             if AppSettings.shared.restoreTerminalHistory,
@@ -966,8 +985,11 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
                 shellIntegrationDirectoryURL: shellIntegrationDirectory
             )
         } catch {
-            try? fileManager.removeItem(at: directory)
+            if createdDirectory { try? fileManager.removeItem(at: directory) }
             NSLog("zshell: failed to prepare terminal launch files: \(error)")
+            if persistentSessionID != nil {
+                return makeLaunchArtifacts(restoredHistory: restoredHistory, backend: backend, shellPath: shellPath)
+            }
             return LaunchArtifacts(
                 directoryURL: nil,
                 pidFileURL: nil,

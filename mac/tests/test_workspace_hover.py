@@ -205,16 +205,29 @@ struct HoverRegression {
                   "moving the selection does not claim clicks or keyboard focus")
             selection.follow(rows[2], animated: false)
             check(selection.layer?.animation(forKey: key) == nil, "drag layout cancels selection travel")
+            if !tabStrip && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let member = rows[2]
+                member.alphaValue = 0
+                check(member.hitTest(NSPoint(x: member.frame.midX, y: member.frame.midY)) == nil,
+                      "a collapsing member cannot intercept a click on the row moving into its place")
+                SelectionMotion.positionGroupRow(member, at: frames[1])
+                selection.follow(member, animated: true, groupLayout: true)
+                check(member.alphaValue == 1 && member.layer?.animation(forKey: "opacity") != nil
+                      && selection.layer?.animation(forKey: "position") != nil
+                      && selection.frame == member.frame.insetBy(dx: 0.5, dy: 1),
+                      "reopening a group restores the member and moves its existing highlight with it")
+            }
             selection.follow(nil, animated: true)
             check(selection.isHidden, "removing the selected item clears the highlight")
             window.close()
         }
         let content = CALayer()
         content.opacity = 0.8
-        SelectionMotion.reveal(content)
-        let fade = content.animation(forKey: "workspace.content.reveal") as? CABasicAnimation
-        check((fade?.fromValue as? Float ?? 1) < content.opacity && fade?.toValue as? Float == content.opacity
-              && content.opacity == 0.8, "incoming content fades to its existing opacity without changing the layer")
+        SelectionMotion.crossfade(content)
+        SelectionMotion.crossfade(content)
+        let fade = content.animation(forKey: kCATransition) as? CATransition
+        check(fade?.type == .fade && content.animationKeys()?.count == 1
+              && content.opacity == 0.8, "rapid switches replace the crossfade without changing opacity")
         #endif
 
         for tabStrip in [true, false] {

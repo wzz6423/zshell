@@ -49,6 +49,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         searchField.controlSize = .regular
         searchField.isBezeled = true
         searchField.drawsBackground = false
+        searchField.focusRingType = .none
         searchField.font = .systemFont(ofSize: 13)
         searchField.sendsSearchStringImmediately = true
         searchField.sendsWholeSearchString = false
@@ -108,6 +109,16 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         scroll.contentView.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.scaleItems = { [weak self] motion in
+            guard let self else { return }
+            if isSearching {
+                motion.applyRows(resultRows, as: .sidebar)
+            } else {
+                for header in headers.values { motion.apply(header, as: .section) }
+                motion.applyRows(rows, as: .sidebar)
+            }
+            if !selectionBackground.isHidden { motion.apply(selectionBackground.surface, as: .sidebar) }
+        }
         scroll.documentView = document
         document.translatesAutoresizingMaskIntoConstraints = false
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -334,6 +345,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         selectionBackground.setSelectionFrame(
             frame, raised: focusPulse.isRaised, glowColor: row.category.iconColor, animated: animated
         )
+        scroll.updateScale()
     }
 
     private func activate(_ category: SettingsCategory) {
@@ -508,7 +520,7 @@ private struct SettingsSidebarFocusPulse {
 }
 
 private final class SettingsSidebarSelectionView: NSView {
-    private let surface = NSView()
+    let surface = NSView()
     private let material: NSView
     private let glow = CAGradientLayer()
     private let outline = CAShapeLayer()
@@ -749,7 +761,7 @@ private final class SettingsSidebarRow: SettingsHoverButton {
         NSLayoutConstraint.activate([
             heightAnchor.constraint(greaterThanOrEqualToConstant: subtitleLabel == nil ? SettingsMetrics.sidebarRowHeight : 48),
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            iconView.centerYAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor, constant: SettingsMetrics.rowIconBaselineOffset),
+            iconView.centerYAnchor.constraint(equalTo: labels.centerYAnchor),
             labels.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
             labels.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             labels.centerYAnchor.constraint(equalTo: centerYAnchor),

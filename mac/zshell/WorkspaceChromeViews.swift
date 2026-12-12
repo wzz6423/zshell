@@ -165,7 +165,7 @@ final class WorkspaceSelectionView: NSView {
         needsDisplay = true
     }
 
-    func follow(_ row: WorkspaceItemView?, animated: Bool) {
+    func follow(_ row: WorkspaceItemView?, animated: Bool, groupLayout: Bool = false) {
         let previous = selectedRow
         if previous !== row {
             previous?.hasSharedSelection = false
@@ -182,6 +182,11 @@ final class WorkspaceSelectionView: NSView {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reduceMotion || !animated { layer.removeAnimation(forKey: SelectionMotion.key) }
         guard previous !== row || frame != target || isHidden else { return }
+        if groupLayout, previous === row, !isHidden, animated, !reduceMotion {
+            layer.removeAnimation(forKey: SelectionMotion.key)
+            SelectionMotion.positionGroupRow(self, at: target)
+            return
+        }
         let current = layer.presentation()?.frame ?? frame
         let move =
             animated && !reduceMotion && previous !== row && previous?.superview === document
@@ -235,6 +240,7 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
     private var isSelected = false
     fileprivate var hasSharedSelection = false { didSet { needsDisplay = true } }
     private var isGroup = false
+    private(set) var groupCollapsed: Bool?
     private var isCompactGroup = false
     private var fillsGroupRow = false
     private var showsCompactGroupTitle = false
@@ -336,6 +342,13 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
         iconView.image = icon
         iconView.contentTintColor = icon?.isTemplate == true ? (selected ? Theme.accent : .secondaryLabelColor) : nil
         disclosureView.isHidden = !group
+        if sidebar, group, let groupCollapsed, groupCollapsed != collapsed, window?.isVisible == true,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        {
+            disclosureView.wantsLayer = true
+            if let layer = disclosureView.layer { SelectionMotion.crossfade(layer) }
+        }
+        groupCollapsed = group ? collapsed : nil
         disclosureView.image = NSImage(systemSymbolName: collapsed ? "chevron.right" : "chevron.down", accessibilityDescription: nil)
         disclosureView.contentTintColor =
             (isCompactGroup || fillsGroupRow)
@@ -524,7 +537,7 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
+        guard alphaValue > 0, let hit = super.hitTest(point) else { return nil }
         if hit === actionButton || hit.isDescendant(of: actionButton) { return actionButton }
         if hit === renameField || hit.isDescendant(of: renameField) { return hit }
         return self
