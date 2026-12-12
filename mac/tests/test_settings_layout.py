@@ -118,6 +118,12 @@ final class ProbePane: SettingsPaneViewController {
     }
 }
 
+final class ChoiceWindow: NSWindow {
+    var pointer = NSPoint(x: -10, y: -10)
+    override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
+    override var isKeyWindow: Bool { true }
+}
+
 @main struct LayoutProbe {
     @MainActor static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
@@ -238,6 +244,132 @@ final class ProbePane: SettingsPaneViewController {
 
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        let searchBounds = NSRect(x: 0, y: 0, width: 200, height: 26)
+        let search = NSSearchField(frame: searchBounds)
+        search.cell = SettingsSearchFieldCell(textCell: "")
+        let referenceSearch = NSSearchField(frame: searchBounds)
+        for field in [search, referenceSearch] {
+            field.isBezeled = true
+            field.drawsBackground = false
+            field.controlSize = .regular
+            field.stringValue = "filter"
+        }
+        let searchCell = search.cell as! NSSearchFieldCell
+        let referenceCell = referenceSearch.cell as! NSSearchFieldCell
+        precondition(search.isEditable && search.isSelectable && searchCell.isScrollable,
+                     "Glass search must remain editable and preserve selection and horizontal scrolling")
+        precondition(searchCell.searchTextRect(forBounds: searchBounds) == referenceCell.searchTextRect(forBounds: searchBounds)
+                     && searchCell.searchButtonRect(forBounds: searchBounds) == referenceCell.searchButtonRect(forBounds: searchBounds)
+                     && searchCell.cancelButtonRect(forBounds: searchBounds) == referenceCell.cancelButtonRect(forBounds: searchBounds),
+                     "Glass search fields must retain native spacing for the glyph, text, and clear button")
+        var actionCount = 0
+        let actionButton = SettingsActionButton(title: "Apply") { actionCount += 1 }
+        let actionSize = actionButton.intrinsicContentSize
+        actionButton.performClick(nil)
+        actionButton.isEnabled = false
+        actionButton.performClick(nil)
+        precondition(actionCount == 1 && actionButton.intrinsicContentSize == actionSize,
+                     "Glass actions must preserve native activation, disabled state, and sizing")
+        var selectedValue = 0
+        let popup = SettingsPopUpButton<Int>(items: [.value("First", 1), .separator, .value("Second", 2)]) {
+            selectedValue = $0
+        }
+        popup.select(2)
+        popup.sendAction(popup.action, to: popup.target)
+        precondition(popup.indexOfSelectedItem == 2 && selectedValue == 2,
+                     "Glass menus must preserve typed values across separators")
+        if #available(macOS 26, *) {
+            precondition(actionButton.bezelStyle == .glass && popup.bezelStyle == .glass,
+                         "Settings actions and menus must use the native glass style")
+        }
+        let choiceWindow = ChoiceWindow(contentRect: NSRect(x: -5000, y: -5000, width: 420, height: 120),
+                                        styleMask: [.borderless], backing: .buffered, defer: false)
+        choiceWindow.isReleasedWhenClosed = false
+        let choices = (0..<3).map { index in
+            SettingsCardButton(content: NSTextField(labelWithString: "Choice \(index)"),
+                               insets: NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8),
+                               unselectedBorder: nil, accessibilityLabel: "Choice \(index)", action: {})
+        }
+        let picker = SettingsCardPicker(cards: choices, spacing: 14)
+        picker.wantsLayer = true
+        choiceWindow.contentView = picker
+        picker.selectCard(choices[0])
+        choiceWindow.orderFront(nil)
+        picker.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+        let glass = picker.subviews.first as! SettingsGlassBackground
+        let selectionLayer = glass.layer!
+        func selectedFrame(_ choice: SettingsCardButton) -> NSRect {
+            picker.convert(choice.bounds, from: choice).insetBy(dx: 1, dy: 1)
+        }
+        precondition(!glass.isHidden && glass.frame == selectedFrame(choices[0])
+                     && glass.hitTest(NSPoint(x: glass.frame.midX, y: glass.frame.midY)) == nil,
+                     "One non-interactive glass surface must sit behind the previews")
+        precondition(choices[0].accessibilityValue() as? Bool == true
+                     && selectionLayer.animation(forKey: "settings.selection.frame") == nil,
+                     "Initial selection must be immediate and accessible")
+        let choiceFrames = choices.map(\.frame)
+        let choiceContent = choices[0].subviews.last!
+        let contentFrame = choiceContent.frame
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        choiceWindow.pointer = choices[0].convert(NSPoint(x: choices[0].bounds.midX, y: choices[0].bounds.midY), to: nil)
+        choices.forEach { $0.updateTrackingAreas(); $0.displayIfNeeded() }
+        precondition(choices.map(\.isHovered) == [true, false, false]
+                     && abs(choiceContent.layer!.transform.m11 - (reduceMotion ? 1 : 1.015)) < 0.0001,
+                     "Only the preview underneath the pointer should react to hover")
+        choiceWindow.pointer = NSPoint(x: picker.bounds.midX, y: 5)
+        choices.forEach { $0.updateTrackingAreas(); $0.displayIfNeeded() }
+        precondition(!choices.contains(where: { $0.isHovered }) && choiceContent.layer!.transform.m11 == 1,
+                     "Moving off the row must restore all previews")
+        let center = NSPoint(x: choices[0].frame.midX, y: choices[0].frame.midY)
+        precondition(choices[0].hitTest(center) === choices[0],
+                     "Preview content must activate the enclosing choice")
+        choices[0].highlight(true)
+        precondition(abs(choiceContent.layer!.transform.m11 - (reduceMotion ? 1 : 0.97)) < 0.0001,
+                     "Press feedback must follow the native button tracking state")
+        precondition(choiceContent.frame == contentFrame && choices.map(\.frame) == choiceFrames,
+                     "Press feedback must preserve layout and hit targets")
+        choices[0].highlight(false)
+        precondition(choiceContent.layer!.transform.m11 == 1)
+        picker.selectCard(choices[1])
+        CATransaction.flush()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        let visibleFrame = selectionLayer.presentation()?.frame ?? glass.frame
+        if !reduceMotion {
+            precondition(visibleFrame.midX > selectedFrame(choices[0]).midX
+                         && visibleFrame.midX < selectedFrame(choices[1]).midX,
+                         "The glass must cross the space between choices")
+        }
+        picker.selectCard(choices[0])
+        if !reduceMotion {
+            let animation = selectionLayer.animation(forKey: "settings.selection.frame") as! CAAnimationGroup
+            let position = animation.animations!.first { ($0 as? CAPropertyAnimation)?.keyPath == "position" } as! CASpringAnimation
+            let expected = NSPoint(x: visibleFrame.minX + visibleFrame.width * selectionLayer.anchorPoint.x,
+                                   y: visibleFrame.minY + visibleFrame.height * selectionLayer.anchorPoint.y)
+            let actual = (position.fromValue as! NSValue).pointValue
+            precondition(hypot(actual.x - expected.x, actual.y - expected.y) < 0.5,
+                         "Rapid choice reversal must continue from the visible selection")
+        }
+        picker.selectCard(choices[2])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.75))
+        precondition(choices.map(\.isSelectedCard) == [false, false, true]
+                     && choices.map(\.frame) == choiceFrames,
+                     "Rapid changes must leave the latest choice selected without layout drift")
+        precondition(glass.frame == selectedFrame(choices[2])
+                     && choices[0].accessibilityValue() as? Bool == false
+                     && choices[2].accessibilityValue() as? Bool == true
+                     && selectionLayer.animation(forKey: "settings.selection.frame") == nil,
+                     "The glass and accessibility state must settle on the latest choice")
+        choiceWindow.setContentSize(NSSize(width: 380, height: 120))
+        picker.layoutSubtreeIfNeeded()
+        precondition(glass.frame == selectedFrame(choices[2]) && choices.map(\.frame) != choiceFrames,
+                     "Resizing must keep the selection behind the same card")
+        choices[2].isEnabled = false
+        precondition(choices[2].hitTest(NSPoint(x: choices[2].frame.midX, y: choices[2].frame.midY)) == nil,
+                     "Disabled choices must not intercept input")
+        picker.selectCard(nil)
+        precondition(glass.isHidden && !choices.contains(where: { $0.isSelectedCard }))
+        choiceWindow.close()
         var samples: [[String: Any]] = []
         var sidebarMotionStarted = false
         for language in AppLanguage.allCases where language != .system {
@@ -251,12 +383,27 @@ final class ProbePane: SettingsPaneViewController {
             let sidebarContent = NSView()
             sidebarWindow.contentView = sidebarContent
             sidebarContent.addSubview(sidebar)
+            let result = SettingsSidebarRow(result: SettingsSearchResult(category: .editor, title: "Font", section: "Text"))
+            result.translatesAutoresizingMaskIntoConstraints = false
+            sidebarContent.addSubview(result)
             NSLayoutConstraint.activate([
                 sidebar.leadingAnchor.constraint(equalTo: sidebarContent.leadingAnchor),
                 sidebar.trailingAnchor.constraint(equalTo: sidebarContent.trailingAnchor),
                 sidebar.topAnchor.constraint(equalTo: sidebarContent.topAnchor),
+                result.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
+                result.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+                result.topAnchor.constraint(equalTo: sidebar.bottomAnchor),
             ])
             sidebarContent.layoutSubtreeIfNeeded()
+            for row in [sidebar, result] {
+                for child in descendants(row) where child is NSTextField || child is SettingsIconView {
+                    let point = child.convert(NSPoint(x: child.bounds.midX, y: child.bounds.midY), to: sidebarContent)
+                    precondition(sidebarContent.hitTest(point) === row,
+                                 "Clicking a sidebar title, subtitle or icon must hit the row button")
+                    precondition((child as? NSTextField)?.isSelectable != true,
+                                 "Sidebar labels must not start a text selection")
+                }
+            }
             let sidebarIcon = descendants(sidebar).compactMap { $0 as? SettingsIconView }.first!
             let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             if !reduceMotion {
@@ -480,6 +627,8 @@ class SettingsLayoutTests(unittest.TestCase):
             backend = backend[backend.index("enum TerminalBackend:"):backend.index("    /// Builds this backend's surface")] + "}\n"
             backend += "struct TerminalBackendHighlight { let title: String; let isPositive: Bool }\n"
             sidebar = (source / "Settings/SettingsSidebar.swift").read_text()
+            search_cell = sidebar[sidebar.index("private final class SettingsSearchFieldCell:"):sidebar.index("private enum SettingsSidebarSection:")]
+            search_cell = search_cell.replace("private final class SettingsSearchFieldCell:", "final class SettingsSearchFieldCell:", 1)
             sidebar = sidebar[sidebar.index("private final class SettingsSidebarRow:"):].replace(
                 "private final class SettingsSidebarRow:", "final class SettingsSidebarRow:", 1)
             search_result = "struct SettingsSearchResult { let category: SettingsCategory; let title: String; let section: String? }\n"
@@ -492,7 +641,7 @@ class SettingsLayoutTests(unittest.TestCase):
             ]:
                 symbols.extend(re.findall(r'symbolName:\s*"([^"]+)"', path.read_text()))
             mapped_symbols = "let mappedRowSymbols = " + json.dumps(list(dict.fromkeys(symbols))) + "\n"
-            harness.write_text(HARNESS.replace("import Combine\n", "import Combine\n" + category + "}\n" + cursor + backend + search_result + sidebar + mapped_symbols, 1))
+            harness.write_text(HARNESS.replace("import Combine\n", "import Combine\n" + category + "}\n" + cursor + backend + search_result + search_cell + sidebar + mapped_symbols, 1))
             subprocess.run([
                 "swiftc", "-parse-as-library", "-module-cache-path", str(root / "modules"),
                 str(source / "AppLocalization.swift"),

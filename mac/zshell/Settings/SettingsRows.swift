@@ -326,9 +326,13 @@ final class SettingsActionButton: NSButton {
         handler = action
         super.init(frame: .zero)
         self.title = title
-        bezelStyle = .rounded
+        if #available(macOS 26, *) {
+            bezelStyle = .glass
+        } else {
+            bezelStyle = .rounded
+        }
         controlSize = .small
-        font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         target = self
         self.action = #selector(invoke)
     }
@@ -627,8 +631,9 @@ final class SettingsPopUpButton<Value: Equatable>: NSPopUpButton {
         }
         self.onChange = onChange
         super.init(frame: .zero, pullsDown: false)
+        if #available(macOS 26, *) { bezelStyle = .glass }
         controlSize = .regular
-        font = .systemFont(ofSize: NSFont.systemFontSize)
+        font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         for item in items {
             switch item {
             case let .value(title, _):

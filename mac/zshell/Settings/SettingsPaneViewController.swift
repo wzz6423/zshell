@@ -17,7 +17,7 @@ import Combine
 class SettingsPaneViewController: NSViewController {
     let settings = AppSettings.shared
 
-    private let categoryTitle = NSTextField(wrappingLabelWithString: "")
+    let categoryTitle = NSTextField(wrappingLabelWithString: "")
     private let groupStack = NSStackView()
     private var category: SettingsCategory?
     private var observations: Set<AnyCancellable> = []
@@ -29,28 +29,14 @@ class SettingsPaneViewController: NSViewController {
         }
     }
 
-    override func loadView() {
-        let content = SettingsPaneContentView()
-        content.translatesAutoresizingMaskIntoConstraints = false
-        content.wantsLayer = true
-
-        categoryTitle.font = .systemFont(ofSize: 22, weight: .semibold)
+    func makeScrollView() -> SettingsScrollView {
+        categoryTitle.font = .systemFont(ofSize: 23, weight: .semibold)
+        categoryTitle.isSelectable = false
         categoryTitle.maximumNumberOfLines = 0
         categoryTitle.stringValue = category?.title ?? ""
         categoryTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         categoryTitle.translatesAutoresizingMaskIntoConstraints = false
         categoryTitle.wantsLayer = true
-        categoryTitle.layerUsesCoreImageFilters = true
-        content.addSubview(categoryTitle)
-
-        groupStack.orientation = .vertical
-        groupStack.alignment = .leading
-        groupStack.spacing = SettingsMetrics.groupSpacing
-        groupStack.detachesHiddenViews = true
-        groupStack.wantsLayer = true
-        groupStack.layerUsesCoreImageFilters = true
-        groupStack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(groupStack)
 
         let scroll = SettingsScrollView(frame: .zero)
         scroll.drawsBackground = false
@@ -58,6 +44,24 @@ class SettingsPaneViewController: NSViewController {
         scroll.contentView.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        return scroll
+    }
+
+    override func loadView() {
+        let scroll = makeScrollView()
+        let content = SettingsPaneContentView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.wantsLayer = true
+        content.addSubview(categoryTitle)
+
+        groupStack.orientation = .vertical
+        groupStack.alignment = .leading
+        groupStack.spacing = SettingsMetrics.groupSpacing
+        groupStack.detachesHiddenViews = true
+        groupStack.wantsLayer = true
+        groupStack.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(groupStack)
+
         scroll.documentView = content
 
         NSLayoutConstraint.activate([
@@ -74,7 +78,7 @@ class SettingsPaneViewController: NSViewController {
             ),
             categoryTitle.topAnchor.constraint(
                 equalTo: content.topAnchor,
-                constant: SettingsMetrics.paneInset
+                constant: SettingsMetrics.paneVerticalInset
             ),
             groupStack.leadingAnchor.constraint(
                 equalTo: content.leadingAnchor,
@@ -90,7 +94,7 @@ class SettingsPaneViewController: NSViewController {
             ),
             groupStack.bottomAnchor.constraint(
                 equalTo: content.bottomAnchor,
-                constant: -SettingsMetrics.paneInset
+                constant: -SettingsMetrics.paneVerticalInset
             ),
         ])
 

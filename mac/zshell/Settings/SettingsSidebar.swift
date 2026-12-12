@@ -11,13 +11,13 @@ import QuartzCore
 /// accessibility activation follow the same path as a click.
 final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelegate {
     private static let rowInset: CGFloat = 12
-    static let navigationOrder = SettingsSidebarSection.allCases.flatMap(\.categories)
 
     var onSelect: ((SettingsCategory) -> Void)?
     var onSelectResult: ((SettingsSearchResult) -> Void)?
     var onSearchResultsChanged: (([SettingsSearchResult]) -> Void)?
 
     private let searchField = NSSearchField()
+    private let searchBackground = SettingsGlassBackground(cornerRadius: 17)
     private let scroll = SettingsScrollView(frame: .zero)
     private let categoryStack = NSStackView()
     private let resultStack = NSStackView()
@@ -33,7 +33,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private(set) var searchResults: [SettingsSearchResult] = []
     private var observations: Set<AnyCancellable> = []
     private var focusPulse = SettingsSidebarFocusPulse()
-    private var originalScrollerAlpha: CGFloat?
+    private var focusReset: Task<Void, Never>?
     private var isUpdatingSelection = false
 
     var isSearching: Bool {
@@ -46,14 +46,18 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         container.blendingMode = .behindWindow
         container.state = .followsWindowActiveState
 
+        searchField.cell = SettingsSearchFieldCell(textCell: "")
         searchField.controlSize = .regular
+        searchField.isBezeled = true
+        searchField.drawsBackground = false
+        searchField.font = .systemFont(ofSize: 13)
         searchField.sendsSearchStringImmediately = true
         searchField.sendsWholeSearchString = false
         searchField.delegate = self
 
         categoryStack.orientation = .vertical
         categoryStack.alignment = .leading
-        categoryStack.spacing = 16
+        categoryStack.spacing = 20
         for section in SettingsSidebarSection.allCases {
             let header = NSTextField(labelWithString: section.title)
             header.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
@@ -65,12 +69,12 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
             let group = NSStackView(views: [header] + groupRows)
             group.orientation = .vertical
             group.alignment = .leading
-            group.spacing = 2
-            group.setCustomSpacing(5, after: header)
+            group.spacing = 5
+            group.setCustomSpacing(7, after: header)
             categoryStack.addArrangedSubview(group)
             group.widthAnchor.constraint(equalTo: categoryStack.widthAnchor).isActive = true
-            header.leadingAnchor.constraint(equalTo: group.leadingAnchor, constant: 8).isActive = true
-            header.trailingAnchor.constraint(lessThanOrEqualTo: group.trailingAnchor, constant: -8).isActive = true
+            header.leadingAnchor.constraint(equalTo: group.leadingAnchor, constant: 10).isActive = true
+            header.trailingAnchor.constraint(lessThanOrEqualTo: group.trailingAnchor, constant: -10).isActive = true
             for row in groupRows {
                 row.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
                 let category = row.category
@@ -116,25 +120,30 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
             object: scroll.contentView
         )
 
+        searchBackground.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(searchBackground)
         for subview in [searchField, scroll] as [NSView] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(subview)
         }
         NSLayoutConstraint.activate([
-            searchField.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Self.rowInset),
-            searchField.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -Self.rowInset),
-            searchField.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor, constant: 12),
-            searchField.heightAnchor.constraint(equalToConstant: 28),
+            searchBackground.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Self.rowInset),
+            searchBackground.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -Self.rowInset),
+            searchBackground.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor, constant: 12),
+            searchBackground.heightAnchor.constraint(equalToConstant: 34),
+            searchField.leadingAnchor.constraint(equalTo: searchBackground.leadingAnchor, constant: 8),
+            searchField.trailingAnchor.constraint(equalTo: searchBackground.trailingAnchor, constant: -8),
+            searchField.centerYAnchor.constraint(equalTo: searchBackground.centerYAnchor),
             scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 16),
+            scroll.topAnchor.constraint(equalTo: searchBackground.bottomAnchor, constant: 18),
             scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
             document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: Self.rowInset),
             stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -Self.rowInset),
-            stack.topAnchor.constraint(equalTo: document.topAnchor),
+            stack.topAnchor.constraint(equalTo: document.topAnchor, constant: 4),
             stack.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -12),
             categoryStack.widthAnchor.constraint(equalTo: stack.widthAnchor),
             resultStack.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -144,7 +153,11 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         refreshLanguage()
         Publishers.Merge4(
             AppSettings.shared.objectWillChange,
-            Updater.shared.objectWillChange,
+            Publishers.Merge3(
+                Updater.shared.$automaticallyChecksForUpdates,
+                Updater.shared.$allowsAutomaticUpdates,
+                Updater.shared.$automaticallyDownloadsUpdates
+            ).map { _ in () },
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
                 .map { _ in () },
             SettingsVisibility.recommendationsDidChange
@@ -159,7 +172,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
             for row in self.rows + self.resultRows { row.needsDisplay = true }
             self.selectionBackground.refreshMaterial()
             if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                self.focusPulse.select(reduceMotion: true)
+                self.focusPulse.reset()
                 self.updateSelection()
             }
             if self.isSearching { self.updateSearchResults(onlyIfChanged: true) }
@@ -170,6 +183,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     override func viewDidAppear() {
         super.viewDidAppear()
         updateEmphasis()
+        revealSelection()
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(
                 self,
@@ -194,7 +208,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.removeObserver(self, name: name, object: view.window)
         }
-        focusPulse.select(reduceMotion: true)
+        focusPulse.reset()
         updateSelection()
         selectionBackground.cancelAnimations()
     }
@@ -211,15 +225,14 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     func select(_ category: SettingsCategory, animated: Bool) {
         selected = category
         selectedResult = nil
-        if animated { focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
-        updateSelection(animated: animated)
+        updateSelection(animated: animated && focusPulse.isRaised)
+        if !focusPulse.isRaised { revealSelection() }
     }
 
     func select(_ result: SettingsSearchResult, animated: Bool) {
         selected = result.category
         selectedResult = resultID(result)
-        if animated { focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
-        updateSelection(animated: animated)
+        updateSelection(animated: animated && focusPulse.isRaised)
     }
 
     func clearSearch() {
@@ -277,8 +290,14 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         resultStack.isHidden = !isSearching || searchResults.isEmpty
         noResultsLabel.isHidden = !isSearching || !searchResults.isEmpty
         updateSelection()
+        if !isSearching { revealSelection() }
         updateEmphasis()
         onSearchResultsChanged?(searchResults)
+    }
+
+    private func revealSelection() {
+        guard !isSearching, let row = rows.first(where: { $0.isSelectedRow }) else { return }
+        row.scrollToVisible(row.bounds.insetBy(dx: 0, dy: -Self.rowInset))
     }
 
     private func updateSelection(animated: Bool = false) {
@@ -305,7 +324,9 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         guard let document = scroll.documentView else { return }
         var frame = row.convert(row.bounds, to: document)
         if focusPulse.isRaised {
-            frame.size.width = max(frame.width, scroll.contentView.bounds.maxX - frame.minX)
+            let visibleRect = scroll.contentView.convert(scroll.contentView.bounds, to: document)
+            frame.origin.x = visibleRect.minX
+            frame.size.width = visibleRect.width
         }
         guard !onlyIfFrameChanged || frame != selectionBackground.frame else { return }
         selectionBackground.setSelectionFrame(
@@ -314,15 +335,25 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     }
 
     private func activate(_ category: SettingsCategory) {
+        beginFocusPulse()
         onSelect?(category)
-        focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        updateSelection(animated: true)
     }
 
     private func activate(_ result: SettingsSearchResult) {
+        beginFocusPulse()
         onSelectResult?(result)
+    }
+
+    private func beginFocusPulse() {
+        focusReset?.cancel()
         focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        updateSelection(animated: true)
+        guard focusPulse.isRaised else { return }
+        focusReset = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SettingsNavigationMotion.paneDuration))
+            guard !Task.isCancelled, let self, self.focusPulse.isRaised else { return }
+            self.focusPulse.reset()
+            self.updateSelection(animated: true)
+        }
     }
 
     @objc private func scrollBoundsChanged(_ notification: Notification) {
@@ -334,23 +365,21 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private func updateFocus(animated: Bool) {
         let activeRows = isSearching ? resultRows : rows
         let center = activeRows.firstIndex(where: { $0.isSelectedRow })
-        let raised = focusPulse.isRaised && center != nil
         for (index, row) in activeRows.enumerated() {
-            let depth = raised ? min(1, CGFloat(abs(index - (center ?? index))) / 4) : 0
-            setSettingsSidebarFocus(row, blur: depth * 2.9, opacity: 1 - depth * 0.46, raised: raised, animated: animated)
-        }
-        for header in headers.values {
-            setSettingsSidebarFocus(
-                header, blur: raised && !isSearching ? 1.6 : 0,
-                opacity: raised && !isSearching ? 0.56 : 1, raised: raised, animated: animated
-            )
-        }
-        if raised {
-            if originalScrollerAlpha == nil { originalScrollerAlpha = scroll.verticalScroller?.alphaValue }
-            scroll.verticalScroller?.alphaValue = 0
-        } else if let originalScrollerAlpha {
-            scroll.verticalScroller?.alphaValue = originalScrollerAlpha
-            self.originalScrollerAlpha = nil
+            let key = "settings.sidebar.focus"
+            guard animated, focusPulse.isRaised, let center, index != center,
+                !row.bounds.intersection(row.visibleRect).isEmpty, let layer = row.layer
+            else {
+                row.layer?.removeAnimation(forKey: key)
+                continue
+            }
+            // A transient opacity curve keeps the other titles sharp and leaves no filters behind.
+            let depth = min(1, Double(abs(index - center)) / 4)
+            let pulse = CAKeyframeAnimation(keyPath: "opacity")
+            pulse.values = [layer.presentation()?.opacity ?? 1, 1 - depth * 0.28, 1]
+            pulse.calculationMode = .cubic
+            pulse.duration = SettingsNavigationMotion.paneDuration
+            layer.add(pulse, forKey: key)
         }
     }
 
@@ -379,6 +408,22 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private func updateEmphasis() {
         let emphasized = view.window?.isKeyWindow ?? false
         for row in rows + resultRows { row.isEmphasized = emphasized }
+    }
+}
+
+private final class SettingsSearchFieldCell: NSSearchFieldCell {
+    override init(textCell string: String) {
+        super.init(textCell: string)
+        isEditable = true
+        isSelectable = true
+        isScrollable = true
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        drawInterior(withFrame: cellFrame, in: controlView)
     }
 }
 
@@ -418,6 +463,10 @@ private struct SettingsSidebarFocusPulse {
 
     mutating func select(reduceMotion: Bool) {
         isRaised = !reduceMotion
+    }
+
+    mutating func reset() {
+        isRaised = false
     }
 
     mutating func observeScrollOffset(_ offset: CGFloat) {
@@ -521,35 +570,7 @@ private final class SettingsSidebarSelectionView: NSView {
             return
         }
 
-        let position = CASpringAnimation(
-            perceptualDuration: SettingsNavigationMotion.selectionDuration,
-            bounce: SettingsNavigationMotion.selectionBounce
-        )
-        position.keyPath = "position"
-        position.fromValue = NSValue(
-            point: NSPoint(
-                x: current.minX + current.width * layer.anchorPoint.x,
-                y: current.minY + current.height * layer.anchorPoint.y
-            ))
-        position.toValue = NSValue(
-            point: NSPoint(
-                x: frame.minX + frame.width * layer.anchorPoint.x,
-                y: frame.minY + frame.height * layer.anchorPoint.y
-            ))
-        position.duration = position.settlingDuration
-        let size = CASpringAnimation(
-            perceptualDuration: SettingsNavigationMotion.selectionDuration,
-            bounce: SettingsNavigationMotion.selectionBounce
-        )
-        size.keyPath = "bounds.size"
-        size.fromValue = NSValue(size: current.size)
-        size.toValue = NSValue(size: frame.size)
-        size.duration = position.duration
-        let animation = CAAnimationGroup()
-        animation.animations = [position, size]
-        animation.duration = position.duration
-        animation.timingFunction = CAMediaTimingFunction(name: .linear)
-        layer.add(animation, forKey: "settings.selection.frame")
+        SettingsNavigationMotion.animateSelection(layer, from: current, to: frame)
     }
 
     func cancelAnimations() {
@@ -619,76 +640,12 @@ private final class SettingsSidebarSelectionView: NSView {
     }
 }
 
-private func setSettingsSidebarFocus(_ view: NSView, blur: CGFloat, opacity: CGFloat, raised: Bool, animated: Bool) {
-    view.wantsLayer = true
-    view.layerUsesCoreImageFilters = true
-    guard let layer = view.layer else { return }
-    let filterName = "CIGaussianBlur"
-    let previousFilter = layer.filters?.first as? CIFilter
-    let previousBlur = (previousFilter?.value(forKey: kCIInputRadiusKey) as? NSNumber)?.doubleValue ?? 0
-    let targetOpacity = Float(opacity)
-    let animated = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    guard abs(previousBlur - blur) > 0.001 || layer.opacity != targetOpacity else {
-        if !animated {
-            layer.removeAnimation(forKey: "settings.sidebar.focus")
-            if blur == 0 { layer.filters = nil }
-        }
-        return
-    }
-    let current = layer.presentation() ?? layer
-    let currentBlur = ((current.filters?.first as? CIFilter)?.value(forKey: kCIInputRadiusKey) as? NSNumber)?.doubleValue ?? previousBlur
-    let currentOpacity = current.opacity
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    if blur > 0 || animated {
-        let filter = CIFilter(name: "CIGaussianBlur")!
-        filter.name = filterName
-        filter.setValue(blur, forKey: kCIInputRadiusKey)
-        layer.filters = [filter]
-    } else {
-        layer.filters = nil
-    }
-    layer.opacity = targetOpacity
-    CATransaction.commit()
-    guard animated else {
-        layer.removeAnimation(forKey: "settings.sidebar.focus")
-        return
-    }
-    let radius = CASpringAnimation(perceptualDuration: raised ? 0.18 : 0.36, bounce: 0)
-    radius.keyPath = "filters.\(filterName).inputRadius"
-    radius.fromValue = currentBlur
-    radius.toValue = blur
-    radius.duration = radius.settlingDuration
-    let alpha = CASpringAnimation(perceptualDuration: raised ? 0.18 : 0.36, bounce: 0)
-    alpha.keyPath = "opacity"
-    alpha.fromValue = currentOpacity
-    alpha.toValue = targetOpacity
-    alpha.duration = radius.duration
-    let animation = CAAnimationGroup()
-    animation.animations = [radius, alpha]
-    animation.duration = radius.duration
-    CATransaction.begin()
-    CATransaction.setCompletionBlock { [weak layer] in
-        guard blur == 0, let layer,
-            let filter = layer.filters?.first as? CIFilter,
-            (filter.value(forKey: kCIInputRadiusKey) as? NSNumber)?.doubleValue == 0
-        else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.filters = nil
-        CATransaction.commit()
-    }
-    layer.add(animation, forKey: "settings.sidebar.focus")
-    CATransaction.commit()
-}
-
 /// A full-width category or search result. Category colors stay recognizable
 /// while selection emphasis follows the window's key state.
-private final class SettingsSidebarRow: NSButton {
+private final class SettingsSidebarRow: SettingsHoverButton {
     let category: SettingsCategory
     var onActivate: (() -> Void)?
     var onMove: ((Int) -> Void)?
-    private var hoverTrackingArea: NSTrackingArea?
 
     var isSelectedRow = false {
         didSet {
@@ -718,7 +675,7 @@ private final class SettingsSidebarRow: NSButton {
             color: category.iconColor,
             size: SettingsMetrics.sidebarSymbolWidth
         )
-        titleLabel = NSTextField(labelWithString: result?.title ?? category.title)
+        titleLabel = NSTextField(wrappingLabelWithString: result?.title ?? category.title)
         subtitleLabel = result.map {
             NSTextField(labelWithString: [category.title, $0.section].compactMap { $0 }.joined(separator: " · "))
         }
@@ -735,6 +692,8 @@ private final class SettingsSidebarRow: NSButton {
         action = #selector(invoke)
 
         titleLabel.font = SettingsMetrics.rowTitleFont
+        titleLabel.isSelectable = false
+        titleLabel.maximumNumberOfLines = 2
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setAccessibilityElement(false)
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -756,12 +715,14 @@ private final class SettingsSidebarRow: NSButton {
             addSubview(subview)
         }
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: subtitleLabel == nil ? SettingsMetrics.sidebarRowHeight : 48),
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: subtitleLabel == nil ? SettingsMetrics.sidebarRowHeight : 48),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             iconView.centerYAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor, constant: SettingsMetrics.rowIconBaselineOffset),
-            labels.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
-            labels.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            labels.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
+            labels.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             labels.centerYAnchor.constraint(equalTo: centerYAnchor),
+            labels.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 6),
+            labels.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
         ])
         updateTint()
     }
@@ -778,21 +739,15 @@ private final class SettingsSidebarRow: NSButton {
     override var acceptsFirstResponder: Bool { true }
     override var focusRingMaskBounds: NSRect { bounds }
 
-    override func updateTrackingAreas() {
-        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
-        let tracking = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(tracking)
-        hoverTrackingArea = tracking
-        super.updateTrackingAreas()
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        iconView.playMotion()
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        iconView.playMotion()
+    override func draw(_ dirtyRect: NSRect) {
+        guard isEnabled, !isSelectedRow, isHovered || isHighlighted else { return }
+        NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.08 : 0.035).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
     }
 
     override func drawFocusRingMask() {
@@ -815,12 +770,13 @@ private final class SettingsSidebarRow: NSButton {
     }
 
     @objc private func invoke() {
+        iconView.playMotion()
         onActivate?()
     }
 
     private func updateTint() {
         titleLabel.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-        titleLabel.textColor = isSelectedRow && isEmphasized ? .controlAccentColor : .labelColor
+        titleLabel.textColor = isSelectedRow ? .controlAccentColor : .labelColor
         subtitleLabel?.textColor = .secondaryLabelColor
     }
 }

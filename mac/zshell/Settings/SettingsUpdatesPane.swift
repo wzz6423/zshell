@@ -28,8 +28,23 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     private var lastPhase: UpdatePhase
     private var pendingCompletionWave: String?
 
+    private var previewHint: String? {
+        #if DEBUG
+            if !updater.isPreviewingUpdate { return "ZSHELL_DEBUG_UPDATE_PREVIEW=1" }
+        #endif
+        return nil
+    }
     private lazy var updateControl = SettingsUpdateControl(
-        action: { [weak self] in self?.updater.performUpdateAction() },
+        action: { [weak self] in
+            guard let self else { return }
+            if let previewHint {
+                statusLabel.stringValue = previewHint
+                statusLabel.toolTip = "make update \(previewHint)"
+                statusLabel.isHidden = false
+            } else {
+                updater.performUpdateAction()
+            }
+        },
         cancel: { [weak self] in self?.updater.cancelUpdate() })
     private lazy var updateMenu: NSMenu = {
         let menu = NSMenu()
@@ -72,9 +87,15 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
                 title: "Gitee", brandIcon: "gitee",
                 url: URL(string: "https://gitee.com/wzz6423/zshell")!),
         ])
-        links.spacing = 9
+        links.spacing = 8
         links.distribution = .fillEqually
-        return SettingsGroup(rows: [SettingsCustomRow(feedback), SettingsCustomRow(links)])
+        let stack = NSStackView(views: [feedback, links])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = links.spacing
+        feedback.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        links.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return SettingsGroup(rows: [SettingsCustomRow(stack)])
     }()
     private lazy var automaticCheckRow = SettingsRow(
         title: String(localized: "Automatically check for updates"),
@@ -236,12 +257,12 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
             buttonTitle = title
         }
         let showsVersion = phase == .available || wantsRestart
-        let subtitle = showsVersion ? newVersion.map { String(localized: "Version \($0)") } : nil
+        let subtitle = showsVersion ? newVersion.map { String(localized: "Version \($0)") } : previewHint
         let symbol = wantsRestart ? "checkmark" : "arrow.down"
         updateControl.present(
             title: buttonTitle, subtitle: subtitle, symbol: symbol,
             progress: downloadProgress,
-            enabled: updater.canPerformUpdateAction, busy: isBusy,
+            enabled: updater.canPerformUpdateAction || previewHint != nil, busy: isBusy,
             cancellable: isBusy && updater.canCancelUpdate,
             discoveryWave: detectedUpdate, completionRipple: downloadCompleted)
         updateControl.actionMenu = updater.canSkipUpdate ? updateMenu : nil
@@ -406,7 +427,6 @@ private final class SettingsReleaseNodeView: NSView {
 
     private let gutter = NSView()
     private let details = NSStackView()
-    private let notes = NSStackView()
     private let isAvailable: Bool
     private let isFirst: Bool
     private let isLast: Bool
@@ -431,18 +451,20 @@ private final class SettingsReleaseNodeView: NSView {
         details.spacing = 8
         details.addArrangedSubview(title)
 
-        notes.orientation = .vertical
-        notes.alignment = .leading
-        notes.spacing = 6
-        for note in release.notes {
-            let label = NSTextField(wrappingLabelWithString: "• \(note)")
-            label.font = .systemFont(ofSize: NSFont.systemFontSize)
-            label.maximumNumberOfLines = 0
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            notes.addArrangedSubview(label)
-            label.widthAnchor.constraint(equalTo: notes.widthAnchor).isActive = true
-        }
         if !release.notes.isEmpty {
+            // Keep Auto Layout work proportional to the number of releases, not the number of bullets.
+            let notes = NSTextField(wrappingLabelWithString: "")
+            let style = NSMutableParagraphStyle()
+            style.paragraphSpacing = 6
+            style.baseWritingDirection = .natural
+            notes.attributedStringValue = NSAttributedString(
+                string: release.notes.map { "• \($0)" }.joined(separator: "\n"),
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+                    .foregroundColor: NSColor.labelColor,
+                    .paragraphStyle: style,
+                ])
+            notes.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             details.addArrangedSubview(notes)
             notes.widthAnchor.constraint(equalTo: details.widthAnchor).isActive = true
         }

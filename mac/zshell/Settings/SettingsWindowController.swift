@@ -267,13 +267,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         let isBrowserAccess = category == .browserAccess
         let category: SettingsCategory = isBrowserAccess ? .browser : category
         let canAnimate = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let direction = navigationDirection(to: category)
-        let changedPane = content.show(category, animated: canAnimate, direction: direction)
+        content.show(category, animated: canAnimate)
         if let result {
-            sidebar.select(result, animated: canAnimate && changedPane)
+            sidebar.select(result, animated: canAnimate)
             content.reveal(result)
         } else {
-            sidebar.select(category, animated: canAnimate && changedPane)
+            sidebar.select(category, animated: canAnimate)
             if let section = section ?? (isBrowserAccess ? String(localized: "Browser Access") : nil) {
                 content.reveal(SettingsSearchResult(category: category, title: section, section: section, searchText: ""))
             }
@@ -285,13 +284,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             historyIndex = history.count - 1
         }
         updateNavigation()
-    }
-
-    private func navigationDirection(to category: SettingsCategory) -> CGFloat {
-        guard let current = content.category else { return 1 }
-        return SettingsNavigationMotion.direction(
-            from: current, to: category, order: SettingsSidebarViewController.navigationOrder
-        )
     }
 
     private func updateSearchState(_ results: [SettingsSearchResult]) {
@@ -432,8 +424,7 @@ private final class SettingsContentViewController: NSViewController {
         if let hasSearchResults { updateSearchPrompt(hasResults: hasSearchResults) }
     }
 
-    @discardableResult
-    func show(_ category: SettingsCategory, animated: Bool = false, direction: CGFloat = 1) -> Bool {
+    func show(_ category: SettingsCategory, animated: Bool = false) {
         let animated = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let pane =
             panes[category]
@@ -443,14 +434,14 @@ private final class SettingsContentViewController: NSViewController {
                 panes[category] = pane
                 return pane
             }()
-        guard self.category != category || activePane !== pane else { return false }
+        guard self.category != category || activePane !== pane else { return }
 
         let paneView = pane.view
         paneView.translatesAutoresizingMaskIntoConstraints = false
         saveVisiblePosition()
         let entryStates: [SettingsNavigationMotion.PaneState]?
         if animated, outgoingPanes.contains(where: { $0 === pane }) {
-            entryStates = pane.transitionViews.compactMap(\.layer).map(SettingsNavigationMotion.paneState(of:))
+            entryStates = pane.transitionViews.compactMap(\.layer).map { SettingsNavigationMotion.paneState(of: $0) }
         } else {
             entryStates = nil
         }
@@ -480,21 +471,18 @@ private final class SettingsContentViewController: NSViewController {
         ])
         self.category = category
         activePane = pane
-        if let position = scrollPositions[category], let scroll = paneView as? NSScrollView {
-            view.layoutSubtreeIfNeeded()
-            scroll.layoutSubtreeIfNeeded()
+        let position = scrollPositions[category]
+        if animated || position != nil { view.layoutSubtreeIfNeeded() }
+        if let position, let scroll = paneView as? NSScrollView, scroll.contentView.bounds.origin != position {
             scroll.contentView.scroll(to: position)
             scroll.reflectScrolledClipView(scroll.contentView)
         }
         if animated {
-            view.layoutSubtreeIfNeeded()
-            paneView.layoutSubtreeIfNeeded()
-            paneView.displayIfNeeded()
             let beginTime = CACurrentMediaTime()
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            if let outgoingPane { animatePane(outgoingPane, direction: direction, exiting: true, beginTime: beginTime) }
-            animatePane(pane, direction: direction, exiting: false, beginTime: beginTime, from: entryStates)
+            if let outgoingPane { animatePane(outgoingPane, exiting: true, beginTime: beginTime) }
+            animatePane(pane, exiting: false, beginTime: beginTime, from: entryStates)
             CATransaction.commit()
             let transitionID = paneTransitionID
             DispatchQueue.main.asyncAfter(deadline: .now() + SettingsNavigationMotion.paneSettlingDuration + 0.03) {
@@ -504,10 +492,9 @@ private final class SettingsContentViewController: NSViewController {
                     self.removePane(outgoingPane)
                     self.outgoingPanes.removeAll { $0 === outgoingPane }
                 }
-                pane.transitionViews.compactMap(\.layer).forEach(SettingsNavigationMotion.resetPaneTransition)
+                pane.transitionViews.compactMap(\.layer).forEach { SettingsNavigationMotion.resetPaneTransition($0) }
             }
         }
-        return true
     }
 
     func reveal(_ result: SettingsSearchResult) {
@@ -554,19 +541,19 @@ private final class SettingsContentViewController: NSViewController {
     private func removePane(_ pane: SettingsPaneViewController) {
         pane.view.removeFromSuperview()
         pane.removeFromParent()
-        pane.transitionViews.compactMap(\.layer).forEach(SettingsNavigationMotion.resetPaneTransition)
+        pane.transitionViews.compactMap(\.layer).forEach { SettingsNavigationMotion.resetPaneTransition($0) }
         pane.isTransitioningOut = false
     }
 
     private func animatePane(
-        _ pane: SettingsPaneViewController, direction: CGFloat, exiting: Bool, beginTime: CFTimeInterval,
+        _ pane: SettingsPaneViewController, exiting: Bool, beginTime: CFTimeInterval,
         from states: [SettingsNavigationMotion.PaneState]? = nil
     ) {
         for (index, transitionView) in pane.transitionViews.enumerated()
         where !transitionView.bounds.isEmpty {
             guard let layer = transitionView.layer else { continue }
             SettingsNavigationMotion.animatePane(
-                layer, direction: direction, exiting: exiting, beginTime: beginTime,
+                layer, exiting: exiting, beginTime: beginTime,
                 from: states.flatMap { index < $0.count ? $0[index] : nil }
             )
         }

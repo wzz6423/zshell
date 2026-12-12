@@ -25,7 +25,7 @@ final class SettingsUpdateControl: NSView {
     private var geometryTransitionStart: CFTimeInterval?
     private var cancelTransitionID = UUID()
     private var transitionID = UUID()
-    private weak var waveViewport: NSView?
+    private weak var discoveryBand: CAGradientLayer?
     private var completionRings: [CAShapeLayer] = []
 
     init(action: @escaping () -> Void, cancel: @escaping () -> Void) {
@@ -53,6 +53,10 @@ final class SettingsUpdateControl: NSView {
         cancelButton.setAccessibilityLabel(cancelButton.title)
         setContentHuggingPriority(.required, for: .horizontal)
         updateColors()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(refreshMotion),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
     }
 
     @available(*, unavailable)
@@ -73,8 +77,9 @@ final class SettingsUpdateControl: NSView {
         let captionChanged = actionButton.title != title && (!progressWasKnown || progress == nil)
         let colorsChanged = actionButton.isEnabled != enabled || activityChanged
         if (cancelChanged || captionChanged), !bounds.isEmpty, window != nil {
-            geometryTransitionStart = CACurrentMediaTime()
-            actionButton.transitionCaption(at: geometryTransitionStart!)
+            let start = CACurrentMediaTime()
+            geometryTransitionStart = start
+            if captionChanged { actionButton.transitionCaption(to: symbol, at: start) }
         }
         if cancelChanged { morphsOutline = true }
         isBusy = busy
@@ -121,46 +126,59 @@ final class SettingsUpdateControl: NSView {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         superview?.layoutSubtreeIfNeeded()
 
-        let width = max(bounds.width * 0.67, 32)
         stopDiscoveryWave()
-        let viewport = UpdateWaveViewport(frame: bounds)
-        waveViewport = viewport
-        viewport.wantsLayer = true
+        let height = bounds.height
+        let width = max(bounds.width * 0.68, height * 1.4)
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
         let band = CAGradientLayer()
-        band.frame = CGRect(x: -width, y: 0, width: width, height: bounds.height)
-        band.startPoint = CGPoint(x: 0, y: 0.63)
-        band.endPoint = CGPoint(x: 1, y: 0.36)
+        discoveryBand = band
+        band.frame = CGRect(x: -width, y: 0, width: width, height: height)
+        band.startPoint = CGPoint(x: 0, y: 0.5)
+        band.endPoint = CGPoint(x: 1, y: 0.5)
         band.colors = [
             NSColor.clear.cgColor,
-            NSColor(srgbRed: 0.05, green: 0.49, blue: 0.90, alpha: 0.50).cgColor,
-            NSColor(srgbRed: 0.70, green: 0.86, blue: 1, alpha: 0.80).cgColor,
-            NSColor(srgbRed: 0.17, green: 0.66, blue: 0.95, alpha: 0.52).cgColor,
-            NSColor.clear.cgColor,
+            NSColor(srgbRed: 0.05, green: 0.49, blue: 0.90, alpha: 0.24).cgColor,
+            NSColor(srgbRed: 0.17, green: 0.76, blue: 0.98, alpha: 0.46).cgColor,
+            NSColor(srgbRed: 0.70, green: 0.90, blue: 1, alpha: 0.56).cgColor,
         ]
-        band.locations = [0, 0.25, 0.51, 0.68, 1]
+        band.locations = [0, 0.38, 0.58, 0.82]
+        let crest = CGMutablePath()
+        crest.move(to: .zero)
+        crest.addLine(to: CGPoint(x: width * 0.62, y: 0))
+        crest.addCurve(
+            to: CGPoint(x: width * 0.84, y: height),
+            control1: CGPoint(x: width * 0.40, y: height * 0.32),
+            control2: CGPoint(x: width, y: height * 0.68))
+        crest.addLine(to: CGPoint(x: 0, y: height))
+        crest.closeSubpath()
+        let waveMask = CAShapeLayer()
+        waveMask.frame = band.bounds
+        waveMask.path = crest
+        band.mask = waveMask
+        if rtl { band.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1)) }
+
+        // The progress surface already tracks the changing outline and sits behind the live caption.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        addSubview(viewport)
-        let mask = CAShapeLayer()
-        mask.path = outline().cgPath
-        viewport.layer?.mask = mask
-        viewport.layer?.addSublayer(band)
-
-        let sweep = CABasicAnimation(keyPath: "position.x")
-        sweep.fromValue = -width / 2
-        sweep.toValue = bounds.width + width / 2
-        sweep.duration = 0.87
-        sweep.timingFunction = CAMediaTimingFunction(controlPoints: 0.28, 0.0, 0.34, 1)
-        band.add(sweep, forKey: "update.transition.wave")
+        CATransaction.setCompletionBlock { [weak band] in band?.removeFromSuperlayer() }
+        light.addSublayer(band)
+        band.add(sweepAnimation(width: width, duration: 0.96), forKey: "update.transition.wave")
         CATransaction.commit()
-        DispatchQueue.main.asyncAfter(deadline: .now() + sweep.duration + 0.05) { [weak viewport] in
-            viewport?.removeFromSuperview()
-        }
+    }
+
+    private func sweepAnimation(width: CGFloat, duration: CFTimeInterval) -> CABasicAnimation {
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        let wave = CABasicAnimation(keyPath: "position.x")
+        wave.fromValue = rtl ? bounds.width + width / 2 : -width / 2
+        wave.toValue = rtl ? -width / 2 : bounds.width + width / 2
+        wave.duration = duration
+        wave.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        return wave
     }
 
     private func stopDiscoveryWave() {
-        waveViewport?.removeFromSuperview()
-        waveViewport = nil
+        discoveryBand?.removeFromSuperlayer()
+        discoveryBand = nil
     }
 
     func playPendingCompletionRipple() {
@@ -388,6 +406,14 @@ final class SettingsUpdateControl: NSView {
         updateColors()
     }
 
+    @objc private func refreshMotion() {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            stopDiscoveryWave()
+            stopCompletionRipple()
+        }
+        updateActivityAnimation()
+    }
+
     private func updateActivityAnimation() {
         guard isBusy, progressValue == nil, window != nil, !isHiddenOrHasHiddenAncestor,
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -397,12 +423,10 @@ final class SettingsUpdateControl: NSView {
             return
         }
         guard sweep.animation(forKey: "update.activity") == nil else { return }
-        let animation = CABasicAnimation(keyPath: "position.x")
-        animation.fromValue = -sweep.bounds.width / 2
-        animation.toValue = bounds.width + sweep.bounds.width / 2
-        animation.duration = 1.28
+        // A short check can finish before a full sweep. Start with the leading edge in view.
+        let animation = sweepAnimation(width: sweep.bounds.width, duration: 1.12)
+        animation.timeOffset = 0.28
         animation.repeatCount = .infinity
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         sweep.add(animation, forKey: "update.activity")
     }
 
@@ -412,9 +436,10 @@ final class SettingsUpdateControl: NSView {
         let blue = dark ? NSColor(srgbRed: 0.37, green: 0.70, blue: 1, alpha: 1) : accent
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        actionButton.caption.textColor = blue
+        let inactive = !actionButton.isEnabled && !isBusy
+        actionButton.caption.textColor = inactive ? .disabledControlTextColor : blue
         actionButton.icon.contentTintColor = .white
-        actionButton.icon.layer?.backgroundColor = accent.cgColor
+        actionButton.icon.layer?.backgroundColor = (inactive ? NSColor.disabledControlTextColor : accent).cgColor
         actionButton.icon.layer?.cornerRadius = 8
         cancelButton.icon.contentTintColor = dark ? .white : .black
         let top = NSColor(white: dark ? 0.22 : 1, alpha: 1)
@@ -521,11 +546,7 @@ final class SettingsUpdateControl: NSView {
     }
 }
 
-private final class UpdateWaveViewport: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-private final class UpdateCaptionButton: NSButton {
+private final class UpdateCaptionButton: SettingsHoverButton {
     let icon = NSImageView()
     let caption = NSTextField(labelWithString: "")
     private let actionHandler: () -> Void
@@ -599,41 +620,57 @@ private final class UpdateCaptionButton: NSButton {
         caption.frame = NSRect(x: labelX, y: (bounds.height - textSize.height) / 2, width: labelWidth, height: textSize.height)
     }
 
-    override func draw(_ dirtyRect: NSRect) {}
+    override func draw(_ dirtyRect: NSRect) {
+        guard isEnabled, isHovered || isHighlighted else { return }
+        NSColor.controlAccentColor.withAlphaComponent(isHighlighted ? 0.15 : 0.07).setFill()
+        drawFocusRingMask()
+    }
+
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill() }
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard isEnabled else { return nil }
-        return super.hitTest(point) == nil ? nil : self
-    }
-
-    func transitionCaption(at start: CFTimeInterval) {
+    func transitionCaption(to symbol: String, at start: CFTimeInterval) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        // Crossfading snapshots would overlap different titles while the capsule resizes.
+        caption.wantsLayer = true
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.18
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.beginTime = caption.layer?.convertTime(start, from: nil) ?? start
+        caption.layer?.add(fade, forKey: "update.caption.transition")
+
+        guard symbolName != symbol else { return }
         let transition = CATransition()
         transition.type = .fade
         transition.duration = 0.28
         transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        caption.wantsLayer = true
-        transition.beginTime = caption.layer?.convertTime(start, from: nil) ?? start
-        caption.layer?.add(transition, forKey: "update.caption.transition")
-        icon.wantsLayer = true
         transition.beginTime = icon.layer?.convertTime(start, from: nil) ?? start
         icon.layer?.add(transition, forKey: "update.symbol.transition")
     }
 
-    @objc private func invoke() { actionHandler() }
+    @objc private func invoke() {
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = icon.layer {
+            let press = CAKeyframeAnimation(keyPath: "transform.scale")
+            press.values = [1, 0.78, 1.10, 1]
+            press.duration = 0.32
+            press.calculationMode = .cubic
+            layer.add(press, forKey: "update.symbol.press")
+        }
+        actionHandler()
+    }
 }
 
 /// Full-width destinations use a trailing external-link glyph, independent of the update controls.
-final class SettingsFeedbackLink: NSButton {
+final class SettingsFeedbackLink: SettingsHoverButton {
     private let destination: URL
     private let content: NSStackView
 
     init(title: String, symbol: String? = nil, brandIcon: String? = nil, url: URL) {
         destination = url
         let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        label.font = .systemFont(ofSize: 12, weight: .medium)
         label.lineBreakMode = .byTruncatingTail
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -651,7 +688,7 @@ final class SettingsFeedbackLink: NSButton {
         setAccessibilityLabel(title)
         setAccessibilityURL(url)
         toolTip = url.absoluteString
-        content.spacing = 9
+        content.spacing = 7
         content.alignment = .centerY
         content.translatesAutoresizingMaskIntoConstraints = false
         arrow.translatesAutoresizingMaskIntoConstraints = false
@@ -673,15 +710,13 @@ final class SettingsFeedbackLink: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
-        NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.12 : 0.055).setFill()
+        let active = isEnabled && (isHovered || isHighlighted)
+        let tint = active ? NSColor.controlAccentColor : NSColor.labelColor
+        tint.withAlphaComponent(isHighlighted ? 0.14 : active ? 0.08 : 0.04).setFill()
         path.fill()
-        NSColor.separatorColor.withAlphaComponent(0.23).setStroke()
-        path.lineWidth = 0.7
+        tint.withAlphaComponent(active ? 0.26 : 0.10).setStroke()
+        path.lineWidth = 0.5
         path.stroke()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
     }
 
     private static func imageView(symbol: String?, brandIcon: String?, size: CGFloat) -> NSImageView {

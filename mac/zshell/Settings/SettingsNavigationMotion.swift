@@ -4,7 +4,6 @@
 //
 
 import AppKit
-import CoreImage
 import QuartzCore
 
 enum SettingsNavigationMotion {
@@ -12,40 +11,48 @@ enum SettingsNavigationMotion {
     static let selectionBounce: CGFloat = 0.15 + 0.08
     static let paneDuration: TimeInterval = 0.28
     static let paneSettlingDuration = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0).settlingDuration
-    private static let blurKeyPath = "filters.CIGaussianBlur.inputRadius"
 
-    struct PaneState {
-        let offsetX: CGFloat
-        let scale: CGFloat
-        let opacity: Float
-        let blurRadius: CGFloat
-
-        static let identity = PaneState(offsetX: 0, scale: 1, opacity: 1, blurRadius: 0)
-
-        func transform(in layer: CALayer) -> CATransform3D {
-            var transform = CATransform3DMakeScale(scale, scale, 1)
-            transform.m41 = offsetX + (1 - scale) * layer.bounds.width * (0.5 - layer.anchorPoint.x)
-            transform.m42 = (1 - scale) * layer.bounds.height * (0.5 - layer.anchorPoint.y)
-            return transform
-        }
+    static func animateSelection(_ layer: CALayer, from current: NSRect, to frame: NSRect) {
+        let position = CASpringAnimation(
+            perceptualDuration: selectionDuration,
+            bounce: selectionBounce
+        )
+        position.keyPath = "position"
+        position.fromValue = NSValue(
+            point: NSPoint(
+                x: current.minX + current.width * layer.anchorPoint.x,
+                y: current.minY + current.height * layer.anchorPoint.y
+            ))
+        position.toValue = NSValue(
+            point: NSPoint(
+                x: frame.minX + frame.width * layer.anchorPoint.x,
+                y: frame.minY + frame.height * layer.anchorPoint.y
+            ))
+        position.duration = position.settlingDuration
+        let size = CASpringAnimation(
+            perceptualDuration: selectionDuration,
+            bounce: selectionBounce
+        )
+        size.keyPath = "bounds.size"
+        size.fromValue = NSValue(size: current.size)
+        size.toValue = NSValue(size: frame.size)
+        size.duration = position.duration
+        let animation = CAAnimationGroup()
+        animation.animations = [position, size]
+        animation.duration = position.duration
+        animation.timingFunction = CAMediaTimingFunction(name: .linear)
+        layer.add(animation, forKey: "settings.selection.frame")
     }
 
-    static func direction<Category: Equatable>(from current: Category, to target: Category, order: [Category]) -> CGFloat {
-        guard let currentIndex = order.firstIndex(of: current), let targetIndex = order.firstIndex(of: target) else {
-            return 1
-        }
-        return targetIndex >= currentIndex ? 1 : -1
+    struct PaneState {
+        let opacity: Float
+
+        static let identity = PaneState(opacity: 1)
     }
 
     static func paneState(of layer: CALayer) -> PaneState {
         let visible = layer.presentation() ?? layer
-        let scale = CGFloat(visible.transform.m11)
-        return PaneState(
-            offsetX: CGFloat(visible.transform.m41) - (1 - scale) * layer.bounds.width * (0.5 - layer.anchorPoint.x),
-            scale: scale,
-            opacity: visible.opacity,
-            blurRadius: (visible.value(forKeyPath: blurKeyPath) as? NSNumber)?.doubleValue ?? 0
-        )
+        return PaneState(opacity: visible.opacity)
     }
 
     @discardableResult
@@ -55,9 +62,9 @@ enum SettingsNavigationMotion {
         CATransaction.setDisableActions(true)
         layer.removeAnimation(forKey: "settingsPaneEntry")
         layer.removeAnimation(forKey: "settingsPaneExit")
-        layer.transform = state.transform(in: layer)
+        layer.transform = CATransform3DIdentity
         layer.opacity = state.opacity
-        setBlur(state.blurRadius, on: layer)
+        layer.filters = nil
         CATransaction.commit()
         return state
     }
@@ -74,63 +81,84 @@ enum SettingsNavigationMotion {
     }
 
     static func animatePane(
-        _ layer: CALayer, direction: CGFloat, exiting: Bool, beginTime: CFTimeInterval, from state: PaneState? = nil
+        _ layer: CALayer, exiting: Bool, beginTime: CFTimeInterval, from state: PaneState? = nil
     ) {
         let start = state ?? (exiting ? interruptPaneTransition(layer) : nil)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let end = exiting ? PaneState(offsetX: direction >= 0 ? -10 : 10, scale: 1, opacity: 0, blurRadius: 2) : .identity
-        layer.transform = end.transform(in: layer)
+        layer.transform = CATransform3DIdentity
         layer.opacity = exiting ? 0 : 1
-        setBlur(end.blurRadius, on: layer)
-        let animation = paneTransition(direction: direction, exiting: exiting, in: layer, from: start)
+        layer.filters = nil
+        let animation = paneTransition(exiting: exiting, from: start)
         animation.beginTime = layer.convertTime(beginTime, from: nil)
         layer.add(animation, forKey: exiting ? "settingsPaneExit" : "settingsPaneEntry")
         CATransaction.commit()
     }
 
     static func paneTransition(
-        direction: CGFloat, exiting: Bool, in layer: CALayer, from state: PaneState? = nil
+        exiting: Bool, from state: PaneState? = nil
     ) -> CAAnimationGroup {
-        let direction = direction >= 0 ? 1.0 : -1.0
-        let start = state ?? (exiting ? .identity : PaneState(offsetX: 26 * direction, scale: 0.99, opacity: 0, blurRadius: 3.5))
-        let end = exiting ? PaneState(offsetX: -10 * direction, scale: 1, opacity: 0, blurRadius: 2) : .identity
+        let start = state ?? (exiting ? .identity : PaneState(opacity: 0))
+        let end = exiting ? PaneState(opacity: 0) : .identity
         let animation = CAAnimationGroup()
         animation.duration = paneSettlingDuration
         animation.timingFunction = CAMediaTimingFunction(name: .linear)
-        let transform = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
-        transform.keyPath = "transform"
-        transform.fromValue = NSValue(caTransform3D: start.transform(in: layer))
-        transform.toValue = NSValue(caTransform3D: end.transform(in: layer))
-        transform.duration = paneSettlingDuration
         let opacity = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
         opacity.keyPath = "opacity"
         opacity.fromValue = start.opacity
         opacity.toValue = end.opacity
         opacity.duration = paneSettlingDuration
-        let blur = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0)
-        blur.keyPath = blurKeyPath
-        blur.fromValue = start.blurRadius
-        blur.toValue = end.blurRadius
-        blur.duration = paneSettlingDuration
-        animation.animations = [transform, opacity, blur]
+        animation.animations = [opacity]
         animation.fillMode = .backwards
         return animation
     }
+}
 
-    private static func setBlur(_ radius: CGFloat, on layer: CALayer) {
-        let blur =
-            (layer.filters as? [CIFilter])?.first { $0.name == "CIGaussianBlur" }
-            ?? CIFilter(name: "CIGaussianBlur")!
-        blur.name = "CIGaussianBlur"
-        blur.setValue(radius, forKey: kCIInputRadiusKey)
-        layer.filters = [blur]
+class SettingsHoverButton: NSButton {
+    private var hoverTrackingArea: NSTrackingArea?
+    private(set) var isHovered = false {
+        didSet {
+            if oldValue != isHovered { needsDisplay = true }
+        }
     }
+
+    // Wrapping labels otherwise start text selection instead of tracking the button.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isEnabled, frame.contains(point), super.hitTest(point) != nil else { return nil }
+        return self
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        // For unclipped views, visibleRect can include neighboring buttons.
+        let rect = bounds.intersection(visibleRect)
+        if hoverTrackingArea?.rect != rect {
+            if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+            hoverTrackingArea = nil
+            if !rect.isEmpty {
+                let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+                addTrackingArea(area)
+                hoverTrackingArea = area
+            }
+        }
+        isHovered =
+            window.map {
+                $0.isKeyWindow && !isHiddenOrHasHiddenAncestor && rect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil))
+            } ?? false
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        isHovered = false
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
 }
 
 final class SettingsPaneViewportView: NSView {
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlBackgroundColor.setFill()
+        NSColor.windowBackgroundColor.setFill()
         dirtyRect.fill()
     }
 

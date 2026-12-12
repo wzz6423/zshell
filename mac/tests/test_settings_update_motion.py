@@ -11,19 +11,32 @@ ROOT = Path(__file__).resolve().parents[2]
 
 HARNESS = r'''
 import AppKit
+import ObjectiveC
 import QuartzCore
+
+extension NSWorkspace {
+    @objc func updateProbeReduceMotion() -> Bool {
+        ProcessInfo.processInfo.arguments.contains("--reduce-motion")
+    }
+}
 
 @main
 struct UpdateMotionProbe {
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        method_exchangeImplementations(
+            class_getInstanceMethod(NSWorkspace.self, #selector(getter: NSWorkspace.accessibilityDisplayShouldReduceMotion))!,
+            class_getInstanceMethod(NSWorkspace.self, #selector(NSWorkspace.updateProbeReduceMotion))!
+        )
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 120),
             styleMask: [.titled], backing: .buffered, defer: false)
         let host = window.contentView!
         host.wantsLayer = true
         host.appearance = NSAppearance(named: .aqua)
-        let control = SettingsUpdateControl(action: {}, cancel: {})
+        var clicks = 0
+        let control = SettingsUpdateControl(action: { clicks += 1 }, cancel: {})
         control.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(control)
         NSLayoutConstraint.activate([
@@ -59,14 +72,57 @@ struct UpdateMotionProbe {
             [frame.minX, frame.width, frame.maxX, frame.height]
         }
 
-        present("Download Update", discovery: true)
-        control.playPendingWave()
-        wait(0.05)
+        let action = control.subviews.compactMap { $0 as? NSButton }.first!
+        let text = descendants(action).compactMap { $0 as? NSTextField }.first!
+        present("Check for Updates")
+        let target = text.convert(NSPoint(x: text.bounds.midX, y: text.bounds.midY), to: host)
+        let button = host.hitTest(target) as? NSButton
+        precondition(button === action, "Clicking the update title must target the action")
+        button?.performClick(nil)
+        precondition(clicks == 1, "Checking for updates must dispatch exactly once")
+        precondition(animations(in: action.layer).contains("update.symbol.press") == !reduceMotion,
+                     "Check must give immediate feedback unless Reduce Motion is on")
+        for direction in [NSUserInterfaceLayoutDirection.rightToLeft, .leftToRight] {
+            control.userInterfaceLayoutDirection = direction
+            present("Download Update", discovery: true)
+            control.playPendingWave()
+            wait(0.05)
+            let layers = control.layer!.sublayers!
+            let band = layers.flatMap { $0.sublayers ?? [] }.first {
+                $0.animation(forKey: "update.transition.wave") != nil
+            }
+            precondition(control.hitTest(NSPoint(x: control.frame.midX, y: control.frame.midY)) === action,
+                         "The update action must remain clickable during the discovery wave")
+            if reduceMotion {
+                precondition(band == nil, "Reduce Motion must suppress the wave")
+                continue
+            }
+            guard let band, let wave = band.animation(forKey: "update.transition.wave") as? CABasicAnimation else {
+                preconditionFailure("Discovery must start a wave")
+            }
+            let from = (wave.fromValue as! NSNumber).doubleValue
+            let to = (wave.toValue as! NSNumber).doubleValue
+            precondition((from < to) == (direction == .leftToRight)
+                         && (band.transform.m11 < 0) == (direction == .rightToLeft),
+                         "Both the crest and sweep must follow the reading direction")
+            precondition((band.mask as? CAShapeLayer)?.path?.isEmpty == false
+                         && layers.firstIndex(of: band.superlayer!)! < layers.firstIndex(of: action.layer!)!,
+                         "The curved wave must remain behind the caption")
+            if direction == .rightToLeft {
+                wait(wave.duration + 0.05)
+                precondition(band.superlayer == nil, "A finished wave must release its layer")
+            }
+        }
         let hasGrayMaterial = descendants(control).contains { $0 is NSVisualEffectView }
         wait(0.33)
         let start = frame()
         let anchor = control.layer!.anchorPoint
         present("Downloading Update — 40%", busy: true, progress: 0.4, cancel: true)
+        let change = text.layer?.animation(forKey: "update.caption.transition")
+        precondition(reduceMotion ? change == nil : (change as? CABasicAnimation)?.keyPath == "opacity",
+                     "Only the new caption should fade in while the capsule resizes")
+        precondition(!animations(in: action.layer).contains("update.symbol.transition"),
+                     "An unchanged download symbol should remain steady")
         let goal = control.frame
         var frames: [[Double]] = []
         for _ in 0..<18 {
@@ -77,14 +133,14 @@ struct UpdateMotionProbe {
             control.layoutSubtreeIfNeeded()
         }
         let busyHasWave = animations(in: control.layer).contains("update.transition.wave")
-        let text = descendants(control).compactMap { $0 as? NSTextField }.first!
         let textColor = text.textColor!.usingColorSpace(.sRGB)!
         let busyTextIsBlue = textColor.blueComponent > textColor.redComponent + 0.2
-        let action = control.subviews.compactMap { $0 as? NSButton }.first!
         let actionIsDisabled = !action.isEnabled
         var progressWidths: [Double] = []
         for progress in [0.05, 0.4, 1.0] {
             present("Downloading Update — \(Int(progress * 100))%", busy: true, progress: progress, cancel: true)
+            precondition(text.layer?.animation(forKey: "update.caption.transition") == nil,
+                         "Percentage changes must not restart the caption fade")
             wait(0.33)
             progressWidths.append(control.frame.width)
         }
@@ -111,6 +167,8 @@ struct UpdateMotionProbe {
         present("Checking for Updates", busy: true, cancel: true)
         wait(0.03)
         let interruptedRipple = animations(in: control.layer).contains("update.completion.ripple")
+        precondition(animations(in: control.layer).contains("update.activity") == !reduceMotion,
+                     "An indeterminate check must respect Reduce Motion")
         present("Download Update", discovery: true)
         control.playPendingWave()
         wait(0.03)
@@ -123,7 +181,7 @@ struct UpdateMotionProbe {
         }
         let cancelButton = control.subviews.compactMap { $0 as? NSButton }.last!
         let result: [String: Any] = [
-            "reduceMotion": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            "reduceMotion": reduceMotion,
             "anchor": [anchor.x, anchor.y],
             "hasGrayMaterial": hasGrayMaterial,
             "start": serialized(start), "goal": serialized(goal), "frames": frames,
@@ -153,9 +211,14 @@ class SettingsUpdateMotionTests(unittest.TestCase):
             subprocess.run([
                 "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
                 "-default-isolation", "MainActor", "-module-cache-path", str(root / "Modules"),
+                str(ROOT / "mac/zshell/Settings/SettingsNavigationMotion.swift"),
                 str(ROOT / "mac/zshell/Settings/SettingsUpdateControl.swift"),
                 str(harness), "-o", str(binary),
             ], check=True, capture_output=True, text=True)
+            reduced = json.loads(subprocess.check_output([str(binary), "--reduce-motion"], text=True, timeout=20))
+            self.assertTrue(reduced["reduceMotion"], reduced)
+            self.assertFalse(reduced["startedRipple"], reduced)
+            self.assertTrue(reduced["cleanAfterCancel"], reduced)
             result = json.loads(subprocess.check_output([str(binary)], text=True, timeout=20))
             self.assertFalse(result["hasGrayMaterial"], result)
             self.assertFalse(result["busyHasWave"], result)

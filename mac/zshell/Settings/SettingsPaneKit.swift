@@ -9,26 +9,98 @@ import QuartzCore
 
 /// Shared geometry for the settings panes.
 enum SettingsMetrics {
-    static let paneInset: CGFloat = 28
-    static let groupSpacing: CGFloat = 24
-    static let groupInset: CGFloat = 18
-    static let groupCornerRadius: CGFloat = 16
-    static let headerSpacing: CGFloat = 16
+    static let paneInset: CGFloat = 26
+    static let paneVerticalInset: CGFloat = 24
+    static let groupSpacing: CGFloat = 22
+    static let groupInset: CGFloat = 16
+    static let groupCornerRadius: CGFloat = 14
+    static let headerSpacing: CGFloat = 10
     static let rowVerticalInset: CGFloat = 12
     /// Smallest gap between a row's label column and its control.
     static let labelControlGap: CGFloat = 16
     /// Numeric readout beside a slider, wide enough for "100%".
     static let sliderValueWidth: CGFloat = 44
-    static let rowTitleFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    static let rowTitleFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
     static let rowIconSize: CGFloat = 32
     static let rowSymbolSize: CGFloat = 15
-    static let iconLabelGap: CGFloat = 12
+    static let iconLabelGap: CGFloat = 10
     /// Baseline constraints measure down from the first line's typographic center.
     static let rowIconBaselineOffset = -(rowTitleFont.ascender + rowTitleFont.descender) / 2
     /// Sidebar row height and the width reserved for its symbol, so titles line
     /// up whatever glyph precedes them.
-    static let sidebarRowHeight: CGFloat = 36
+    static let sidebarRowHeight: CGFloat = 38
     static let sidebarSymbolWidth: CGFloat = 24
+}
+
+final class SettingsGlassBackground: NSView {
+    private let material: NSView
+    private let cornerRadius: CGFloat
+    var tintColor: NSColor? {
+        didSet { refreshAppearance() }
+    }
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            material = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.blendingMode = .withinWindow
+            effect.state = .active
+            material = effect
+        }
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+        wantsLayer = true
+        layer?.cornerCurve = .continuous
+        addSubview(material)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(refreshAppearance),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
+        refreshAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        material.frame = bounds
+        layer?.cornerRadius = cornerRadius
+        if #available(macOS 26, *), let glass = material as? NSGlassEffectView {
+            glass.cornerRadius = cornerRadius
+        } else {
+            material.wantsLayer = true
+            material.layer?.cornerRadius = cornerRadius
+            material.layer?.masksToBounds = true
+        }
+    }
+
+    @objc private func refreshAppearance() {
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        material.isHidden = reduceTransparency
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = reduceTransparency ? NSColor.controlBackgroundColor.cgColor : nil
+            if #available(macOS 26, *), let glass = material as? NSGlassEffectView {
+                glass.tintColor = tintColor
+            }
+        }
+        if #available(macOS 27, *), let glass = material as? NSGlassEffectView {
+            glass.effectIsInteractive = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshAppearance()
+    }
 }
 
 enum SettingsRowSymbols {
@@ -456,7 +528,8 @@ final class SettingsSeparatorView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.separatorColor.setFill()
-        bounds.fill()
+        let scale = window?.backingScaleFactor ?? 2
+        NSRect(x: bounds.minX, y: floor(bounds.midY * scale) / scale, width: bounds.width, height: 1 / scale).fill()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -487,7 +560,8 @@ private final class SettingsRowWrapper: NSView {
 
         NSLayoutConstraint.activate([
             separator.topAnchor.constraint(equalTo: topAnchor),
-            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.leadingAnchor.constraint(
+                equalTo: leadingAnchor, constant: SettingsMetrics.rowIconSize + SettingsMetrics.iconLabelGap + 4),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
             separatorHeight,
             row.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -543,10 +617,15 @@ final class SettingsGroup: NSView {
     let headerTitle: String?
     private let rowStack = NSStackView()
     private var wrappers: [SettingsRowWrapper] = []
+    private let continuesAbove: Bool
+    private let continuesBelow: Bool
 
-    init(header: String? = nil, rows: [NSView]) {
+    init(header: String? = nil, rows: [NSView], continuesAbove: Bool = false, continuesBelow: Bool = false) {
         headerTitle = header
+        self.continuesAbove = continuesAbove
+        self.continuesBelow = continuesBelow
         super.init(frame: .zero)
+        if continuesAbove || continuesBelow { clipsToBounds = true }
 
         rowStack.orientation = .vertical
         rowStack.alignment = .leading
@@ -564,7 +643,7 @@ final class SettingsGroup: NSView {
         var constraints: [NSLayoutConstraint] = [
             rowStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsMetrics.groupInset),
             rowStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SettingsMetrics.groupInset),
-            rowStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -SettingsMetrics.groupInset),
+            rowStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: continuesBelow ? 0 : -SettingsMetrics.groupInset),
         ]
 
         if let header {
@@ -584,7 +663,7 @@ final class SettingsGroup: NSView {
                 ),
             ]
         } else {
-            constraints.append(rowStack.topAnchor.constraint(equalTo: topAnchor, constant: SettingsMetrics.groupInset))
+            constraints.append(rowStack.topAnchor.constraint(equalTo: topAnchor, constant: continuesAbove ? 0 : SettingsMetrics.groupInset))
         }
 
         NSLayoutConstraint.activate(constraints)
@@ -597,12 +676,17 @@ final class SettingsGroup: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(0.035).setFill()
-        NSBezierPath(
-            roundedRect: bounds,
-            xRadius: SettingsMetrics.groupCornerRadius,
-            yRadius: SettingsMetrics.groupCornerRadius
-        ).fill()
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        NSColor.labelColor.withAlphaComponent(dark ? 0.045 : 0.025).setFill()
+        // Table rows draw adjoining slices of one card, rounding only its outer corners.
+        let radius = SettingsMetrics.groupCornerRadius
+        var card = bounds
+        if continuesAbove { card.size.height += radius }
+        if continuesBelow {
+            card.origin.y -= radius
+            card.size.height += radius
+        }
+        NSBezierPath(roundedRect: card, xRadius: radius, yRadius: radius).fill()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -612,7 +696,7 @@ final class SettingsGroup: NSView {
 
     /// Shows or hides one row along with the separator above it.
     func setRowHidden(_ hidden: Bool, at index: Int) {
-        guard wrappers.indices.contains(index) else { return }
+        guard wrappers.indices.contains(index), wrappers[index].isHidden != hidden else { return }
         wrappers[index].isHidden = hidden
         updateVisibleRows()
     }
@@ -621,7 +705,7 @@ final class SettingsGroup: NSView {
         let visible = wrappers.filter { !$0.isHidden }
         isHidden = visible.isEmpty
         for (index, wrapper) in visible.enumerated() {
-            wrapper.setVisiblePosition(isFirst: index == 0, isLast: index == visible.count - 1)
+            wrapper.setVisiblePosition(isFirst: index == 0 && !continuesAbove, isLast: index == visible.count - 1 && !continuesBelow)
         }
     }
 }

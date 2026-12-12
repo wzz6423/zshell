@@ -7,30 +7,16 @@ import AppKit
 
 /// Keeps every available engine visible, following the same selection model as
 /// the Appearance cards while leaving room for capability differences.
-final class SettingsBackendPicker: NSView {
-    private var options: [BackendOptionCard] = []
+final class SettingsBackendPicker: SettingsCardPicker {
+    private let options: [BackendOptionCard]
 
     init(onChange: @escaping (TerminalBackend) -> Void) {
-        super.init(frame: .zero)
-
         options = TerminalBackend.selectable.map { backend in
             BackendOptionCard(backend: backend) { onChange(backend) }
         }
 
-        let stack = NSStackView(views: options)
-        stack.orientation = .horizontal
-        stack.alignment = .top
-        stack.distribution = .fillEqually
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            widthAnchor.constraint(lessThanOrEqualToConstant: 310),
-        ])
+        super.init(cards: options, spacing: 6)
+        widthAnchor.constraint(lessThanOrEqualToConstant: 310).isActive = true
     }
 
     @available(*, unavailable)
@@ -39,9 +25,7 @@ final class SettingsBackendPicker: NSView {
     }
 
     func select(_ backend: TerminalBackend) {
-        for option in options {
-            option.isSelectedCard = option.backend == backend
-        }
+        selectCard(options.first { $0.backend == backend })
     }
 }
 

@@ -8,29 +8,15 @@ import GhosttyTheme
 
 /// Appearance chooser modelled on the one in System Settings: a tappable
 /// preview per option instead of a row of words.
-final class SettingsThemePicker: NSView {
-    private var options: [ThemeOptionCard] = []
+final class SettingsThemePicker: SettingsCardPicker {
+    private let options: [ThemeOptionCard]
 
     init(onChange: @escaping (AppTheme) -> Void) {
-        super.init(frame: .zero)
-
         options = AppTheme.allCases.map { theme in
             ThemeOptionCard(theme: theme) { onChange(theme) }
         }
 
-        let stack = NSStackView(views: options)
-        stack.orientation = .horizontal
-        stack.alignment = .top
-        stack.distribution = .fillEqually
-        stack.spacing = 14
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        super.init(cards: options, spacing: 14)
     }
 
     @available(*, unavailable)
@@ -39,9 +25,7 @@ final class SettingsThemePicker: NSView {
     }
 
     func select(_ theme: AppTheme) {
-        for option in options {
-            option.isSelectedCard = option.theme == theme
-        }
+        selectCard(options.first { $0.theme == theme })
     }
 
     /// Repaints the previews after the selected color themes change: they draw
@@ -63,8 +47,8 @@ private final class ThemeOptionCard: SettingsCardButton {
         self.theme = theme
         preview = ThemePreviewView(theme: theme)
         label = NSTextField(labelWithString: theme.title)
-        label.font = .systemFont(ofSize: NSFont.systemFontSize)
-        label.textColor = .secondaryLabelColor
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = .labelColor
         label.alignment = .center
         // Long translations must not stretch one option past its neighbours.
         label.maximumNumberOfLines = 1
@@ -90,14 +74,6 @@ private final class ThemeOptionCard: SettingsCardButton {
             accessibilityLabel: theme.title,
             action: action
         )
-    }
-
-    override func didChangeSelection() {
-        label.font = .systemFont(
-            ofSize: NSFont.systemFontSize,
-            weight: isSelectedCard ? .semibold : .regular
-        )
-        label.textColor = isSelectedCard ? .controlAccentColor : .secondaryLabelColor
     }
 
     func refreshPreview() {
