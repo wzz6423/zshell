@@ -169,6 +169,13 @@ private final class SettingsLabelColumn: NSStackView {
 /// rows whose left side isn't a plain title — a notice, a badge and its
 /// explanation.
 final class SettingsStackRow: NSView {
+    convenience init(centered views: [NSView]) {
+        let leading = NSView()
+        let trailing = NSView()
+        self.init(views: [leading] + views + [trailing])
+        leading.widthAnchor.constraint(equalTo: trailing.widthAnchor).isActive = true
+    }
+
     init(views: [NSView], alignment: NSLayoutConstraint.Attribute = .centerY) {
         super.init(frame: .zero)
 
@@ -220,7 +227,7 @@ final class SettingsCustomRow: NSView {
     }
 }
 
-/// A row holding a single button at the leading edge.
+/// A standalone action aligned with the trailing controls of the surrounding rows.
 final class SettingsButtonRow: NSView {
     let button: NSButton
 
@@ -233,8 +240,8 @@ final class SettingsButtonRow: NSView {
         NSLayoutConstraint.activate([
             button.topAnchor.constraint(equalTo: topAnchor),
             button.bottomAnchor.constraint(equalTo: bottomAnchor),
-            button.leadingAnchor.constraint(equalTo: leadingAnchor),
-            button.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            button.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
     }
 
@@ -281,18 +288,26 @@ final class SettingsButtonFlowRow: NSView {
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
+        var line: [(NSButton, NSRect)] = []
+        func placeLine() {
+            let offset = availableWidth - x + spacing
+            for (button, frame) in line { button.frame = frame.offsetBy(dx: offset, dy: 0) }
+            line.removeAll(keepingCapacity: true)
+        }
         for button in buttons where !button.isHidden {
             let preferred = preferredSize(of: button)
             let width = min(preferred.width, availableWidth)
             if x > 0, x + width > availableWidth {
+                placeLine()
                 x = 0
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            button.frame = NSRect(x: x, y: y, width: width, height: preferred.height)
+            line.append((button, NSRect(x: x, y: y, width: width, height: preferred.height)))
             x += width + spacing
             rowHeight = max(rowHeight, preferred.height)
         }
+        placeLine()
         let height = y + rowHeight
         if height != contentHeight {
             contentHeight = height

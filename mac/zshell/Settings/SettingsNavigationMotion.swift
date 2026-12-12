@@ -7,42 +7,8 @@ import AppKit
 import QuartzCore
 
 enum SettingsNavigationMotion {
-    static let selectionDuration: TimeInterval = 0.26
-    static let selectionBounce: CGFloat = 0.15 + 0.08
     static let paneDuration: TimeInterval = 0.28
     static let paneSettlingDuration = CASpringAnimation(perceptualDuration: paneDuration, bounce: 0).settlingDuration
-
-    static func animateSelection(_ layer: CALayer, from current: NSRect, to frame: NSRect) {
-        let position = CASpringAnimation(
-            perceptualDuration: selectionDuration,
-            bounce: selectionBounce
-        )
-        position.keyPath = "position"
-        position.fromValue = NSValue(
-            point: NSPoint(
-                x: current.minX + current.width * layer.anchorPoint.x,
-                y: current.minY + current.height * layer.anchorPoint.y
-            ))
-        position.toValue = NSValue(
-            point: NSPoint(
-                x: frame.minX + frame.width * layer.anchorPoint.x,
-                y: frame.minY + frame.height * layer.anchorPoint.y
-            ))
-        position.duration = position.settlingDuration
-        let size = CASpringAnimation(
-            perceptualDuration: selectionDuration,
-            bounce: selectionBounce
-        )
-        size.keyPath = "bounds.size"
-        size.fromValue = NSValue(size: current.size)
-        size.toValue = NSValue(size: frame.size)
-        size.duration = position.duration
-        let animation = CAAnimationGroup()
-        animation.animations = [position, size]
-        animation.duration = position.duration
-        animation.timingFunction = CAMediaTimingFunction(name: .linear)
-        layer.add(animation, forKey: "settings.selection.frame")
-    }
 
     struct PaneState {
         let opacity: Float

@@ -43,7 +43,7 @@ class SettingsCardPicker: NSView {
         guard card !== selectedCard else { return }
         let layer = selectionBackground.layer
         let current = layer?.presentation()?.frame ?? selectionBackground.frame
-        layer?.removeAnimation(forKey: "settings.selection.frame")
+        layer?.removeAnimation(forKey: SelectionMotion.key)
         let animated = selectedCard != nil && window?.isVisible == true && !isHiddenOrHasHiddenAncestor
         NSLayoutConstraint.deactivate(selectionConstraints)
         selectionConstraints.removeAll()
@@ -61,7 +61,7 @@ class SettingsCardPicker: NSView {
         NSLayoutConstraint.activate(selectionConstraints)
         guard animated, let layer, !current.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         layoutSubtreeIfNeeded()
-        SettingsNavigationMotion.animateSelection(layer, from: current, to: selectionBackground.frame)
+        SelectionMotion.move(layer, from: current, to: selectionBackground.frame)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -72,7 +72,7 @@ class SettingsCardPicker: NSView {
 
     @objc private func refreshMotion() {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            selectionBackground.layer?.removeAnimation(forKey: "settings.selection.frame")
+            selectionBackground.layer?.removeAnimation(forKey: SelectionMotion.key)
         }
     }
 }

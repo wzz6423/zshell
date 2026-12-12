@@ -273,7 +273,7 @@ extension NSWorkspace {
                          "Reduce Motion must set the final selection frame immediately")
             selection.setFrame(finalFrame, animated: true)
         } else {
-            let selectionMotion = selection.layer!.animation(forKey: "settings.selection.frame") as! CAAnimationGroup
+            let selectionMotion = selection.layer!.animation(forKey: SelectionMotion.key) as! CAAnimationGroup
             let springs = selectionMotion.animations!.compactMap { $0 as? CASpringAnimation }
             precondition(springs.count == 2 && springs.allSatisfy {
                 abs($0.perceptualDuration - 0.26) < 0.001 && abs($0.bounce - 0.23) < 0.001
@@ -289,7 +289,7 @@ extension NSWorkspace {
             precondition(abs(selectionFrame.minX - 12) < 0.1 && abs(selectionFrame.width - 200) < 0.1,
                          "Selection must retain the row's horizontal inset and width")
             selection.setFrame(finalFrame, animated: true)
-            let interruptedSelection = selection.layer!.animation(forKey: "settings.selection.frame") as! CAAnimationGroup
+            let interruptedSelection = selection.layer!.animation(forKey: SelectionMotion.key) as! CAAnimationGroup
             let interruptedPosition = interruptedSelection.animations!.compactMap { $0 as? CASpringAnimation }
                 .first { $0.keyPath == "position" }!
             let continuedPosition = (interruptedPosition.fromValue as! NSValue).pointValue
@@ -331,6 +331,7 @@ class SettingsNavigationMotionTests(unittest.TestCase):
             subprocess.run([
                 "xcrun", "swiftc", "-parse-as-library", "-default-isolation", "MainActor",
                 "-module-cache-path", str(root / "modules"),
+                str(source.parent / "SelectionMotion.swift"),
                 str(source / "SettingsNavigationMotion.swift"),
                 str(source / "SettingsPaneViewController.swift"), str(fixture), "-o", str(binary),
             ], check=True, capture_output=True, text=True)

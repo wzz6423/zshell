@@ -102,6 +102,7 @@ final class ProjectSidebarNSView: NSView {
     private let windowDrag = WorkspaceWindowDragView()
     private let scrollView = NSScrollView()
     private let document = ProjectSidebarDocumentView()
+    private let selection = WorkspaceSelectionView(frame: .zero)
     private let sidebarButton = WorkspaceChromeButton(symbol: "sidebar.left", label: AppCommand.toggleLeftSidebar.title)
     private let searchButton = WorkspaceChromeButton(symbol: "magnifyingglass", label: String(localized: "Search Projects and Tabs"))
     private var searchPopover: NSPopover?
@@ -147,6 +148,7 @@ final class ProjectSidebarNSView: NSView {
         scrollView.scrollerStyle = .overlay
         scrollView.verticalScroller = ProjectSidebarScroller()
         scrollView.documentView = document
+        document.addSubview(selection)
         scrollView.contentView.postsBoundsChangedNotifications = true
         document.onDoubleClick = { [weak self] event in
             guard let self, AppSettings.shared.sidebarDoubleClickNewSession,
@@ -506,6 +508,7 @@ final class ProjectSidebarNSView: NSView {
             revealSelection = false
             if let id = manager.selectedProjectID, let row = rows[.project(id)] { row.scrollToVisible(row.bounds) }
         }
+        selection.follow(lastSelection.flatMap { rows[.project($0)] }, animated: draggedItem == nil)
         publishDropFrames()
     }
 

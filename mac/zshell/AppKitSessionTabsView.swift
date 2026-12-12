@@ -39,6 +39,7 @@ final class MainHeaderNSView: NSView {
     private var observations: [AnyCancellable] = []
     private var refreshScheduled = false
     private let presentsWindowOverlay: Bool
+    private var displayedTabID: UUID?
     private weak var overlayHeader: MainHeaderNSView?
     private var overlayObservers: [NSObjectProtocol] = []
     override var isFlipped: Bool { true }
@@ -175,10 +176,15 @@ final class MainHeaderNSView: NSView {
 
     func refresh() {
         raiseHostAboveTerminal()
+        let project = manager.selectedProject
+        let tabID = project?.selectedTabID
+        // The title-bar overlay mirrors this header. Only the original drives pane transitions.
+        let switched = presentsWindowOverlay && displayedTabID != nil && displayedTabID != tabID
+        displayedTabID = tabID
         let scale = CGFloat(AppSettings.shared.interfaceScale)
         leftButton.isHidden = manager.isLeftSidebarVisible
-        rightButton.isHidden = manager.selectedProject == nil
-        zoomButton.isHidden = manager.selectedProject?.selectedTab?.isZoomed != true
+        rightButton.isHidden = project == nil
+        zoomButton.isHidden = project?.selectedTab?.isZoomed != true
         leftButton.configure(symbol: "sidebar.left", command: .toggleLeftSidebar, pointSize: 12 * scale)
         rightButton.configure(symbol: "sidebar.right", command: .toggleRightSidebar, pointSize: 12 * scale)
         let zoomTitle = String(localized: "Exit Pane Zoom (⇧⌘↩)").replacingOccurrences(of: " (⇧⌘↩)", with: "")
@@ -189,13 +195,35 @@ final class MainHeaderNSView: NSView {
             symbol: "arrow.down.forward.and.arrow.up.backward", label: shortcut.map { "\(zoomTitle) (\($0))" } ?? zoomTitle,
             pointSize: 12 * scale)
         zoomButton.contentTintColor = Theme.accent
-        strip.configure(manager: manager, project: manager.selectedProject, tabDrag: tabDrag)
-        strip.isHidden = manager.selectedProject == nil
+        strip.configure(manager: manager, project: project, tabDrag: tabDrag)
+        strip.isHidden = project == nil
         needsLayout = true
         needsDisplay = true
         DispatchQueue.main.async { [weak self] in
-            self?.raiseHostAboveTerminal()
-            self?.syncWindowOverlay()
+            guard let self else { return }
+            raiseHostAboveTerminal()
+            syncWindowOverlay()
+            if switched, let tabID { revealSelectedTab(tabID) }
+        }
+    }
+
+    private func revealSelectedTab(_ id: UUID) {
+        guard let tab = manager.selectedProject?.selectedTab, tab.id == id,
+            let window, window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else { return }
+        var diffHost = manager.diffWorkspaceLayout.host
+        for pane in tab.allPanes where !tab.isZoomed || tab.focusedPaneID == pane.id {
+            let content: NSView?
+            switch pane.content {
+            case .session(let session): content = session.surface
+            case .file(let file): content = file.editorView
+            case .browser(let browser): content = browser.webView
+            case .diff:
+                // All visible diffs share one native host.
+                content = diffHost
+                diffHost = nil
+            }
+            if content?.window === window, let layer = content?.layer { SelectionMotion.reveal(layer) }
         }
     }
 
@@ -426,6 +454,7 @@ final class SessionTabsNSView: NSView {
     private weak var tabDrag: TabSplitDragCoordinator?
     private let scrollView = SessionStripScrollView()
     private let document = SessionStripDocumentView()
+    private let selection = WorkspaceSelectionView(frame: .zero)
     private let overlayScroller = SessionStripOverlayScroller()
     private let addButton = WorkspaceChromeButton(symbol: "plus", label: AppCommand.newSession.title)
     private let worktreeMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -459,6 +488,7 @@ final class SessionTabsNSView: NSView {
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.documentView = document
         document.scrollView = scrollView
+        document.addSubview(selection)
         for view in [scrollView, overlayScroller, addButton] { addSubview(view) }
         addButton.onAction = { [weak self] in
             guard AppSettings.shared.isCommandEnabled(.newSession) else { return }
@@ -704,6 +734,7 @@ final class SessionTabsNSView: NSView {
             revealSelection = false
             revealSelectedRow()
         }
+        selection.follow(lastSelection.flatMap { rows[.tab($0)] }, animated: draggedItem == nil)
     }
 
     private func revealSelectedRow() {

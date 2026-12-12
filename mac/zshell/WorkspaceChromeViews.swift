@@ -140,6 +140,65 @@ extension NSView {
     }
 }
 
+/// A single highlight moves under the rows without moving their hit targets or field editors.
+final class WorkspaceSelectionView: NSView {
+    private weak var selectedRow: WorkspaceItemView?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(false)
+        wantsLayer = true
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.09).setFill()
+        bounds.fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    func follow(_ row: WorkspaceItemView?, animated: Bool) {
+        let previous = selectedRow
+        if previous !== row {
+            previous?.hasSharedSelection = false
+            selectedRow = row
+            row?.hasSharedSelection = true
+        }
+        guard let row, let layer, let document = superview, row.superview === document else {
+            isHidden = true
+            self.layer?.removeAnimation(forKey: SelectionMotion.key)
+            return
+        }
+        let target = row.convert(row.selectionBounds, to: document)
+        guard !target.isEmpty else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion || !animated { layer.removeAnimation(forKey: SelectionMotion.key) }
+        guard previous !== row || frame != target || isHidden else { return }
+        let current = layer.presentation()?.frame ?? frame
+        let move =
+            animated && !reduceMotion && previous !== row && previous?.superview === document
+            && !isHidden && window?.isVisible == true && document.visibleRect.intersects(current)
+            && document.visibleRect.intersects(target)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeAnimation(forKey: SelectionMotion.key)
+        frame = target
+        layer.cornerRadius = row.selectionRadius
+        layer.masksToBounds = true
+        isHidden = false
+        if move { SelectionMotion.move(layer, from: current, to: target) }
+        CATransaction.commit()
+    }
+}
+
 /// Stable row views avoid replacing live field editors when terminal titles
 /// change. Terminal surfaces are never owned by this chrome.
 final class WorkspaceItemView: NSView, NSTextFieldDelegate {
@@ -174,6 +233,7 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
     private var keyWindowObservers: [NSObjectProtocol] = []
     private var isHovered = false
     private var isSelected = false
+    fileprivate var hasSharedSelection = false { didSet { needsDisplay = true } }
     private var isGroup = false
     private var isCompactGroup = false
     private var fillsGroupRow = false
@@ -470,19 +530,22 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
         return self
     }
 
+    fileprivate var selectionBounds: NSRect {
+        bounds.insetBy(dx: 0.5, dy: usesTabStripHoverTracking ? 6 : 1)
+    }
+
+    fileprivate var selectionRadius: CGFloat {
+        min(usesTabStripHoverTracking ? 7 : (isSidebar ? 6 : 12) * scale, min(selectionBounds.width, selectionBounds.height) / 2)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let usesGroupControlBackground = isCompactGroup || fillsGroupRow
         let isDarkAppearance = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let groupControlBlendColor: NSColor = isDarkAppearance ? .black : .white
-        let drawsItemBackground = isDropTarget || isSelected || isHovered || isGroup
-        let shapeBounds =
-            usesGroupControlBackground
-            ? groupControlFrame
-            : bounds.insetBy(dx: 0.5, dy: usesTabStripHoverTracking ? 6 : 1)
+        let drawsItemBackground = isDropTarget || isGroup || (!hasSharedSelection && (isSelected || isHovered))
+        let shapeBounds = usesGroupControlBackground ? groupControlFrame : selectionBounds
         let cornerRadius = min(
-            (isCompactGroup
-                ? 6 * compactGroupControlScale
-                : (usesTabStripHoverTracking ? 7 : (isSidebar ? 6 : 12) * scale)),
+            isCompactGroup ? 6 * compactGroupControlScale : selectionRadius,
             min(shapeBounds.width, shapeBounds.height) / 2
         )
         let shape = NSBezierPath(roundedRect: shapeBounds, xRadius: cornerRadius, yRadius: cornerRadius)

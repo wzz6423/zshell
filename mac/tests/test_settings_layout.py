@@ -19,6 +19,23 @@ import Combine
 
 // The pane only needs its settings publisher; no app services run in this probe.
 final class AppSettings: ObservableObject { static let shared = AppSettings() }
+final class Updater {
+    static let shared = Updater()
+    @Published var automaticallyChecksForUpdates = false
+    @Published var allowsAutomaticUpdates = false
+    @Published var automaticallyDownloadsUpdates = false
+}
+struct SettingsSearchResult: Equatable {
+    let category: SettingsCategory
+    let title: String
+    let section: String?
+    var rowIdentifier: String? = nil
+}
+enum SettingsSearchIndex {
+    static func results(for query: String) -> [SettingsSearchResult] {
+        (0..<40).map { SettingsSearchResult(category: .editor, title: "Font \($0)", section: "Text") }
+    }
+}
 
 // Only tool scanning/installing is replaced; the recommendation pane and row creation are production code.
 struct RecommendedToolState {
@@ -46,6 +63,7 @@ final class RecommendedToolService: ObservableObject {
     func install(_ tools: [RecommendedTool]) async {}
 }
 struct SettingsVisibility {
+    static let recommendationsDidChange = PassthroughSubject<Void, Never>()
     struct Recommendations {
         var homebrewAvailable: Bool
         var hasMissingTools: Bool
@@ -57,6 +75,13 @@ struct SettingsVisibility {
 }
 
 final class ProbePane: SettingsPaneViewController {
+    let reset = SettingsButtonRow(title: String(localized: "Reset to Defaults")) {}
+    let previous = SettingsActionButton(title: String(localized: "Previous")) {}
+    let next = SettingsActionButton(title: String(localized: "Next")) {}
+    lazy var pagination = SettingsStackRow(centered: [previous, NSTextField(labelWithString: "2 / 4"), next])
+    let actions = SettingsButtonFlowRow(views: ["Manage Extensions", "Import Browser Data", "Browser Data Access", "History"].map {
+        SettingsActionButton(title: $0) {}
+    })
     let support = AgentCLISupportSettingsView(frame: .zero)
     lazy var card = SettingsGroup(rows: [SettingsCustomRow(support)])
     let cellWidth = SettingsSliderRow(
@@ -114,7 +139,7 @@ final class ProbePane: SettingsPaneViewController {
     override func makeGroups() -> [NSView] {
         [card, SettingsGroup(rows: [cellWidth, contrast, ordinarySlider]),
          SettingsGroup(rows: [wrappedTitle, editorRow, SettingsCustomRow(cursorShape), SettingsCustomRow(cursorBlinking), backendRow]),
-         SettingsGroup(rows: [presence, gitProxy, proxyAddress])]
+         SettingsGroup(rows: [presence, gitProxy, proxyAddress, actions, pagination]), reset]
     }
 }
 
@@ -306,7 +331,7 @@ final class ChoiceWindow: NSWindow {
                      && glass.hitTest(NSPoint(x: glass.frame.midX, y: glass.frame.midY)) == nil,
                      "One non-interactive glass surface must sit behind the previews")
         precondition(choices[0].accessibilityValue() as? Bool == true
-                     && selectionLayer.animation(forKey: "settings.selection.frame") == nil,
+                     && selectionLayer.animation(forKey: SelectionMotion.key) == nil,
                      "Initial selection must be immediate and accessible")
         let choiceFrames = choices.map(\.frame)
         let choiceContent = choices[0].subviews.last!
@@ -342,7 +367,7 @@ final class ChoiceWindow: NSWindow {
         }
         picker.selectCard(choices[0])
         if !reduceMotion {
-            let animation = selectionLayer.animation(forKey: "settings.selection.frame") as! CAAnimationGroup
+            let animation = selectionLayer.animation(forKey: SelectionMotion.key) as! CAAnimationGroup
             let position = animation.animations!.first { ($0 as? CAPropertyAnimation)?.keyPath == "position" } as! CASpringAnimation
             let expected = NSPoint(x: visibleFrame.minX + visibleFrame.width * selectionLayer.anchorPoint.x,
                                    y: visibleFrame.minY + visibleFrame.height * selectionLayer.anchorPoint.y)
@@ -358,7 +383,7 @@ final class ChoiceWindow: NSWindow {
         precondition(glass.frame == selectedFrame(choices[2])
                      && choices[0].accessibilityValue() as? Bool == false
                      && choices[2].accessibilityValue() as? Bool == true
-                     && selectionLayer.animation(forKey: "settings.selection.frame") == nil,
+                     && selectionLayer.animation(forKey: SelectionMotion.key) == nil,
                      "The glass and accessibility state must settle on the latest choice")
         choiceWindow.setContentSize(NSSize(width: 380, height: 120))
         picker.layoutSubtreeIfNeeded()
@@ -370,6 +395,60 @@ final class ChoiceWindow: NSWindow {
         picker.selectCard(nil)
         precondition(glass.isHidden && !choices.contains(where: { $0.isSelectedCard }))
         choiceWindow.close()
+        let controller = SettingsSidebarViewController()
+        let focusWindow = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 250, height: 520),
+                                   styleMask: [.titled], backing: .buffered, defer: false)
+        focusWindow.isReleasedWhenClosed = false
+        focusWindow.contentViewController = controller
+        focusWindow.setContentSize(NSSize(width: 250, height: 520))
+        focusWindow.orderFront(nil)
+        controller.onSelect = { [weak controller] in controller?.select($0, animated: true) }
+        controller.onSelectResult = { [weak controller] in controller?.select($0, animated: true) }
+        controller.select(.general, animated: false)
+        focusWindow.displayIfNeeded()
+        let categoryRows = descendants(controller.view).compactMap { $0 as? SettingsSidebarRow }
+        let focusScroll = descendants(controller.view).compactMap { $0 as? SettingsScrollView }.first!
+        func radius(_ view: NSView) -> Double {
+            ((view.layer?.filters?.first as? CIFilter)?.value(forKey: kCIInputRadiusKey) as? NSNumber)?.doubleValue ?? 0
+        }
+        let selected = categoryRows[1]
+        selected.sendAction(selected.action, to: selected.target)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        precondition(selected.isSelectedRow && radius(selected) == 0, "Selected sidebar row must remain sharp")
+        if !reduceMotion {
+            precondition(radius(categoryRows[0]) > 0 && radius(categoryRows[4]) > radius(categoryRows[0]),
+                         "Other sidebar rows must stay progressively blurred until scrolling")
+            precondition(descendants(controller.view).contains { $0 is NSTextField && radius($0) > 0 },
+                         "Section headers must recede with unselected rows")
+        }
+        for row in [categoryRows[3], selected, categoryRows[2]] {
+            row.sendAction(row.action, to: row.target)
+            precondition(row.isSelectedRow && radius(row) == 0, "Rapid reselection must clear the new target")
+        }
+        focusScroll.contentView.scroll(to: NSPoint(x: 0, y: 80))
+        focusScroll.reflectScrolledClipView(focusScroll.contentView)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+        precondition(descendants(controller.view).allSatisfy { radius($0) == 0 },
+                     "Scrolling must restore clear rows and section headers")
+        let searchField = descendants(controller.view).compactMap { $0 as? NSSearchField }.first!
+        searchField.stringValue = "font"
+        controller.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
+        focusWindow.displayIfNeeded()
+        let results = descendants(controller.view).compactMap { $0 as? SettingsSidebarRow }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        let visibleResults = results.filter { !$0.visibleRect.intersection($0.bounds).isEmpty }
+        visibleResults[0].sendAction(visibleResults[0].action, to: visibleResults[0].target)
+        precondition(radius(visibleResults[0]) == 0 && (reduceMotion || radius(visibleResults[1]) > 0)
+                     && radius(results.last!) == 0, "Only visible unselected search results should blur")
+        if !reduceMotion {
+            focusWindow.setContentSize(NSSize(width: 250, height: 680))
+            focusWindow.displayIfNeeded()
+            let newlyVisible = results.filter { !visibleResults.contains($0) && !$0.bounds.intersection($0.visibleRect).isEmpty }
+            precondition(!newlyVisible.isEmpty && newlyVisible.allSatisfy { radius($0) > 0 },
+                         "Resizing must apply focus to newly visible search results")
+        }
+        controller.clearSearch()
+        precondition(categoryRows.allSatisfy { radius($0) == 0 }, "Clearing search must not leave the categories blurred")
+        focusWindow.close()
         var samples: [[String: Any]] = []
         var sidebarMotionStarted = false
         for language in AppLanguage.allCases where language != .system {
@@ -466,6 +545,19 @@ final class ChoiceWindow: NSWindow {
                     }
                     sidebar.isSelectedRow = hasError
                     sidebarContent.layoutSubtreeIfNeeded()
+                    let button = pane.reset.button
+                    let start = pane.previous.convert(pane.previous.bounds, to: pane.pagination)
+                    let end = pane.next.convert(pane.next.bounds, to: pane.pagination)
+                    precondition(abs(start.union(end).midX - pane.pagination.bounds.midX) < 1,
+                                 "The complete pagination control must be centered")
+                    precondition(abs(button.alignmentRect(forFrame: button.frame).maxX - pane.reset.bounds.maxX) < 1,
+                                 "A standalone action must align to the trailing edge")
+                    let lines = Dictionary(grouping: pane.actions.subviews, by: { $0.frame.minY })
+                    for line in lines.values {
+                        precondition(abs(line.last!.frame.maxX - pane.actions.bounds.maxX) < 1
+                                     && zip(line, line.dropFirst()).allSatisfy { $0.frame.maxX < $1.frame.minX },
+                                     "Wrapped action lines must stay trailing-aligned in their original order")
+                    }
                     let backendHeaders = descendants(pane.backend).compactMap { $0 as? NSStackView }.filter {
                         $0.orientation == .horizontal && $0.arrangedSubviews.first is NSImageView
                             && $0.arrangedSubviews.last is NSTextField
@@ -627,11 +719,6 @@ class SettingsLayoutTests(unittest.TestCase):
             backend = backend[backend.index("enum TerminalBackend:"):backend.index("    /// Builds this backend's surface")] + "}\n"
             backend += "struct TerminalBackendHighlight { let title: String; let isPositive: Bool }\n"
             sidebar = (source / "Settings/SettingsSidebar.swift").read_text()
-            search_cell = sidebar[sidebar.index("private final class SettingsSearchFieldCell:"):sidebar.index("private enum SettingsSidebarSection:")]
-            search_cell = search_cell.replace("private final class SettingsSearchFieldCell:", "final class SettingsSearchFieldCell:", 1)
-            sidebar = sidebar[sidebar.index("private final class SettingsSidebarRow:"):].replace(
-                "private final class SettingsSidebarRow:", "final class SettingsSidebarRow:", 1)
-            search_result = "struct SettingsSearchResult { let category: SettingsCategory; let title: String; let section: String? }\n"
             pane_kit = (source / "Settings/SettingsPaneKit.swift").read_text()
             symbols = re.findall(r'Icon\(name:\s*"([^"]+)"', pane_kit)
             symbols.extend(re.findall(r'\],\s*"([^"]+)"\s*,\s*\.', pane_kit))
@@ -641,7 +728,7 @@ class SettingsLayoutTests(unittest.TestCase):
             ]:
                 symbols.extend(re.findall(r'symbolName:\s*"([^"]+)"', path.read_text()))
             mapped_symbols = "let mappedRowSymbols = " + json.dumps(list(dict.fromkeys(symbols))) + "\n"
-            harness.write_text(HARNESS.replace("import Combine\n", "import Combine\n" + category + "}\n" + cursor + backend + search_result + search_cell + sidebar + mapped_symbols, 1))
+            harness.write_text(HARNESS.replace("import Combine\n", "import Combine\n" + category + "}\n" + cursor + backend + sidebar + mapped_symbols, 1))
             subprocess.run([
                 "swiftc", "-parse-as-library", "-module-cache-path", str(root / "modules"),
                 str(source / "AppLocalization.swift"),
@@ -654,6 +741,7 @@ class SettingsLayoutTests(unittest.TestCase):
                 str(source / "Settings/SettingsCardButton.swift"),
                 str(source / "Settings/SettingsPaneKit.swift"),
                 str(source / "Settings/SettingsPaneViewController.swift"),
+                str(source / "SelectionMotion.swift"),
                 str(source / "Settings/SettingsNavigationMotion.swift"),
                 str(harness), "-o", str(binary),
             ], check=True, capture_output=True, text=True)

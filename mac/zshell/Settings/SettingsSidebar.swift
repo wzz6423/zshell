@@ -33,7 +33,6 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private(set) var searchResults: [SettingsSearchResult] = []
     private var observations: Set<AnyCancellable> = []
     private var focusPulse = SettingsSidebarFocusPulse()
-    private var focusReset: Task<Void, Never>?
     private var isUpdatingSelection = false
 
     var isSearching: Bool {
@@ -199,6 +198,8 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         guard !isUpdatingSelection,
             let row = (isSearching ? resultRows : rows).first(where: { $0.isSelectedRow })
         else { return }
+        // A resize can expose more rows without a scroll notification.
+        if focusPulse.isRaised { updateFocus(animated: false) }
         updateSelectionBackground(for: row, animated: false, layout: false, onlyIfFrameChanged: true)
     }
 
@@ -267,6 +268,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     private func updateSearchResults(onlyIfChanged: Bool = false) {
         let results = isSearching ? SettingsSearchIndex.results(for: searchField.stringValue) : []
         guard !onlyIfChanged || results != searchResults else { return }
+        focusPulse.reset()
         searchResults = results
         for row in resultRows {
             resultStack.removeArrangedSubview(row)
@@ -335,25 +337,13 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     }
 
     private func activate(_ category: SettingsCategory) {
-        beginFocusPulse()
+        focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         onSelect?(category)
     }
 
     private func activate(_ result: SettingsSearchResult) {
-        beginFocusPulse()
-        onSelectResult?(result)
-    }
-
-    private func beginFocusPulse() {
-        focusReset?.cancel()
         focusPulse.select(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        guard focusPulse.isRaised else { return }
-        focusReset = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(SettingsNavigationMotion.paneDuration))
-            guard !Task.isCancelled, let self, self.focusPulse.isRaised else { return }
-            self.focusPulse.reset()
-            self.updateSelection(animated: true)
-        }
+        onSelectResult?(result)
     }
 
     @objc private func scrollBoundsChanged(_ notification: Notification) {
@@ -363,24 +353,66 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
     }
 
     private func updateFocus(animated: Bool) {
-        let activeRows = isSearching ? resultRows : rows
-        let center = activeRows.firstIndex(where: { $0.isSelectedRow })
+        let searching = isSearching
+        let activeRows = searching ? resultRows : rows
+        let center = focusPulse.isRaised ? activeRows.firstIndex(where: { $0.isSelectedRow }) : nil
         for (index, row) in activeRows.enumerated() {
-            let key = "settings.sidebar.focus"
-            guard animated, focusPulse.isRaised, let center, index != center,
-                !row.bounds.intersection(row.visibleRect).isEmpty, let layer = row.layer
-            else {
-                row.layer?.removeAnimation(forKey: key)
-                continue
-            }
-            // A transient opacity curve keeps the other titles sharp and leaves no filters behind.
-            let depth = min(1, Double(abs(index - center)) / 4)
-            let pulse = CAKeyframeAnimation(keyPath: "opacity")
-            pulse.values = [layer.presentation()?.opacity ?? 1, 1 - depth * 0.28, 1]
-            pulse.calculationMode = .cubic
-            pulse.duration = SettingsNavigationMotion.paneDuration
-            layer.add(pulse, forKey: key)
+            let depth = center.map { min(1, CGFloat(abs(index - $0)) / 4) } ?? 0
+            setFocus(row, radius: depth * 2.9, opacity: 1 - depth * 0.46, animated: animated)
         }
+        for header in headers.values {
+            setFocus(header, radius: center != nil && !searching ? 1.6 : 0, opacity: 0.56, animated: animated)
+        }
+        if searching {
+            for row in rows { setFocus(row, radius: 0, opacity: 1, animated: false) }
+        }
+    }
+
+    private func setFocus(_ view: NSView, radius: CGFloat, opacity: CGFloat, animated: Bool) {
+        let key = "settings.sidebar.focus"
+        let name = "settingsBlur"
+        let previous = view.layer?.filters?.first as? CIFilter
+        // Searching can produce hundreds of buttons. Keep the filter off the document and offscreen rows.
+        guard radius > 0, view.bounds.intersects(view.visibleRect) else {
+            guard previous?.name == name, let layer = view.layer else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.removeAnimation(forKey: key)
+            layer.filters = nil
+            layer.opacity = 1
+            CATransaction.commit()
+            return
+        }
+        guard previous?.value(forKey: kCIInputRadiusKey) as? CGFloat != radius else { return }
+        view.wantsLayer = true
+        view.layerUsesCoreImageFilters = true
+        guard let layer = view.layer, let blur = CIFilter(name: "CIGaussianBlur") else { return }
+        let current = layer.presentation() ?? layer
+        let start = (current.filters?.first as? CIFilter)?.value(forKey: kCIInputRadiusKey) as? CGFloat ?? 0
+        let alpha = current.opacity
+        blur.name = name
+        blur.setValue(radius, forKey: kCIInputRadiusKey)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.filters = [blur]
+        layer.opacity = Float(opacity)
+        layer.removeAnimation(forKey: key)
+        if animated {
+            let focus = CABasicAnimation(keyPath: "filters.\(name).inputRadius")
+            focus.fromValue = start
+            focus.toValue = radius
+            focus.duration = 0.18
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = alpha
+            fade.toValue = opacity
+            fade.duration = focus.duration
+            let group = CAAnimationGroup()
+            group.animations = [focus, fade]
+            group.duration = focus.duration
+            group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(group, forKey: key)
+        }
+        CATransaction.commit()
     }
 
     private func move(from row: SettingsSidebarRow, by offset: Int) {
@@ -566,15 +598,15 @@ private final class SettingsSidebarSelectionView: NSView {
         guard frameChanged || !animated else { return }
         guard animated, let layer, !current.isEmpty
         else {
-            layer?.removeAnimation(forKey: "settings.selection.frame")
+            layer?.removeAnimation(forKey: SelectionMotion.key)
             return
         }
 
-        SettingsNavigationMotion.animateSelection(layer, from: current, to: frame)
+        SelectionMotion.move(layer, from: current, to: frame)
     }
 
     func cancelAnimations() {
-        layer?.removeAnimation(forKey: "settings.selection.frame")
+        layer?.removeAnimation(forKey: SelectionMotion.key)
         outline.removeAllAnimations()
         trailingFade.removeAllAnimations()
     }

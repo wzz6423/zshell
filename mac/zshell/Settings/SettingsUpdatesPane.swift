@@ -130,9 +130,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         self.showSelectedPage()
     }
     private lazy var pageLabel = NSTextField(labelWithString: "")
-    private lazy var paginationRow = SettingsStackRow(views: [
-        NSView(), previousPageButton, pageLabel, nextPageButton,
-    ])
+    private lazy var paginationRow = SettingsStackRow(centered: [previousPageButton, pageLabel, nextPageButton])
     private lazy var retryLogsButton = SettingsActionButton(title: String(localized: "Try Again")) { [weak self] in
         self?.loadReleaseNotes(retry: true)
     }

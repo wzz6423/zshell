@@ -153,6 +153,70 @@ struct HoverRegression {
         check(groupSelections == 1, "single-clicking a group still toggles it")
         groupWindow.close()
 
+        #if !LEGACY_HOVER
+        for tabStrip in [true, false] {
+            let window = HoverWindow(contentRect: NSRect(x: -5000, y: -5000, width: 600, height: 220),
+                                     styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let document = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 220))
+            window.contentView = document
+            let selection = WorkspaceSelectionView(frame: .zero)
+            document.addSubview(selection)
+            let rows = (0..<3).map { index -> WorkspaceItemView in
+                let frame = tabStrip
+                    ? NSRect(x: 180 * index, y: 0, width: 120 + 20 * index, height: 38)
+                    : NSRect(x: 8, y: 46 * index, width: 220, height: 40)
+                let row = WorkspaceItemView(frame: frame)
+                document.addSubview(row)
+                return row
+            }
+            window.orderBack(nil)
+            func select(_ index: Int) {
+                for (i, row) in rows.enumerated() {
+                    row.apply(title: "Item \(i)", icon: nil, selected: i == index, sidebar: !tabStrip, tabStrip: tabStrip)
+                }
+                selection.follow(rows[index], animated: true)
+            }
+            select(0)
+            window.displayIfNeeded()
+            CATransaction.flush()
+            let key = SelectionMotion.key
+            check(selection.layer?.animation(forKey: key) == nil, "initial selection is immediate")
+            let frames = rows.map(\.frame)
+            let responder = window.firstResponder
+            select(2)
+            select(2)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                check(selection.layer?.animation(forKey: key) == nil, "reduced motion skips selection travel")
+            } else {
+                check(selection.layer?.animation(forKey: key) != nil, "selection motion survives a title refresh")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.07))
+                let current = selection.layer!.presentation()!.position
+                select(1)
+                let animation = selection.layer?.animation(forKey: key) as? CAAnimationGroup
+                let position = animation?.animations?.first as? CASpringAnimation
+                let start = (position?.fromValue as? NSValue)?.pointValue ?? .zero
+                check(hypot(start.x - current.x, start.y - current.y) < 3, "rapid switches continue from the moving highlight")
+            }
+            select(1)
+            check(rows.map(\.frame) == frames && selection.frame == frames[1].insetBy(dx: 0.5, dy: tabStrip ? 6 : 1),
+                  "selection fits the latest tab or project without moving rows")
+            check(selection.hitTest(selection.frame.origin) == nil && window.firstResponder === responder,
+                  "moving the selection does not claim clicks or keyboard focus")
+            selection.follow(rows[2], animated: false)
+            check(selection.layer?.animation(forKey: key) == nil, "drag layout cancels selection travel")
+            selection.follow(nil, animated: true)
+            check(selection.isHidden, "removing the selected item clears the highlight")
+            window.close()
+        }
+        let content = CALayer()
+        content.opacity = 0.8
+        SelectionMotion.reveal(content)
+        let fade = content.animation(forKey: "workspace.content.reveal") as? CABasicAnimation
+        check((fade?.fromValue as? Float ?? 1) < content.opacity && fade?.toValue as? Float == content.opacity
+              && content.opacity == 0.8, "incoming content fades to its existing opacity without changing the layer")
+        #endif
+
         for tabStrip in [true, false] {
             let window = HoverWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
                                      styleMask: [.borderless], backing: .buffered, defer: false)
@@ -313,5 +377,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-hover-tests-") as directory:
     helper = Path(directory) / "HoverRegression.swift"
     helper.write_text((ROOT / "mac/zshell/CenteredIconButtonCell.swift").read_text() + source + fixture)
     executable = Path(directory) / "hover-tests"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(helper), "-o", str(executable)], check=True)
+    legacy = ["-D", "LEGACY_HOVER"] if args.source_ref and "class WorkspaceSelectionView:" not in source else []
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", *legacy, str(ROOT / "mac/zshell/SelectionMotion.swift"),
+                    str(helper), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
