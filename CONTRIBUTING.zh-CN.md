@@ -77,7 +77,8 @@ xcodebuild -project mac/zshell.xcodeproj -scheme zshell -configuration Debug -de
 `make update VERBOSE=1` 查看完整构建输出。
 
 运行 `make run ZSHELL_DEBUG_UPDATE_PREVIEW=1` 后，在「反馈与更新」页检查预览版本。
-可以验证下载进度、取消和重启操作。预览只改变内存中的状态。
+可以验证下载进度、取消和重启操作。空闲的检查按钮和等待重启的按钮显示持续的蓝色轮廓流光。
+启用「减少动态效果」后，轮廓保持静止。预览只改变内存中的状态。
 
 运行 `make format` 格式化全部受 Git 跟踪的 Swift 和 Rust 源码，包括 vendored 包。
 `make format-check` 只检查，不写文件。命令使用 Xcode 的 `swift-format`、根目录的

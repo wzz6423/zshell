@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import QuartzCore
 
 /// The update action and its cancel button share the outline while a check or download is active.
@@ -13,9 +14,14 @@ final class SettingsUpdateControl: NSView {
     private let lightMask = CAShapeLayer()
     private let progressFill = CAGradientLayer()
     private let sweep = CAGradientLayer()
+    private let perimeter = CALayer()
+    private let perimeterMask = CAShapeLayer()
+    private let perimeterGradient = CAGradientLayer()
     private var activityBoundsSize = CGSize.zero
+    private var windowVisibilityObservation: AnyCancellable?
 
     private var isBusy = false
+    private var showsPersistentAura = false
     private var showsCancel = false
     private var progressValue: Double?
     private var pendingWave = false
@@ -41,6 +47,10 @@ final class SettingsUpdateControl: NSView {
         light.mask = lightMask
         light.addSublayer(progressFill)
         light.addSublayer(sweep)
+        perimeter.name = "update.perimeter"
+        perimeter.mask = perimeterMask
+        perimeter.addSublayer(perimeterGradient)
+        light.addSublayer(perimeter)
         layer?.addSublayer(light)
 
         addSubview(actionButton)
@@ -69,7 +79,7 @@ final class SettingsUpdateControl: NSView {
 
     func present(
         title: String, subtitle: String?, symbol: String, progress: Double?, enabled: Bool,
-        busy: Bool, cancellable: Bool, discoveryWave: Bool, completionRipple: Bool
+        busy: Bool, cancellable: Bool, discoveryWave: Bool, completionRipple: Bool, persistentAura: Bool
     ) {
         let cancelChanged = showsCancel != cancellable
         let activityChanged = isBusy != busy
@@ -83,6 +93,7 @@ final class SettingsUpdateControl: NSView {
         }
         if cancelChanged { morphsOutline = true }
         isBusy = busy
+        showsPersistentAura = persistentAura
         showsCancel = cancellable
         progressValue = progress.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
         let shouldResetEffects = busy || cancelChanged || (actionButton.title != title && !completionRipple)
@@ -284,9 +295,15 @@ final class SettingsUpdateControl: NSView {
         fill.frame = bounds
         border.frame = bounds
         light.frame = bounds
+        perimeter.frame = bounds
+        perimeterMask.frame = bounds
         fillMask.path = path
         lightMask.path = path
+        perimeterMask.path = path
         border.path = path
+        let diameter = hypot(bounds.width, bounds.height)
+        perimeterGradient.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        perimeterGradient.position = CGPoint(x: bounds.midX, y: bounds.midY)
         if (morphsOutline || surfaceSizeChanged),
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
             let previousOutline, let geometryTransitionStart
@@ -298,7 +315,7 @@ final class SettingsUpdateControl: NSView {
             morph.duration = max(0.001, Self.stateTransitionDuration - (now - geometryTransitionStart))
             morph.beginTime = border.convertTime(now, from: nil)
             morph.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            for shape in [fillMask, lightMask, border] { shape.add(morph, forKey: "update.shape") }
+            for shape in [fillMask, lightMask, perimeterMask, border] { shape.add(morph, forKey: "update.shape") }
         }
         morphsOutline = false
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -393,12 +410,24 @@ final class SettingsUpdateControl: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        windowVisibilityObservation = window?.publisher(for: \.isVisible).removeDuplicates()
+            .sink { [weak self] _ in self?.updateActivityAnimation() }
         if window == nil {
             stopDiscoveryWave()
             stopCompletionRipple()
         }
         updateActivityAnimation()
         needsLayout = true
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        updateActivityAnimation()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        updateActivityAnimation()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -415,9 +444,38 @@ final class SettingsUpdateControl: NSView {
     }
 
     private func updateActivityAnimation() {
-        guard isBusy, progressValue == nil, window != nil, !isHiddenOrHasHiddenAncestor,
-            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-            !bounds.isEmpty, sweep.bounds.width > 0
+        let visible = window?.isVisible == true && !isHiddenOrHasHiddenAncestor && !bounds.isEmpty
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        perimeter.isHidden = !showsPersistentAura
+        perimeter.opacity = 0.85
+        if showsPersistentAura, visible, !reduceMotion {
+            if perimeterGradient.animation(forKey: "update.perimeter.rotation") == nil {
+                let rotation = CABasicAnimation(keyPath: "transform.rotation.z")
+                rotation.fromValue = 0
+                rotation.toValue = (userInterfaceLayoutDirection == .rightToLeft ? -1 : 1) * Double.pi * 2
+                rotation.duration = 4.8
+                rotation.repeatCount = .infinity
+                rotation.timingFunction = CAMediaTimingFunction(name: .linear)
+                perimeterGradient.add(rotation, forKey: "update.perimeter.rotation")
+            }
+            if perimeter.animation(forKey: "update.perimeter.breathe") == nil {
+                let breathe = CABasicAnimation(keyPath: "opacity")
+                breathe.fromValue = 0.70
+                breathe.toValue = 0.94
+                breathe.duration = 1.65
+                breathe.autoreverses = true
+                breathe.repeatCount = .infinity
+                breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                perimeter.add(breathe, forKey: "update.perimeter.breathe")
+            }
+        } else {
+            perimeterGradient.removeAnimation(forKey: "update.perimeter.rotation")
+            perimeter.removeAnimation(forKey: "update.perimeter.breathe")
+        }
+        guard isBusy, progressValue == nil, visible, !reduceMotion, sweep.bounds.width > 0
         else {
             sweep.removeAnimation(forKey: "update.activity")
             return
@@ -470,6 +528,26 @@ final class SettingsUpdateControl: NSView {
             NSColor.clear.cgColor,
         ]
         sweep.locations = [0, 0.28, 0.50, 0.72, 1]
+
+        perimeterGradient.type = .conic
+        perimeterGradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+        perimeterGradient.endPoint = CGPoint(x: 0.5, y: 0)
+        perimeterGradient.colors = [
+            NSColor.cyan.withAlphaComponent(dark ? 0.85 : 0.72).cgColor,
+            NSColor.systemBlue.withAlphaComponent(dark ? 0.42 : 0.34).cgColor,
+            NSColor.white.withAlphaComponent(dark ? 0.68 : 0.82).cgColor,
+            NSColor.cyan.withAlphaComponent(dark ? 0.78 : 0.64).cgColor,
+            NSColor.systemBlue.withAlphaComponent(dark ? 0.36 : 0.28).cgColor,
+            NSColor.cyan.withAlphaComponent(dark ? 0.85 : 0.72).cgColor,
+        ]
+        perimeterGradient.locations = [0, 0.24, 0.46, 0.62, 0.82, 1]
+        perimeterMask.fillColor = NSColor.clear.cgColor
+        perimeterMask.strokeColor = NSColor.white.cgColor
+        perimeterMask.lineWidth = 1.8
+        perimeterMask.shadowColor = NSColor.white.cgColor
+        perimeterMask.shadowOpacity = dark ? 0.78 : 0.62
+        perimeterMask.shadowRadius = 3.2
+        perimeterMask.shadowOffset = .zero
         CATransaction.commit()
     }
 

@@ -89,7 +89,9 @@ into their sandboxed build directories so Cargo can reuse unchanged dependencies
 Run `make run ZSHELL_DEBUG_UPDATE_PREVIEW=1` to exercise the update interface
 in Debug. In **Settings → Feedback & Updates**, check for the preview release,
 start or cancel the simulated download, and exercise the restart action. The
-preview only changes in-memory state.
+idle check action and ready-to-restart action show a continuous blue perimeter
+glow. With Reduce Motion enabled, the glow stays static. The preview only changes
+in-memory state.
 Verify the resulting bundle with:
 
 ```bash
