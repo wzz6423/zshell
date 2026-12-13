@@ -1646,7 +1646,8 @@ final class TerminalManager: nonisolated ObservableObject {
         switch selectedProject?.focusedContent {
         case .session(let session): session.find.perform(action)
         case .file(let file): file.performFindAction(action)
-        case .browser, .diff, .none: break
+        case .browser(let browser): browser.performFindAction(action)
+        case .diff, .none: break
         }
     }
 
@@ -1666,8 +1667,8 @@ final class TerminalManager: nonisolated ObservableObject {
     /// Diffs render their own views rather than a searchable text view.
     var canFind: Bool {
         switch selectedProject?.focusedContent {
-        case .session, .file: return true
-        case .browser, .diff, .none: return false
+        case .session, .file, .browser: return true
+        case .diff, .none: return false
         }
     }
 

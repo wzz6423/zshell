@@ -10,7 +10,7 @@ final class FindTarget {
 
 @MainActor
 enum Content {
-    case session(FindTarget), file(FindTarget), browser, diff
+    case session(FindTarget), file(FindTarget), browser(FindTarget), diff
 }
 
 struct EditorState {
@@ -55,10 +55,10 @@ struct SearchCommandRoutingTests {
             (.show, .find), (.replace, .findAndReplace), (.next, .findNext),
             (.previous, .findPrevious), (.useSelection, .useSelectionForFind),
         ]
-        for terminal in [true, false] {
+        for kind in 0 ..< 3 {
             for (action, command) in commands {
                 let target = FindTarget()
-                project.focusedContent = terminal ? .session(target) : .file(target)
+                project.focusedContent = kind == 0 ? .session(target) : kind == 1 ? .file(target) : .browser(target)
                 manager.performFindAction(action)
                 precondition(target.actions.count == 1)
                 AppSettings.shared.setCommandEnabled(false, for: command)
@@ -71,7 +71,7 @@ struct SearchCommandRoutingTests {
                 precondition(target.actions.count == 3)
             }
         }
-        print("PASS all five Find commands guard terminal and file routing; hide remains available")
+        print("PASS all five Find commands guard terminal, file, and browser routing; hide remains available")
 
         let routing = RightSidebarRouting(manager)
         let match = FileContentSearchModel.Match(path: "result.txt", line: 2)
