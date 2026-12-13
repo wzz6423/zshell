@@ -64,6 +64,16 @@ struct HoverRegression {
             print("\(condition ? "PASS" : "FAIL") \(name)")
             if !condition { failures += 1 }
         }
+        let symbolButton = WorkspaceChromeButton(symbol: "plus", label: "Add")
+        let symbol = symbolButton.image
+        symbolButton.configure(symbol: "plus", label: "New Tab")
+        check(symbol != nil && symbolButton.image === symbol && symbolButton.toolTip == "New Tab",
+              "label refresh preserves the rendered symbol")
+        symbolButton.configure(symbol: "plus", label: "Add", pointSize: 18)
+        let scaled = symbolButton.image
+        check(scaled != nil && scaled !== symbol, "scale change replaces the icon")
+        symbolButton.configure(symbol: "minus", label: "Remove", pointSize: 18)
+        check(symbolButton.image !== scaled, "symbol change replaces the icon")
         func renderedColor(_ view: NSView, x: Int, y: Int) -> NSColor {
             let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width),
                 pixelsHigh: Int(view.bounds.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,

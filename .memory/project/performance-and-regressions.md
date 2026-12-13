@@ -18,6 +18,12 @@ Some failures, fixes and features landed under `perf`, `test`, `ci` or refactori
 | Recopying unchanged Rust inputs forced Cargo rebuilds. | Stage files by content so unchanged inputs retain timestamps and incremental outputs remain usable. | [95e2807](https://github.com/wzz6423/zshell/commit/95e28071d1c6fed1a6b5cec0e426dd3a1297e2b3) |
 | Peak memory did not distinguish temporary renderer caches from sustained growth. | Sample only the target PID with a fixed workload and warmup. Compare repeated net growth and slope on both backends. A positive slope alone does not prove a leak. | [d040536](https://github.com/wzz6423/zshell/commit/d040536a9d230672583a5e54b4f90eefb208a8f6), [sampler](../../mac/scripts/memory-soak.py) |
 
+### Terminal output and idle relays
+
+- [History capture](../../mac/zshell/TerminalHistory.swift) keeps the latest logical lines. [Alacritty](../../mac/Vendor/alacritty-bridge/src/vt_snapshot.rs) preserves soft wraps and exports a suffix in memory. If removing old dividers and blank rows leaves too few lines, retry the complete export. Ghostty uses the full VT file. Check [restore fidelity](../../mac/tests/TerminalHistoryPersistenceTests.swift) and full output export separately.
+- [Alacritty](../../mac/zshell/Alacritty/AlacrittyTerminalView.swift) reads scroll metrics without copying cells and coalesces output for visible, inactive windows over 50 ms. [Check the retained image](../../mac/tests/TerminalPaddingColorSurfaceTests.swift) without forcing a redraw. Keep focus and grid dimensions fixed across [benchmark runs](../../CONTRIBUTING.md#workspace-performance-checks). Include the autosave interval in CPU and write totals.
+- [Persistent relays](../../mac/zshell/PTYMuxRelay.swift) wait for resize signals alongside I/O. The [app sampler](../../mac/scripts/monitor_performance.py) observes a single PID, so [measure the relay separately](../../mac/tests/test_pty_mux_relay.py) and check resize and input after idle.
+
 ## Test failures and what made them reproducible
 
 | Failure | Resolution | Source |

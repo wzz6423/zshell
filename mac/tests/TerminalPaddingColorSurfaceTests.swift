@@ -229,6 +229,19 @@ struct TerminalPaddingColorSurfaceTests {
         }
         try wait("\(backend) production PTY and grid settle", settled)
         _ = try pixels()
+        if backend == "alacritty" {
+            let initial = try pixels(refresh: false)
+            try draw("d")
+            try wait("inactive output updates the retained image without focus") {
+                guard let updated = try? pixels(refresh: false) else { return false }
+                return updated.bytes != initial.bytes
+            }
+            try draw("s")
+            try wait("inactive burst presents the final frame") {
+                guard let updated = try? pixels(refresh: false) else { return false }
+                return updated.bytes == initial.bytes
+            }
+        }
         let fixturePID = state()?["pid"] as? Int
         let identity = ObjectIdentifier(view)
         for mode in [.always, .background, .extend, .background, .always] as [TerminalPaddingColor] {
@@ -558,9 +571,13 @@ struct TerminalPaddingColorSurfaceTests {
             try check(
                 icons.count == 1 && abs(icons[0].bounds.width - icons[0].bounds.height) < 0.5,
                 "\(backend) \(language.rawValue) padding icon is one system-colored square")
-            for label in controls.compactMap({ $0 as? NSTextField }) {
+            // A borderless AppKit popup can contain its own text field for the selected item.
+            let labels = controls.compactMap { $0 as? NSTextField }.filter { !$0.isDescendant(of: popup) }
+            try check(labels.count == 2, "\(backend) \(language.rawValue) padding row has a title and description")
+            let surface = (popup.superview as? SettingsPopUpSurface) ?? popup
+            let control = surface.convert(surface.bounds, to: row)
+            for label in labels {
                 let frame = label.convert(label.bounds, to: row)
-                let control = popup.convert(popup.bounds, to: row)
                 try check(
                     frame.width > 30 && frame.height > 10 && !frame.intersects(control),
                     "\(backend) \(language.rawValue) wrapping label stays clear of popup")

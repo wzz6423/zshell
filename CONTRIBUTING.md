@@ -192,6 +192,37 @@ The app-bundled `zshell-automation` skill remains in `mac/zshell/Skills/`.
 
 ### Workspace performance checks
 
+For comparable app measurements, use Python 3.11+ on the same Mac with two
+trusted local Release builds of the same architecture. Keep the display, window
+size and focus unchanged. Let other builds finish first.
+
+```sh
+python3 -B mac/scripts/benchmark-terminal.py --rounds 3 \
+  --app stable /path/to/stable/zshell.app --app candidate /path/to/candidate/zshell.app
+```
+
+Each run opens a fresh, locally re-signed copy with a private home, preferences
+and PTY directory. Updates, AI integration and persistent sessions are disabled.
+The script alternates build order, tests both backends, waits two seconds,
+samples ten seconds idle, then prints 8,000 styled rows and completes 12 short
+commands using shell integration markers. It checks every completion and the
+500-line history before and after quit. The runner checks whether Zshell is
+frontmost before idle, before output and after autosave. Runs of the same
+backend must agree on focus, grid dimensions and history hash. Each JSON line
+describes one run.
+Compare medians of `workload.cpu_seconds`, `workload.logical_write_bytes` and
+`workload.footprint_mib`. The workload includes at least 750 ms after the last
+acknowledgement for autosave and rendering (`drain`). `commands` and `ack_seconds`
+cover only the 12 short commands. `lifetime_peak_mib` includes startup.
+
+For a custom workload, sample a single PID with `python3 -B mac/scripts/monitor_performance.py
+--pid PID --interval 1 --count 30`. The script only observes that process.
+It emits JSON lines for each interval and the full measurement. CPU uses 100%
+per core. Shell, helper and daemon costs are separate. Check a real isolated
+persistent relay with `python3 -B mac/tests/test_pty_mux_relay.py --built-app
+'/path/to/zshell Debug.app' --check-idle`. Omit `--check-idle` to measure an
+older build with periodic polling. Keep raw samples outside the checkout.
+
 Run these focused checks with macOS and Xcode before comparing app-wide CPU or
 memory samples:
 

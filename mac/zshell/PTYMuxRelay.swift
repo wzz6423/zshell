@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-private var relayWindowChanged = false
-
 enum PTYMuxRelay {
     static func run() -> Never {
         do {
@@ -44,6 +42,19 @@ enum PTYMuxRelay {
             }
         }
         guard connected == 0 else { throw PTYMuxWire.errnoError("connect") }
+        // Watch before reading the initial size. A resize during attach or
+        // between I/O and poll stays pending without a periodic wakeup.
+        let resizeQueue = kqueue()
+        guard resizeQueue >= 0 else { throw PTYMuxWire.errnoError("kqueue") }
+        defer { Darwin.close(resizeQueue) }
+        signal(SIGWINCH, SIG_IGN)
+        var resize = kevent64_s()
+        resize.ident = UInt64(SIGWINCH)
+        resize.filter = Int16(EVFILT_SIGNAL)
+        resize.flags = UInt16(EV_ADD | EV_CLEAR)
+        guard kevent64(resizeQueue, &resize, 1, nil, 0, 0, nil) == 0 else {
+            throw PTYMuxWire.errnoError("register SIGWINCH")
+        }
         let request = PTYMuxRequest(
             version: PTYMuxConstants.protocolVersion, id: UUID().uuidString,
             method: "attach", params: dimensions(id: id)
@@ -67,7 +78,6 @@ enum PTYMuxRelay {
         guard tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0 else { throw PTYMuxWire.errnoError("tcsetattr") }
         defer { _ = tcsetattr(STDIN_FILENO, TCSANOW, &original) }
         signal(SIGPIPE, SIG_IGN)
-        signal(SIGWINCH) { _ in relayWindowChanged = true }
         for descriptor in [socket, STDIN_FILENO, STDOUT_FILENO] {
             let flags = fcntl(descriptor, F_GETFL, 0)
             guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
@@ -80,10 +90,6 @@ enum PTYMuxRelay {
         let maximum = PTYMuxConstants.maximumBacklogBytes
         var buffer = [UInt8](repeating: 0, count: 16 * 1024)
         while !ended || !output.isEmpty {
-            if relayWindowChanged {
-                relayWindowChanged = false
-                _ = try? PTYMuxCommandLine.exchange(method: "resize", params: dimensions(id: id))
-            }
             var descriptors = [
                 pollfd(
                     fd: socket,
@@ -92,9 +98,20 @@ enum PTYMuxRelay {
                             | (!input.isEmpty ? POLLOUT : 0)), revents: 0),
                 pollfd(fd: STDIN_FILENO, events: Int16(!ended && input.count < maximum ? POLLIN : 0), revents: 0),
                 pollfd(fd: STDOUT_FILENO, events: Int16(!output.isEmpty ? POLLOUT : 0), revents: 0),
+                pollfd(fd: resizeQueue, events: Int16(POLLIN), revents: 0),
             ]
-            let ready = Darwin.poll(&descriptors, nfds_t(descriptors.count), 100)
+            let ready = Darwin.poll(&descriptors, nfds_t(descriptors.count), -1)
             if ready < 0 { if errno == EINTR { continue }; throw PTYMuxWire.errnoError("poll") }
+            if descriptors[3].revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 {
+                throw PTYMuxError.message("PTY resize queue closed.")
+            }
+            if descriptors[3].revents & Int16(POLLIN) != 0 {
+                let count = kevent64(resizeQueue, nil, 0, &resize, 1, UInt32(KEVENT_FLAG_IMMEDIATE), nil)
+                if count < 0, errno != EINTR { throw PTYMuxWire.errnoError("read SIGWINCH") }
+                if count > 0, !ended {
+                    _ = try? PTYMuxCommandLine.exchange(method: "resize", params: dimensions(id: id))
+                }
+            }
             if descriptors[0].revents & Int16(POLLIN | POLLHUP) != 0 && !ended && output.count < maximum {
                 let count = Darwin.read(socket, &buffer, buffer.count)
                 if count > 0 {

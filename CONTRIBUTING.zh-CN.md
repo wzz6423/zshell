@@ -117,6 +117,30 @@ fixture 会清理服务器、密钥、binary 和模块缓存。
 
 ### 工作区性能检查
 
+用同一台 Mac、Python 3.11 或更新版本和两份相同架构的可信本地 Release 构建对照。
+先等其他构建结束，测量期间保持显示器、窗口大小和焦点不变。
+
+```sh
+python3 -B mac/scripts/benchmark-terminal.py --rounds 3 \
+  --app stable /path/to/stable/zshell.app --app candidate /path/to/candidate/zshell.app
+```
+
+脚本每轮交换构建顺序，分别测试两个终端后端。每次都启动重新签名的临时副本，
+使用独立的用户目录、偏好设置和 PTY 目录，关闭自动更新、AI 集成和会话保留。
+预热 2 秒、空闲采样 10 秒后，先输出 8,000 行带样式的文本，再用 shell 集成标记模拟 12 条短命令。
+脚本逐条核对完成事件，检查退出前后保存的 500 行历史，并在空闲前、输出前和自动保存后检查应用是否处于前台。
+同一后端各次运行的前台状态、终端行列数和历史哈希值必须一致。每次运行输出一行 JSON。
+
+建议对比 `workload.cpu_seconds`、`workload.logical_write_bytes` 和 `workload.footprint_mib`
+的中位数。采样在最后一次回执后持续至少 750 毫秒，包含后台渲染和自动保存（`drain`）。
+`commands` 和 `ack_seconds` 只统计 12 条短命令。`lifetime_peak_mib` 包含启动期间的峰值。
+
+自定义场景可以运行 `python3 -B mac/scripts/monitor_performance.py --pid PID --interval 1 --count 30`。
+脚本只观察指定进程，逐行输出各间隔及整个测量期的 JSON，CPU 以单核 100% 计。
+shell、辅助进程和守护进程需分开测量。运行 `python3 -B mac/tests/test_pty_mux_relay.py
+--built-app '/path/to/zshell Debug.app' --check-idle` 可验证独立的持久终端转发进程。
+测量仍有定时轮询的旧版时去掉 `--check-idle`。原始采样文件请保存在仓库外。
+
 在 macOS 和 Xcode 环境中运行以下检查，再比较整应用的 CPU 或内存采样：
 
 ```sh

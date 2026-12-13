@@ -26,6 +26,7 @@ struct TerminalHistoryPersistenceTests {
             #if TERMINAL_HISTORY_STORE_PROBE
                 try stores()
                 try finishedCommandKeepsPrimaryHistory()
+                try boundedHistory()
                 print("Terminal history storage: \(checks) checks passed")
             #else
                 let app = NSApplication.shared
@@ -148,6 +149,8 @@ struct TerminalHistoryPersistenceTests {
         private final class HistoryExportSurface: TerminalBackendSurface {
             var screenText: String?
             var scrollbackText: String?
+            var tail: (text: String, truncated: Bool)?
+            func historyTail(maxLines: Int) -> (text: String, truncated: Bool)? { tail }
             private var createdDirectories: [URL] = []
 
             func exportScreenFile() -> String? { export(screenText) }
@@ -174,6 +177,61 @@ struct TerminalHistoryPersistenceTests {
                     return nil
                 }
             }
+        }
+
+        private static func boundedHistory() throws {
+            let surface = HistoryExportSurface()
+            defer { surface.cleanup() }
+            let reset = "\u{1b}[0m"
+            let link = "\u{1b}]8;;https://example.org\u{1b}\\Cafe\u{301}\u{1b}]8;;\u{7}"
+            let banner = TerminalHistorySerializer.restoredBanner()
+            let cases: [(String, Int, String?)] = [
+                ("discard\r\nsaved\r\(banner)\n\r\nlatest\r\n\(reset) \n", 3, "saved\r\n\r\nlatest"),
+                ("old\r\n\u{1b}]10;red\nblue\u{7}\(link)\r\n中文\u{9d}104;4\u{9c}", 2, reset + link + "\r\n中文" + reset),
+                ("discard\n\u{9b}mkept\u{9b}0m\r\n\t \n", 1, "\u{9b}mkept\u{9b}0m"),
+                ("\(banner)\r\n\(reset)\r \n", 5, nil),
+                ("\n\nfirst\r\nsecond", 4, "\r\n\r\nfirst\r\nsecond"),
+                ("old\n[build] 初\n\u{1b}]11;red\u{7}ok", 2, "[build] 初\r\nok"),
+                ("old\n[build] 初\n\u{9d}12;blue\u{9c}ok", 2, "[build] 初\r\nok"),
+                ("\r\u{301}", 2, "\r\u{301}"),
+                ("x\r\n\u{301}", 3, "x\r\n\r\n\u{301}"),
+                ("only\u{1b}]10;unfinished", 1, reset + "only\u{1b}]10;unfinished" + reset),
+            ]
+            for (index, sample) in cases.enumerated() {
+                surface.screenText = sample.0
+                guard case .captured(let result) = TerminalHistorySerializer.capture(from: surface, maxLines: sample.1) else {
+                    throw HistoryPersistenceFailure(message: "history capture failed")
+                }
+                try check(
+                    result.map { Array($0.utf8) } == sample.2.map { Array($0.utf8) }, "history tail case \(index) preserves exact VT bytes")
+            }
+
+            let row = "\u{1b}[32m[build]\u{1b}[0m src/module.swift 中文 e\u{301}\r\n"
+            surface.screenText = String(repeating: row, count: 10_000) + "last"
+            let start = DispatchTime.now().uptimeNanoseconds
+            guard case .captured(let result) = TerminalHistorySerializer.capture(from: surface, maxLines: 500) else {
+                throw HistoryPersistenceFailure(message: "large history capture failed")
+            }
+            let elapsed = DispatchTime.now().uptimeNanoseconds - start
+            try check(
+                result == reset + String(repeating: row, count: 499) + "last" + reset, "large capture keeps the last 500 logical rows")
+            print("HISTORY_CAPTURE_METRIC rows=10000 elapsedMS=\(Double(elapsed) / 1_000_000)")
+
+            surface.screenText = "old\nkept\n\(banner)\nlast\n\n"
+            surface.tail = ("\(banner)\nlast\n\n", true)
+            guard case .captured(let restored) = TerminalHistorySerializer.capture(from: surface, maxLines: 2) else {
+                throw HistoryPersistenceFailure(message: "short tail did not fall back to a complete capture")
+            }
+            try check(restored == "kept\r\nlast", "filtered partial capture backfills missing rows")
+
+            #if HISTORY_TAIL_PROBE
+                surface.screenText = nil
+                surface.tail = ("older\nkept\nlast\n\n", true)
+                guard case .captured(let suffix) = TerminalHistorySerializer.capture(from: surface, maxLines: 2) else {
+                    throw HistoryPersistenceFailure(message: "complete tail required an unnecessary screen file")
+                }
+                try check(suffix == "kept\r\nlast", "complete tail bypasses the full export")
+            #endif
         }
 
         private static func finishedCommandKeepsPrimaryHistory() throws {
