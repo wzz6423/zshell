@@ -316,6 +316,22 @@ struct EditorLineNavigationSurfaceTests {
         editor.scrollView.isHidden = true
         try check(!manager.canGoToLine, "Hidden source editor has no navigation entry")
         editor.scrollView.isHidden = false
-        try check(QuickTerminalOffscreen.isSafe() && !NSApp.isActive, "All native test windows remain offscreen without activating the app")
+        let safelyOffscreen = QuickTerminalOffscreen.isSafe() && !NSApp.isActive
+        if !safelyOffscreen {
+            print(
+                "OFFSCREEN: active=\(NSApp.isActive) frontmost=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) pid=\(getpid())"
+            )
+            for window in NSApp.windows where window.isVisible {
+                print(
+                    "OFFSCREEN: \(type(of: window)) \(window.identifier?.rawValue ?? "") frame=\(window.frame) ignoresMouse=\(window.ignoresMouseEvents) key=\(window.isKeyWindow) main=\(window.isMainWindow)"
+                )
+            }
+            let windows =
+                CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            for record in windows where (record[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == getpid() {
+                print("OFFSCREEN: \(record)")
+            }
+        }
+        try check(safelyOffscreen, "All native test windows remain offscreen without activating the app")
     }
 }
