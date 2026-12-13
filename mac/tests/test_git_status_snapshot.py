@@ -1,17 +1,33 @@
 """Exercise Git status refreshes and review fingerprints in disposable repositories.
 
 Run: python3 -B mac/tests/test_git_status_snapshot.py
+Replay the untracked reader: python3 -B mac/tests/test_git_status_snapshot.py --source-ref <commit> GitUntrackedReadTests
 Production Swift slices, binaries, and module caches stay in a temporary folder.
 """
 from pathlib import Path
 import json
 import os
 import random
+import select
 import subprocess
+import sys
 import tempfile
 import unittest
 
 MAC = Path(__file__).resolve().parents[1]
+SOURCE_REF = None
+if "--source-ref" in sys.argv:
+    index = sys.argv.index("--source-ref")
+    SOURCE_REF = sys.argv[index + 1]
+    del sys.argv[index:index + 2]
+
+
+def model_source():
+    if SOURCE_REF:
+        return subprocess.check_output([
+            "git", "show", f"{SOURCE_REF}:mac/zshell/GitStatusModel.swift",
+        ], cwd=MAC.parent, text=True)
+    return (MAC / "zshell/GitStatusModel.swift").read_text()
 
 
 def slice_between(source, start, end):
@@ -24,7 +40,7 @@ class GitStatusSnapshotTests(unittest.TestCase):
         cls.build = tempfile.TemporaryDirectory(prefix="zshell-status-snapshot-build-")
         cls.addClassCleanup(cls.build.cleanup)
         temporary = Path(cls.build.name)
-        model = (MAC / "zshell/GitStatusModel.swift").read_text()
+        model = model_source()
         review = (MAC / "zshell/DiffReview.swift").read_text()
         agent = (MAC / "zshell/AgentTurnReview.swift").read_text()
         types = slice_between(model, "    nonisolated struct Entry:", "    @Published private(set) var rootPath")
@@ -939,6 +955,303 @@ import Darwin
     def test_invalid_utf8_status_cannot_borrow_another_files_review(self):
         # APFS rejects invalid UTF-8 names, so exercise runGit's decoding result.
         self.assertTrue(self.probe("invalidUTF8")["rejected"])
+
+
+class GitUntrackedReadTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build = tempfile.TemporaryDirectory(prefix="zshell-untracked-read-build-")
+        cls.addClassCleanup(cls.build.cleanup)
+        temporary = Path(cls.build.name)
+        model = model_source()
+        method = slice_between(model, "    /// Counts logical lines", "    private static func fileDecoration(")
+        support = temporary / "Support.swift"
+        support.write_text("import Foundation\nimport Darwin\nnonisolated enum GitStatusModel {\n"
+                           + method.replace("private nonisolated static func textLineCount",
+                                            "nonisolated static func textLineCount") + "}\n")
+        probe = temporary / "Probe.swift"
+        probe.write_text(r'''
+import Foundation
+import Darwin
+
+@main struct GitUntrackedReadProbe {
+    static func main() async throws {
+        FileHandle.standardOutput.write(Data("probe-ready\n".utf8))
+        let start = try FileHandle.standardInput.read(upToCount: 1)
+        precondition(start?.count == 1)
+        let url = URL(fileURLWithPath: CommandLine.arguments[1])
+        let maximumBytes = Int(CommandLine.arguments[2])!
+        let mode = CommandLine.arguments[3]
+        let task = Task.detached {
+            if mode == "cancel-before" {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+            return GitStatusModel.textLineCount(at: url, maximumBytes: maximumBytes)
+        }
+        if mode == "cancel-during" {
+            _ = try FileHandle.standardInput.read(upToCount: 1)
+            task.cancel()
+            FileHandle.standardOutput.write(Data("cancelled\n".utf8))
+        }
+        let count = await task.value
+        print(String(decoding: try JSONSerialization.data(withJSONObject: [
+            "lines": count.lines, "bytesRead": count.bytesRead,
+        ]), as: UTF8.self))
+    }
+}
+''')
+        cls.helper = temporary / "untracked-read"
+        subprocess.run([
+            "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
+            "-module-cache-path", str(temporary / "modules"),
+            str(support), str(probe), "-o", str(cls.helper),
+        ], check=True, timeout=90)
+        fixture = temporary / "ReadFixture.c"
+        fixture.write_text(r'''
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int target_descriptor = -1;
+static size_t read_calls;
+static size_t read_bytes;
+static size_t maximum_requested;
+static int opened;
+
+static int fixture_open(const char *path, int flags, ...) {
+    mode_t permissions = 0;
+    if (flags & O_CREAT) {
+        va_list arguments;
+        va_start(arguments, flags);
+        permissions = va_arg(arguments, int);
+        va_end(arguments);
+    }
+    const char *target = getenv("ZSHELL_TEST_UNTRACKED_PATH");
+    const char *mode = getenv("ZSHELL_TEST_UNTRACKED_MODE");
+    int selected = target && strcmp(path, target) == 0;
+    if (selected && !opened) {
+        opened = 1;
+        if (strcmp(mode, "fifo") == 0) {
+            if (unlink(path) != 0 || mkfifo(path, 0600) != 0) abort();
+        } else if (strcmp(mode, "symlink") == 0) {
+            if (unlink(path) != 0 || symlink(getenv("ZSHELL_TEST_UNTRACKED_OTHER"), path) != 0) abort();
+        } else if (strcmp(mode, "replace") == 0) {
+            if (rename(getenv("ZSHELL_TEST_UNTRACKED_OTHER"), path) != 0) abort();
+        }
+    }
+    int descriptor = open(path, flags, permissions);
+    if (selected) target_descriptor = descriptor;
+    return descriptor;
+}
+
+static ssize_t fixture_read(int descriptor, void *buffer, size_t count) {
+    if (descriptor != target_descriptor) return read(descriptor, buffer, count);
+    const char *target = getenv("ZSHELL_TEST_UNTRACKED_PATH");
+    const char *mode = getenv("ZSHELL_TEST_UNTRACKED_MODE");
+    read_calls++;
+    if (count > maximum_requested) maximum_requested = count;
+    if (read_calls == 1 && strcmp(mode, "grow") == 0) {
+        int writer = open(target, O_WRONLY);
+        if (writer < 0 || lseek(writer, 0, SEEK_END) < 0) abort();
+        char bytes[65536];
+        memset(bytes, 'x', sizeof(bytes));
+        for (int index = 0; index < 16; index++) {
+            if (write(writer, bytes, sizeof(bytes)) != sizeof(bytes)) abort();
+        }
+        close(writer);
+    }
+    if (read_calls == 1 && strcmp(mode, "pause") == 0) {
+        write(STDERR_FILENO, "read-started\n", 13);
+        int gate = open(getenv("ZSHELL_TEST_UNTRACKED_GATE"), O_RDONLY);
+        char released;
+        if (gate < 0 || read(gate, &released, 1) != 1) abort();
+        close(gate);
+    }
+    if (read_calls > 1 && strcmp(mode, "error") == 0) {
+        errno = EIO;
+        return -1;
+    }
+    if (strcmp(mode, "short") == 0 && count > 7) count = 7;
+    ssize_t result = read(descriptor, buffer, count);
+    if (result > 0) read_bytes += (size_t)result;
+    if (read_calls == 1 && strcmp(mode, "unlink") == 0) {
+        if (unlink(target) != 0) abort();
+    }
+    return result;
+}
+
+extern int open_nocancel(const char *, int, ...) __asm("_open$NOCANCEL");
+
+__attribute__((used)) static const struct {
+    const void *replacement;
+    const void *original;
+} replacements[] __attribute__((section("__DATA,__interpose"))) = {
+    {(const void *)&fixture_open, (const void *)&open},
+    {(const void *)&fixture_open, (const void *)&open_nocancel},
+    {(const void *)&fixture_read, (const void *)&read},
+};
+
+__attribute__((destructor)) static void report_reads(void) {
+    fprintf(stderr, "read-stats %zu %zu %zu %d\n", read_calls, read_bytes, maximum_requested, opened);
+}
+''')
+        cls.interposer = temporary / "read-fixture.dylib"
+        subprocess.run([
+            "xcrun", "clang", "-dynamiclib", "-Wall", "-Werror",
+            str(fixture), "-o", str(cls.interposer),
+        ], check=True, timeout=30)
+
+    def setUp(self):
+        self.fixture = tempfile.TemporaryDirectory(prefix="zshell-untracked-read-")
+        self.addCleanup(self.fixture.cleanup)
+        self.root = Path(self.fixture.name).resolve()
+        self.path = self.root / "file.txt"
+        self.environment = {key: value for key, value in os.environ.items()
+                            if not key.startswith("ZSHELL_") and key != "DYLD_INSERT_LIBRARIES"}
+
+    def start_probe(self, maximum, mode="normal", task_mode="normal", other=None, gate=None):
+        environment = dict(self.environment, DYLD_INSERT_LIBRARIES=str(self.interposer),
+                           ZSHELL_TEST_UNTRACKED_PATH=str(self.path), ZSHELL_TEST_UNTRACKED_MODE=mode)
+        if other is not None:
+            environment["ZSHELL_TEST_UNTRACKED_OTHER"] = str(other)
+        if gate is not None:
+            environment["ZSHELL_TEST_UNTRACKED_GATE"] = str(gate)
+        process = subprocess.Popen([str(self.helper), str(self.path), str(maximum), task_mode],
+                                   text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, env=environment)
+        self.addCleanup(self.stop_probe, process)
+        ready, _, _ = select.select([process.stdout], [], [], 5)
+        self.assertTrue(ready, "probe did not finish startup")
+        self.assertEqual(process.stdout.readline(), "probe-ready\n")
+        process.stdin.write("x")
+        process.stdin.flush()
+        return process
+
+    @staticmethod
+    def stop_probe(process):
+        if process.poll() is None:
+            process.kill()
+        process.communicate()
+
+    def finish_probe(self, process):
+        output, errors = process.communicate(timeout=3)
+        self.assertEqual(process.returncode, 0, output + errors)
+        stats = next(line.split()[1:] for line in errors.splitlines() if line.startswith("read-stats "))
+        return json.loads(output), dict(zip(("calls", "bytes", "maximumRequested", "opened"), map(int, stats)))
+
+    def test_plain_empty_binary_symlink_and_budget_edges(self):
+        cases = [(b"", 0, 0), (b"line\n", 5, 1), (b"line", 4, 1),
+                 (b"a\nb\n", 4, 2), (b"a\nb", 4, 2), (b"\0binary", 7, 0),
+                 (b"too large", 3, 0)]
+        for content, maximum, expected in cases:
+            with self.subTest(content=content, maximum=maximum):
+                self.path.write_bytes(content)
+                result, stats = self.finish_probe(self.start_probe(maximum))
+                self.assertEqual(result["lines"], expected)
+                self.assertLessEqual(stats["bytes"], maximum)
+                self.assertEqual(result["bytesRead"], stats["bytes"])
+        self.path.unlink()
+        self.path.symlink_to("missing")
+        result, stats = self.finish_probe(self.start_probe(20))
+        self.assertEqual(result, {"lines": 1, "bytesRead": 0})
+        self.assertEqual(stats["bytes"], 0)
+        self.path.unlink()
+        os.mkfifo(self.path, 0o600)
+        result, stats = self.finish_probe(self.start_probe(20))
+        self.assertEqual(result, {"lines": 0, "bytesRead": 0})
+        self.assertEqual(stats["opened"], 0)
+
+    def test_growth_during_read_stays_within_budget_and_discards_partial_total(self):
+        self.path.write_bytes(b"line\n")
+        result, stats = self.finish_probe(self.start_probe(64, mode="grow"))
+        self.assertEqual(stats["opened"], 1)
+        self.assertLessEqual(stats["bytes"], 64)
+        self.assertLessEqual(stats["maximumRequested"], 64)
+        self.assertEqual(result, {"lines": 0, "bytesRead": stats["bytes"]})
+
+    def test_fifo_replacement_does_not_block_open(self):
+        self.path.write_bytes(b"line\n")
+        result, stats = self.finish_probe(self.start_probe(64, mode="fifo"))
+        self.assertEqual(stats["opened"], 1)
+        self.assertEqual(result, {"lines": 0, "bytesRead": 0})
+        self.assertEqual(stats["bytes"], 0)
+
+    def test_symlink_replacement_does_not_read_its_target(self):
+        self.path.write_bytes(b"line\n")
+        other = self.root / "other.txt"
+        other.write_bytes(b"outside\n")
+        result, stats = self.finish_probe(self.start_probe(64, mode="symlink", other=other))
+        self.assertEqual(stats["opened"], 1)
+        self.assertEqual(result, {"lines": 0, "bytesRead": 0})
+        self.assertEqual(stats["bytes"], 0)
+
+    def test_opened_regular_replacement_uses_its_own_bytes_and_metadata(self):
+        self.path.write_bytes(b"a\nb\n")
+        other = self.root / "other.txt"
+        other.write_bytes(b"same")
+        result, stats = self.finish_probe(self.start_probe(4, mode="replace", other=other))
+        self.assertEqual(result, {"lines": 1, "bytesRead": 4})
+        self.assertEqual(stats["bytes"], 4)
+        oversized = self.root / "oversized.txt"
+        oversized.write_bytes(b"x" * 100)
+        result, stats = self.finish_probe(self.start_probe(4, mode="replace", other=oversized))
+        self.assertEqual(result, {"lines": 0, "bytesRead": 0})
+        self.assertEqual(stats["bytes"], 0)
+
+    def test_short_reads_keep_the_binary_probe_and_complete_line_count(self):
+        for content, expected in [(b"a\n" * 10000, 10000), (b"x" * 7000 + b"\0" + b"x" * 1000, 0)]:
+            with self.subTest(expected=expected):
+                self.path.write_bytes(content)
+                result, stats = self.finish_probe(self.start_probe(len(content), mode="short"))
+                self.assertEqual(result["lines"], expected)
+                self.assertEqual(result["bytesRead"], stats["bytes"])
+                self.assertLessEqual(stats["bytes"], len(content))
+
+    def test_read_error_discards_partial_line_count(self):
+        self.path.write_bytes(b"a\n" * 10000)
+        result, stats = self.finish_probe(self.start_probe(20000, mode="error"))
+        self.assertGreater(stats["bytes"], 0)
+        self.assertLess(stats["bytes"], 20000)
+        self.assertEqual(result, {"lines": 0, "bytesRead": stats["bytes"]})
+
+    def test_unlink_during_read_discards_unstable_count(self):
+        self.path.write_bytes(b"a\n" * 10000)
+        result, stats = self.finish_probe(self.start_probe(20000, mode="unlink"))
+        self.assertEqual(result, {"lines": 0, "bytesRead": stats["bytes"]})
+
+    def test_pre_cancelled_task_does_not_open_the_file(self):
+        self.path.write_bytes(b"a\n" * 100)
+        result, stats = self.finish_probe(self.start_probe(200, task_mode="cancel-before"))
+        self.assertEqual(result, {"lines": 0, "bytesRead": 0})
+        self.assertEqual(stats["opened"], 0)
+        self.assertEqual(stats["bytes"], 0)
+
+    def test_cancellation_during_read_discards_partial_line_count(self):
+        self.path.write_bytes(b"a\n" * 10000)
+        gate = self.root / "gate"
+        os.mkfifo(gate, 0o600)
+        release = os.open(gate, os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, release)
+        process = self.start_probe(20000, mode="pause", task_mode="cancel-during", gate=gate)
+        ready, _, _ = select.select([process.stderr], [], [], 3)
+        self.assertTrue(ready, "read did not reach cancellation gate")
+        self.assertEqual(process.stderr.readline(), "read-started\n")
+        process.stdin.write("x")
+        process.stdin.flush()
+        ready, _, _ = select.select([process.stdout], [], [], 3)
+        self.assertTrue(ready, "cancellation did not finish")
+        self.assertEqual(process.stdout.readline(), "cancelled\n")
+        os.write(release, b"x")
+        result, stats = self.finish_probe(process)
+        self.assertEqual(result["lines"], 0)
+        self.assertLessEqual(result["bytesRead"], 8000)
+        self.assertLessEqual(stats["bytes"], 8000)
 
 
 if __name__ == "__main__":

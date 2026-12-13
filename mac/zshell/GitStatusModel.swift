@@ -1955,41 +1955,54 @@ final class GitStatusModel: nonisolated ObservableObject {
         at url: URL,
         maximumBytes: Int
     ) -> (lines: Int, bytesRead: Int) {
-        guard
-            let values = try? url.resourceValues(
-                forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
-            )
-        else { return (0, 0) }
-        if values.isSymbolicLink == true { return (1, 0) }
-        guard values.isRegularFile == true,
-            let fileSize = values.fileSize,
-            fileSize <= maximumBytes,
-            let handle = try? FileHandle(forReadingFrom: url)
-        else { return (0, 0) }
+        guard !Task.isCancelled else { return (0, 0) }
+        var entry = stat()
+        guard lstat(url.path, &entry) == 0 else { return (0, 0) }
+        if entry.st_mode & S_IFMT == S_IFLNK { return (1, 0) }
+        guard entry.st_mode & S_IFMT == S_IFREG, entry.st_size <= maximumBytes else { return (0, 0) }
+        guard entry.st_size > 0 else { return (0, 0) }
+        let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return (0, 0) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
+        var before = stat()
+        guard fstat(descriptor, &before) == 0,
+            before.st_mode & S_IFMT == S_IFREG,
+            before.st_size > 0, before.st_size <= maximumBytes
+        else { return (0, 0) }
 
+        let fileSize = Int(before.st_size)
         let binaryProbeSize = 8_000
-        guard let probe = try? handle.read(upToCount: binaryProbeSize) else {
-            return (0, 0)
-        }
-        guard !probe.contains(0) else { return (0, probe.count) }
-
-        var byteCount = probe.count
-        var newlineCount = probe.reduce(into: 0) { count, byte in
-            if byte == 0x0A { count += 1 }
-        }
-        var lastByte = probe.last
-
-        while let chunk = try? handle.read(upToCount: 64 * 1_024), !chunk.isEmpty {
-            guard !Task.isCancelled else { return (0, byteCount) }
-            byteCount += chunk.count
-            newlineCount += chunk.reduce(into: 0) { count, byte in
-                if byte == 0x0A { count += 1 }
+        var byteCount = 0
+        var newlineCount = 0
+        var lastByte: UInt8?
+        do {
+            while byteCount < fileSize {
+                guard !Task.isCancelled else { return (0, byteCount) }
+                let readSize = byteCount < binaryProbeSize ? binaryProbeSize - byteCount : 64 * 1_024
+                guard let chunk = try handle.read(upToCount: min(readSize, fileSize - byteCount)),
+                    !chunk.isEmpty
+                else { return (0, byteCount) }
+                let isBinary = byteCount < binaryProbeSize && chunk.contains(0)
+                byteCount += chunk.count
+                if isBinary { return (0, byteCount) }
+                newlineCount += chunk.reduce(into: 0) { count, byte in
+                    if byte == 0x0A { count += 1 }
+                }
+                lastByte = chunk.last
             }
-            lastByte = chunk.last
+        } catch {
+            return (0, byteCount)
         }
 
-        guard byteCount > 0 else { return (0, 0) }
+        var after = stat()
+        guard !Task.isCancelled, fstat(descriptor, &after) == 0,
+            before.st_size == after.st_size,
+            before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+            before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
+            before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
+            before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec
+        else { return (0, byteCount) }
         return (newlineCount + (lastByte == 0x0A ? 0 : 1), byteCount)
     }
 
