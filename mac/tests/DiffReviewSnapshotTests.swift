@@ -317,7 +317,7 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
     }
 
     @MainActor private static func runGitSemantics(root: URL, format: String, staged: Bool) async throws {
-        for kind in ["new", "empty-new", "delete", "mode", "crlf", "filter", "symlink", "binary", "bom"] {
+        for kind in ["new", "empty-new", "delete", "mode", "crlf", "filter", "symlink", "binary", "bom", "normalization"] {
             let name = "\(format)-\(staged ? "staged" : "worktree")-\(kind)"
             let directory = root.appendingPathComponent(name)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -325,7 +325,8 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
             try git(["config", "core.filemode", "true"], in: directory.path)
             let path = directory.appendingPathComponent("file.txt")
             let isNew = kind == "new" || kind == "empty-new"
-            let before: Data? = isNew ? nil : Data((kind == "filter" ? "BASE\n" : "base\n").utf8)
+            let base = kind == "normalization" ? "caf\u{00E9}\n" : "base\n"
+            let before: Data? = isNew ? nil : Data((kind == "filter" ? "BASE\n" : base).utf8)
             if let before {
                 if kind == "symlink" {
                     try write("base\n", to: path, symbolicLink: true)
@@ -355,6 +356,7 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
             case "filter": after = Data("changed\n".utf8)
             case "binary": after = Data([0, 1, 2, 3])
             case "bom": after = Data([0xEF, 0xBB, 0xBF]) + Data("changed\n".utf8)
+            case "normalization": after = Data("cafe\u{0301}\n".utf8)
             default: after = Data("changed\n".utf8)
             }
             if let after, kind != "mode" {
@@ -373,6 +375,11 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
                 untracked: untracked, in: directory.path,
                 runGit: { GitCommandRunner.runData($0, in: $1, limit: .max) })
             check(current != nil, "\(name): Git panel retains a fingerprint")
+            if kind == "normalization" {
+                check(
+                    tab.error == nil && Data(tab.web.oldContent.utf8) == before && Data(tab.web.newContent.utf8) == after,
+                    "\(name): displays the original NFC and NFD bytes")
+            }
             let reviewable = !["mode", "empty-new", "binary"].contains(kind)
             check((tab.reviewSnapshot != nil) == reviewable, "\(name): retains the content review behavior")
             if reviewable { check(tab.reviewSnapshot?.fingerprint == current, "\(name): diff and Git panel agree") }

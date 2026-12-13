@@ -33,6 +33,13 @@ test('content changes invalidate the matching side and item', () => {
   assert.notEqual(newChanged.itemVersion, initial.itemVersion);
 });
 
+test('canonically equivalent code units with the same low byte invalidate the cached diff', () => {
+  const initial = versions({ newContents: '\u{F9B8}' });
+  const normalized = versions({ newContents: '\u{96B8}' });
+  assert.notEqual(normalized.newVersion, initial.newVersion);
+  assert.notEqual(normalized.itemVersion, initial.itemVersion);
+});
+
 test('metadata changes invalidate the item without discarding side caches', () => {
   const initial = versions();
   for (const changed of [

@@ -5,7 +5,7 @@
  * space is small enough that two distinct files can land on the same `version`,
  * and CodeView keeps an existing record untouched when the version matches — so
  * a collision served a stale diff for the wrong content. This replaces it with a
- * 64-bit FNV-1a hash computed exactly with BigInt (no float precision loss),
+ * 64-bit FNV-1a variant over UTF-16 code units computed with BigInt,
  * rendered as a base36 string and prefixed with the input length. The length
  * prefix plus the 64-bit hash together make accidental collisions effectively
  * impossible, and the string form keeps `===` exact.
@@ -27,7 +27,7 @@ export function contentVersion(...parts) {
     const text = String(part ?? '');
     length += text.length;
     for (let index = 0; index < text.length; index++) {
-      hash ^= BigInt(text.charCodeAt(index) & 0xff);
+      hash ^= BigInt(text.charCodeAt(index));
       hash = (hash * FNV_PRIME_64) & MASK_64;
     }
   }

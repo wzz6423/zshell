@@ -97,6 +97,44 @@ struct DiffWrapSurfaceTests {
         }
     }
 
+    static func verifyNormalizationReload(_ root: String) {
+        let path = URL(fileURLWithPath: root).appendingPathComponent("Normalization.txt")
+        let status = GitStatusModel()
+        func writeAndRefresh(_ text: String) -> DiffReviewSnapshot {
+            try! Data(text.utf8).write(to: path)
+            // The Git panel owns the current fingerprint. A tab reload cannot replace it.
+            status.sync(root: root)
+            wait("Git status did not refresh") { status.hasResolvedStatus && !status.isRefreshing }
+            guard let snapshot = status.changedEntries.first(where: { $0.path == path.lastPathComponent })?.reviewSnapshot(staged: false)
+            else { fatalError("Git did not report the normalization-only change") }
+            return snapshot
+        }
+        let initial = "cafe\u{0301} \u{F9B8}\n"
+        let before = writeAndRefresh(initial)
+        let diff = DiffTab(repoRoot: before.key.repositoryRoot, path: before.key.path, staged: false, untracked: false, origPath: nil)
+        let (window, _) = mount(diff)
+        defer { window.close(); diff.pullRequest.detach() }
+        let web = webView(in: diff.webHostView)
+        func verify(_ expected: String, snapshot: DiffReviewSnapshot) {
+            wait("Normalization-only diff did not finish loading") { !diff.isLoading }
+            precondition(diff.reviewSnapshot == snapshot, "Diff snapshot disagrees with Git status")
+            wait("Normalization-only diff did not reach the mounted renderer") {
+                guard web.window === window,
+                    let text = evaluate(web, "window.__INSTANCE?.getItem('Normalization.txt')?.fileDiff.additionLines[0]") as? String
+                else { return false }
+                return text.utf8.elementsEqual(expected.utf8)
+            }
+        }
+        verify(initial, snapshot: before)
+        // This normalization also preserves the UTF-16 length and low byte.
+        let normalized = "cafe\u{0301} \u{96B8}\n"
+        let after = writeAndRefresh(normalized)
+        precondition(before != after, "Git did not update the normalization-only fingerprint")
+        diff.reload()
+        verify(normalized, snapshot: after)
+        print("Normalization-only diff and retained WebKit reload passed")
+    }
+
     static func verifyChangeNavigation(_ root: String) {
         let diff = DiffTab(repoRoot: root, path: "Navigation.swift", staged: false, untracked: false, origPath: nil)
         let (window, view) = mount(diff, width: 180)
@@ -645,6 +683,7 @@ struct DiffWrapSurfaceTests {
         }
         ordinary.setEditing(false)
         AppLocalization.apply(.english)
+        verifyNormalizationReload(root)
         verifyChangeNavigation(root)
         if let directory = ProcessInfo.processInfo.environment["ZSHELL_DIFF_WRAP_GUI_DIRECTORY"] {
             let pane = SettingsEditorPane()

@@ -400,7 +400,6 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 // Old editor completion messages must not re-install the discarded draft.
                 self.web.fileID = "\(self.path)#reload-\(generation)"
             }
-            let hasChanges = comparison.map { $0.beforeData != $0.afterData } ?? (old != new)
             // A reader may have selected lines in the still-mounted old snapshot during the load.
             (self.webHostView as? DiffWebHostingView)?.clearReviewSelection()
             self.isLoading = false
@@ -418,6 +417,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             self.isDirty = false
             if draft != nil { self.discardDraftBackup() }
             self.saveError = nil
+            let hasChanges = comparison.map { $0.beforeData != $0.afterData } ?? self.hasTextChanges
             if self.commitHash == nil, self.treeComparison == nil, result.failure == nil,
                 failure == nil, hasChanges, let fingerprint = result.fingerprint
             {
@@ -438,6 +438,9 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             }
         }
     }
+
+    // Git distinguishes canonically equivalent text, while Swift String equality folds it.
+    var hasTextChanges: Bool { !(web.oldContent as NSString).isEqual(to: web.newContent) }
 
     /// Refreshes a live diff when navigation brings it back on screen.
     /// Historical blobs are immutable and already loaded by `init`; rerunning
@@ -510,8 +513,9 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             }
             self.pullRequestReviewState = result
             if case .ready(let file) = result {
-                if self.pullRequestWeb.fileID != file.path || self.pullRequestWeb.oldContent != file.oldContents
-                    || self.pullRequestWeb.newContent != file.newContents || self.pullRequestWeb.annotations != file.annotations
+                if self.pullRequestWeb.fileID != file.path || self.pullRequestWeb.annotations != file.annotations
+                    || !(self.pullRequestWeb.oldContent as NSString).isEqual(to: file.oldContents)
+                    || !(self.pullRequestWeb.newContent as NSString).isEqual(to: file.newContents)
                 {
                     self.pullRequestWeb.isReady = false
                 }
@@ -1471,10 +1475,12 @@ final class DiffViewerNSView: NSView {
             if imageView == nil { imageView = DiffImageComparisonNSView() }
             imageView?.update(comparison: comparison)
             show(imageView!, ready: true)
-        } else if diff.isLoading && diff.web.oldContent == diff.web.newContent {
-            show(skeleton, ready: true)
-        } else if diff.web.oldContent == diff.web.newContent {
-            showPlaceholder(diff.isUnmerged ? String(localized: "Conflict is still unresolved") : String(localized: "No changes"))
+        } else if !diff.hasTextChanges {
+            if diff.isLoading {
+                show(skeleton, ready: true)
+            } else {
+                showPlaceholder(diff.isUnmerged ? String(localized: "Conflict is still unresolved") : String(localized: "No changes"))
+            }
         } else if let host = diff.webHostView {
             show(host, ready: diff.web.isReady)
         } else {
