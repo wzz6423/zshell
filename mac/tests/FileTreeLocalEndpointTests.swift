@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Darwin
 import Foundation
 
@@ -11,7 +12,8 @@ nonisolated enum SSHAuthentication: Equatable, Sendable {
     static func hostWindow() -> NSWindow? { nil }
 }
 
-@MainActor final class TerminalSession {
+@MainActor final class TerminalSession: ObservableObject {
+    nonisolated let id = UUID()
     var currentDirectoryPath = ""
     var foregroundDirectoryPath: String?
     var shellName = "zsh"
@@ -47,7 +49,15 @@ struct PaneTab {
     var customDirectory: String?
     var focusedContent: PaneContent?
     var selectedTab: PaneTab?
-    var sessions: [TerminalSession] = []
+    private(set) var sessionObservations: [UUID: AnyCancellable] = [:]
+    var sessions: [TerminalSession] = [] {
+        didSet {
+            sessionObservations.removeAll()
+            for session in sessions {
+                sessionObservations[session.id] = session.objectWillChange.sink { _ in }
+            }
+        }
+    }
 }
 
 @MainActor final class ContentSearchFixture {
@@ -338,7 +348,8 @@ nonisolated struct OpenSSHTransport {
         case "file-context", "diff-context":
             let local = project(root: localRoot.path)
             let context = local.sessions[0]
-            local.sessions = []
+            // Keep the context in this project without making it the fallback session.
+            local.sessions = [TerminalSession(), context]
             local.selectedTab = PaneTab(contextSession: context)
             local.focusedContent = scenario == "file-context" ? .file : .diff
             sidebar.manager.selectedProject = local
