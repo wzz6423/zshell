@@ -9,6 +9,11 @@ import subprocess
 import tempfile
 import unittest
 
+if __package__:
+    from .command_settings_probe import command_settings_sources
+else:
+    from command_settings_probe import command_settings_sources
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,6 +53,7 @@ def compile_probe(directory, sidebar_source=None):
         "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
         "-default-isolation", "MainActor",
         "-module-cache-path", str(directory / "ModuleCache"),
+        *command_settings_sources(directory),
         str(ROOT / "mac/zshell/AppLocalization.swift"), str(ROOT / "mac/zshell/SettingsConfigFile.swift"),
         str(ROOT / "mac/zshell/FileTreeImportService.swift"), str(ROOT / "mac/zshell/FileTreeModel.swift"), str(support),
         str(ROOT / "mac/tests/FileTreeRemoteWriteStubs.swift"),
