@@ -153,6 +153,7 @@ struct State {
     fork_source: Option<Identity>,
     evicted: bool,
     pending_interrupt: Option<PendingInterrupt>,
+    input_generation: u64,
 }
 
 struct PendingInterrupt {
@@ -163,10 +164,15 @@ struct PendingInterrupt {
     evidence: InterruptEvidence,
 }
 
+struct QueuedInput {
+    bytes: Vec<u8>,
+    generation: u64,
+}
+
 pub struct Session {
     state: Mutex<State>,
     pty: Arc<Pty>,
-    input_sender: Mutex<Option<mpsc::SyncSender<Vec<u8>>>>,
+    input_sender: Mutex<Option<mpsc::SyncSender<QueuedInput>>>,
     input_pending: Arc<AtomicUsize>,
     terminating: AtomicBool,
     hook_token: String,
@@ -322,7 +328,7 @@ impl Session {
             conversation: None,
             profile_context: crate::profile_context::snapshot(pty.pid()),
         };
-        let (input_sender, input_receiver) = mpsc::sync_channel::<Vec<u8>>(64);
+        let (input_sender, input_receiver) = mpsc::sync_channel::<QueuedInput>(64);
         let input_pending = Arc::new(AtomicUsize::new(0));
         let session = Arc::new(Self {
             state: Mutex::new(State {
@@ -342,6 +348,7 @@ impl Session {
                 fork_source,
                 evicted: false,
                 pending_interrupt: None,
+                input_generation: 0,
             }),
             pty,
             input_sender: Mutex::new(Some(input_sender)),
@@ -355,13 +362,25 @@ impl Session {
         let input_pty = session.pty.clone();
         let input_session = Arc::downgrade(&session);
         thread::spawn(move || {
-            while let Ok(bytes) = input_receiver.recv() {
-                let result = input_pty.write(&bytes);
-                input_pending.fetch_sub(bytes.len(), Ordering::AcqRel);
+            let mut generation = 0;
+            while let Ok(input) = input_receiver.recv() {
+                let Some(session) = input_session.upgrade() else {
+                    break;
+                };
+                let result = if generation == input.generation {
+                    input_pty.write(&input.bytes)
+                } else {
+                    Ok(())
+                };
+                input_pending.fetch_sub(input.bytes.len(), Ordering::AcqRel);
                 if result.is_err() {
-                    if let Some(session) = input_session.upgrade() {
-                        if session.state.lock().unwrap().info.running {
-                            session.disconnect_clients();
+                    let mut state = session.state.lock().unwrap();
+                    if state.info.running {
+                        generation = generation.wrapping_add(1);
+                        state.input_generation = generation;
+                        state.pending_interrupt = None;
+                        for client in state.clients.values() {
+                            client.attachment.disconnect();
                         }
                     }
                 }
@@ -790,6 +809,7 @@ impl Session {
                 // Only one emulator answers terminal queries. Focus/claim makes
                 // another client active before any of its keyboard input.
                 if state.info.running
+                    && !attachment.closed.load(Ordering::Acquire)
                     && state.info.active_client_id.as_deref() == Some(&attachment.id)
                 {
                     state.pending_interrupt = None;
@@ -819,7 +839,7 @@ impl Session {
                             });
                         }
                     }
-                    if let Err(error) = self.queue_input(bytes) {
+                    if let Err(error) = self.queue_input(&state, bytes) {
                         state.pending_interrupt = None;
                         return Err(error);
                     }
@@ -878,7 +898,7 @@ impl Session {
         }
     }
 
-    fn queue_input(&self, bytes: Vec<u8>) -> io::Result<()> {
+    fn queue_input(&self, state: &State, bytes: Vec<u8>) -> io::Result<()> {
         if bytes.is_empty() {
             return Ok(());
         }
@@ -891,7 +911,13 @@ impl Session {
             self.input_pending.fetch_sub(length, Ordering::AcqRel);
             return Err(invalid("Remote terminal input backlog exceeds 256 KiB"));
         }
-        if sender.try_send(bytes).is_err() {
+        if sender
+            .try_send(QueuedInput {
+                bytes,
+                generation: state.input_generation,
+            })
+            .is_err()
+        {
             self.input_pending.fetch_sub(length, Ordering::AcqRel);
             return Err(invalid("Remote terminal input queue is full"));
         }
@@ -992,7 +1018,8 @@ impl Session {
                             if let Ok(body) = std::str::from_utf8(&body[5..]) {
                                 match agent::parse_status(body, (timestamp() * 1000.0) as u64) {
                                     Some(Report::Query) => {
-                                        let _ = self.queue_input(agent::QUERY_REPLY.to_vec());
+                                        let _ =
+                                            self.queue_input(&state, agent::QUERY_REPLY.to_vec());
                                     }
                                     Some(Report::Record(record)) => state.records.apply(record),
                                     None => {}
@@ -1015,7 +1042,7 @@ impl Session {
                 let detached = state.clients.is_empty();
                 let replies = state.terminal.feed(bytes, detached);
                 self.refresh_agent_interrupt(&mut state);
-                let _ = self.queue_input(replies);
+                let _ = self.queue_input(&state, replies);
                 state.info.total_output_bytes += count as u64;
                 let mut frame = Frame::new("output");
                 frame.data = Some(STANDARD.encode(bytes));
