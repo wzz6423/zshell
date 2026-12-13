@@ -133,6 +133,15 @@ precondition(model.fileDecoration(for: #"/repo/literal\file.txt"#, isDirectory: 
 precondition(model.fileDecoration(for: "/repo/literal/file.txt", isDirectory: false) == nil)
 precondition(model.fileDecoration(for: "/repo/sub", isDirectory: true) == .added)
 precondition(model.fileDecoration(for: #"/repo-other/literal\file.txt"#, isDirectory: false) == nil)
+for leading in ["\u{0301}", "\u{0903}", "\u{200D}", "\u{FE0F}"] {
+    let modified = leading + "modified.txt"
+    let ignored = leading + "ignored.txt"
+    let changed = GitStatusModel(topLevel: "/repo", fileDecorations: [modified: .modified], ignoredPaths: [ignored])
+    precondition(changed.fileDecoration(for: "/repo/" + modified, isDirectory: false) == .modified,
+        "Combining filename lost its repository prefix: \(modified.debugDescription)")
+    precondition(changed.fileDecoration(for: "/repo/" + ignored, isDirectory: false) == .ignored)
+    precondition(changed.fileDecoration(for: "/repo-other/" + modified, isDirectory: false) == nil)
+}
 // POSIX separators remain slashes when adjacent scalars form one grapheme.
 for prepend in ["", "\u{0600}", "\u{0605}", "\u{06DD}", "\u{070F}", "\u{110BD}"] {
     let directory = "dir" + prepend

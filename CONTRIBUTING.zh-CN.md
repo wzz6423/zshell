@@ -127,7 +127,9 @@ python3 -B mac/tests/test_terminal_text_shaper.py --benchmark
 ```
 
 Git 检查覆盖仓库切换和修改操作中的取消、进程清理，以及目录状态查询与完整扫描的
-结果对照。生命周期测试使用真实本地 Git 进程，远端传输使用测试替身。字形缓存检查
+结果对照。运行 `python3 -B mac/tests/test_git_status_snapshot.py`，检查组合字符开头的文件
+路径和分支名，覆盖重命名、冲突、忽略路径和行数统计。
+生命周期测试使用真实本地 Git 进程，远端传输使用测试替身。字形缓存检查
 将缓存结果与重新执行 CoreText 的结果比较，并报告五轮缓存命中测试的耗时中位数。
 为该检查添加 `--source-ref <commit>`，可以用同一测试比较旧实现。每个测试都会清理
 临时 binary 和输入文件。

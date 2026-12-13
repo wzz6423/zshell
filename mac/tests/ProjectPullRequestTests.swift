@@ -67,6 +67,10 @@ private func checkBranchTagCollisions(_ repo: String, worktree: String) {
     require(
         GitCommandRunner.runData(["switch", "feature/one"], in: repo).status == 0,
         "the original branch is restored after the race")
+    let combiningBranch = "\u{0301}branch"
+    require(GitCommandRunner.runData(["switch", "-c", combiningBranch], in: repo).status == 0, "a combining branch is created")
+    require(snapshot(repo).branch == combiningBranch, "combining branch and PR identity must retain the leading scalar")
+    require(GitCommandRunner.runData(["switch", "feature/one"], in: repo).status == 0, "the original branch is restored")
     let unborn = URL(fileURLWithPath: repo).deletingLastPathComponent().appendingPathComponent("unborn")
     try! FileManager.default.createDirectory(at: unborn, withIntermediateDirectories: false)
     require(
