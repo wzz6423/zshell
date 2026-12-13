@@ -238,6 +238,17 @@ import Testing
     #expect(html.contains("fileEditCompleted"))
 }
 
+@Test func multiFileRefreshDistinguishesNormalizationOnEitherSide() {
+    func file(_ old: String, _ new: String) -> PierreDiffFile {
+        PierreDiffFile(id: "a", name: "a", oldContents: old, newContents: new)
+    }
+    let composed = "caf\u{00E9}", decomposed = "cafe\u{0301}"
+    let initial = file(composed, decomposed)
+    #expect(initial == file(composed, decomposed))
+    #expect(initial != file(decomposed, decomposed))
+    #expect(initial != file(composed, composed))
+}
+
 @Test func multiFileInputEncodesFilesAndOptions() throws {
     let files = [
         PierreDiffFile(

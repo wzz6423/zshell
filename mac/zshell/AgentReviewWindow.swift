@@ -456,7 +456,7 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
             diff.web.oldContent = String(data: contents.before ?? Data(), encoding: .utf8) ?? ""
             diff.web.newContent = String(data: contents.after ?? Data(), encoding: .utf8) ?? ""
         }
-        if diff.web.oldContent == diff.web.newContent {
+        if !diff.hasTextChanges {
             showMessage(String(localized: "No text hunks. Binary and mode-only changes are read-only."))
             return
         }

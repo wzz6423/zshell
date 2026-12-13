@@ -67,6 +67,15 @@ public struct PierreDiffFile: Codable, Sendable, Equatable, Identifiable {
         self.note = note
     }
 
+    // A retained CodeView must refresh for normalization-only edits on either side.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.name == rhs.name && lhs.oldName == rhs.oldName
+            && lhs.lang == rhs.lang && lhs.isEditable == rhs.isEditable
+            && lhs.annotations == rhs.annotations && lhs.note == rhs.note
+            && (lhs.oldContents as NSString).isEqual(to: rhs.oldContents)
+            && (lhs.newContents as NSString).isEqual(to: rhs.newContents)
+    }
+
     /// A file that cannot be diffed, shown with an explanatory line.
     public static func note(id: String, name: String, _ note: String) -> PierreDiffFile {
         PierreDiffFile(id: id, name: name, note: note)

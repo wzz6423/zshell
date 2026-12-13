@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-pr-review-", dir="/tmp") as dire
             before = before.replace(line, line + " // " + "tab\t中文🙂👩‍💻long_token_" * 30)
         navigation_lines = [f"// navigation old {line}\n" for line in range(1, 1601)]
         (repo / "Navigation.swift").write_text("".join(navigation_lines))
+        (repo / "Normalization.txt").write_text("café 隸\n", encoding="utf-8")
         draft_path = repo / "Sources/Draft.swift"
         draft_path.parent.mkdir()
         draft_before = "let anchor = 1\r\nlet baseOne = 2\r\nlet baseTwo = 3\r\nlet end = 4\r\n"
