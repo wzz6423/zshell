@@ -96,6 +96,7 @@ import Darwin
                 return value
             }
             var value: [String: Any] = ["entries": entries, "hasHead": snapshot.hasHead,
+                "lineAdditions": snapshot.lineAdditions, "lineDeletions": snapshot.lineDeletions,
                 "fingerprints": snapshot.reviewFingerprints.count, "branches": snapshot.branches,
                 "remotes": snapshot.remotes, "commits": snapshot.recentCommits.count,
                 "hasMoreCommits": snapshot.hasMoreRecentCommits,
@@ -114,10 +115,12 @@ import Darwin
                     return value
                 },
                 "worktrees": snapshot.worktrees.count, "stashCount": snapshot.stashCount,
+                "ignoredPaths": snapshot.ignoredPaths.sorted(),
                 "details": snapshot.loadedDetails.map { String(describing: $0) }.sorted(),
                 "commands": commands, "elapsed": Date().timeIntervalSince(start)]
             value["error"] = snapshot.detailError
             value["branch"] = snapshot.branch
+            value["upstream"] = snapshot.upstream
             value["defaultBranch"] = snapshot.defaultBranch
             return value
         }
@@ -787,6 +790,86 @@ import Darwin
         self.write("mode.sh", "mode and content\n")
         self.assertNotEqual(mode, self.fingerprints()["mode.sh"]["worktreeFingerprint"])
         self.assertTrue(self.probe("malformed")["rejected"])
+
+    def test_status_preserves_combining_paths_and_branch_names(self):
+        marks = ["\u0301", "\u0903", "\u200d", "\ufe0f"]
+        tracked = [mark + "tracked.txt" for mark in marks]
+        renamed = [mark + "renamed.txt" for mark in marks]
+        untracked = [mark + "untracked.txt" for mark in marks]
+        ignored = [mark + "ignored.txt" for mark in marks]
+        spaced = [" leading.txt", "  leading.txt", " \u0301spaced.txt"]
+        branch = "\u0301topic"
+        upstream = "\u0301remote/\u0301upstream"
+        self.write(".gitignore", "\n".join(ignored) + "\n")
+        for path in tracked + spaced:
+            self.write(path, "base\n")
+        for index in range(len(marks)):
+            self.write(f"source-{index}.txt", f"rename {index}\n" * 10)
+        self.commit_fixture()
+        self.git("switch", "-c", branch)
+        self.git("update-ref", "refs/remotes/origin/" + branch, "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + branch)
+        self.git("remote", "add", "\u0301remote", "https://example.invalid/combining.git")
+        self.git("update-ref", "refs/remotes/" + upstream, "HEAD")
+        self.git("branch", "--set-upstream-to=" + upstream)
+        for path in tracked + spaced:
+            self.write(path, "modified\n")
+        for index, path in enumerate(renamed):
+            self.git("mv", "--", f"source-{index}.txt", path)
+        for path in untracked + ignored:
+            self.write(path, "new\n")
+
+        snapshot = self.probe()
+        entries = {entry["path"]: entry for entry in snapshot["entries"]}
+        self.assertEqual(set(entries), set(tracked + renamed + untracked + spaced))
+        self.assertEqual(snapshot["branch"], branch)
+        self.assertEqual(snapshot["defaultBranch"], branch)
+        self.assertEqual(snapshot["upstream"], upstream)
+        self.assertEqual(snapshot["ignoredPaths"], sorted(ignored))
+        self.assertEqual(snapshot["lineAdditions"], len(tracked + untracked + spaced))
+        self.assertEqual(snapshot["lineDeletions"], len(tracked + spaced))
+        for path in tracked + spaced:
+            self.assertEqual((entries[path]["staged"], entries[path]["unstaged"]), (".", "M"))
+            digest = self.probe("fingerprint", path, "worktree", "false")
+            self.assertEqual(entries[path]["worktreeFingerprint"], digest["fingerprint"])
+        for index, path in enumerate(renamed):
+            self.assertEqual(entries[path]["staged"], "R")
+            self.assertEqual(entries[path]["original"], f"source-{index}.txt")
+            digest = self.probe("fingerprint", path, "staged", "false", f"source-{index}.txt")
+            self.assertEqual(entries[path]["stagedFingerprint"], digest["fingerprint"])
+        for path in untracked:
+            self.assertEqual(entries[path]["staged"], "?")
+            self.assertIn("worktreeFingerprint", entries[path])
+        self.assertNotIn("error", snapshot)
+
+    def test_status_preserves_combining_conflict_paths_and_rename_sources(self):
+        conflict = "\u0301conflict.txt"
+        original = "\u0301source.txt"
+        destination = "\u0301destination.txt"
+        self.write(conflict, "base\n")
+        self.write(original, "rename contents\n" * 10)
+        self.write("normal.txt", "base\n")
+        self.commit_fixture()
+        self.git("switch", "-qc", "other")
+        self.write(conflict, "other\n")
+        self.git("commit", "-qam", "other")
+        self.git("switch", "main")
+        self.write(conflict, "main\n")
+        self.git("commit", "-qam", "main")
+        merge = subprocess.run(["/usr/bin/git", "merge", "other"], cwd=self.repo, capture_output=True)
+        self.assertEqual(merge.returncode, 1)
+        self.git("mv", "--", original, destination)
+        self.write("normal.txt", "modified\n")
+
+        snapshot = self.probe()
+        entries = {entry["path"]: entry for entry in snapshot["entries"]}
+        self.assertEqual(set(entries), {conflict, destination, "normal.txt"})
+        self.assertTrue(entries[conflict]["conflict"])
+        self.assertEqual((entries[conflict]["staged"], entries[conflict]["unstaged"]), ("U", "U"))
+        self.assertEqual(entries[destination]["original"], original)
+        self.assertEqual(entries[destination]["staged"], "R")
+        self.assertEqual(entries["normal.txt"]["unstaged"], "M")
+        self.assertNotIn("error", snapshot)
 
     def test_untracked_binary_symlink_permissions_and_ignored_paths(self):
         self.write(".gitignore", "ignored.txt\n")

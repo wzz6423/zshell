@@ -204,6 +204,8 @@ python3 -B mac/tests/test_terminal_text_shaper.py --benchmark
 
 The Git checks exercise cancellation during repository switches and mutations,
 process cleanup, and directory-decoration lookup against a full-scan reference.
+Run `python3 -B mac/tests/test_git_status_snapshot.py` for combining-mark file
+paths and branch names, including renames, conflicts, ignored paths, and line totals.
 The lifecycle fixture uses real local Git processes and a remote transport test
 double. The text-shaper check compares cached glyphs with fresh CoreText output
 and reports the median of five cache-hit runs. Add `--source-ref <commit>` to
