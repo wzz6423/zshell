@@ -111,6 +111,10 @@ Sparkle 偏好都存在这个独立 bundle id 下。
 Alacritty；该选项不能与 `--source-ref` 合用。
 fixture 会清理服务器、密钥、binary 和模块缓存。
 
+运行 `python3 -B mac/tests/test_editor_draft_archive.py` 检查草稿恢复，以及同一秒内
+不同小数秒时间戳的备份淘汰顺序。测试还覆盖损坏记录和过期清理，不需要构建应用。
+加上 `--source-ref <commit>` 可以复现旧版档案实现。fixture 会清理文件、binary 和模块缓存。
+
 ### 工作区性能检查
 
 在 macOS 和 Xcode 环境中运行以下检查，再比较整应用的 CPU 或内存采样：
