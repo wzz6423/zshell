@@ -77,7 +77,9 @@ Do not launch a second browser or inspect another application's windows.
 
    The snapshot covers the main frame and returns bounded visible text,
    semantic roles, names, field state, and element `ref` values. It excludes
-   password and file-input values. Prefer these bounded operations for routine
+   password and file-input values. Editable hosts include empty, `true`, and
+   `plaintext-only` contenteditable values; inherited text descendants do not
+   consume separate element references. Prefer these bounded operations for routine
    interactions. Use explicit page evaluation below for assertions that require
    the page's JavaScript context.
 3. Use a snapshot reference or a unique CSS selector for the intended action:

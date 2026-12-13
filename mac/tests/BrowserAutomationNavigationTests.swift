@@ -79,6 +79,7 @@ struct BrowserAutomationNavigationTests {
         }
         try await verifyEvaluation(browser, snapshot: snapshot)
         try await verifyDisabledControls(browser)
+        try await verifyEditableHosts()
         try await verifyStrictCSP()
         try await verifyStorage(browser)
         try await verifyRouterScope()
@@ -227,6 +228,81 @@ struct BrowserAutomationNavigationTests {
         guard filled.objectValue?["filled"]?.boolValue == true, selected == "group" else {
             throw failure("Fill rejected the option after its optgroup was enabled.")
         }
+    }
+
+    @MainActor private static func verifyEditableHosts() async throws {
+        let browser = BrowserTab(initialFocus: .none)
+        defer { browser.close() }
+        browser.webView.loadHTMLString(
+            """
+            <!doctype html>
+            <div id="fixture-empty" contenteditable><span id="fixture-inherited">Empty attribute</span></div>
+            <div id="fixture-plain" contenteditable="plaintext-only">Plain text</div>
+            <div id="fixture-upper" contenteditable="TRUE">Uppercase attribute</div>
+            <div id="fixture-true" contenteditable="true">Editable host
+              <div id="fixture-nested" contenteditable="true">Nested declaration</div>
+              <div id="fixture-disabled" contenteditable="false">Read only
+                <div id="fixture-reopened" contenteditable="true">Separate editing host</div>
+              </div>
+            </div>
+            <div id="fixture-false" contenteditable="false">Not editable</div>
+            <div id="fixture-invalid" contenteditable="invalid">Not editable</div>
+            <div id="fixture-hidden" contenteditable hidden>Hidden</div>
+            <div inert><div id="fixture-inert" contenteditable>Inert</div></div>
+            <div style="display:none"><div id="fixture-display-none" contenteditable>Hidden ancestor</div></div>
+            <script>
+            window.fixtureEditableEvents = [];
+            for (const type of ['input', 'change']) {
+              document.addEventListener(type, event => fixtureEditableEvents.push(event.target.id + ':' + event.type));
+            }
+            for (let index = 0; index < 205; index++) {
+              const child = document.createElement('span');
+              child.textContent = ' Inherited child';
+              document.getElementById('fixture-empty').append(child);
+            }
+            </script>
+            """, baseURL: URL(string: "https://editable.fixture.test/"))
+        try await loaded(browser)
+        func snapshot(maximum: Int = 20) async throws -> [ZshellJSONValue] {
+            let result = try await browser.automation.perform(
+                "snapshot", in: browser.webView,
+                params: ["max_elements": .number(Double(maximum)), "max_text": .number(1_000)],
+                timeoutMS: 3_000, scopeIsValid: { true })
+            return result.objectValue?["elements"]?.arrayValue ?? []
+        }
+        let identifiers = ["fixture-empty", "fixture-plain", "fixture-upper", "fixture-reopened", "fixture-true"]
+        let controls = try await snapshot()
+        let actual = controls.compactMap { $0.objectValue?["id"]?.stringValue }
+        guard Set(actual) == Set(identifiers), controls.count == identifiers.count,
+            controls.allSatisfy({ $0.objectValue?["role"]?.stringValue == "textbox" })
+        else {
+            throw failure("Editable host snapshot omitted valid editors or included inherited, disabled, or hidden nodes: \(actual)")
+        }
+        let limited = try await snapshot(maximum: 2)
+        guard limited.compactMap({ $0.objectValue?["id"]?.stringValue }) == ["fixture-empty", "fixture-plain"] else {
+            throw failure("Inherited editable descendants consumed the snapshot element limit.")
+        }
+        for identifier in identifiers {
+            let current = try await snapshot()
+            guard let control = current.first(where: { $0.objectValue?["id"]?.stringValue == identifier }),
+                let reference = control.objectValue?["ref"]?.stringValue
+            else { throw failure("Editable host lost its snapshot reference: \(identifier)") }
+            let value = "Filled \(identifier)"
+            let result = try await browser.automation.perform(
+                "fill", in: browser.webView, params: ["ref": .string(reference), "value": .string(value)],
+                timeoutMS: 3_000, scopeIsValid: { true })
+            let content = try await browser.webView.evaluateJavaScript("document.getElementById('\(identifier)').textContent") as? String
+            guard result.objectValue?["filled"]?.boolValue == true, content == value else {
+                throw failure("Snapshot reference did not fill an editable host: \(identifier)")
+            }
+        }
+        let events = try await browser.webView.evaluateJavaScript("window.fixtureEditableEvents") as? [String]
+        guard events == identifiers.flatMap({ ["\($0):input", "\($0):change"] }) else {
+            throw failure("Editing-host fills did not dispatch input and change events exactly once.")
+        }
+        print(
+            "WebKit editable hosts: empty/plaintext-only/uppercase, inheritance boundaries, hidden/inert, limits and reference fills passed"
+        )
     }
 
     @MainActor private static func verifyStrictCSP() async throws {
