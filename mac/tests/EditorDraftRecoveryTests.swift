@@ -579,6 +579,12 @@ struct EditorDraftRecoveryTests {
         try Data("{broken JSON".utf8).write(to: corrupt)
         chmod(corrupt.path, 0o600)
         try check(try await archive.load(corruptID) == nil, "malformed JSON does not discard the usable archive")
+        func validDraft(_ text: String) -> Bool {
+            EditorDraftRecord(id: UUID(), source: record.source, text: text, baseline: baseline).isValid
+        }
+        let prefix = String(repeating: "\u{0100}", count: FileSaveCoordinator.maxBytes / 2 - 1)
+        try check(validDraft("") && validDraft(prefix + "ok"), "empty and full-size UTF-8 drafts remain valid")
+        try check(!validDraft(prefix + "x\0"), "a NUL in the last byte of a full-size UTF-8 draft is rejected")
         let tooLarge = EditorDraftRecord(
             id: UUID(), source: .file(path: path.path),
             text: String(repeating: "x", count: FileSaveCoordinator.maxBytes + 1), baseline: baseline)

@@ -6,6 +6,7 @@ Some failures, fixes and features landed under `perf`, `test`, `ci` or refactori
 
 | Symptom or constraint | What changed | Source |
 | --- | --- | --- |
+| Restoring 32 [drafts](../../web/content/docs/files.mdx#recover-unsaved-drafts) near the 128 MiB quota could exceed five seconds even with one JSON decode per draft. | Scan exactly the UTF-8 payload bytes for NUL with `memchr`. This keeps empty drafts valid and excludes only the added C terminator. | [Record validation](../../mac/zshell/EditorDraftStore.swift), [archive-only recovery checks](../../mac/tests/test_editor_draft_recovery.py) |
 | Alacritty repeatedly scanned command anchors on redraw. | Track a maximum completed-command end across scrolling. Invalidate it on reflow or raw mutations; inspect the cells actually modified. | [93bbcb0](https://github.com/wzz6423/zshell/commit/93bbcb0ebea58039e2dddceff2c817e5596ab11b) |
 | An idle blinking cursor could redraw the grid. | Distinguish cursor visibility from cell damage. Redraw the affected block-cursor row while preserving real updates and renderer retries. | [2a4ed8d](https://github.com/wzz6423/zshell/commit/2a4ed8dbf639c388b051686a2a0b84b223185f68) |
 | Selecting a tab rewrote unchanged terminal history. | Reuse stable terminal IDs and compare with the last successful snapshot before encoding. Failed writes remain retryable. | [dd43fa9](https://github.com/wzz6423/zshell/commit/dd43fa93ae07510852467e6bb5863e42557bef89) |
