@@ -55,10 +55,47 @@ struct TerminalHintMatcherTests {
         try check(
             wrappedHost[0].fragments == [.init(row: 0, columns: 3 ..< 18), .init(row: 1, columns: 0 ..< 6)],
             "wrapped bare host spans the exact URL cells")
+        for (text, expected) in [
+            ("curl localhost/api|jq .", ["localhost/api"]),
+            (
+                "localhost/?next=https://example.org/a|www.example.com:8443/x",
+                ["localhost/?next=https://example.org/a", "www.example.com:8443/x"]
+            ),
+            ("www.example.com/main.swift:12:3: error", ["www.example.com/main.swift:12:3"]),
+            ("localhost/main.swift:2: error", ["localhost/main.swift:2"]),
+            ("./localhost/main.swift:2: error", ["./localhost/main.swift:2"]),
+            ("localhost/api||www.example.com/help", ["localhost/api", "www.example.com/help"]),
+            ("localhost/api&&true", ["localhost/api"]),
+            ("localhost/api?q=1&v=2&&echo done", ["localhost/api?q=1&v=2"]),
+            ("localhost/api;echo done", ["localhost/api"]),
+            ("localhost/api&echo OK", ["localhost/api"]),
+            ("localhost/api&>./out", ["localhost/api", "./out"]),
+            ("localhost:8080/api</tmp/in", ["localhost:8080/api", "/tmp/in"]),
+            ("www.example.com/a?q=x:y&n=2#top>>./out", ["www.example.com/a?q=x:y&n=2#top", "./out"]),
+            ("(www.example.com/docs_(v2)).", ["www.example.com/docs_(v2)"]),
+            ("(localhost/api),(www.example.com:8443/x)", ["localhost/api", "www.example.com:8443/x"]),
+            ("[localhost/api?tags[]=v&key=x:y]", ["localhost/api?tags[]=v&key=x:y"]),
+            ("localhost/api：说明", ["localhost/api"]),
+            ("localhost/api?q=1,2，www.example.com:8080/路径。", ["localhost/api?q=1,2", "www.example.com:8080/路径"]),
+            ("{localhost/api},www.example.com:8080/ok", ["localhost/api", "www.example.com:8080/ok"]),
+            ("localhost/a,www.example.com:8080/docs", ["localhost/a", "www.example.com:8080/docs"]),
+        ] {
+            let matches = TerminalHintMatcher.matches(in: snapshot([row(text)]))
+            try check(matches.map(\.value) == expected, "hint boundaries for \(text): \(matches.map(\.value))")
+        }
+        let adjacent = (0 ..< 300).map { "localhost:3000/item/\($0)" }
+        let dense = snapshot(adjacent.map { row("(\($0)),", wraps: true) })
+        try check(TerminalHintMatcher.matches(in: dense).map(\.value) == adjacent, "adjacent hosts retain every port and path")
+        let wrappedPipe = TerminalHintMatcher.matches(
+            in: snapshot([row("curl localhost/a", wraps: true), row("pi|jq ."), row("localhost/log"), row("/tmp/out")]))
+        try check(wrappedPipe.map(\.value) == ["localhost/api", "localhost/log", "/tmp/out"], "bare hosts stop at pipes and hard breaks")
+        try check(
+            wrappedPipe[0].fragments == [.init(row: 0, columns: 5 ..< 16), .init(row: 1, columns: 0 ..< 2)],
+            "hint cells exclude the pipe and command")
         let existing = [
             "/tmp/www.example.com/file", "./docs/localhost/log", "localhost-tools/main.swift:12:3", "src/www.example.com/file:12:7",
             "gateway-localhost/health", "mirror.www.example.com/file", "https://localhost:3000/health?q=x", "www.example.com:8080",
-            "localhost:3000",
+            "localhost:3000", "localhost:8080/path?next=https://example.org:443/a&n=2", "https://localhost/a?q=x:y&v=2:",
         ]
         try check(
             TerminalHintMatcher.matches(in: snapshot(existing.map { row($0) })).map(\.value) == existing,
