@@ -288,11 +288,12 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 var baseline: FileSaveSnapshot?
                 var oldPath = oldPath
                 var untracked = untracked
-                if commitHash == nil, treeComparison == nil, oldPath != path {
-                    // Retained tabs outlive staging and commits. Only a current
-                    // rename/copy in the displayed layer reads at the old path.
+                if commitHash == nil, treeComparison == nil, oldPath != path || (!staged && untracked) {
+                    // An untracked tab can outlive `git add`. Only retained
+                    // renames and copies need a repository-wide source search.
+                    let paths = oldPath == path ? [path] : []
                     let status = GitStatusModel.runGit(
-                        ["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--"],
+                        ["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--"] + paths,
                         in: root)
                     if status.status == 0 {
                         let entry = GitStatusModel.parseStatus(status.stdout).entries.first { $0.path == path }
