@@ -1671,6 +1671,7 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
                     container.webView === webView,
                     webView.superview === container
                 else { return }
+                if webView.pageFind.hasFieldFocus { return }
                 if let window = webView.window,
                     window.makeFirstResponder(webView)
                 {

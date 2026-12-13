@@ -12,6 +12,11 @@ final class BrowserFind: NSObject, NSSearchFieldDelegate {
     private(set) var isPresented = false
     private(set) var matchFound: Bool?
 
+    var hasFieldFocus: Bool {
+        guard isPresented, let responder = bar.window?.firstResponder else { return false }
+        return responder === bar.field || responder === bar.field.currentEditor()
+    }
+
     private static let actions: [(FindAction, AppCommand)] = [
         (.show, .find), (.next, .findNext), (.previous, .findPrevious),
         (.useSelection, .useSelectionForFind), (.replace, .findAndReplace),

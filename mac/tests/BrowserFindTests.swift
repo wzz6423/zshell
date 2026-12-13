@@ -1,6 +1,22 @@
 import AppKit
+import SwiftUI
 import WebKit
 @testable import zshell
+
+@MainActor
+private struct BrowserFindFocusFixture: View {
+    let manager: TerminalManager
+    let browser: BrowserTab
+    @ObservedObject var tab: PaneTab
+    let paneID: UUID
+
+    var body: some View {
+        BrowserView(
+            manager: manager, browser: browser, isFocused: tab.focusedPaneID == paneID,
+            onFocused: { tab.focusPane(paneID) }, onNewBrowserTab: { _ in }, onNewBrowserPane: { _ in }
+        )
+    }
+}
 
 @main
 struct BrowserFindTests {
@@ -82,6 +98,15 @@ struct BrowserFindTests {
         manager.performFindAction(.next)
         try await wait { find.matchFound == true }
         try check(find.isPresented, "Find Next did not resume a hidden find")
+        let resumedPosition = try await scroll(browser)
+        find.dismiss(restoringFocus: false)
+        manager.performFindAction(.previous)
+        try await wait { find.matchFound == true }
+        let previousPosition = try await scroll(browser)
+        try check(previousPosition != resumedPosition, "Hidden Find Previous did not navigate")
+        manager.performFindAction(.next)
+        try await wait { find.matchFound == true }
+        try check(abs(try await scroll(browser) - resumedPosition) < 5, "Hidden Find Previous used the forward direction")
         manager.performFindAction(.replace)
         try check(find.bar.subviews.compactMap { $0 as? NSSearchField }.count == 1, "Browser created a replacement field")
 
@@ -116,6 +141,24 @@ struct BrowserFindTests {
         find.focusPane()
         try check(host.isFindTarget && tab.focusedPaneID == pane.id, "Find bar did not focus its own browser split")
         _ = other
+        host.releaseWebView(browser.webView)
+        let browserHost = NSHostingView(rootView: BrowserFindFocusFixture(manager: manager, browser: browser, tab: tab, paneID: pane.id))
+        browserHost.frame = host.bounds
+        window.contentView = browserHost
+        try await Task.sleep(for: .milliseconds(150))
+        manager.performFindAction(.show)
+        tab.focusPane(otherPane.id)
+        try await Task.sleep(for: .milliseconds(100))
+        find.focusPane()
+        window.makeFirstResponder(find.bar.field)
+        try await Task.sleep(for: .milliseconds(180))
+        try check(find.hasFieldFocus, "SwiftUI deferred focus stole the find field after switching splits")
+        browser.webView.superview.map { parent in
+            if let mounted = parent as? BrowserWebViewContainer { mounted.releaseWebView(browser.webView) }
+        }
+        window.contentView = host
+        host.mount(browser.webView)
+        manager.performFindAction(.show)
         tab.focusPane(otherPane.id)
         find.perform(.useSelection)
         try check(tab.focusedPaneID == otherPane.id, "Background selection find changed focus")
