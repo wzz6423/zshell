@@ -209,6 +209,7 @@ enum AppCommand: String, CaseIterable {
     case findNext = "find-next"
     case findPrevious = "find-previous"
     case useSelectionForFind = "use-selection-for-find"
+    case goToLine = "go-to-line"
     case quickLaunch = "quick-launch"
     case agentPalette = "agent-palette"
     case tabSwitcherForward = "tab-switcher-forward"
@@ -383,7 +384,7 @@ enum AppCommand: String, CaseIterable {
             .togglePaneZoom, .equalizePanes:
             .panes
         case .nextTab, .previousTab, .moveTabLeft, .moveTabRight, .tabSwitcherForward, .tabSwitcherBackward, .switchTab: .tabs
-        case .saveFile, .recoverDrafts, .importFiles, .toggleMarkdownPreview, .toggleDiffWrapLines,
+        case .saveFile, .recoverDrafts, .importFiles, .goToLine, .toggleMarkdownPreview, .toggleDiffWrapLines,
             .newFile, .newFolder, .renameFile, .trashFile, .openFile, .openFileToSide, .openFileInExternalEditor,
             .openFileInDefaultApp, .revealInFinder, .copyPath, .copyRelativePath, .changeTerminalDirectory,
             .insertFilePathInTerminal, .openDiff, .openCommitDiff, .openWorktree:
@@ -450,6 +451,7 @@ enum AppCommand: String, CaseIterable {
         case .findNext: String(localized: "Find Next")
         case .findPrevious: String(localized: "Find Previous")
         case .useSelectionForFind: String(localized: "Use Selection for Find")
+        case .goToLine: String(localized: "Go to Line")
         case .quickLaunch: String(localized: "Quick Launch…")
         case .agentPalette: String(localized: "Agents")
         case .tabSwitcherForward: String(localized: "Switch Tabs Forward")
@@ -639,6 +641,7 @@ enum AppCommand: String, CaseIterable {
         case .findAndReplace: CommandShortcut(character: "f", modifiers: [.command, .option])
         case .findNext: CommandShortcut(character: "g", modifiers: .command)
         case .useSelectionForFind: CommandShortcut(character: "e", modifiers: .command)
+        case .goToLine: CommandShortcut(character: "g", modifiers: .control)
         case .searchTerminalLogs: CommandShortcut(character: "f", modifiers: [.command, .shift])
         case .quickLaunch: CommandShortcut(character: "o", modifiers: .command)
         case .agentPalette: CommandShortcut(character: "a", modifiers: [.command, .option])

@@ -436,6 +436,7 @@ struct CommandPaletteView: View {
 
         items += PaletteCommand.tabReorderingCommands(for: manager)
         items += PaletteCommand.terminalFontZoomCommands(for: manager)
+        items += PaletteCommand.editorLineNavigationCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {

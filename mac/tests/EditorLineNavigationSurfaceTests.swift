@@ -1,0 +1,310 @@
+import AppKit
+import STTextView
+@testable import zshell
+
+@main
+@MainActor
+struct EditorLineNavigationSurfaceTests {
+    private static var checks = 0
+
+    static func main() async {
+        setbuf(stdout, nil)
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        QuickTerminalOffscreen.install()
+        do {
+            try await run()
+            print("PASS: \(checks) production editor line navigation surface checks")
+            exit(0)
+        } catch {
+            fputs("FAIL: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func check(_ condition: Bool, _ message: String) throws {
+        guard condition else { throw NSError(domain: message, code: 1) }
+        checks += 1
+        print("PASS: \(message)")
+    }
+
+    private static func settle() async throws {
+        try await Task.sleep(for: .milliseconds(100))
+    }
+
+    private static func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap(descendants)
+    }
+
+    private static func run() async throws {
+        let root = URL(fileURLWithPath: CommandLine.arguments[1])
+        let path = root.appendingPathComponent("fixture.txt")
+        let baseline = "😀中文\r\nsecond\r\nthird\r\n"
+        try baseline.write(to: path, atomically: true, encoding: .utf8)
+        SessionStore.save([])
+        let manager = TerminalManager()
+        manager.projects.forEach { $0.terminateAll() }
+        let project = Project(fallbackName: "Editor", manager: manager, createInitialSession: false)
+        manager.projects = [project]
+        manager.selectedProjectID = project.id
+        let file = FileTab(path: path.path)
+        defer { project.terminateAll(); file.close() }
+        for _ in 0 ..< 200 {
+            if case .text = file.content { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .text = file.content else { throw NSError(domain: "File failed to load", code: 1) }
+        let tab = PaneTab(content: .file(file))
+        project.append(tab)
+        let editor = SourceEditorController(
+            file: file, font: .monospacedSystemFont(ofSize: 13, weight: .regular),
+            palette: .theme(dark: false), wrapLines: true, isFocused: false, onFocused: {}, onSplit: { _ in })
+        guard let textView = editor.scrollView.documentView as? STTextView else {
+            throw NSError(domain: "Editor has no STTextView", code: 1)
+        }
+        let window = NSWindow(
+            contentRect: QuickTerminalOffscreen.frame(NSRect(x: 0, y: 0, width: 700, height: 460)),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.identifier = NSUserInterfaceItemIdentifier("main-editor-line-test")
+        window.contentView = editor.scrollView
+        manager.attach(to: window)
+        window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        try await settle()
+        try check(manager.canGoToLine, "Mounted source editor exposes Go to Line")
+        try check(
+            AppCommand.goToLine.defaultShortcut == CommandShortcut(character: "g", modifiers: .control), "Default shortcut uses Control-G")
+        let palette = PaletteCommand.editorLineNavigationCommands(for: manager)
+        try check(palette.count == 1 && palette[0].appCommand == .goToLine, "Command palette routes the file navigation command")
+        let customShortcut = CommandShortcut(character: "l", modifiers: [.control, .option])
+        try check(AppSettings.shared.setCommandShortcut(customShortcut, for: .goToLine) == nil, "Go to Line accepts a custom shortcut")
+        let configured = palette[0].configured(using: AppSettings.shared)
+        try check(configured?.shortcut == customShortcut.displayString, "The palette displays the custom navigation shortcut")
+        AppSettings.shared.restoreDefaultCommandShortcut(for: .goToLine)
+        AppMenuController.shared.install()
+        func menuItem(in menu: NSMenu) -> NSMenuItem? {
+            for item in menu.items {
+                if item.title == AppCommand.goToLine.title { return item }
+                if let submenu = item.submenu, let found = menuItem(in: submenu) { return found }
+            }
+            return nil
+        }
+        guard let menu = NSApp.mainMenu, let lineMenuItem = menuItem(in: menu) else {
+            throw NSError(domain: "Go to Line is missing from the application menu", code: 1)
+        }
+        try check(
+            lineMenuItem.keyEquivalent == "g" && lineMenuItem.keyEquivalentModifierMask == .control,
+            "The native menu installs Control-G")
+
+        func sheet() throws -> NSWindow {
+            guard let sheet = window.attachedSheet else { throw NSError(domain: "Missing Go to Line sheet", code: 1) }
+            return sheet
+        }
+        func enter(_ value: String) async throws {
+            let panel = try sheet()
+            guard let content = panel.contentView,
+                let field = descendants(content).first(where: { $0.identifier?.rawValue == "editor-line-number" }) as? NSTextField,
+                let go = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.title == AppCommand.goToLine.title })
+            else { throw NSError(domain: "Missing production line input or button", code: 1) }
+            field.stringValue = value
+            go.performClick(nil)
+            try await settle()
+        }
+        func cancel() async throws {
+            let panel = try sheet()
+            guard let content = panel.contentView,
+                let button = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.keyEquivalent == "\u{1b}" })
+            else { throw NSError(domain: "Missing cancel button", code: 1) }
+            button.performClick(nil)
+            try await settle()
+        }
+        func key(_ character: String, code: UInt16) async throws {
+            let panel = try sheet()
+            guard
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: panel.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
+                    isARepeat: false, keyCode: code)
+            else { throw NSError(domain: "Could not create sheet keyboard event", code: 1) }
+            try check(panel.performKeyEquivalent(with: event), "Sheet accepts its keyboard action")
+            try await settle()
+        }
+
+        textView.textSelection = NSRange(location: 2, length: 2)
+        guard
+            let menuEvent = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .control, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "g", charactersIgnoringModifiers: "g",
+                isARepeat: false, keyCode: 5)
+        else { throw NSError(domain: "Could not create menu shortcut event", code: 1) }
+        try check(menu.performKeyEquivalent(with: menuEvent), "Native Control-G opens Go to Line")
+        try await settle()
+        try await enter("9999")
+        try check(
+            window.attachedSheet != nil && textView.textSelection == NSRange(location: 2, length: 2),
+            "Invalid input preserves selection and keeps sheet open")
+        let error = try sheet().contentView.flatMap { descendants($0).first(where: { $0.identifier?.rawValue == "editor-line-error" }) }
+        try check(error?.isHidden == false, "Invalid line shows an inline validation message")
+        AppLocalization.apply(.simplifiedChinese)
+        try await settle()
+        let localizedSheet = try sheet()
+        let localizedViews = descendants(localizedSheet.contentView!)
+        let localizedField = localizedViews.first(where: { $0.identifier?.rawValue == "editor-line-number" }) as? NSTextField
+        let localizedError = localizedViews.first(where: { $0.identifier?.rawValue == "editor-line-error" }) as? NSTextField
+        try check(
+            localizedField?.placeholderString == "行号" && localizedError?.stringValue == "请输入从 1 开始的有效行号。"
+                && localizedViews.compactMap { $0 as? NSButton }.contains { $0.title == "跳转到行" },
+            "Open navigation sheet refreshes its labels and validation when the app language changes")
+        AppLocalization.apply(.english)
+        try await settle()
+        try await cancel()
+        try check(
+            window.attachedSheet == nil && textView.textSelection == NSRange(location: 2, length: 2),
+            "Cancel closes the sheet without moving selection")
+
+        manager.showGoToLine()
+        try await settle()
+        let initialSheet = try sheet()
+        guard let content = initialSheet.contentView,
+            let lineField = descendants(content).first(where: { $0.identifier?.rawValue == "editor-line-number" }) as? NSTextField
+        else { throw NSError(domain: "Missing line field", code: 1) }
+        lineField.stringValue = "3"
+        try await key("\r", code: 36)
+        try check(
+            textView.textSelection == NSRange(location: 14, length: 0), "CRLF and Unicode line positions use the editor's UTF-16 offsets")
+        let diskText = try String(contentsOf: path, encoding: .utf8)
+        try check(!file.isDirty && diskText == baseline, "Navigation leaves file contents and dirty state unchanged")
+        manager.showGoToLine()
+        try await settle()
+        try await key("\u{1b}", code: 53)
+        try check(
+            window.attachedSheet == nil && textView.textSelection == NSRange(location: 14, length: 0),
+            "Escape cancels navigation without moving the caret")
+        window.makeFirstResponder(textView)
+        manager.toggleCommandPalette()
+        manager.dismissCommandPalette()
+        palette[0].action()
+        manager.restoreFocusAfterCommandPalette()
+        try await settle()
+        try check(window.attachedSheet != nil, "A palette handoff retains the mounted source editor target")
+        try await cancel()
+        textView.textSelection = NSRange(location: 0, length: 0)
+        textView.insertText("unsaved\n")
+        try check(file.isDirty, "Production editor keeps an unsaved inserted line")
+        manager.showGoToLine()
+        try await settle()
+        try await enter("2")
+        try check(textView.textSelection == NSRange(location: 8, length: 0), "Line navigation reads the current unsaved buffer")
+        manager.showGoToLine()
+        try await settle()
+        try await enter("5")
+        try check(textView.textSelection == NSRange(location: file.text.utf16.count, length: 0), "Trailing empty line remains navigable")
+        textView.textSelection = NSRange(location: 0, length: file.text.utf16.count)
+        textView.insertText("")
+        manager.showGoToLine()
+        try await settle()
+        try await enter("1")
+        try check(
+            window.attachedSheet == nil && textView.textSelection == NSRange(location: 0, length: 0),
+            "An empty document retains its first navigable line")
+        textView.insertText("unsaved\n" + baseline)
+
+        textView.isEditable = false
+        manager.showGoToLine()
+        try await settle()
+        try await enter("1")
+        try check(textView.textSelection == NSRange(location: 0, length: 0), "Read-only source permits caret navigation")
+        textView.isEditable = true
+        AppSettings.shared.setCommandEnabled(false, for: .goToLine)
+        try check(
+            !manager.canGoToLine && PaletteCommand.editorLineNavigationCommands(for: manager).isEmpty,
+            "Disabled command removes menu availability and palette entry")
+        manager.showGoToLine()
+        try check(window.attachedSheet == nil, "Disabled command cannot present a navigation sheet")
+        AppSettings.shared.setCommandEnabled(true, for: .goToLine)
+        manager.showGoToLine()
+        try await settle()
+        AppSettings.shared.setCommandEnabled(false, for: .goToLine)
+        try await enter("3")
+        try check(
+            window.attachedSheet == nil && textView.textSelection == NSRange(location: 0, length: 0),
+            "Disabling during entry cancels the pending navigation")
+        AppSettings.shared.setCommandEnabled(true, for: .goToLine)
+
+        manager.showGoToLine()
+        try await settle()
+        let sourcePaneID = tab.focusedPaneID
+        let splitPane = Pane(content: .file(file))
+        tab.split(splitPane, toward: .right)
+        try await enter("3")
+        try check(
+            window.attachedSheet == nil && textView.textSelection == NSRange(location: 0, length: 0),
+            "Changing split-pane focus invalidates the original editor target")
+        tab.removePane(splitPane.id)
+        tab.focusedPaneID = sourcePaneID
+
+        manager.showGoToLine()
+        try await settle()
+        let other = Project(fallbackName: "Other", manager: manager, createInitialSession: false)
+        manager.projects.append(other)
+        manager.selectedProjectID = other.id
+        try await enter("3")
+        try check(
+            window.attachedSheet == nil && textView.textSelection == NSRange(location: 0, length: 0),
+            "Changing projects invalidates the captured editor target")
+        try check(!manager.canGoToLine, "Project without a file has no line navigation")
+        palette[0].action()
+        try check(window.attachedSheet == nil, "A stale palette command cannot open against the new project")
+        manager.selectedProjectID = project.id
+        file.editorView = nil
+        try check(!manager.canGoToLine, "Unmounted or loading editor has no navigation entry")
+        file.editorView = editor.scrollView
+        manager.showGoToLine()
+        try await settle()
+        let otherTab = PaneTab(content: .file(file))
+        project.append(otherTab)
+        try await enter("3")
+        try check(
+            window.attachedSheet == nil && textView.textSelection == NSRange(location: 0, length: 0),
+            "Changing tabs invalidates the original target even for the same file")
+        project.selectedTabID = tab.id
+        let markdownPath = root.appendingPathComponent("fixture.md")
+        try "# Heading\nBody\n".write(to: markdownPath, atomically: true, encoding: .utf8)
+        let markdownFile = FileTab(path: markdownPath.path)
+        defer { markdownFile.close() }
+        for _ in 0 ..< 200 {
+            if case .text = markdownFile.content { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let markdownTab = PaneTab(content: .file(markdownFile))
+        project.append(markdownTab)
+        let viewer = FileViewerContainerView(file: markdownFile)
+        viewer.frame = editor.scrollView.frame
+        window.contentView = viewer
+        func showMarkdown(source: Bool) {
+            viewer.update(
+                font: .monospacedSystemFont(ofSize: 13, weight: .regular), palette: .theme(dark: false),
+                wrapLines: true, isFocused: false, showsSource: source, onFocused: {}, onSplit: { _ in })
+        }
+        showMarkdown(source: false)
+        try await settle()
+        try check(!manager.canGoToLine, "Rendered Markdown has no source line navigation entry")
+        showMarkdown(source: true)
+        try await settle()
+        try check(manager.canGoToLine, "Switching Markdown to source enables Go to Line")
+        manager.showGoToLine()
+        try await settle()
+        let previousSelection = markdownFile.editorState.selectionLocation
+        showMarkdown(source: false)
+        try await enter("2")
+        try check(
+            window.attachedSheet == nil && markdownFile.editorState.selectionLocation == previousSelection,
+            "A Markdown preview switch invalidates the pending source target")
+        project.selectedTabID = tab.id
+        window.contentView = editor.scrollView
+        editor.scrollView.isHidden = true
+        try check(!manager.canGoToLine, "Hidden source editor has no navigation entry")
+        editor.scrollView.isHidden = false
+        try check(QuickTerminalOffscreen.isSafe() && !NSApp.isActive, "All native test windows remain offscreen without activating the app")
+    }
+}
