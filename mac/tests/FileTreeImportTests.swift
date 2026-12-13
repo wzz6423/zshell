@@ -11,7 +11,20 @@ private nonisolated func require(_ value: Bool, _ message: String) throws {
 }
 
 nonisolated enum ImportRollbackRaceFixture {
+    static let withoutSwap = CommandLine.arguments.contains("--without-swap")
+    static let afterMove = Mutex<(@Sendable (Int32) -> Void)?>(nil)
     static let action = Mutex<(@Sendable (FileTreeImportService.Plan) -> Void)?>(nil)
+
+    static func rename(_ from: Int32, _ source: String, _ to: Int32, _ destination: String, _ flags: UInt32) -> Int32 {
+        if withoutSwap, flags == UInt32(RENAME_SWAP) {
+            errno = ENOTSUP
+            return -1
+        }
+        let result = renameatx_np(from, source, to, destination, flags)
+        if result == 0 { afterMove.withLock { $0 }?(from) }
+        return result
+    }
+
     static func afterPublish(_ plan: FileTreeImportService.Plan) {
         action.withLock { $0 }?(plan)
     }
@@ -286,6 +299,69 @@ struct FileTreeImportTests {
             "Cancellation preserves both source files")
         try cleanStaging()
         print("PASS: cancellation rolls back added and replaced items after publication")
+
+        if ImportRollbackRaceFixture.withoutSwap {
+            let name = "replacement-race.txt"
+            let replacement = try file(source, name)
+            for rollback in [false, true] {
+                let existing = try file(target, name, "original")
+                let operation = FileTreeImportOperation()
+                let plan = try FileTreeImportService.prepare(
+                    sources: [replacement], root: target.path, directory: target.path, operation: operation)
+                let compete: @Sendable (Int32) -> Void = { from in
+                    guard from == plan.directoryDescriptor else { return }
+                    try? Data("concurrent".utf8).write(to: existing, options: .withoutOverwriting)
+                }
+                if rollback {
+                    ImportRollbackRaceFixture.action.withLock { action in
+                        action = { _ in
+                            ImportRollbackRaceFixture.afterMove.withLock { $0 = compete }
+                            operation.cancel()
+                        }
+                    }
+                } else {
+                    ImportRollbackRaceFixture.afterMove.withLock { $0 = compete }
+                }
+                defer {
+                    ImportRollbackRaceFixture.action.withLock { $0 = nil }
+                    ImportRollbackRaceFixture.afterMove.withLock { $0 = nil }
+                }
+                do {
+                    _ = try FileTreeImportService.perform(plan, decisions: [0: .replace], operation: operation)
+                    throw TestFailure(description: "A concurrent save must prevent replacement")
+                } catch FileTreeImportService.Failure.recovery(let path) {
+                    let recovery = URL(fileURLWithPath: path)
+                    try require(read(target, name) == "concurrent", "A concurrent save survives exclusive moves")
+                    try require(read(recovery.appendingPathComponent("originals"), name) == "original", "The original is recoverable")
+                    try fm.removeItem(at: recovery)
+                }
+                try cleanStaging()
+            }
+            print("PASS: exclusive replacement and rollback preserve competing saves and the original")
+
+            let existing = try file(target, name, "original")
+            let handle = try FileHandle(forWritingTo: existing)
+            defer { try? handle.close() }
+            // Recreate HFS+ timestamp granularity even when the test runs on APFS.
+            let times = Array(repeating: timespec(tv_sec: 1_700_000_000, tv_nsec: 0), count: 2)
+            try require(futimens(handle.fileDescriptor, times) == 0, "Set whole-second timestamp")
+            let plan = try FileTreeImportService.prepare(
+                sources: [replacement], root: target.path, directory: target.path, operation: FileTreeImportOperation())
+            ImportRollbackRaceFixture.afterMove.withLock { action in
+                action = { from in
+                    guard from == plan.directoryDescriptor else { return }
+                    ImportRollbackRaceFixture.afterMove.withLock { $0 = nil }
+                    try? handle.write(contentsOf: Data("external".utf8))
+                    _ = futimens(handle.fileDescriptor, times)
+                }
+            }
+            defer { ImportRollbackRaceFixture.afterMove.withLock { $0 = nil } }
+            try fails("same-size edit through a retained handle during replacement") {
+                _ = try FileTreeImportService.perform(plan, decisions: [0: .replace], operation: FileTreeImportOperation())
+            }
+            try require(read(target, name) == "external", "The displaced original retains the concurrent edit")
+            try cleanStaging()
+        }
 
         let raceFile = try file(source, "raced.txt")
         let racePlan = try FileTreeImportService.prepare(

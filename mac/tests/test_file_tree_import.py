@@ -25,7 +25,8 @@ def main():
         boundary = "            return entries.map { plan.directory.appendingPathComponent($0.name).path }"
         if service_source.count(boundary) != 1:
             raise SystemExit("Expected exactly one production publish-completion boundary")
-        # Pause only a temporary source copy after publication; copying and rollback stay unchanged.
+        # Only the temporary copy injects unsupported swaps and deterministic races.
+        service_source = service_source.replace("renameatx_np(", "ImportRollbackRaceFixture.rename(")
         service.write_text(service_source.replace(boundary,
             "            ImportRollbackRaceFixture.afterPublish(plan)\n            try operation.checkCancellation()\n" + boundary))
         subprocess.run([
@@ -39,6 +40,7 @@ def main():
             str(ROOT / "mac/tests/FileTreeImportTests.swift"), "-o", str(binary),
         ], cwd=ROOT, check=True, timeout=120)
         subprocess.run([str(binary)], cwd=ROOT, check=True, timeout=90)
+        subprocess.run([str(binary), "--without-swap"], cwd=ROOT, check=True, timeout=90)
 
 
 if __name__ == "__main__":
