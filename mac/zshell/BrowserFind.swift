@@ -62,6 +62,8 @@ final class BrowserFind: NSObject, NSSearchFieldDelegate {
         }
         switch action {
         case .show:
+            // Reissuing the same WebKit search would advance to the next match.
+            if hasFieldFocus { bar.field.selectText(nil); return }
             present()
         case .next, .previous:
             guard AppSettings.shared.isCommandEnabled(.find) else { return }
