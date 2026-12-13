@@ -604,7 +604,7 @@ fn exited_session_drains_background_output_after_reaper_timeout() {
     stream.shutdown();
 }
 
-fn isolated_resource_probe(test: &str) -> bool {
+pub(crate) fn isolated_resource_probe(test: &str) -> bool {
     if std::env::var("ZSHELL_RESOURCE_PROBE").as_deref() == Ok(test) {
         return true;
     }
@@ -622,7 +622,7 @@ fn isolated_resource_probe(test: &str) -> bool {
     false
 }
 
-fn wait_for_session_resources(baseline: (usize, usize)) {
+pub(crate) fn wait_for_session_resources(baseline: (usize, usize)) {
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
         let resources = session_resource_counts();
@@ -637,7 +637,7 @@ fn wait_for_session_resources(baseline: (usize, usize)) {
     }
 }
 
-fn session_resource_counts() -> (usize, usize) {
+pub(crate) fn session_resource_counts() -> (usize, usize) {
     #[cfg(target_os = "linux")]
     {
         (
