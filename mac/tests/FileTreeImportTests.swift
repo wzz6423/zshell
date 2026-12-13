@@ -132,6 +132,30 @@ struct FileTreeImportTests {
             "Sibling destination with a shared name prefix accepts the folder copy")
         print("PASS: sibling folder import remains allowed")
 
+        let archives = source.appendingPathComponent("archives")
+        let importedArchives = target.appendingPathComponent("archives")
+        try fm.createDirectory(at: archives, withIntermediateDirectories: false)
+        let ordinaryName = "note.tar.gz"
+        let markedName = "\u{0301}" + ordinaryName
+        _ = try file(archives, ordinaryName, "ordinary")
+        _ = try file(archives, markedName, "marked")
+        _ = try run([archives])
+        _ = try file(archives, markedName, "updated")
+        let extra = try file(source, "extra.txt")
+        let batch = try FileTreeImportService.prepare(
+            sources: [archives, extra], root: target.path, directory: target.path, operation: FileTreeImportOperation())
+        try require(
+            batch.conflicts == [0] && batch.entries[0].destinationContents?.count == 2, "Both archive names have distinct snapshots")
+        _ = try FileTreeImportService.perform(batch, decisions: [0: .skip], operation: FileTreeImportOperation())
+        try require(
+            read(importedArchives, markedName) == "marked" && read(target, "extra.txt") == "new", "Skip imports the rest of the batch")
+        _ = try run([archives], decisions: [0: .replace])
+        try require(
+            read(importedArchives, ordinaryName) == "ordinary" && read(importedArchives, markedName) == "updated",
+            "Replacement preserves a leading combining mark and its unmarked sibling")
+        try cleanStaging()
+        print("PASS: leading combining marks in copied, skipped and replaced folders")
+
         try Data("replacement".utf8).write(to: plain)
         let collision = try FileTreeImportService.prepare(
             sources: [plain], root: target.path, directory: target.path,
