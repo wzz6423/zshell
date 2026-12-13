@@ -230,7 +230,8 @@ final class ProjectSidebarNSView: NSView {
 
     private func showWorkspaceSearch() {
         guard AppSettings.shared.isCommandEnabled(.searchWorkspace), searchButton.window != nil else { return }
-        if let searchPopover, searchPopover.isShown {
+        // AppKit keeps isShown true during dismissal, after the search window has disappeared.
+        if let searchPopover, searchPopover.isShown, searchPopover.contentViewController?.view.window?.isVisible == true {
             (searchPopover.contentViewController as? WorkspaceSearchViewController)?.focusSearch()
             return
         }

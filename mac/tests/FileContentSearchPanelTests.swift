@@ -315,6 +315,12 @@ struct FileContentSearchPanelTests {
                 content.layoutSubtreeIfNeeded()
                 return manager.isLeftSidebarVisible && searchField() != nil
             }
+            // The first popover can finish closing after the remapped shortcut has already reopened search.
+            var closedPopovers = 0
+            let closeObserver = NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)
+                .filter { ($0.object as? NSPopover)?.contentViewController is WorkspaceSearchViewController }
+                .sink { _ in closedPopovers += 1 }
+            defer { closeObserver.cancel() }
             AppSettings.shared.setCommandEnabled(false, for: .searchWorkspace)
             AppMenuController.shared.refresh()
             try wait("Disabling project search did not close the popover") { searchField() == nil }
@@ -331,18 +337,14 @@ struct FileContentSearchPanelTests {
                 throw failure("The project search shortcut could not be recorded")
             }
             AppMenuController.shared.refresh()
-            guard try NSApp.mainMenu?.performKeyEquivalent(with: event()) == true else {
-                throw failure("The remapped project search shortcut did not dispatch")
+            guard workspaceItem.keyEquivalent == String(shortcut.character), workspaceItem.keyEquivalentModifierMask == shortcut.modifiers,
+                try NSApp.mainMenu?.performKeyEquivalent(with: event()) == true
+            else { throw failure("The remapped project search shortcut did not dispatch") }
+            try wait("The remapped shortcut did not open project search") {
+                closedPopovers == 1 && searchField() != nil && !manager.workspaceSearchRequested
             }
-            try wait("The remapped shortcut did not open project search") { searchField() != nil }
-            // The window can disappear before AppKit finishes closing the popover and allows it to reopen.
-            var popoverClosed = false
-            let closeObserver = NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)
-                .filter { ($0.object as? NSPopover)?.contentViewController is WorkspaceSearchViewController }
-                .sink { _ in popoverClosed = true }
-            defer { closeObserver.cancel() }
             AppSettings.shared.setCommandEnabled(false, for: .searchWorkspace)
-            try wait("The remapped search popover did not close") { popoverClosed }
+            try wait("The remapped search popover did not close") { closedPopovers == 2 && searchField() == nil }
             AppSettings.shared.setCommandEnabled(true, for: .searchWorkspace)
             guard AppSettings.shared.setCommandShortcut(nil, for: .searchWorkspace) == nil else {
                 throw failure("The project search shortcut could not be unbound")

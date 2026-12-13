@@ -393,6 +393,21 @@ private struct Grid {
             zip(preview, changed).allSatisfy { abs($0.position.x - $1.position.x) < 0.001 },
             "\(Int(width * 100))% preview shares terminal cell centering")
     }
+
+    // At narrow spacing, glyph ink can cross both selection edges and internal cell boundaries.
+    var run = Grid([String(repeating: "M", count: grid.columns)])
+    for column in 0 ..< 6 { run.cells[column].fg = 0x181818 }
+    let contrastRenderer = TerminalMetalRenderer(device: device)!
+    contrastRenderer.setMinimumContrast(1)
+    let unselected = metal(run, metrics: initialMetrics, renderer: contrastRenderer)
+    let selectionColumns = Set(1 ..< 5)
+    for column in selectionColumns { run.cells[column].flags |= UInt16(ZSHELL_CELL_SELECTED) }
+    let original = metal(run, metrics: initialMetrics, renderer: contrastRenderer)
+    check(changedColumns(unselected, original) == selectionColumns, "glyph overhang does not extend the selection")
+    contrastRenderer.setMinimumContrast(3)
+    let contrasted = metal(run, metrics: initialMetrics, renderer: contrastRenderer, dirtyRows: [])
+    check(changedColumns(original, contrasted) == [0, 5], "ANSI contrast changes only the unselected flanking glyphs")
+
     let afterWidthChange = metal(grid, metrics: metrics(width: width == 1 ? 2 : 1), renderer: renderer, dirtyRows: [])
     let changedFresh = metal(grid, metrics: metrics(width: width == 1 ? 2 : 1), renderer: TerminalMetalRenderer(device: device)!)
     check(afterWidthChange == changedFresh, "spacing change invalidates clean glyph and instance rows")
