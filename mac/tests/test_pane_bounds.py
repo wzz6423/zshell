@@ -40,7 +40,8 @@ pane_view = (pane_view[:content_start]
              + pane_view[content_end:])
 header = (section("private struct PaneHeaderView:", "/// Mounts a session's find bar")
           if legacy_header else read_source("mac/zshell/AppKitPaneHeaderView.swift"))
-reporter = section("private struct PaneFramePreferenceKey:", "private extension NSView")
+reporter_start = source.index("private struct PaneFramePreferenceKey:")
+reporter = source[reporter_start:source.index("\n}\n", reporter_start) + len("\n}\n")]
 terminal_container = terminal_source[terminal_source.index("final class TerminalContainerView:"):]
 queue_metrics = queue_source[queue_source.index("    private enum Metrics {"):queue_source.index("    private var queue:")]
 queue_build = queue_source[queue_source.index("    private func buildView() {"):queue_source.index("    // MARK: - State")]
