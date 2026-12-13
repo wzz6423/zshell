@@ -465,13 +465,15 @@ final class EditorDraftStore: ObservableObject {
     }
 
     func remove(_ id: UUID) {
+        suppressedText.removeValue(forKey: id)
         pending.remove(id)
         archive.remove(id)
     }
 
     func discard(_ id: UUID) {
-        suppressedText[id] = clients[id]?.snapshot()?.text
         remove(id)
+        // Delete Backup leaves the dirty buffer open. A save or reload ends this suppression.
+        suppressedText[id] = clients[id]?.snapshot()?.text
     }
 
     func prepareListing() {
