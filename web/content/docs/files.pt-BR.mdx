@@ -18,6 +18,7 @@ Clique em um arquivo para abri-lo no painel em foco. Clique com o botão direito
 | **Mostrar no Finder** | |
 | **Copiar Caminho** | Caminho absoluto |
 | **cd Aqui** | Executar `cd <folder>` no terminal em foco |
+| **Buscar na Pasta** | Buscar texto apenas nos arquivos desta pasta local e de suas subpastas |
 | **Novo Arquivo…** / **Nova Pasta…** | Criar dentro da pasta selecionada |
 | **Renomear** | |
 | **Mover para o Lixo** | Enviar ao Lixo, sem excluir permanentemente |
@@ -51,6 +52,8 @@ Nomes existentes oferecem **Substituir**, **Ignorar** e **Cancelar**. A substitu
 A paleta de comandos (<kbd>Cmd</kbd>+<kbd>P</kbd>) encontra arquivos por nome ou caminho entre os projetos locais abertos na janela atual, junto com comandos e sessões abertas. Selecionar um arquivo alterna para seu projeto e o abre lá.
 
 Para buscar texto dentro dos arquivos, clique na lupa do painel Arquivos ou escolha **Buscar Conteúdo de Arquivos** na paleta. Digite o texto e pressione <kbd>Return</kbd> para pesquisar no diretório do projeto local atual. Use **Aa** para diferenciar maiúsculas e minúsculas; abra um resultado para ir à linha correspondente no editor.
+
+Para limitar a busca, clique com o botão direito em uma pasta local e escolha **Buscar na Pasta**. O caminho da pasta selecionada aparece abaixo do campo de busca. Os caminhos nos resultados continuam relativos à raiz do projeto. Feche a busca e clique na lupa para voltar a pesquisar no projeto inteiro.
 
 A busca usa texto literal, ignora arquivos binários e pastas comuns de dependências e build, e para após 2.000 correspondências. Você pode interromper a busca mantendo os resultados ou fechá-la para voltar à árvore. Projetos SSH não participam dessas buscas locais.
 

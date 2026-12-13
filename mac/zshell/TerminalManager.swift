@@ -80,6 +80,8 @@ final class TerminalManager: nonisolated ObservableObject {
             }
         }
         didSet {
+            // Two projects can share a root, and SSH projects skip local search sync.
+            if oldValue != selectedProjectID, fileContentSearch.folderPath != nil { fileContentSearch.sync(root: "") }
             projectCycle = nil
             ZshellAutomationEventHub.shared.topologyChanged()
             guard !isRestoringProjects, let project = selectedProject else { return }

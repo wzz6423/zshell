@@ -78,8 +78,11 @@ import STTextView
         defer { model.stop() }
         model.sync(root: CommandLine.arguments[1])
         model.query = CommandLine.arguments[2]
+        if CommandLine.arguments.count == 5 {
+            model.activate(in: CommandLine.arguments[4])
+        }
         model.run()
-        if CommandLine.arguments.count > 3 {
+        if CommandLine.arguments.count == 4 {
             model.query = CommandLine.arguments[3]
             model.run()
         }
@@ -330,13 +333,52 @@ __attribute__((destructor)) static void report_reads(void) {
             result["readCalls"], result["readBytes"] = map(int, stats.split()[1:])
         return result
 
-    def test_file_names_keep_colons_and_newlines(self):
-        names = ["plain.txt", "has:colon.txt", "has\nnewline.txt"]
+    def test_file_names_keep_colons_newlines_and_leading_combining_marks(self):
+        names = ["plain.txt", "has:colon.txt", "has\nnewline.txt", "́leading mark.txt"]
         for name in names:
             (self.root / name).write_text("first\nneedle\n")
         result = self.search()
         self.assertEqual({hit["path"] for hit in result["matches"]}, set(names))
         self.assertTrue(all(hit["line"] == 2 for hit in result["matches"]))
+
+    def test_scoped_grep_keeps_project_relative_paths_and_skips_siblings(self):
+        project = self.root / "café"
+        folder = project / "́scope 空 格"
+        nested = folder / "subdir"
+        nested.mkdir(parents=True)
+        (nested / "hit.txt").write_text("first\nneedle\n")
+        (folder / "node_modules").mkdir()
+        (folder / "node_modules/excluded").write_text("needle\n")
+        for sibling in [project / (folder.name + "-extra"), project / ("other-" + folder.name)]:
+            sibling.mkdir()
+            (sibling / "hit.txt").write_text("needle\n")
+        (folder / "link").symlink_to(sibling)
+        for root in [project, self.root / "alias"]:
+            if root != project:
+                root.symlink_to(project)
+            args = [str(self.helper), str(root), "needle", "--folder", str(root / folder.name)]
+            result = json.loads(self.run_probe(args, timeout=8).stdout)
+            self.assertFalse(result["failed"] or result["running"])
+            self.assertEqual(result["matches"], [
+                {"path": f"{folder.name}/subdir/hit.txt", "line": 2, "content": "needle"},
+            ])
+
+    def test_invalid_folder_search_never_falls_back_to_the_project(self):
+        project = self.root / "project"
+        outside = self.root / "project-other"
+        project.mkdir()
+        (outside / "child").mkdir(parents=True)
+        (outside / "child/outside.txt").write_text("needle\n")
+        (project / "file").write_text("needle\n")
+        (project / "link").symlink_to(outside)
+        for folder in [project, outside, project / "missing", project / "file", project / "link",
+                       project / "link/child", project / "../project-other", "relative", ""]:
+            with self.subTest(folder=folder):
+                args = [str(self.helper), str(project), "needle", "--folder", str(folder)]
+                result = json.loads(self.run_probe(args, timeout=8).stdout)
+                self.assertFalse(result["running"])
+                self.assertTrue(result["failed"])
+                self.assertEqual(result["matches"], [])
 
     def test_fast_exit_keeps_every_pipe_chunk(self):
         (self.root / "many.txt").write_text("needle\n" * 1999)

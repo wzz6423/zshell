@@ -18,6 +18,7 @@ Dosyaya tıklamak onu odaktaki bölmede açar. Diğer işlemler sağ tık menüs
 | **Finder’da Göster** | |
 | **Yolu Kopyala** | Mutlak yol |
 | **Burada cd** | Odaktaki terminalde `cd <folder>` çalıştırır |
+| **Klasörde Bul** | Yalnızca bu yerel klasördeki ve alt klasörlerindeki dosyalarda metin arar |
 | **Yeni Dosya…** / **Yeni Klasör…** | Seçili klasör içinde oluşturur |
 | **Yeniden Adlandır** | |
 | **Çöp Sepetine Taşı** | Kalıcı silmek yerine Çöp Sepetine taşır |
@@ -51,6 +52,8 @@ Aynı ad varsa **Değiştir**, **Atla** ve **İptal** seçenekleri sunulur. Klas
 Komut paleti (<kbd>Cmd</kbd>+<kbd>P</kbd>), geçerli pencerede açık yerel projelerde dosyaları ada veya yola göre, komutlar ve açık oturumlarla birlikte bulur. Dosya seçmek projesine geçer ve orada açar.
 
 Dosya içi metni aramak için Dosyalar panelindeki büyütece tıklayın veya komut paletinde **Dosya İçeriklerini Ara** seçin. Metni yazıp <kbd>Return</kbd> ile geçerli yerel proje dizinini arayın. Büyük/küçük harf duyarlılığı için **Aa** kullanın; sonucu açmak düzenleyicide eşleşen satıra gider.
+
+Aramayı sınırlandırmak için yerel bir klasöre sağ tıklayın ve **Klasörde Bul** seçeneğini belirleyin. Seçtiğiniz klasörün yolu arama alanının altında görünür. Sonuçlardaki yollar yine proje köküne göre gösterilir. Tüm projede yeniden arama yapmak için aramayı kapatıp büyütece tıklayın.
 
 İçerik araması düz metin eşleştirir, ikili dosyaları ve yaygın bağımlılık/derleme klasörlerini atlar, 2.000 eşleşmede durur. Sonuçları koruyarak çalışan aramayı durdurabilir veya aramayı kapatıp ağaca dönebilirsiniz. SSH projeleri bu yerel dosya aramalarına katılmaz.
 

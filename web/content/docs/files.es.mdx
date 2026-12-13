@@ -18,6 +18,7 @@ Haz clic en un archivo para abrirlo en el panel con el foco. Haz clic derecho pa
 | **Mostrar en Finder** | |
 | **Copiar ruta** | Copia la ruta absoluta |
 | **cd aquí** | Ejecuta `cd <folder>` en el terminal con el foco |
+| **Buscar en la carpeta** | Busca texto solo en los archivos de esta carpeta local y sus subcarpetas |
 | **Nuevo archivo…** / **Nueva carpeta…** | Crea un elemento dentro de la carpeta seleccionada |
 | **Renombrar** | |
 | **Mover a la papelera** | Lo envía a la papelera; no lo elimina definitivamente |
@@ -51,6 +52,8 @@ Si ya existe el nombre, puedes **Reemplazar**, **Omitir** o **Cancelar**. Se ree
 La paleta de comandos (<kbd>Cmd</kbd>+<kbd>P</kbd>) busca archivos por nombre o ruta en los proyectos locales abiertos en la ventana actual, además de comandos y sesiones abiertas. Al seleccionar un archivo, cambia a su proyecto y lo abre allí.
 
 Para buscar texto dentro de los archivos, haz clic en la lupa del panel Archivos o elige **Buscar en el contenido de archivos** en la paleta de comandos. Introduce texto y pulsa <kbd>Return</kbd> para buscar en el directorio del proyecto local actual. Usa **Aa** para distinguir mayúsculas y minúsculas, y abre un resultado para ir a la línea correspondiente en el editor.
+
+Para limitar la búsqueda, haz clic con el botón derecho en una carpeta local y elige **Buscar en la carpeta**. Debajo del campo de búsqueda aparece la ruta de la carpeta seleccionada. Los resultados siguen mostrando rutas relativas a la raíz del proyecto. Cierra la búsqueda y haz clic en la lupa para volver a buscar en todo el proyecto.
 
 La búsqueda de contenido encuentra texto literal, omite archivos binarios y las carpetas habituales de dependencias y compilación, y se detiene al llegar a 2000 coincidencias. Puedes detener una búsqueda en curso conservando sus resultados o cerrarla para volver al árbol de archivos. Los proyectos SSH quedan fuera de estas búsquedas locales.
 

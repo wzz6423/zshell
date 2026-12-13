@@ -18,6 +18,7 @@ Ein Klick öffnet eine Datei im fokussierten Bereich. Das Kontextmenü enthält 
 | **Im Finder zeigen** | |
 | **Pfad kopieren** | Den absoluten Pfad kopieren |
 | **Hierher wechseln** | `cd <folder>` im fokussierten Terminal ausführen |
+| **Im Ordner suchen** | Nur die Dateiinhalte in diesem lokalen Ordner und seinen Unterordnern durchsuchen |
 | **Neue Datei…** / **Neuer Ordner…** | Im ausgewählten Ordner erstellen |
 | **Umbenennen** | |
 | **In den Papierkorb bewegen** | In den Papierkorb verschieben, nicht endgültig löschen |
@@ -51,6 +52,8 @@ Bei vorhandenen Namen können Sie **Ersetzen**, **Überspringen** oder **Abbrech
 Die Befehlspalette (<kbd>Cmd</kbd>+<kbd>P</kbd>) sucht anhand von Namen oder Pfaden in den lokalen Projekten des aktuellen Fensters sowie nach Befehlen und offenen Sitzungen. Die Auswahl einer Datei wechselt zu ihrem Projekt und öffnet sie dort.
 
 Für die Inhaltssuche klicken Sie auf die Lupe im Dateibereich oder wählen **Dateiinhalte durchsuchen** in der Befehlspalette. Geben Sie Text ein und drücken Sie <kbd>Return</kbd>, um im Verzeichnis des aktuellen lokalen Projekts zu suchen. **Aa** schaltet die Beachtung von Groß- und Kleinschreibung um. Das Öffnen eines Treffers springt zur entsprechenden Editorzeile.
+
+Um die Suche einzugrenzen, klicken Sie mit der rechten Maustaste auf einen lokalen Ordner und wählen Sie **Im Ordner suchen**. Unter dem Suchfeld steht der Pfad des ausgewählten Ordners. Die Treffer zeigen weiterhin Pfade relativ zum Projektverzeichnis. Schließen Sie die Suche und klicken Sie auf die Lupe, um wieder das gesamte Projekt zu durchsuchen.
 
 Die Suche verwendet wörtliche Textübereinstimmungen, überspringt Binärdateien sowie übliche Abhängigkeits- und Build-Verzeichnisse und endet bei 2.000 Treffern. Sie können eine laufende Suche unter Beibehaltung ihrer Ergebnisse stoppen oder schließen, um zum Dateibaum zurückzukehren. SSH-Projekte sind von dieser lokalen Dateisuche ausgeschlossen.
 

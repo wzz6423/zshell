@@ -18,6 +18,7 @@ Klik berkas untuk membukanya dalam panel aktif. Klik kanan untuk tindakan lainny
 | **Tampilkan di Finder (Reveal in Finder)** | |
 | **Salin Jalur (Copy Path)** | Jalur absolut |
 | **cd di Sini (cd Here)** | Jalankan `cd <folder>` dalam terminal aktif |
+| **Cari di Folder (Find in Folder)** | Cari teks hanya dalam berkas di folder lokal ini dan subfoldernya |
 | **Berkas Baru… (New File…)** / **Folder Baru… (New Folder…)** | Buat di dalam folder yang dipilih |
 | **Ubah Nama (Rename)** | |
 | **Pindahkan ke Tong Sampah (Move to Trash)** | Masukkan ke Tong Sampah, bukan hapus permanen |
@@ -52,6 +53,8 @@ Palet perintah (<kbd>Cmd</kbd>+<kbd>P</kbd>) menemukan berkas menurut nama atau 
 
 Untuk mencari teks dalam berkas, klik kaca pembesar di panel Berkas atau pilih **Cari Isi Berkas (Search File Contents)** dalam palet perintah.
 Masukkan teks dan tekan <kbd>Return</kbd> untuk mencari dalam direktori proyek lokal saat ini. Gunakan **Aa** untuk membedakan huruf besar-kecil, lalu buka hasil untuk menuju baris yang cocok di editor.
+
+Untuk membatasi pencarian, klik kanan folder lokal dan pilih **Cari di Folder**. Jalur folder yang dipilih muncul di bawah kolom pencarian. Jalur dalam hasil tetap relatif terhadap direktori akar proyek. Tutup pencarian dan klik kaca pembesar untuk kembali mencari di seluruh proyek.
 
 Pencarian isi mencocokkan teks literal, melewati berkas biner serta folder dependensi dan build yang umum, lalu berhenti pada 2.000 kecocokan.
 Anda dapat menghentikan pencarian sambil mempertahankan hasilnya, atau menutup pencarian untuk kembali ke pohon berkas. Proyek SSH tidak disertakan dalam pencarian berkas lokal ini.

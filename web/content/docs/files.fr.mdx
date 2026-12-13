@@ -18,6 +18,7 @@ Cliquez sur un fichier pour l'ouvrir dans le volet actif. Les autres actions son
 | **Afficher dans le Finder** | |
 | **Copier le chemin** | Copier le chemin absolu |
 | **cd ici** | Exécuter `cd <folder>` dans le terminal actif |
+| **Rechercher dans le dossier** | Rechercher du texte uniquement dans les fichiers de ce dossier local et de ses sous-dossiers |
 | **Nouveau fichier…** / **Nouveau dossier…** | Créer dans le dossier sélectionné |
 | **Renommer** | |
 | **Placer dans la corbeille** | Déplacer vers la corbeille sans suppression définitive |
@@ -51,6 +52,8 @@ Les noms existants proposent **Remplacer**, **Ignorer** ou **Annuler**. Un dossi
 La palette de commandes (<kbd>Cmd</kbd>+<kbd>P</kbd>) recherche des fichiers par nom ou par chemin dans les projets locaux ouverts de la fenêtre actuelle, ainsi que des commandes et des sessions. Sélectionner un fichier active son projet et l'y ouvre.
 
 Pour rechercher du texte dans les fichiers, cliquez sur la loupe du panneau Fichiers ou choisissez **Rechercher dans les fichiers** dans la palette. Saisissez le texte puis appuyez sur <kbd>Return</kbd> pour chercher dans le répertoire du projet local actuel. **Aa** active le respect de la casse ; ouvrir un résultat vous amène à la ligne correspondante dans l'éditeur.
+
+Pour limiter la recherche, faites un clic droit sur un dossier local et choisissez **Rechercher dans le dossier**. Le chemin du dossier sélectionné apparaît sous le champ de recherche. Les résultats indiquent toujours les chemins relatifs à la racine du projet. Fermez la recherche et cliquez sur la loupe pour relancer une recherche dans tout le projet.
 
 La recherche correspond au texte littéral, ignore les fichiers binaires et les dossiers habituels de dépendances ou de compilation, et s'arrête à 2 000 résultats. Vous pouvez arrêter une recherche en conservant les résultats, ou la fermer pour revenir à l'arborescence. Ces recherches locales ne couvrent pas les projets SSH.
 

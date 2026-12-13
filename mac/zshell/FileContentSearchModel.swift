@@ -16,7 +16,7 @@ import Foundation
 @MainActor
 final class FileContentSearchModel: ObservableObject {
 
-    /// One matched line: the path relative to the search root, its 1-based
+    /// One matched line: the path relative to the project root, its 1-based
     /// line number, and the matched line content (length-capped for display).
     nonisolated struct Match: Identifiable, Equatable, Sendable {
         let id: Int
@@ -44,8 +44,10 @@ final class FileContentSearchModel: ObservableObject {
 
     /// Root the search is anchored to — the Files panel's project directory.
     @Published private(set) var rootPath = ""
-    /// The query survives deactivating the search row and re-rooting; only
-    /// running a new search replaces the results.
+    /// Only grep and the scope label follow the folder. Hits still open relative to rootPath.
+    @Published private(set) var folderPath: String?
+    var searchPath: String { folderPath ?? rootPath }
+    /// The query survives deactivating the search row and re-rooting.
     @Published var query = ""
     /// Off by default, mapping to grep's `-i`.
     @Published var isCaseSensitive = false
@@ -99,8 +101,15 @@ final class FileContentSearchModel: ObservableObject {
     // MARK: - Visibility
 
     /// Shows the search row in place of the file tree.
-    func activate() {
+    func activate(in folder: String? = nil) {
         guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
+        if folderPath != folder {
+            folderPath = folder
+            cancelAndClear()
+        }
+        if let folder, !isSearchableFolder(folder) {
+            failureMessage = String(localized: "The selected directory is no longer available.")
+        }
         isActive = true
         needsFocus = true
     }
@@ -109,7 +118,12 @@ final class FileContentSearchModel: ObservableObject {
     func deactivate() {
         isActive = false
         needsFocus = false
-        stop()
+        if folderPath != nil {
+            folderPath = nil
+            cancelAndClear()
+        } else {
+            stop()
+        }
     }
 
     func toggle() {
@@ -125,7 +139,25 @@ final class FileContentSearchModel: ObservableObject {
     func sync(root: String) {
         guard root != rootPath else { return }
         rootPath = root
+        folderPath = nil
         cancelAndClear()
+    }
+
+    private func isSearchableFolder(_ folder: String) -> Bool {
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard rootPath.unicodeScalars.first == "/", !folder.utf8.contains(0), folder.utf8.starts(with: prefix.utf8) else { return false }
+        let relative = String(decoding: folder.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
+        guard !relative.isEmpty, (relative as NSString).pathComponents.allSatisfy({ $0 != "/" && $0 != "." && $0 != ".." }) else {
+            return false
+        }
+        // The project root itself can be an alias (e.g. /tmp), but no component below it may redirect grep.
+        let parent = open(rootPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard parent >= 0 else { return false }
+        defer { close(parent) }
+        let child = openat(parent, relative, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard child >= 0 else { return false }
+        close(child)
+        return true
     }
 
     /// Runs the current query against the current root. No-op while the
@@ -136,8 +168,14 @@ final class FileContentSearchModel: ObservableObject {
             !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             !rootPath.isEmpty
         else { return }
+        // A directory can disappear or become a link while the user is typing.
+        if let folderPath, !isSearchableFolder(folderPath) {
+            cancelAndClear()
+            failureMessage = String(localized: "The selected directory is no longer available.")
+            return
+        }
         stopProcess()
-        startProcess(pattern: query, root: rootPath)
+        startProcess(pattern: query, root: searchPath)
     }
 
     /// Stops a running search, keeping whatever matches already arrived.
@@ -176,7 +214,7 @@ final class FileContentSearchModel: ObservableObject {
         isRunning = true
 
         let buffer = MatchBuffer(
-            root: root,
+            root: rootPath,
             maxMatches: Self.maxMatches,
             maxContentLength: Self.maxContentLength
         )
@@ -430,12 +468,15 @@ private nonisolated final class MatchBuffer: @unchecked Sendable {
 
     /// Root matches are reported relative to; fixed per run, because a root
     /// change cancels the run.
-    private let root: String
+    private let rootPrefix: [UInt8]
     private let maxMatches: Int
     private let maxContentLength: Int
 
     init(root: String, maxMatches: Int, maxContentLength: Int) {
-        self.root = root
+        // Match Process's filesystem encoding. A leading combining mark in a name
+        // can join the preceding slash into one Swift Character.
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        rootPrefix = Array(String(cString: (prefix as NSString).fileSystemRepresentation).utf8)
         self.maxMatches = maxMatches
         self.maxContentLength = maxContentLength
     }
@@ -521,15 +562,8 @@ private nonisolated final class MatchBuffer: @unchecked Sendable {
             let lineNumber = Int(String(decoding: bytes[(separator + 1) ..< colon], as: UTF8.self))
         else { return }
 
-        // grep receives an absolute root, so paths come back absolute; the
-        // UI shows them relative to the root the search was anchored to.
-        var path = String(decoding: bytes[..<separator], as: UTF8.self)
-        if path.hasPrefix(root) {
-            path.removeFirst(root.count)
-            if path.hasPrefix("/") {
-                path.removeFirst()
-            }
-        }
+        guard bytes[..<separator].starts(with: rootPrefix) else { return }
+        let path = String(decoding: bytes[rootPrefix.count ..< separator], as: UTF8.self)
 
         var content = String(decoding: bytes[(colon + 1)...], as: UTF8.self)
         if content.count > maxContentLength {
