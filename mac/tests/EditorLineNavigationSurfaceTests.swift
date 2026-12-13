@@ -7,18 +7,24 @@ import STTextView
 struct EditorLineNavigationSurfaceTests {
     private static var checks = 0
 
-    static func main() async {
+    static func main() {
         setbuf(stdout, nil)
         NSApplication.shared.setActivationPolicy(.prohibited)
         QuickTerminalOffscreen.install()
-        do {
-            try await run()
-            print("PASS: \(checks) production editor line navigation surface checks")
-            exit(0)
-        } catch {
-            fputs("FAIL: \(error)\n", stderr)
-            exit(1)
+        var completed = false
+        var failure: Error?
+        Task { @MainActor in
+            do { try await run() } catch { failure = error }
+            completed = true
         }
+        let deadline = Date().addingTimeInterval(50)
+        while !completed && Date() < deadline {
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+        if let failure { fputs("FAIL: \(failure)\n", stderr); exit(1) }
+        guard completed else { fputs("FAIL: Editor line navigation timed out\n", stderr); exit(1) }
+        print("PASS: \(checks) production editor line navigation surface checks")
     }
 
     private static func check(_ condition: Bool, _ message: String) throws {
@@ -126,7 +132,12 @@ struct EditorLineNavigationSurfaceTests {
                     windowNumber: panel.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
                     isARepeat: false, keyCode: code)
             else { throw NSError(domain: "Could not create sheet keyboard event", code: 1) }
-            try check(panel.performKeyEquivalent(with: event), "Sheet accepts its keyboard action")
+            if !panel.performKeyEquivalent(with: event) {
+                guard let responder = panel.firstResponder as? NSTextView else {
+                    throw NSError(domain: "Navigation field has no native field editor", code: 1)
+                }
+                responder.keyDown(with: event)
+            }
             try await settle()
         }
 

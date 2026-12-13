@@ -55,11 +55,11 @@ private final class EditorLineNavigationController: NSObject, NSTextFieldDelegat
         hostID = ObjectIdentifier(host)
         super.init()
         alert.informativeText = target.current?.file.displayPath ?? ""
-        let go = alert.addButton(withTitle: "")
+        let go = alert.addButton(withTitle: String(localized: "Go to Line"))
         go.keyEquivalent = "\r"
         go.target = self
         go.action = #selector(goToLine)
-        let cancel = alert.addButton(withTitle: "")
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
         cancel.keyEquivalent = "\u{1b}"
         let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 70))
         field.frame = NSRect(x: 0, y: 42, width: 300, height: 24)
@@ -109,6 +109,17 @@ private final class EditorLineNavigationController: NSObject, NSTextFieldDelegat
 
     func controlTextDidChange(_ notification: Notification) {
         errorLabel.isHidden = true
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            goToLine()
+        case #selector(NSResponder.cancelOperation(_:)):
+            alert.window.sheetParent?.endSheet(alert.window, returnCode: .cancel)
+        default: return false
+        }
+        return true
     }
 
     @objc private func goToLine() {
