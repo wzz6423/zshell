@@ -459,13 +459,16 @@ nonisolated enum FileTreeImportService {
                 })
         else { throw Failure.changed }
         var result: [String: Snapshot] = [:]
-        let prefix = directory.path + "/"
+        // A leading combining mark can form one Character with the preceding slash.
+        let prefix = (directory.path + "/").unicodeScalars
+        let prefixLength = prefix.count
         while let url = enumerator.nextObject() as? URL {
             try operation.checkCancellation()
+            let path = url.path
             guard result.count < maximumEntries, enumerator.level <= maximumDepth,
-                url.path.hasPrefix(prefix), let metadata = try snapshot(url.path)
+                path.unicodeScalars.starts(with: prefix), let metadata = try snapshot(path)
             else { throw Failure.limit }
-            result[String(url.path.dropFirst(prefix.count))] = metadata
+            result[String(path.unicodeScalars.dropFirst(prefixLength))] = metadata
         }
         if let failure { throw failure }
         return result
