@@ -14,6 +14,16 @@ Write release notes for the final product users receive, not the development
 history. When a feature is still unreleased, fold its fixes and refinements into
 the original feature bullet instead of adding separate entries for them.
 
+## [Unreleased]
+
+### Changed
+
+- Apply consistent scroll-edge motion across project, Info, Files, search, and Git sidebar content.
+
+### Fixed
+
+- Keep the Git history graph connected while its rows animate at scroll edges, including expanded files.
+
 ## [0.1.21]
 
 ### Added

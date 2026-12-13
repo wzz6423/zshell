@@ -80,7 +80,7 @@ struct RecentCommitsView: NSViewRepresentable {
 }
 
 @MainActor
-final class RecentCommitsNSView: NSView {
+final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
     private struct Snapshot: Equatable {
         let commits: [GitStatusModel.RecentCommit]
         let expandedCommitIDs: Set<String>
@@ -145,6 +145,7 @@ final class RecentCommitsNSView: NSView {
 
     func applyScrollMotion(_ motion: ScrollEdgeMotion) {
         motion.applyRows(orderedRows, as: .sidebar)
+        needsDisplay = true
     }
 
     override var intrinsicContentSize: NSSize {
@@ -167,6 +168,7 @@ final class RecentCommitsNSView: NSView {
         )
         let language = AppLocalization.current.identifier
         guard snapshot != next || self.language != language else {
+            needsDisplay = true
             orderedRows.forEach { $0.needsDisplay = true }
             evaluateAutoLoadIfNeeded()
             return
@@ -272,6 +274,59 @@ final class RecentCommitsNSView: NSView {
         }
         updateScrollObservation()
         evaluateAutoLoadIfNeeded()
+        (enclosingScrollView as? SidebarListScrollView)?.scheduleMotion()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        var first = orderedRows.startIndex
+        var end = orderedRows.endIndex
+        while first < end {
+            let middle = (first + end) / 2
+            if orderedRows[middle].frame.maxY <= dirtyRect.minY { first = middle + 1 } else { end = middle }
+        }
+        for index in max(0, first - 1) ..< orderedRows.count {
+            let row = orderedRows[index]
+            if row.frame.minY - row.frame.height >= dirtyRect.maxY { break }
+            let scale = row.layer?.transform.m11 ?? 1
+            func connection(at x: CGFloat, above: Bool, nested: Bool = false) -> NSPoint {
+                let adjacent = index + (above ? -1 : 1)
+                let edge = above ? row.frame.minY : row.frame.maxY
+                var point = NSPoint(
+                    x: row.frame.midX + (x - row.bounds.midX) * scale,
+                    y: row.frame.midY + (edge - row.frame.midY) * scale)
+                if orderedRows.indices.contains(adjacent), !nested || orderedRows[adjacent] is CommitFileRowView {
+                    let neighbor = orderedRows[adjacent]
+                    let neighborScale = neighbor.layer?.transform.m11 ?? 1
+                    let neighborEdge = above ? neighbor.frame.maxY : neighbor.frame.minY
+                    point.x = (point.x + neighbor.frame.midX + (x - neighbor.bounds.midX) * neighborScale) / 2
+                    point.y = (point.y + neighbor.frame.midY + (neighborEdge - neighbor.frame.midY) * neighborScale) / 2
+                }
+                return NSPoint(
+                    x: row.bounds.midX + (point.x - row.frame.midX) / scale,
+                    y: row.bounds.midY + (point.y - row.frame.midY) / scale)
+            }
+            NSGraphicsContext.saveGraphicsState()
+            let translation = NSAffineTransform()
+            translation.translateX(by: row.frame.midX, yBy: row.frame.midY)
+            translation.scale(by: scale)
+            translation.translateX(by: -row.bounds.midX, yBy: -row.bounds.midY)
+            translation.concat()
+            if let commit = row as? CommitGraphRowView {
+                commit.drawGraph(
+                    above: connection(at: commit.metrics.graphX, above: true),
+                    below: connection(at: commit.metrics.graphX, above: false))
+            }
+            if let file = row as? CommitFileRowView {
+                file.drawRails(
+                    above: connection(at: file.metrics.graphX, above: true),
+                    below: connection(at: file.metrics.graphX, above: false),
+                    nestedAbove: connection(at: file.metrics.nestedRailX, above: true, nested: true),
+                    nestedBelow: connection(at: file.metrics.nestedRailX, above: false, nested: true))
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
 
     override func viewDidMoveToSuperview() {
@@ -290,6 +345,7 @@ final class RecentCommitsNSView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
         orderedRows.forEach { $0.needsDisplay = true }
     }
 
@@ -322,6 +378,7 @@ final class RecentCommitsNSView: NSView {
     }
 
     @objc private func scrollBoundsDidChange() {
+        needsDisplay = true
         evaluateAutoLoadIfNeeded()
     }
 
@@ -522,16 +579,19 @@ private final class CommitGraphRowView: NSView {
             NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 0), xRadius: 4, yRadius: 4).fill()
         }
 
-        drawGraph()
         drawSummary()
     }
 
-    private func drawGraph() {
+    func drawGraph(above: NSPoint, below: NSPoint) {
         let centerY = bounds.midY
+        let center = NSPoint(x: metrics.graphX, y: centerY)
         let line = NSBezierPath()
         line.lineWidth = 1.5
-        line.move(to: NSPoint(x: metrics.graphX, y: isFirst ? centerY : 0))
-        line.line(to: NSPoint(x: metrics.graphX, y: continuesBelow ? bounds.maxY : centerY))
+        line.lineCapStyle = .round
+        line.lineJoinStyle = .round
+        line.move(to: isFirst ? center : above)
+        line.line(to: center)
+        if continuesBelow { line.line(to: below) }
         Theme.accent.withAlphaComponent(0.72).setStroke()
         line.stroke()
 
@@ -774,7 +834,6 @@ private final class CommitFileRowView: NSView {
                 yRadius: 4
             ).fill()
         }
-        drawRails()
         if let summary {
             drawSummary(summary)
             return
@@ -786,18 +845,25 @@ private final class CommitFileRowView: NSView {
         drawFile(change)
     }
 
-    private func drawRails() {
+    func drawRails(above: NSPoint, below: NSPoint, nestedAbove: NSPoint, nestedBelow: NSPoint) {
+        let center = NSPoint(x: metrics.graphX, y: bounds.midY)
         let graph = NSBezierPath()
         graph.lineWidth = 1.5
-        graph.move(to: NSPoint(x: metrics.graphX, y: 0))
-        graph.line(to: NSPoint(x: metrics.graphX, y: continuesBelow ? bounds.maxY : bounds.midY))
+        graph.lineCapStyle = .round
+        graph.lineJoinStyle = .round
+        graph.move(to: above)
+        graph.line(to: center)
+        if continuesBelow { graph.line(to: below) }
         Theme.accent.withAlphaComponent(0.72).setStroke()
         graph.stroke()
 
         let nested = NSBezierPath()
         nested.lineWidth = 1
-        nested.move(to: NSPoint(x: metrics.nestedRailX, y: 0))
-        nested.line(to: NSPoint(x: metrics.nestedRailX, y: bounds.maxY))
+        nested.lineCapStyle = .round
+        nested.lineJoinStyle = .round
+        nested.move(to: nestedAbove)
+        nested.line(to: NSPoint(x: metrics.nestedRailX, y: bounds.midY))
+        nested.line(to: nestedBelow)
         NSColor.labelColor.withAlphaComponent(0.18).setStroke()
         nested.stroke()
     }

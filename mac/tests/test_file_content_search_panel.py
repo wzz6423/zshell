@@ -60,6 +60,7 @@ class FileContentSearchPanelTests(unittest.TestCase):
             command += [str(MAC / "zshell/FileContentSearchModel.swift"),
                         str(MAC / "zshell/FileContentSearchView.swift"),
                         str(MAC / "tests/fixtures/SearchCommandSettingsFixture.swift"),
+                        str(MAC / "zshell/ScrollEdgeMotion.swift"),
                         str(MAC / "zshell/CenteredIconButtonCell.swift"),
                         str(MAC / "zshell/MainActorIsolation.swift")]
         command += [str(MAC / "tests/FileContentSearchPanelTests.swift"),

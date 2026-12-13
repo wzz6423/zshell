@@ -44,7 +44,7 @@ final class FileContentSearchPanel: NSView {
         onCancel: { [weak self] in
             self?.closeRequested()
         })
-    private let scrollView = NSScrollView()
+    private let scrollView = SidebarListScrollView()
 
     private var model: FileContentSearchModel?
     private var openResult: ((FileContentSearchModel.Match) -> Void)?
@@ -126,6 +126,10 @@ final class FileContentSearchPanel: NSView {
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = false
         scrollView.documentView = tableView
+        scrollView.applyMotion = { [weak self] motion in
+            guard let self else { return }
+            motion.applyRows(in: tableView)
+        }
         tableView.dataSource = self
         tableView.delegate = self
         // A single click on a row opens the hit, the same way the file tree
@@ -202,6 +206,7 @@ final class FileContentSearchPanel: NSView {
         super.layout()
         // Keep the single results column as wide as the panel.
         tableView.sizeLastColumnToFit()
+        scrollView.scheduleMotion()
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -235,6 +240,7 @@ final class FileContentSearchPanel: NSView {
         stopButton.isHidden = !model.isRunning
         caseButton.state = model.isCaseSensitive ? .on : .off
         tableView.reloadData()
+        scrollView.scheduleMotion()
     }
 
     private func statusText(for model: FileContentSearchModel) -> String {

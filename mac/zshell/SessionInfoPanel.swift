@@ -3,7 +3,7 @@ import Combine
 
 @MainActor
 final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
-    private let scroll = NSScrollView()
+    private let scroll = SidebarListScrollView()
     private let content = InfoDocumentStack()
     private let information = NSStackView()
     private let hints = NSStackView()
@@ -98,6 +98,12 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
         scroll.documentView = content
         content.addArrangedSubview(information)
         content.addArrangedSubview(hints)
+        scroll.applyMotion = { [weak self] motion in
+            guard let self else { return }
+            for view in information.arrangedSubviews { motion.apply(view, as: .sidebar) }
+            for view in hints.arrangedSubviews where view !== hintRows { motion.apply(view, as: .sidebar) }
+            motion.applyRows(hintRows.arrangedSubviews, as: .sidebar)
+        }
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
