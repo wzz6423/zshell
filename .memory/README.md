@@ -8,7 +8,7 @@ Start with a symptom in **Fixes** or a user action in **Features**. Follow the s
 | Projects and windows | [Focus, tabs, sidebar, menus and settings](bugs/workspace-and-settings.md) | [Projects, panes, tabs and worktrees](features/workspace.md) |
 | Files and Git | [Status, review, search, previews, saves and drafts](bugs/git-and-files.md) | [File tree, editor, diffs and pull requests](features/files-and-git.md) |
 | SSH, browsers and agents | [Remote sessions](bugs/terminal-and-remote.md#remote-pty-snapshots-and-daemon-lifecycle), [browser and automation](bugs/browser-and-automation.md) | [Remote access, browser panes, agents and automation](features/remote-and-integrations.md) |
-| Settings and delivery | [Build, release, updater, CI and website](bugs/build-release-and-web.md) | [Settings, languages, updates, website and promo](features/settings-and-site.md) |
+| Settings and delivery | [Build, release, updater, CI and website](bugs/build-release-and-web.md), [macOS test fixtures](bugs/build-release-and-web.md#macos-test-fixtures) | [Settings, languages, updates, website and promo](features/settings-and-site.md) |
 
 ## Project notes
 
@@ -20,6 +20,6 @@ Start with a symptom in **Fixes** or a user action in **Features**. Follow the s
 
 ## Coverage and maintenance
 
-The snapshot ends at `main` commit `afeffb1` (2026-12-13). The two indexes cite all **150 `fix`** and **143 `feat`** commits on its first-parent history, including subjects without a scope. Multiple commits can address one defect or implement one feature. See the [changelog](../CHANGELOG.md) for release boundaries.
+The snapshot ends at `main` commit `b9d7d76` (2026-12-13). The indexes and linked project notes cite all **177 `fix`** and **143 `feat`** commits on its first-parent history, including subjects without a scope. Multiple commits can address one defect or implement one feature. See the [changelog](../CHANGELOG.md) for release boundaries.
 
 To extend the snapshot, inspect the first-parent changes since that commit. Record the symptom and actual resolution or the capability and its limits in the appropriate module. Use a full commit URL with a short label, link a relevant regression or guide, and update the cutoff and counts together. Keep unmerged proposals, private transcripts, local paths and credentials out of this archive. Use the [user guides](../web/content/docs/index.mdx) for current behavior and the [contribution guide](../CONTRIBUTING.md) for policy.
