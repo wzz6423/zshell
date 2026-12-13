@@ -1,6 +1,13 @@
 import AppKit
 import Foundation
+import ObjectiveC.runtime
 @testable import zshell
+
+extension NSWorkspace {
+    @objc fileprivate func historyProbeReduceMotion() -> Bool {
+        ProcessInfo.processInfo.arguments.contains("--reduce-motion")
+    }
+}
 
 private struct ExpectedHistoryFile: Decodable {
     let status: String
@@ -23,6 +30,7 @@ struct GitHistorySurfaceTests {
 
     private static func check(_ condition: Bool, _ label: String) {
         checks += 1
+        if !condition { print("FAIL \(label)"); fflush(stdout) }
         precondition(condition, label)
     }
 
@@ -58,6 +66,10 @@ struct GitHistorySurfaceTests {
 
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        method_exchangeImplementations(
+            class_getInstanceMethod(NSWorkspace.self, #selector(getter: NSWorkspace.accessibilityDisplayShouldReduceMotion))!,
+            class_getInstanceMethod(NSWorkspace.self, #selector(NSWorkspace.historyProbeReduceMotion))!
+        )
         let expected = try JSONDecoder().decode(
             [ExpectedHistoryCommit].self,
             from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
@@ -122,8 +134,166 @@ struct GitHistorySurfaceTests {
         check(summary.accessibilityRole() == .staticText, "Omitted file summary is static text")
         check(!summary.accessibilityPerformPress(), "Omitted file summary cannot open a diff")
         check(summary.accessibilityLabel()?.contains("321") == true, "Summary exposes the omitted count")
+        verifyScrollMotion(graph, commits: model.recentCommits)
+        try verifySidebarMotion(root: CommandLine.arguments[1])
         check(model.detailError == nil && model.statusError == nil, "Refreshed status has no errors")
         print(
             "Git history surfaces: \(checks) passed, 0 failed; 35 commits, pagination, signed diagnostics, native graph and rename action")
+    }
+
+    private static func verifyScrollMotion(_ graph: RecentCommitsNSView, commits: [GitStatusModel.RecentCommit]) {
+        let window = NSWindow(
+            contentRect: NSRect(x: -100_000, y: -100_000, width: 320, height: 240),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let scroll = SidebarListScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        scroll.drawsBackground = false
+        scroll.documentView = graph
+        scroll.applyMotion = { graph.applyScrollMotion($0) }
+        window.contentView = scroll
+        defer { window.contentView = nil; window.close() }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        for scale: CGFloat in [0.8, 1, 1.5] {
+            for expanded in [false, true] {
+                graph.configure(
+                    commits: commits, expandedCommitIDs: expanded ? Set(commits.map(\.id)) : [], fontScale: scale,
+                    hasMoreCommits: false, isLoadingMore: false)
+                graph.frame = NSRect(x: 0, y: 0, width: 320, height: graph.requiredHeight)
+                graph.layoutSubtreeIfNeeded()
+                let target = graph.subviews[4]
+                let offset = target.frame.minY + target.frame.height / 4
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                let visible = graph.convert(scroll.contentView.bounds, from: scroll.contentView)
+                let rows = graph.subviews.filter { $0.frame.intersects(visible) }
+                check(!rows.isEmpty, "History has visible rows during scroll")
+                check(
+                    CATransform3DIsIdentity(graph.layer?.transform ?? CATransform3DIdentity)
+                        && (graph.layer?.opacity ?? 1) == 1,
+                    "Shared graph rails retain their geometry and opacity")
+                for row in rows {
+                    check(
+                        row.hitTest(NSPoint(x: row.frame.minX + 80, y: row.frame.midY)) === row, "Animated content retains row hit testing")
+                }
+                for pair in zip(rows, rows.dropFirst()) {
+                    check(abs(pair.0.frame.maxY - pair.1.frame.minY) < 0.01, "Adjacent graph rails share an endpoint")
+                }
+                check(
+                    ((target.layer?.transform.m11 ?? 1) < 1) == !reduceMotion,
+                    "History content shrinks at the top unless motion is reduced")
+                check(
+                    ((target.layer?.opacity ?? 1) < 1) == !reduceMotion,
+                    "History content fades without fading graph rails")
+                let bottom = rows.last!
+                check(((bottom.layer?.transform.m11 ?? 1) > 1) == !reduceMotion, "History content grows at the lower edge")
+                let bitmap = NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 240, bitsPerSample: 8,
+                    samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                    bytesPerRow: 0, bitsPerPixel: 0)!
+                let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                context.cgContext.clear(NSRect(x: 0, y: 0, width: 320, height: 240))
+                let translation = NSAffineTransform()
+                translation.translateX(by: 0, yBy: -visible.minY)
+                translation.concat()
+                graph.draw(visible)
+                context.flushGraphics()
+                NSGraphicsContext.restoreGraphicsState()
+                let railX = Int(14 * SidebarLayoutMetrics(fontScale: scale).growthScale)
+                check(
+                    (1 ..< 239).allSatisfy { bitmap.colorAt(x: railX, y: $0)!.alphaComponent > 0.3 },
+                    "Rendered graph rail has no gaps across the viewport")
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, target.frame.midY - visible.height / 2)))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                check(
+                    CATransform3DIsIdentity(target.layer?.transform ?? CATransform3DIdentity)
+                        && (target.layer?.opacity ?? 1) == 1,
+                    "Returning to the viewport center restores row content")
+            }
+        }
+        print("History scroll motion: connected rails, content scaling, expanded files, three font scales; reduceMotion=\(reduceMotion)")
+    }
+
+    private static func verifySidebarMotion(root: String) throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -100_000, y: -100_000, width: 320, height: 180),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.contentView = nil; window.close() }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func verify(_ panel: NSView, name: String) {
+            window.contentView = panel
+            panel.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            let scroll = descendants(panel).compactMap { $0 as? SidebarListScrollView }.first!
+            scroll.layoutSubtreeIfNeeded()
+            let document = scroll.documentView!
+            document.layoutSubtreeIfNeeded()
+            check(document.frame.height > scroll.contentSize.height, "\(name) fixture scrolls")
+            let frame = document.frame
+            let tables = descendants(document).compactMap { $0 as? NSTableView }
+            let rowFrames = tables.map { table in (0 ..< table.numberOfRows).map { table.rect(ofRow: $0) } }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 55))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let transformed = descendants(document).contains {
+                !CATransform3DIsIdentity($0.layer?.transform ?? CATransform3DIdentity)
+                    || !CATransform3DIsIdentity($0.layer?.sublayerTransform ?? CATransform3DIdentity)
+            }
+            check(transformed == !reduced, "\(name) rows share scroll motion and Reduce Motion")
+            check(
+                document.frame == frame && tables.map { table in (0 ..< table.numberOfRows).map { table.rect(ofRow: $0) } } == rowFrames,
+                "\(name) motion preserves document and row geometry")
+            check(descendants(document).contains { ($0.layer?.opacity ?? 1) < 1 } == !reduced, "\(name) rows fade at the edges")
+        }
+        let info = SessionInfoModel()
+        info.sync(root: root + "/nested", projectRoot: root, projectRootSource: .shell, shellName: "zsh", shellPid: nil)
+        let panel = SessionInfoPanelView(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
+        panel.configure(model: info, session: nil, remoteProject: nil, editor: .systemDefault, showsVimHints: false, fontScale: 1)
+        verify(panel, name: "Info")
+        let manager = TerminalManager()
+        defer {
+            manager.projects.forEach { $0.terminateAll() }
+            manager.windowClosed()
+        }
+        let remote = Project(
+            fallbackName: "Remote", manager: manager,
+            location: .ssh(endpoint: try SSHEndpoint(host: "example.invalid"), remoteDirectory: "/fixture"),
+            createInitialSession: false)
+        panel.configure(model: info, session: nil, remoteProject: remote, editor: .systemDefault, showsVimHints: false, fontScale: 1)
+        verify(panel, name: "Remote Info")
+        let searchRoot = URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("motion-search")
+        try FileManager.default.createDirectory(at: searchRoot, withIntermediateDirectories: true)
+        try String(repeating: "needle\n", count: 40).write(
+            to: searchRoot.appendingPathComponent("results.txt"), atomically: true, encoding: .utf8)
+        let search = FileContentSearchModel()
+        search.sync(root: searchRoot.path)
+        search.query = "needle"
+        search.run()
+        wait("Motion search completes") { !search.isRunning }
+        let searchPanel = FileContentSearchPanel(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
+        searchPanel.configure(model: search, fontScale: 1, openResult: { _ in })
+        verify(searchPanel, name: "File search")
+        manager.projects.forEach { $0.terminateAll() }
+        manager.projects = (0 ..< 25).map { Project(fallbackName: "Project \($0)", manager: manager, createInitialSession: false) }
+        let projects = ProjectSidebarNSView(manager: manager, tabDrag: TabSplitDragCoordinator(), bottomBarHeight: 30)
+        projects.frame = NSRect(x: 0, y: 0, width: 320, height: 400)
+        window.setContentSize(projects.frame.size)
+        window.contentView = projects
+        projects.layoutSubtreeIfNeeded()
+        let scroll = descendants(projects).compactMap { $0 as? NSScrollView }.first!
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 130))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        check(
+            descendants(scroll.documentView!).contains { ($0.layer?.opacity ?? 1) < 1 }
+                == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Project sidebar shares edge fading")
+        projects.detach()
+        panel.stopPolling()
+        print("Sidebar scroll motion: local Info, remote Info, file search and project rows")
     }
 }

@@ -91,7 +91,7 @@ final class ScrollEdgeMotion {
 
     func apply(_ view: NSView, as item: Item = .content) {
         guard !view.isHidden, let document else { return }
-        if item == .content, let container = view as? Container {
+        if let container = view as? Container {
             if intersectsEdge(view) { container.applyScrollMotion(self) }
             return
         }
@@ -151,8 +151,9 @@ final class SidebarListScrollView: NSScrollView {
         pending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            pending = false
+            defer { pending = false }
             guard let applyMotion else { return }
+            documentView?.layoutSubtreeIfNeeded()
             motion.update(in: self, enabled: window != nil && !isHiddenOrHasHiddenAncestor, items: applyMotion)
         }
     }

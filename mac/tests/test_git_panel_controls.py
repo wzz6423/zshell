@@ -310,6 +310,22 @@ import AppKit
                   "\(name) rows in the middle remain at full size and opacity")
         }
         checkScrollMotion(descendants(changeTable).compactMap { $0 as? NSTableRowView }, "changed file")
+        for table in tables where table.numberOfRows == 128 {
+            let origin = table.convert(table.bounds, to: scroll.documentView).minY
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: origin + 240))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            pump(panel)
+            checkScrollMotion(descendants(table).compactMap { $0 as? NSTableRowView }, "repository")
+        }
+        let stagedHeading = descendants(panel).compactMap { $0 as? GitPanelSectionHeaderView }
+            .first { !$0.isHidden && $0.subviews.compactMap { $0 as? NSButton }.contains { $0.title == String(localized: "STAGED CHANGES") } }!
+        let headingOrigin = stagedHeading.convert(stagedHeading.bounds, to: scroll.documentView).minY
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: headingOrigin))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        pump(panel)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        check(((stagedHeading.layer?.transform.m11 ?? 1) < 1) == !reduced,
+              "Git section headings share scroll motion with rows")
         for scale in [0.9, 1.0, 1.5, 2.0, 24.0 / 14.0 * 1.5] {
             for width in [162.0, 180.0, 240.0, 500.0] {
                 window.setContentSize(NSSize(width: width, height: 500))

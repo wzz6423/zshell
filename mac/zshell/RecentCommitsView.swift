@@ -80,7 +80,7 @@ struct RecentCommitsView: NSViewRepresentable {
 }
 
 @MainActor
-final class RecentCommitsNSView: NSView {
+final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
     private struct Snapshot: Equatable {
         let commits: [GitStatusModel.RecentCommit]
         let expandedCommitIDs: Set<String>
@@ -167,6 +167,7 @@ final class RecentCommitsNSView: NSView {
         )
         let language = AppLocalization.current.identifier
         guard snapshot != next || self.language != language else {
+            needsDisplay = true
             orderedRows.forEach { $0.needsDisplay = true }
             evaluateAutoLoadIfNeeded()
             return
@@ -272,6 +273,28 @@ final class RecentCommitsNSView: NSView {
         }
         updateScrollObservation()
         evaluateAutoLoadIfNeeded()
+        (enclosingScrollView as? SidebarListScrollView)?.scheduleMotion()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        var first = orderedRows.startIndex
+        var end = orderedRows.endIndex
+        while first < end {
+            let middle = (first + end) / 2
+            if orderedRows[middle].frame.maxY <= dirtyRect.minY { first = middle + 1 } else { end = middle }
+        }
+        for row in orderedRows[first...] {
+            if row.frame.minY >= dirtyRect.maxY { break }
+            NSGraphicsContext.saveGraphicsState()
+            let translation = NSAffineTransform()
+            translation.translateX(by: row.frame.minX, yBy: row.frame.minY)
+            translation.concat()
+            if let commit = row as? CommitGraphRowView { commit.drawGraph() }
+            if let file = row as? CommitFileRowView { file.drawRails() }
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
 
     override func viewDidMoveToSuperview() {
@@ -290,6 +313,7 @@ final class RecentCommitsNSView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
         orderedRows.forEach { $0.needsDisplay = true }
     }
 
@@ -522,11 +546,10 @@ private final class CommitGraphRowView: NSView {
             NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 0), xRadius: 4, yRadius: 4).fill()
         }
 
-        drawGraph()
         drawSummary()
     }
 
-    private func drawGraph() {
+    func drawGraph() {
         let centerY = bounds.midY
         let line = NSBezierPath()
         line.lineWidth = 1.5
@@ -774,7 +797,6 @@ private final class CommitFileRowView: NSView {
                 yRadius: 4
             ).fill()
         }
-        drawRails()
         if let summary {
             drawSummary(summary)
             return
@@ -786,7 +808,7 @@ private final class CommitFileRowView: NSView {
         drawFile(change)
     }
 
-    private func drawRails() {
+    func drawRails() {
         let graph = NSBezierPath()
         graph.lineWidth = 1.5
         graph.move(to: NSPoint(x: metrics.graphX, y: 0))

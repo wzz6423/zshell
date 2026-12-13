@@ -23,7 +23,7 @@ struct RemoteProjectInfoView: NSViewRepresentable {
 }
 
 @MainActor
-final class RemoteProjectInfoNSView: NSView {
+final class RemoteProjectInfoNSView: NSView, ScrollEdgeMotion.Container {
     private let statusValue = NSTextField(labelWithString: "")
     private let statusDetail = NSTextField(wrappingLabelWithString: "")
     private let hostValue = NSTextField(labelWithString: "")
@@ -34,11 +34,18 @@ final class RemoteProjectInfoNSView: NSView {
     private let controlButton = NSButton()
     private let detachButton = NSButton()
     private let remoteControls = NSStackView()
+    private let fields = NSStackView()
     private weak var project: Project?
     private weak var observedSession: TerminalSession?
     private var connectionObservation: AnyCancellable?
     private var languageObservation: AnyCancellable?
     private var fieldLabels: [NSTextField] = []
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        motion.applyRows(fields.arrangedSubviews, as: .sidebar)
+        motion.apply(statusDetail, as: .sidebar)
+        for button in remoteControls.arrangedSubviews { motion.apply(button, as: .sidebar) }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -49,13 +56,13 @@ final class RemoteProjectInfoNSView: NSView {
         statusDetail.maximumNumberOfLines = 0
         statusDetail.isHidden = true
 
-        let fields = NSStackView(views: [
+        for field in [
             row(String(localized: "Status"), statusValue),
             row(String(localized: "Host"), hostValue),
             row(String(localized: "User"), userValue),
             row(String(localized: "Port"), portValue),
             row(String(localized: "Remote Directory"), directoryValue),
-        ])
+        ] { fields.addArrangedSubview(field) }
         fields.orientation = .vertical
         fields.alignment = .leading
         fields.spacing = 8

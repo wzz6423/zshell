@@ -97,16 +97,19 @@ def main():
         contents = temporary / "Git History Probe.app/Contents"
         binary = contents / "MacOS/history-probe"
         binary.parent.mkdir(parents=True)
-        (contents / "Info.plist").write_bytes(plistlib.dumps({
+        info = plistlib.loads((application / "Contents/Info.plist").read_bytes())
+        info.update({
             "CFBundleIdentifier": "sh.zshell.tests.git-history." + uuid.uuid4().hex,
             "CFBundleExecutable": binary.name, "CFBundlePackageType": "APPL", "LSUIElement": True,
-        }))
+        })
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         (contents / "Resources").symlink_to(application / "Contents/Resources", target_is_directory=True)
         arguments = compiler_arguments(temporary) + built_app_arguments(application)
         arguments += [str(ROOT / "mac/tests/GitHistorySurfaceTests.swift"), "-o", str(binary)]
         subprocess.run(arguments, cwd=ROOT, check=True, timeout=120)
-        subprocess.run([str(binary), str(repo), str(fixture)], cwd=ROOT,
-                       env=environment, check=True, timeout=90)
+        for motion in ([], ["--reduce-motion"]):
+            subprocess.run([str(binary), str(repo), str(fixture), *motion], cwd=ROOT,
+                           env=environment, check=True, timeout=90)
     print("Git history probe bundle, signing key, repository, preferences, cache, and binary cleaned")
 
 

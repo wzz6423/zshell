@@ -103,7 +103,7 @@ final class ProjectSidebarNSView: NSView {
     private let scrollView = NSScrollView()
     private let document = ProjectSidebarDocumentView()
     private let selection = WorkspaceSelectionView(frame: .zero)
-    private let edgeMotion = ScrollEdgeMotion()
+    private let edgeMotion = ScrollEdgeMotion(fadesRows: true)
     private let sidebarButton = WorkspaceChromeButton(symbol: "sidebar.left", label: AppCommand.toggleLeftSidebar.title)
     private let searchButton = WorkspaceChromeButton(symbol: "magnifyingglass", label: String(localized: "Search Projects and Tabs"))
     private var searchPopover: NSPopover?

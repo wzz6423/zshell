@@ -103,10 +103,7 @@ final class GitPanelNSView: NSView {
         scrollView.documentView = document
         scrollView.applyMotion = { [weak self] motion in
             guard let self else { return }
-            for list in [mergeList, stagedList, changesList] where motion.intersectsEdge(list) {
-                list.applyScrollMotion(motion)
-            }
-            if motion.intersectsEdge(history) { history.applyScrollMotion(motion) }
+            for item in pageItems { motion.apply(item.view, as: .sidebar) }
         }
         addSubview(scrollView)
         pullRequestContainer.addSubview(pullRequest)
@@ -1897,7 +1894,7 @@ struct GitPanelEntryCallbacks {
     var insertInTerminal: (() -> Void)?
 }
 
-final class GitPanelChangesView: NSView, NSTableViewDataSource, NSTableViewDelegate {
+final class GitPanelChangesView: NSView, NSTableViewDataSource, NSTableViewDelegate, ScrollEdgeMotion.Container {
     private let tableView = RowButtonTableView()
     private var entries: [GitStatusModel.Entry] = []
     var selectedEntry: (GitStatusModel.Entry, GitPanelEntryKind)? {
