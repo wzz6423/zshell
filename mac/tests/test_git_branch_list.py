@@ -7,13 +7,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from command_settings_probe import command_settings_sources
+
 ROOT = Path(__file__).resolve().parents[2]
 model = (ROOT / "mac/zshell/GitStatusModel.swift").read_text()
 start = model.index("    var branchesWithoutWorktrees: [String] {")
 available = model[start:model.index("\n    }", start) + len("\n    }")]
 fixture = r'''
 enum Theme { static let accent = NSColor.systemBlue }
-struct AppSettings {
+extension AppSettings {
     static let sidebarFontSizeRange = 9.0...24.0
     static let defaultSidebarFontSize = 14.0
     static let interfaceScaleRange = 0.9...1.5
@@ -90,10 +92,14 @@ struct GitStatusModel {
               "branch rows show the real branch name without a fabricated checkout path")
         row(0).performClick(nil)
         check(switched == ["feature/available"], "clicking a branch switches that exact branch once")
+        // NSApplication.sendAction bypasses NSMenu's disabled-item handling.
+        func performMenuActions(_ menu: NSMenu) {
+            for index in menu.items.indices { menu.performActionForItem(at: index) }
+        }
         let menu = row(1).menu!
         menu.update()
         check(menu.items.count == 2 && menu.items.allSatisfy(\.isEnabled), "available branches expose enabled worktree and delete actions")
-        for item in menu.items { NSApplication.shared.sendAction(item.action!, to: item.target, from: item) }
+        performMenuActions(menu)
         check(createdWorktrees == ["test1"] && deleted == ["test1"], "context actions keep the selected branch identity")
         add.performClick(nil)
         header.performClick(nil)
@@ -103,10 +109,21 @@ struct GitStatusModel {
         let before = switched.count
         disabled.performClick(nil)
         disabled.menu!.update()
-        for item in disabled.menu!.items { NSApplication.shared.sendAction(item.action!, to: item.target, from: item) }
+        performMenuActions(disabled.menu!)
         check(!disabled.isEnabled && switched.count == before, "a busy operation cannot switch branches twice")
         check(!add.isEnabled && disabled.menu!.items.allSatisfy { !$0.isEnabled }, "busy branch actions stay disabled after native menu validation")
         check(createdWorktrees == ["test1"] && deleted == ["test1"], "busy context actions cannot mutate the previous target")
+        AppSettings.shared.disabledCommands.insert(.gitSwitchBranch)
+        apply(model.branchesWithoutWorktrees)
+        let switchDisabled = row(0)
+        switchDisabled.performClick(nil)
+        let worktreeMenu = switchDisabled.menu!
+        worktreeMenu.update()
+        worktreeMenu.performActionForItem(at: 0)
+        check(!switchDisabled.isEnabled && switched.count == before, "disabling branch switching prevents row activation")
+        check(worktreeMenu.items[0].isEnabled && createdWorktrees == ["test1", "feature/available"],
+              "worktree creation remains available for the chosen branch when switching is disabled")
+        AppSettings.shared.disabledCommands.remove(.gitSwitchBranch)
         let many = (0..<30).map { "feature/\($0)" }
         apply(many)
         check(table.frame.height == CGFloat(many.count) * table.rowHeight && table.enclosingScrollView === scroll,
@@ -153,12 +170,15 @@ struct GitStatusModel {
 '''.replace("AVAILABLE", available)
 
 with tempfile.TemporaryDirectory(prefix="zshell-git-branches-") as directory:
-    helper = Path(directory) / "BranchListRegression.swift"
+    temporary = Path(directory)
+    helper = temporary / "BranchListRegression.swift"
     helper.write_text((ROOT / "mac/zshell/CenteredIconButtonCell.swift").read_text()
                       + (ROOT / "mac/zshell/AppKitWorktreeSectionView.swift").read_text()
                       + (ROOT / "mac/zshell/RowButtonTableView.swift").read_text()
                       + (ROOT / "mac/zshell/SidebarLayoutMetrics.swift").read_text()
                       + fixture)
-    binary = Path(directory) / "branch-list-tests"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(helper), "-o", str(binary)], check=True)
+    binary = temporary / "branch-list-tests"
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-default-isolation", "MainActor",
+                    "-module-cache-path", str(temporary / "modules"), *command_settings_sources(temporary),
+                    str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"), str(helper), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

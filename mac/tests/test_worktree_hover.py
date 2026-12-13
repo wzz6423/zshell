@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from command_settings_probe import command_settings_sources
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "mac/zshell/AppKitWorktreeSectionView.swift"
@@ -22,7 +24,7 @@ source = (subprocess.check_output(["git", "show", f"{args.source_ref}:{SOURCE}"]
 # Only app settings and repository data unrelated to pointer handling are stubbed.
 fixture = r'''
 enum Theme { static let accent = NSColor.systemBlue }
-struct AppSettings {
+extension AppSettings {
     static let sidebarFontSizeRange = 9.0...20.0
     static let defaultSidebarFontSize = 11.0
     static let interfaceScaleRange = 0.8...1.5
@@ -151,12 +153,14 @@ struct WorktreeHoverRegression {
 '''
 
 with tempfile.TemporaryDirectory(prefix="zshell-worktree-hover-") as directory:
-    helper = Path(directory) / "WorktreeHoverRegression.swift"
+    temporary = Path(directory)
+    helper = temporary / "WorktreeHoverRegression.swift"
     helper.write_text((ROOT / "mac/zshell/CenteredIconButtonCell.swift").read_text() + source
                       + (ROOT / "mac/zshell/RowButtonTableView.swift").read_text()
                       + (ROOT / "mac/zshell/SidebarLayoutMetrics.swift").read_text()
                       + fixture)
-    executable = Path(directory) / "worktree-hover-tests"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(helper),
-                    "-o", str(executable)], check=True)
+    executable = temporary / "worktree-hover-tests"
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-default-isolation", "MainActor",
+                    "-module-cache-path", str(temporary / "modules"), *command_settings_sources(temporary),
+                    str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"), str(helper), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
