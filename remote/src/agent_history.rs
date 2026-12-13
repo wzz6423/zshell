@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -198,53 +198,89 @@ impl Identity {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let (sender, receiver) = mpsc::channel();
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
-        for stream in [Box::new(stdout) as Box<dyn Read + Send>, Box::new(stderr)] {
-            let sender = sender.clone();
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let result = stream.take(65_537).read_to_end(&mut bytes).map(|_| bytes);
-                let _ = sender.send(result);
-            });
-        }
-        drop(sender);
+        let mut descriptors = [stdout.as_raw_fd(), stderr.as_raw_fd()].map(|fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        });
+        let mut streams = [Box::new(stdout) as Box<dyn Read>, Box::new(stderr)];
         let deadline = Instant::now() + timeout;
         let result = (|| {
-            loop {
-                if let Some(status) = child.try_wait()? {
-                    if !status.success() {
-                        return Err(invalid("The provider CLI could not confirm native fork support; check its installation and fork command or option"));
-                    }
-                    break;
+            for descriptor in &descriptors {
+                let flags = unsafe { libc::fcntl(descriptor.fd, libc::F_GETFL) };
+                if flags < 0
+                    || unsafe {
+                        libc::fcntl(descriptor.fd, libc::F_SETFL, flags | libc::O_NONBLOCK)
+                    } < 0
+                {
+                    return Err(io::Error::last_os_error());
                 }
+            }
+            let mut status = None;
+            let mut output = [Vec::new(), Vec::new()];
+            let mut output_bytes = 2;
+            let mut buffer = [0; 8192];
+            loop {
                 if Instant::now() >= deadline {
                     return Err(invalid(
                         "Checking the provider's native fork support timed out",
                     ));
                 }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            let mut output = Vec::new();
-            for _ in 0..2 {
-                let bytes = receiver
-                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                    .map_err(|_| {
-                        invalid("Checking the provider's native fork support timed out")
-                    })??;
-                output.extend(bytes);
-                output.push(b'\n');
-                if output.len() > 65_536 {
-                    return Err(invalid(
-                        "The provider's fork help exceeded the output limit",
-                    ));
+                if status.is_none() {
+                    status = child.try_wait()?;
+                }
+                if status.is_some_and(|status| !status.success()) {
+                    return Err(invalid("The provider CLI could not confirm native fork support; check its installation and fork command or option"));
+                }
+                let mut received = false;
+                for index in 0..streams.len() {
+                    if descriptors[index].fd < 0 {
+                        continue;
+                    }
+                    match streams[index].read(&mut buffer) {
+                        Ok(0) => descriptors[index].fd = -1,
+                        Ok(count) => {
+                            output_bytes += count;
+                            if output_bytes > 65_536 {
+                                return Err(invalid(
+                                    "The provider's fork help exceeded the output limit",
+                                ));
+                            }
+                            output[index].extend_from_slice(&buffer[..count]);
+                            received = true;
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                            received = true;
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                if status.is_some() && descriptors.iter().all(|descriptor| descriptor.fd < 0) {
+                    let output =
+                        [output[0].as_slice(), b"\n", output[1].as_slice(), b"\n"].concat();
+                    if !supports_native_fork(&self.provider, &String::from_utf8_lossy(&output)) {
+                        return Err(invalid("The provider CLI does not advertise native fork support; update its installation"));
+                    }
+                    return Ok(());
+                }
+                if received {
+                    continue;
+                }
+                let wait = deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .min(20) as i32;
+                if unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, wait) } < 0
+                {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::Interrupted {
+                        return Err(error);
+                    }
                 }
             }
-            if !supports_native_fork(&self.provider, &String::from_utf8_lossy(&output)) {
-                return Err(invalid("The provider CLI does not advertise native fork support; update its installation"));
-            }
-            Ok(())
         })();
         let _ = child.kill();
         let _ = child.wait();
@@ -501,6 +537,164 @@ fn private_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod fork_tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    struct HelpFixture {
+        root: PathBuf,
+    }
+
+    impl HelpFixture {
+        fn new(script: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("zshell-fork-help-{}", new_id().unwrap()));
+            fs::create_dir(&root).unwrap();
+            let executable = root.join("provider");
+            fs::write(
+                &executable,
+                format!("#!/bin/sh\nprintf '%s' \"$$\" > root.pid\n{script}\n"),
+            )
+            .unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+            Self { root }
+        }
+
+        fn check(&self, timeout: Duration) -> io::Result<()> {
+            let identity = Identity {
+                provider: "claude".into(),
+                session_id: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".into(),
+                working_directory: self.root.to_str().unwrap().into(),
+                config_directory: None,
+                session_file: None,
+                alias: None,
+                configuration_environment: None,
+            };
+            let result = identity.check_fork_support(
+                self.root.join("provider").to_str().unwrap(),
+                &BTreeMap::new(),
+                timeout,
+            );
+            let pid: i32 = fs::read_to_string(self.root.join("root.pid"))
+                .unwrap_or_else(|error| {
+                    panic!("Provider did not record its PID: {error}; check={result:?}")
+                })
+                .trim()
+                .parse()
+                .unwrap();
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "Provider was not reaped");
+            assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+            result
+        }
+    }
+
+    impl Drop for HelpFixture {
+        fn drop(&mut self) {
+            if let Ok(pid) = fs::read_to_string(self.root.join("helper.pid")) {
+                let pid: i32 = pid.trim().parse().unwrap();
+                let context = crate::profile_context::snapshot(pid);
+                if context
+                    .program
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("/sleep"))
+                    && context.directory.as_deref().is_some_and(|path| {
+                        fs::canonicalize(path).ok() == fs::canonicalize(&self.root).ok()
+                    })
+                    && crate::agent_process::process(pid)
+                        .is_some_and(|process| process.group == unsafe { libc::getpgrp() })
+                {
+                    unsafe {
+                        libc::kill(pid, libc::SIGKILL);
+                    }
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            }
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn native_fork_help_releases_inherited_pipes_after_failure() {
+        let test =
+            "agent_history::fork_tests::native_fork_help_releases_inherited_pipes_after_failure";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
+        let baseline = crate::tests::session_resource_counts();
+        for exit in [0, 7] {
+            let fixture = HelpFixture::new(&format!(
+                "/bin/sleep 30 &\nprintf '%s' \"$!\" > helper.pid\nprintf '%s' '--fork-session'\nexit {exit}"
+            ));
+            let started = Instant::now();
+            let error = fixture.check(Duration::from_millis(500)).unwrap_err();
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "Provider help exceeded its deadline: {error}"
+            );
+            assert!(fixture.root.join("helper.pid").is_file());
+            if exit == 0 {
+                assert!(error.to_string().contains("timed out"), "{error}");
+            } else {
+                assert!(error.to_string().contains("could not confirm"), "{error}");
+            }
+            crate::tests::wait_for_session_resources(baseline);
+        }
+    }
+
+    #[test]
+    fn native_fork_help_reads_both_streams_and_enforces_combined_limit() {
+        let test = "agent_history::fork_tests::native_fork_help_reads_both_streams_and_enforces_combined_limit";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
+        let timeout = Duration::from_secs(2);
+        for script in [
+            "printf '%s' '--fork-session'",
+            "printf '%s' '--fork-session' >&2",
+            "printf 'stdout help\\n'; printf '%s' '--fork-session' >&2",
+            "printf '%65520s' ''; printf '%s' '--fork-session' >&2",
+        ] {
+            HelpFixture::new(script).check(timeout).unwrap();
+        }
+        for script in [
+            "",
+            "printf '%s' '--resume'",
+            "printf '%s' '--fork'; printf '%s' '-session' >&2",
+        ] {
+            let error = HelpFixture::new(script).check(timeout).unwrap_err();
+            assert!(error.to_string().contains("does not advertise"), "{error}");
+        }
+        for script in [
+            "printf '%65521s' ''; printf '%s' '--fork-session' >&2",
+            "printf '%s' '--fork-session'; while :; do printf '%8192s' ''; done",
+            "printf '%s' '--fork-session'; while :; do printf '%8192s' '' >&2; done",
+        ] {
+            let started = Instant::now();
+            let error = HelpFixture::new(script).check(timeout).unwrap_err();
+            assert!(error.to_string().contains("output limit"), "{error}");
+            assert!(started.elapsed() < timeout, "{error}");
+        }
+    }
+
+    #[test]
+    fn native_fork_help_requires_process_exit_within_the_deadline() {
+        let test =
+            "agent_history::fork_tests::native_fork_help_requires_process_exit_within_the_deadline";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
+        let timeout = Duration::from_secs(1);
+        for script in [
+            "exec 1>&- 2>&-; exec /bin/sleep 30",
+            "printf '%s' '--fork-session'; exec /bin/sleep 30",
+            "while :; do printf x; sleep 0.02; done",
+        ] {
+            let started = Instant::now();
+            let error = HelpFixture::new(script).check(timeout).unwrap_err();
+            assert!(error.to_string().contains("timed out"), "{error}");
+            assert!(started.elapsed() < Duration::from_secs(3), "{error}");
+        }
+    }
 
     #[test]
     fn native_fork_help_requires_exact_command_or_option() {
