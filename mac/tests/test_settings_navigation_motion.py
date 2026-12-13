@@ -20,6 +20,7 @@ enum SettingsMetrics {
     static let paneInset: CGFloat = 26
     static let paneVerticalInset: CGFloat = 24
     static let groupSpacing: CGFloat = 22
+    static let labelControlGap: CGFloat = 16
 }
 class SettingsGroup: NSView {
     var headerTitle: String?

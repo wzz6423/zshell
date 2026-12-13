@@ -255,6 +255,8 @@ enum AppCommand: String, CaseIterable {
     case swapPaneRight = "swap-pane-right"
     case swapPaneUp = "swap-pane-up"
     case swapPaneDown = "swap-pane-down"
+    case rotatePanesForward = "rotate-panes-forward"
+    case rotatePanesBackward = "rotate-panes-backward"
     case resizePaneLeft = "resize-pane-left"
     case resizePaneRight = "resize-pane-right"
     case resizePaneUp = "resize-pane-up"
@@ -380,8 +382,8 @@ enum AppCommand: String, CaseIterable {
             .workspace
         case .closePane, .splitRight, .splitLeft, .splitUp, .splitDown, .focusPaneLeft, .focusPaneRight, .focusPaneUp,
             .focusPaneDown, .focusPreviousPane, .focusNextPane, .focusLastActivePane, .swapPaneLeft, .swapPaneRight,
-            .swapPaneUp, .swapPaneDown, .resizePaneLeft, .resizePaneRight, .resizePaneUp, .resizePaneDown,
-            .togglePaneZoom, .equalizePanes:
+            .swapPaneUp, .swapPaneDown, .rotatePanesForward, .rotatePanesBackward, .resizePaneLeft, .resizePaneRight,
+            .resizePaneUp, .resizePaneDown, .togglePaneZoom, .equalizePanes:
             .panes
         case .nextTab, .previousTab, .moveTabLeft, .moveTabRight, .tabSwitcherForward, .tabSwitcherBackward, .switchTab: .tabs
         case .saveFile, .recoverDrafts, .importFiles, .goToLine, .toggleMarkdownPreview, .toggleDiffWrapLines,
@@ -497,6 +499,8 @@ enum AppCommand: String, CaseIterable {
         case .swapPaneRight: String(localized: "Swap Pane Right")
         case .swapPaneUp: String(localized: "Swap Pane Up")
         case .swapPaneDown: String(localized: "Swap Pane Down")
+        case .rotatePanesForward: String(localized: "Rotate Panes Forward")
+        case .rotatePanesBackward: String(localized: "Rotate Panes Backward")
         case .resizePaneLeft: String(localized: "Resize Pane Left")
         case .resizePaneRight: String(localized: "Resize Pane Right")
         case .resizePaneUp: String(localized: "Resize Pane Up")

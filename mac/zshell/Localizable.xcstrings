@@ -617,6 +617,50 @@
         "tr": { "stringUnit": { "state": "translated", "value": "Bölmeyi aşağı değiştir" } }
       }
     },
+    "Rotate Panes Forward": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Rotate Panes Forward" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正向轮换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正向輪換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを順方向に移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "분할 창 정방향 순환 이동" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Décaler les volets vers l’avant" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereiche vorwärts verschieben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Rotar paneles hacia delante" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Girar painéis para a frente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ruota i pannelli in avanti" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvensters vooruit schuiven" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сдвинуть панели вперёд" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تدوير الأجزاء للأمام" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หมุนเวียนช่องไปข้างหน้า" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Putar panel ke depan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xoay các ô theo chiều thuận" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeleri ileri kaydır" } }
+      }
+    },
+    "Rotate Panes Backward": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Rotate Panes Backward" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "反向轮换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "反向輪換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを逆方向に移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "분할 창 역방향 순환 이동" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Décaler les volets vers l’arrière" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereiche rückwärts verschieben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Rotar paneles hacia atrás" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Girar painéis para trás" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ruota i pannelli indietro" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvensters achteruit schuiven" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сдвинуть панели назад" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تدوير الأجزاء للخلف" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หมุนเวียนช่องย้อนกลับ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Putar panel ke belakang" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xoay các ô theo chiều ngược" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeleri geri kaydır" } }
+      }
+    },
     "File not found": {
       "extractionState": "manual",
       "localizations": {
@@ -198181,6 +198225,66 @@
         "id": { "stringUnit": { "state": "translated", "value": "Catatan Rilis Tidak Dapat Dimuat" } },
         "vi": { "stringUnit": { "state": "translated", "value": "Không thể tải ghi chú phát hành" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Sürüm Notları Yüklenemedi" } }
+      }
+    },
+    "Last checked %@": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "上次检查 %@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "上次檢查 %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "最終確認 %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "마지막 확인 %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Dernière vérification : %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zuletzt geprüft: %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Última comprobación: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Última verificação: %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ultimo controllo: %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Laatst gecontroleerd: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Последняя проверка: %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "آخر تحقق: %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ตรวจสอบล่าสุด %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Terakhir diperiksa %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Lần kiểm tra gần nhất: %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Son kontrol: %@" } }
+      }
+    },
+    "Star on GitHub": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "给项目点 Star" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "為專案加 Star" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "GitHub でプロジェクトにスターを付ける" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "GitHub에서 프로젝트에 별표 표시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajouter une étoile au projet sur GitHub" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Projekt auf GitHub mit einem Stern versehen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Dar una estrella al proyecto en GitHub" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Dar uma estrela ao projeto no GitHub" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiungi una stella al progetto su GitHub" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Geef het project een ster op GitHub" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поставить звезду проекту на GitHub" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "أضف نجمة للمشروع على GitHub" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กดดาวให้โปรเจ็กต์บน GitHub" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Beri Bintang pada Proyek di GitHub" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Gắn sao cho dự án trên GitHub" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "GitHub'da projeye yıldız ver" } }
+      }
+    },
+    "Not checked yet": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "尚未检查更新" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚未檢查更新" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "未確認" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "아직 확인 안 함" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Pas encore vérifié" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Noch nicht geprüft" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Aún no comprobado" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ainda não verificado" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Non ancora verificato" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Nog niet gecontroleerd" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Пока не проверено" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لم يتم التحقق بعد" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ยังไม่ได้ตรวจสอบ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Belum diperiksa" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chưa kiểm tra" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Henüz denetlenmedi" } }
       }
     },
     "Release Notes": {

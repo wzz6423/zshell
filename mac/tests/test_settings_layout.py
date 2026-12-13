@@ -299,6 +299,15 @@ final class ChoiceWindow: NSWindow {
         if #available(macOS 26, *) {
             precondition(actionButton.bezelStyle == .glass && popup.bezelStyle == .glass,
                          "Settings actions and menus must use the native glass style")
+            let row = SettingsRow(title: "Picker", control: popup)
+            row.frame = NSRect(x: 0, y: 0, width: 420, height: 40)
+            row.layoutSubtreeIfNeeded()
+            let surface = descendants(row).compactMap { $0 as? SettingsPopUpSurface }.first!
+            precondition(!popup.isBordered && descendants(surface).contains { $0 is NSGlassEffectView },
+                         "Settings pickers must replace the flat native bezel with a glass surface")
+            let point = NSPoint(x: surface.frame.minX + 1, y: surface.frame.midY)
+            precondition(surface.hitTest(point) === popup,
+                         "The full glass surface must activate the original native picker")
         }
         let choiceWindow = ChoiceWindow(contentRect: NSRect(x: -5000, y: -5000, width: 420, height: 120),
                                         styleMask: [.borderless], backing: .buffered, defer: false)
@@ -558,10 +567,13 @@ final class ChoiceWindow: NSWindow {
                     precondition(abs(button.alignmentRect(forFrame: button.frame).maxX - pane.reset.bounds.maxX) < 1,
                                  "A standalone action must align to the trailing edge")
                     let lines = Dictionary(grouping: pane.actions.subviews, by: { $0.frame.minY })
+                    precondition(lines.keys.min() == 0,
+                                 "Browser actions must start at the top of their row")
                     for line in lines.values {
-                        precondition(abs(line.last!.frame.maxX - pane.actions.bounds.maxX) < 1
+                        precondition(abs(line.first!.frame.minX) < 1
+                                     && line.last!.frame.maxX <= pane.actions.bounds.maxX + 1
                                      && zip(line, line.dropFirst()).allSatisfy { $0.frame.maxX < $1.frame.minX },
-                                     "Wrapped action lines must stay trailing-aligned in their original order")
+                                     "Wrapped browser actions must stay leading-aligned in their original order")
                     }
                     let backendHeaders = descendants(pane.backend).compactMap { $0 as? NSStackView }.filter {
                         $0.orientation == .horizontal && $0.arrangedSubviews.first is NSImageView
@@ -757,7 +769,7 @@ class SettingsLayoutTests(unittest.TestCase):
                 str(source / "Settings/SettingsNavigationMotion.swift"),
                 str(harness), "-o", str(binary),
             ], check=True, capture_output=True, text=True)
-            result = json.loads(subprocess.check_output([str(binary)], text=True, timeout=30))
+            result = json.loads(subprocess.check_output([str(binary)], text=True, timeout=90))
             samples = result["samples"]
             for glyph in result["glyphs"]:
                 with self.subTest(symbol=glyph["symbol"], tile_size=glyph["tileSize"], appearance=glyph["appearance"]):

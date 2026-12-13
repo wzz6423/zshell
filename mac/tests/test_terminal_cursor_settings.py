@@ -41,7 +41,7 @@ struct CursorHarness {
         settings.resetToDefaults()
 
         let view = TerminalCursorShapeSettingsView(frame: .zero)
-        let popup = view.subviews.compactMap { $0 as? NSPopUpButton }.first!
+        let popup = view.subviews.flatMap { [$0] + $0.subviews }.compactMap { $0 as? NSPopUpButton }.first!
         let popupOrder = popup.itemArray.map { $0.representedObject as! String }
         let popupSelections = TerminalCursorShape.allCases.map { shape in
             view.apply(shape: shape)

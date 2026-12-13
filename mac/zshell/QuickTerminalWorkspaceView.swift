@@ -161,6 +161,12 @@ final class QuickTerminalWorkspaceView: NSView {
             tab.swapPane(toward: .up)
         } else if matches(event, .swapPaneDown) {
             tab.swapPane(toward: .down)
+        } else if matches(event, .rotatePanesForward) {
+            guard tab.hasMultiplePanes else { return false }
+            tab.rotatePanes(forward: true)
+        } else if matches(event, .rotatePanesBackward) {
+            guard tab.hasMultiplePanes else { return false }
+            tab.rotatePanes(forward: false)
         } else if matches(event, .closePane) {
             closeAction()
         } else if matches(event, .togglePaneZoom) {

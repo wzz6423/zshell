@@ -1766,6 +1766,11 @@ final class TerminalManager: nonisolated ObservableObject {
         paneCommandTarget?.swapPane(toward: direction)
     }
 
+    static func rotatePanes(forward: Bool) {
+        guard AppSettings.shared.isCommandEnabled(forward ? .rotatePanesForward : .rotatePanesBackward) else { return }
+        paneCommandTarget?.rotatePanes(forward: forward)
+    }
+
     func togglePaneZoom() { performPaneCommand(.togglePaneZoom) { $0.toggleZoom() } }
     func exitPaneZoom() {
         guard let tab = selectedProject?.selectedTab, tab.isZoomed else { return }

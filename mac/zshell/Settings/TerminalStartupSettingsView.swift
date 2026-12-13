@@ -68,7 +68,9 @@ final class TerminalStartupSettingsView: NSView, NSTextFieldDelegate {
         let modeSpacer = NSView()
         modeSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         modeButton.setContentHuggingPriority(.required, for: .horizontal)
-        let modeRow = NSStackView(views: [modeSpacer, modeButton])
+        let modeSurface = SettingsPopUpSurface.wrap(modeButton)
+        modeSurface.setContentHuggingPriority(.required, for: .horizontal)
+        let modeRow = NSStackView(views: [modeSpacer, modeSurface])
         modeRow.orientation = .horizontal
         modeRow.alignment = .centerY
         modeRow.distribution = .fill
@@ -99,7 +101,7 @@ final class TerminalStartupSettingsView: NSView, NSTextFieldDelegate {
             detailRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             modeSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: labelWidth),
             modeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
-            modeButton.trailingAnchor.constraint(equalTo: modeRow.trailingAnchor),
+            modeSurface.trailingAnchor.constraint(equalTo: modeRow.trailingAnchor),
         ])
         updateState()
     }

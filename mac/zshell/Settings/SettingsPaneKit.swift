@@ -99,6 +99,44 @@ final class SettingsGlassBackground: NSView {
     }
 }
 
+final class SettingsPopUpSurface: NSView {
+    private let background = SettingsGlassBackground(cornerRadius: 12)
+    private let popup: NSPopUpButton
+
+    static func wrap(_ popup: NSPopUpButton) -> NSView {
+        if #available(macOS 26, *) { return SettingsPopUpSurface(popup) }
+        return popup
+    }
+
+    private init(_ popup: NSPopUpButton) {
+        self.popup = popup
+        super.init(frame: .zero)
+        popup.isBordered = false
+        popup.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(background)
+        addSubview(popup)
+        NSLayoutConstraint.activate([
+            popup.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            popup.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            popup.topAnchor.constraint(equalTo: topAnchor, constant: 3),
+            popup.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+        ])
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : popup
+    }
+
+    override func layout() {
+        super.layout()
+        background.frame = bounds
+    }
+}
+
 func setGlassEffectInteraction(on view: NSView, enabled: Bool) {
     guard #available(macOS 27, *), let glass = view as? NSGlassEffectView else { return }
     let setter = NSSelectorFromString("setEffectIsInteractive:")

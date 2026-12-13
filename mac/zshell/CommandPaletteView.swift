@@ -105,6 +105,16 @@ struct PaletteCommand: Identifiable {
         }
     }
 
+    @MainActor static func rotatePaneCommands() -> [PaletteCommand] {
+        guard TerminalManager.paneCommandTarget?.hasMultiplePanes == true else { return [] }
+        return [true, false].map { forward in
+            let command: AppCommand = forward ? .rotatePanesForward : .rotatePanesBackward
+            return PaletteCommand(
+                id: command.rawValue, verbatimTitle: command.title, systemImage: forward ? "arrow.clockwise" : "arrow.counterclockwise"
+            ) { TerminalManager.rotatePanes(forward: forward) }
+        }
+    }
+
     /// Built-in command copy is a localized resource. Runtime content such as
     /// shell-provided session titles uses the explicitly verbatim initializer.
     init(
@@ -438,6 +448,7 @@ struct CommandPaletteView: View {
         items += PaletteCommand.terminalFontZoomCommands(for: manager)
         items += PaletteCommand.editorLineNavigationCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
+        items.append(contentsOf: PaletteCommand.rotatePaneCommands())
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {
             items.append(
