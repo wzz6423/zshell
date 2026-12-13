@@ -111,8 +111,15 @@ private func rejects(_ expected: RemoteFileService.Failure, _ operation: () thro
         let bom = root.appendingPathComponent("bom.txt")
         try Data([0xef, 0xbb, 0xbf, 65]).write(to: bom)
         let bomSnapshot = try service.read(source: source, path: bom.path)
-        _ = try service.save(source: source, path: bom.path, text: "B", baseline: bomSnapshot)
+        guard case .saved(let bomSaved) = try service.save(source: source, path: bom.path, text: "B", baseline: bomSnapshot) else {
+            fatalError("BOM save conflicted")
+        }
         try require(try Data(contentsOf: bom) == Data([0xef, 0xbb, 0xbf, 66]), "UTF-8 BOM survives editing")
+        let markedText = "\u{FEFF}B"
+        _ = try service.save(source: source, path: bom.path, text: markedText, baseline: bomSaved)
+        try require(
+            try Data(contentsOf: bom) == Data([0xef, 0xbb, 0xbf]) + Data(markedText.utf8),
+            "inserting a leading U+FEFF in a remote BOM file writes a distinct character")
 
         let results = await withTaskGroup(of: Bool.self, returning: [Bool].self) { group in
             for _ in 0 ..< 8 {

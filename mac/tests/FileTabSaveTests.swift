@@ -374,6 +374,15 @@ struct FileTabSaveTests {
         try check(bomFile.save(), "UTF-8 with BOM can be edited and saved")
         try check(try Data(contentsOf: bomPath) == bom + Data(bomFile.text.utf8), "saving preserves UTF-8 BOM, CRLF and Unicode")
 
+        let markedPath = root.appendingPathComponent("leading-feff.txt")
+        try (bom + bom + Data("first".utf8)).write(to: markedPath)
+        let markedFile = try await loaded(markedPath)
+        try check(markedFile.text == "\u{FEFF}first", "loading consumes only the UTF-8 BOM")
+        editAndSave(markedFile, text: markedFile.text + "!")
+        try check(
+            !markedFile.isDirty && (try Data(contentsOf: markedPath)) == bom + bom + Data("first!".utf8),
+            "saving an edit after a leading U+FEFF preserves both the BOM and the character")
+
         let linkedTarget = try write("protected-target.txt", "first")
         let linkedReplacement = try write("protected-replacement.txt", "first")
         let protectedLink = try link("protected-link.txt", to: linkedTarget.lastPathComponent)

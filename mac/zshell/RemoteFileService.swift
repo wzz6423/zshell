@@ -123,9 +123,7 @@ nonisolated struct RemoteFileService: Sendable {
         baseline: RemoteFileSnapshot?, overwrite: RemoteFileSnapshot? = nil
     ) throws -> SaveResult {
         guard text.utf8.count <= Self.maximumBytes else { throw Failure.tooLarge }
-        var data = Data(text.utf8)
-        let bom = Data([0xEF, 0xBB, 0xBF])
-        if baseline?.data?.starts(with: bom) == true, !data.starts(with: bom) { data.insert(contentsOf: bom, at: 0) }
+        let data = FileSaveCoordinator.encodedText(text, preservingBOMFrom: baseline?.data)
         guard data.count <= Self.maximumBytes else { throw Failure.tooLarge }
         let response = try request(source: source, operation: "save", path: path, data: data, expected: overwrite ?? baseline)
         guard let snapshot = response.snapshot else { throw Failure.invalidResponse }

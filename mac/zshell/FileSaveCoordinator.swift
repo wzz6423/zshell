@@ -119,6 +119,15 @@ nonisolated enum FileSaveCoordinator {
             data: data.count <= maxBytes ? data : nil)
     }
 
+    static func encodedText(_ text: String, preservingBOMFrom baseline: Data?) -> Data {
+        let utf8BOM = Data([0xEF, 0xBB, 0xBF])
+        guard baseline?.starts(with: utf8BOM) == true else { return Data(text.utf8) }
+        // Foundation consumes one BOM on read, so any leading U+FEFF in the editor is content.
+        var data = utf8BOM
+        data.append(contentsOf: text.utf8)
+        return data
+    }
+
     static func save(
         text: String,
         path: String,
@@ -126,11 +135,7 @@ nonisolated enum FileSaveCoordinator {
         protectionEnabled: Bool,
         overwrite: FileSaveSnapshot? = nil
     ) throws -> Result {
-        var data = Data(text.utf8)
-        let utf8BOM = Data([0xEF, 0xBB, 0xBF])
-        if baseline?.data?.starts(with: utf8BOM) == true, !data.starts(with: utf8BOM) {
-            data.insert(contentsOf: utf8BOM, at: data.startIndex)
-        }
+        let data = encodedText(text, preservingBOMFrom: baseline?.data)
         let current = try read(path: path, captureBytes: protectionEnabled)
         if protectionEnabled {
             guard let expected = overwrite ?? baseline, current.matches(expected) else {
