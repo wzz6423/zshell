@@ -106,13 +106,17 @@ struct EditorLineNavigationSurfaceTests {
             guard let sheet = window.attachedSheet else { throw NSError(domain: "Missing Go to Line sheet", code: 1) }
             return sheet
         }
+        func lineField() throws -> NSTextField {
+            guard let content = try sheet().contentView,
+                let field = descendants(content).first(where: { $0.identifier?.rawValue == "editor-line-number" }) as? NSTextField
+            else { throw NSError(domain: "Missing line field", code: 1) }
+            return field
+        }
         func enter(_ value: String) async throws {
-            let panel = try sheet()
-            guard let content = panel.contentView,
-                let field = descendants(content).first(where: { $0.identifier?.rawValue == "editor-line-number" }) as? NSTextField,
+            guard let content = try sheet().contentView,
                 let go = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.title == AppCommand.goToLine.title })
-            else { throw NSError(domain: "Missing production line input or button", code: 1) }
-            field.stringValue = value
+            else { throw NSError(domain: "Missing Go to Line button", code: 1) }
+            try lineField().stringValue = value
             go.performClick(nil)
             try await settle()
         }
@@ -175,11 +179,7 @@ struct EditorLineNavigationSurfaceTests {
 
         manager.showGoToLine()
         try await settle()
-        let initialSheet = try sheet()
-        guard let content = initialSheet.contentView,
-            let lineField = descendants(content).first(where: { $0.identifier?.rawValue == "editor-line-number" }) as? NSTextField
-        else { throw NSError(domain: "Missing line field", code: 1) }
-        lineField.stringValue = "3"
+        try lineField().stringValue = "3"
         try await key("\r", code: 36)
         try check(
             textView.textSelection == NSRange(location: 14, length: 0), "CRLF and Unicode line positions use the editor's UTF-16 offsets")
@@ -218,6 +218,37 @@ struct EditorLineNavigationSurfaceTests {
         try check(
             window.attachedSheet == nil && textView.textSelection == NSRange(location: 0, length: 0),
             "An empty document retains its first navigable line")
+
+        guard let gutter = textView.gutterView else { throw NSError(domain: "Missing editor gutter", code: 1) }
+        for (text, number, offset) in [
+            ("alpha\rbeta\u{2028}gamma\u{2029}", 3, 17),
+            ("a\u{85}b\nc", 2, 4),
+            ("a\u{c}", 2, 2), ("a\u{85}", 2, 2), ("a\u{2028}", 2, 2),
+        ] {
+            let marker = STGutterMarker(lineNumber: number)
+            gutter.addMarker(marker)
+            defer { gutter.removeMarker(lineNumber: number) }
+            textView.insertText(text)
+            textView.textSelection = NSRange(location: 0, length: 0)
+            try await settle()
+            let expected = NSRange(location: offset, length: 0)
+            let caret = window.convertFromScreen(textView.firstRect(forCharacterRange: expected, actualRange: nil))
+            let label = marker.view.convert(marker.view.bounds, to: nil)
+            try check(
+                marker.view.window === window && (caret.minY ... caret.maxY).contains(label.midY),
+                "Gutter line \(number) aligns with UTF-16 offset \(offset) in \(text.debugDescription)")
+            manager.showGoToLine()
+            try await settle()
+            try await enter(String(number))
+            try check(
+                window.attachedSheet == nil && textView.textSelection == expected,
+                "Go to Line reaches gutter line \(number) in \(text.debugDescription)")
+            manager.showGoToLine()
+            try await settle()
+            try check(try lineField().stringValue == String(number), "The sheet prefills the gutter number in \(text.debugDescription)")
+            try await cancel()
+            textView.textSelection = NSRange(location: 0, length: text.utf16.count)
+        }
         textView.insertText("unsaved\n" + baseline)
 
         textView.isEditable = false
