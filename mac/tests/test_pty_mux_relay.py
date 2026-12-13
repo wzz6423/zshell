@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,18 @@ def expect(fd, marker):
         if not chunk:
             raise RuntimeError("relay disconnected early")
         data.extend(chunk)
+
+
+def reply_for(peer, method, session, size):
+    peer.settimeout(4)
+    with peer.makefile("rb") as stream:
+        length = int.from_bytes(stream.read(4), "big")
+        request = json.loads(stream.read(length))
+    params = request["params"]
+    if request["method"] != method or params["id"] != session or (params["rows"], params["columns"]) != size:
+        raise AssertionError(f"expected {method} for {session} at {size}, got {request}")
+    reply = json.dumps({"version": request["version"], "id": request["id"], "ok": True, "result": {}}).encode()
+    return len(reply).to_bytes(4, "big") + reply
 
 
 def run(app, home, idle):
@@ -67,6 +80,27 @@ def run(app, home, idle):
         mux("terminate", session)
         if relay.wait(timeout=5):
             raise RuntimeError("relay failed to exit cleanly")
+
+        # Hold the attach reply until Quick Terminal's initial 1×1 layout has changed.
+        # The child claims the controlling PTY so the resize itself delivers SIGWINCH.
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(home / "control.sock"))
+            listener.listen()
+            listener.settimeout(4)
+            termios.tcsetwinsize(slave, (1, 1))
+            relay = subprocess.Popen([executable, "--pty-mux-child", executable, "--pty-mux-relay", session],
+                                     stdin=slave, stdout=slave, cwd=home, start_new_session=True,
+                                     env=dict(env, ZSHELL_PTY_MUX_DIRECTORY=str(home)))
+            with listener.accept()[0] as attachment:
+                reply = reply_for(attachment, "attach", session, (1, 1))
+                termios.tcsetwinsize(slave, (34, 116))
+                attachment.sendall(reply)
+                if not select.select([listener], [], [], 4)[0]:
+                    raise TimeoutError("relay lost the window resize during attach")
+                with listener.accept()[0] as resize:
+                    resize.sendall(reply_for(resize, "resize", session, (34, 116)))
+            if relay.wait(timeout=5):
+                raise RuntimeError("relay failed to exit after resizing during attach")
         return result
     finally:
         os.close(master)
