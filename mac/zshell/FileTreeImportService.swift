@@ -81,14 +81,28 @@ nonisolated enum FileTreeImportService {
         let size: off_t
         let modified: timespec
         let changed: timespec
+        let generation: UInt32?
 
-        init(_ metadata: stat) {
+        init(_ metadata: stat, parent: Int32 = AT_FDCWD, name: String? = nil) {
             device = metadata.st_dev
             inode = metadata.st_ino
             mode = metadata.st_mode
             size = metadata.st_size
             modified = metadata.st_mtimespec
             changed = metadata.st_ctimespec
+            // HFS+ timestamps can miss same-size edits through an open handle during replacement.
+            if mode & S_IFMT == S_IFREG, modified.tv_nsec == 0, let name {
+                var attributes = attrlist()
+                attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+                attributes.commonattr = attrgroup_t(ATTR_CMN_GEN_COUNT)
+                var result = (size: UInt32(0), generation: UInt32(0))
+                let size = MemoryLayout.size(ofValue: result)
+                let options = UInt(FSOPT_ATTR_CMN_EXTENDED | FSOPT_NOFOLLOW)
+                let status = getattrlistat(parent, name, &attributes, &result, size, options)
+                generation = status == 0 && result.size == size && result.generation != 0 ? result.generation : nil
+            } else {
+                generation = nil
+            }
         }
 
         var isDirectory: Bool { mode & S_IFMT == S_IFDIR }
@@ -98,7 +112,7 @@ nonisolated enum FileTreeImportService {
         }
 
         func sameContents(as other: Self) -> Bool {
-            sameNode(as: other) && mode == other.mode && size == other.size
+            sameNode(as: other) && mode == other.mode && size == other.size && generation == other.generation
                 && modified.tv_sec == other.modified.tv_sec && modified.tv_nsec == other.modified.tv_nsec
         }
 
@@ -337,31 +351,41 @@ nonisolated enum FileTreeImportService {
                     ? try directoryContents(
                         URL(fileURLWithPath: try descriptorPath(incoming)).appendingPathComponent(entry.name),
                         operation: operation) : nil
-                let flags = entry.destinationSnapshot == nil ? UInt32(RENAME_EXCL) : UInt32(RENAME_SWAP)
-                guard renameatx_np(incoming, entry.name, parent, entry.name, flags) == 0 else { throw Failure.changed }
+                var backup = entry.destinationSnapshot == nil ? nil : incoming
+                let flags = backup == nil ? UInt32(RENAME_EXCL) : UInt32(RENAME_SWAP)
+                if renameatx_np(incoming, entry.name, parent, entry.name, flags) != 0 {
+                    // HFS+ cannot swap. A concurrent save can claim the vacant name, so even
+                    // restoring the original after a failed publish must be exclusive.
+                    guard errno == ENOTSUP, backup != nil, moveExclusively(entry.name, from: parent, to: originals) else {
+                        throw Failure.changed
+                    }
+                    guard moveExclusively(entry.name, from: incoming, to: parent) else {
+                        preserveStage = !moveExclusively(entry.name, from: originals, to: parent)
+                        throw Failure.changed
+                    }
+                    backup = originals
+                }
                 installed.append(
-                    InstalledEntry(
-                        entry: entry, installed: staged, installedContents: stagedContents,
-                        backupDescriptor: entry.destinationSnapshot == nil ? nil : incoming))
+                    InstalledEntry(entry: entry, installed: staged, installedContents: stagedContents, backupDescriptor: backup))
                 guard let current = try snapshot(parent: parent, name: entry.name), current.sameContents(as: staged) else {
                     throw Failure.changed
                 }
                 installed[installed.count - 1].installed = current
-                if let expected = entry.destinationSnapshot {
-                    guard let displaced = try snapshot(parent: incoming, name: entry.name),
+                if let expected = entry.destinationSnapshot, let backup {
+                    guard let displaced = try snapshot(parent: backup, name: entry.name),
                         displaced.sameContents(as: expected)
                     else { throw Failure.changed }
                     if let expectedContents = entry.destinationContents,
                         try directoryContents(
-                            URL(fileURLWithPath: try descriptorPath(incoming)).appendingPathComponent(entry.name),
+                            URL(fileURLWithPath: try descriptorPath(backup)).appendingPathComponent(entry.name),
                             operation: operation) != expectedContents
                     {
                         throw Failure.changed
                     }
-                    guard renameatx_np(incoming, entry.name, originals, entry.name, UInt32(RENAME_EXCL)) == 0 else {
-                        throw posixError()
+                    if backup == incoming {
+                        guard moveExclusively(entry.name, from: incoming, to: originals) else { throw posixError() }
+                        installed[installed.count - 1].backupDescriptor = originals
                     }
-                    installed[installed.count - 1].backupDescriptor = originals
                 }
             }
             try operation.checkCancellation()
@@ -376,6 +400,10 @@ nonisolated enum FileTreeImportService {
         }
     }
 
+    private static func moveExclusively(_ name: String, from source: Int32, to destination: Int32) -> Bool {
+        renameatx_np(source, name, destination, name, UInt32(RENAME_EXCL)) == 0
+    }
+
     private static func restore(_ record: InstalledEntry, parent: Int32, incoming: Int32) -> Bool {
         guard let current = try? snapshot(parent: parent, name: record.entry.name),
             current == record.installed
@@ -388,22 +416,31 @@ nonisolated enum FileTreeImportService {
                     operation: operation), contents == expected
             else { return false }
         }
-        let backup = record.backupDescriptor ?? incoming
-        let flags = record.backupDescriptor == nil ? UInt32(RENAME_EXCL) : UInt32(RENAME_SWAP)
-        guard renameatx_np(parent, record.entry.name, backup, record.entry.name, flags) == 0 else { return false }
-        let displaced = try? snapshot(parent: backup, name: record.entry.name)
+        let name = record.entry.name
+        var displacedDirectory = record.backupDescriptor ?? incoming
+        var flags = record.backupDescriptor == nil ? UInt32(RENAME_EXCL) : UInt32(RENAME_SWAP)
+        if renameatx_np(parent, name, displacedDirectory, name, flags) != 0 {
+            guard errno == ENOTSUP, record.backupDescriptor != nil, moveExclusively(name, from: parent, to: incoming) else {
+                return false
+            }
+            displacedDirectory = incoming
+            flags = UInt32(RENAME_EXCL)
+        }
+        let displaced = try? snapshot(parent: displacedDirectory, name: name)
         let displacedContents = record.installedContents.flatMap { _ in
-            (try? descriptorPath(backup)).flatMap {
-                try? directoryContents(URL(fileURLWithPath: $0).appendingPathComponent(record.entry.name), operation: operation)
+            (try? descriptorPath(displacedDirectory)).flatMap {
+                try? directoryContents(URL(fileURLWithPath: $0).appendingPathComponent(name), operation: operation)
             }
         }
         guard displaced?.sameContents(as: record.installed) == true,
             displacedContents == record.installedContents
         else {
             // A concurrent save after the last check must survive rollback.
-            let undoFlags = record.backupDescriptor == nil ? UInt32(RENAME_EXCL) : UInt32(RENAME_SWAP)
-            _ = renameatx_np(backup, record.entry.name, parent, record.entry.name, undoFlags)
+            _ = renameatx_np(displacedDirectory, name, parent, name, flags)
             return false
+        }
+        if let backup = record.backupDescriptor, backup != displacedDirectory {
+            return moveExclusively(name, from: backup, to: parent)
         }
         return true
     }
@@ -488,7 +525,7 @@ nonisolated enum FileTreeImportService {
             if errno == ENOENT { return nil }
             throw posixError()
         }
-        return Snapshot(metadata)
+        return Snapshot(metadata, name: path)
     }
 
     private static func snapshot(parent: Int32, name: String) throws -> Snapshot? {
@@ -497,7 +534,7 @@ nonisolated enum FileTreeImportService {
             if errno == ENOENT { return nil }
             throw posixError()
         }
-        return Snapshot(metadata)
+        return Snapshot(metadata, parent: parent, name: name)
     }
 
     private static func snapshot(descriptor: Int32) throws -> Snapshot {
