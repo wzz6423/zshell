@@ -6,7 +6,7 @@ See [browser, agent and automation features](../features/remote-and-integrations
 
 | Symptom | Resolution | Source |
 | --- | --- | --- |
-| Invoking Find again while its field was focused advanced the match and could replace a pending search result. | Select the query in place and return without issuing another WebKit search. Use the match navigation commands to move through results. | [d03e6bc](https://github.com/wzz6423/zshell/commit/d03e6bc02aa54fa4e89ba7ad8615e1047985ca5a); [Find regression](../../mac/tests/test_browser_find.py) |
+| Invoking Find again from the field, address bar or page could advance the match or replace a pending result. | [Refocus the open Find bar](../../mac/zshell/BrowserFind.swift) without repeating the search. If WebKit clears the selection when the page loses focus, restore the range so Next and Previous continue from the current match. | [d03e6bc](https://github.com/wzz6423/zshell/commit/d03e6bc02aa54fa4e89ba7ad8615e1047985ca5a), [ebc075c](https://github.com/wzz6423/zshell/commit/ebc075ccc7bd87fb7837f4223386bb36807d81b8), [Find regression](../../mac/tests/test_browser_find.py) |
 | Browser automation snapshots missed editing hosts declared with empty or `plaintext-only` `contenteditable` attributes. | Use WebKit's computed editability and include a visible editable element when its parent is not editable. Do not add descendants solely because they inherit editability. | [bb66d21](https://github.com/wzz6423/zshell/commit/bb66d212dc14ad0d83ebb83e56270ed8c3a8c5e7); [WebKit snapshot checks](../../mac/tests/test_browser_automation.py) |
 
 ## Browser connections and data transfer
