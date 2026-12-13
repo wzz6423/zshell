@@ -325,7 +325,9 @@ nonisolated final class EditorDraftArchive: @unchecked Sendable {
             result.append(
                 Entry(
                     id: id, name: name, bytes: Int(info.st_size),
-                    modified: Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))))
+                    modified: Date(
+                        timeIntervalSince1970:
+                            Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000)))
         }
         return result
     }

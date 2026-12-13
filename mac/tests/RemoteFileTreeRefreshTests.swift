@@ -593,6 +593,39 @@ private nonisolated final class CapabilityFixture: @unchecked Sendable {
     print("PASS transient capability failure/recovery, bounded retries, unchanged project and settings")
 }
 
+@MainActor private func relativePaths() async throws {
+    let fixture = ListingFixture()
+    let clock = TestClock()
+    let model = try model(fixture, clock)
+    for root in ["/repo", "/repo/", "/", "~/repo", "~other/space 目录"] {
+        fixture.set(root, ["folder/", "space 中文.txt", ".", "..", "../repo-other/outside.txt"])
+        let folderPath = (root as NSString).appendingPathComponent("folder")
+        fixture.set(folderPath, ["nested 'file'.txt"])
+        model.sync(root: root)
+        try await eventually("relative-path root \(root)") { !model.isRemoteLoading }
+        let folder = try directory("folder", in: model)
+        try require(model.relativePath(for: folder) == "folder", "Directory path is relative to \(root)")
+        let file = model.items.first { $0.name == "space 中文.txt" }!
+        try require(model.relativePath(for: file) == "space 中文.txt", "Unicode and spaces stay unchanged")
+        model.toggle(folder)
+        try await eventually("nested relative path") { model.items.contains { $0.name == "nested 'file'.txt" } }
+        let nested = model.items.first { $0.name == "nested 'file'.txt" }!
+        try require(model.relativePath(for: nested) == "folder/nested 'file'.txt", "Nested remote path keeps quoting characters")
+        for item in model.items where [".", "..", "../repo-other/outside.txt"].contains(item.name) {
+            try require(model.relativePath(for: item) == nil, "Traversal and root entries cannot be copied")
+        }
+        let outside = FileTreeModel.Item(name: "outside.txt", path: root + "-other/outside.txt", isDirectory: false, depth: 0)
+        try require(model.relativePath(for: outside) == nil, "A similar root prefix is not a descendant")
+        let draft = FileTreeModel.Item(name: file.name, path: file.path, isDirectory: false, depth: 0, isDraft: true)
+        try require(model.relativePath(for: draft) == nil, "Draft rows cannot supply a relative path")
+        let revision = model.contextRevision
+        model.configureRemote(try SSHEndpoint(host: "other.invalid"))
+        try require(model.contextRevision != revision && model.relativePath(for: file) == nil, "Changing host invalidates the old item")
+        model.configureRemote(try SSHEndpoint(host: "fixture.invalid"))
+    }
+    print("PASS local-independent remote relative paths, absolute/tilde/root paths, Unicode, traversal, stale hosts and drafts")
+}
+
 @main struct RemoteFileTreeRefreshTests {
     @MainActor static func main() async throws {
         setbuf(stdout, nil)
@@ -608,6 +641,7 @@ private nonisolated final class CapabilityFixture: @unchecked Sendable {
         try await samePathsAfterRoundTrips()
         try await parentRemovalAndReplacement()
         try await writeCapabilitiesRecover()
+        try await relativePaths()
         try await productionTransport(
             URL(fileURLWithPath: CommandLine.arguments[1]),
             URL(fileURLWithPath: CommandLine.arguments[2]))

@@ -406,7 +406,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
     static let commands: [AppCommand] = [
         .newFile, .newFolder, .renameFile, .trashFile, .openFile, .openFileToSide,
         .importFiles, .openFileInExternalEditor, .openFileInDefaultApp, .revealInFinder,
-        .copyPath, .changeTerminalDirectory,
+        .copyPath, .copyRelativePath, .changeTerminalDirectory,
     ]
 
     static func performCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
@@ -431,6 +431,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         case .openFile, .openFileToSide: return item.map { !$0.isDirectory } == true
         case .importFiles: return manager.canImportFiles
         case .copyPath: return item != nil
+        case .copyRelativePath: return item.flatMap { panel.model?.relativePath(for: $0) } != nil
         case .changeTerminalDirectory: return item?.isDirectory == true
         case .openFileInExternalEditor: return item != nil && !panel.isRemote && AppSettings.shared.externalEditor.isAvailable
         case .openFileInDefaultApp: return item != nil && !panel.isRemote
@@ -471,6 +472,9 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         case .copyPath:
             guard let selected else { return false }
             copyPath(selected.path)
+        case .copyRelativePath:
+            guard let selected, model.relativePath(for: selected) != nil else { return false }
+            copyRelativePath(selected)
         case .changeTerminalDirectory:
             guard let selected, selected.isDirectory else { return false }
             cd(to: selected.path)
@@ -527,10 +531,14 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         guard let model else { return menu }
         let item = item(at: row)
         let root = model.rootPath
+        let revision = model.contextRevision
+        let project = manager?.selectedProject
         let directory = item.map { $0.isDirectory ? $0.path : ($0.path as NSString).deletingLastPathComponent } ?? model.rootPath
         func add(_ title: String, command: AppCommand? = nil, enabled: Bool = true, action: @escaping () -> Void) {
             let item = FileTreeMenuItem(title: title, command: command) { [weak self] in
-                guard let self, self.model === model, model.rootPath == root else { return }
+                guard let self, self.model === model, model.rootPath == root,
+                    model.contextRevision == revision, self.manager?.selectedProject === project
+                else { return }
                 if let command, [.newFile, .newFolder, .renameFile, .trashFile].contains(command), !self.canMutate { return }
                 action()
             }
@@ -548,6 +556,9 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
                 add(String(localized: "cd Here"), command: .changeTerminalDirectory) { [weak self] in self?.cd(to: item.path) }
             }
             if let item { add(String(localized: "Copy Path"), command: .copyPath) { self.copyPath(item.path) } }
+            if let item, model.relativePath(for: item) != nil {
+                add(String(localized: "Copy Relative Path"), command: .copyRelativePath) { self.copyRelativePath(item) }
+            }
             menu.addItem(.separator())
             if item == nil || item?.isDirectory == true {
                 add(String(localized: "New File…"), command: .newFile, enabled: model.canCreateRemote) { model.beginNewFile(in: directory) }
@@ -588,6 +599,9 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
             }
             add(String(localized: "Copy Path"), command: .copyPath) { self.copyPath(item.path) }
+            if model.relativePath(for: item) != nil {
+                add(String(localized: "Copy Relative Path"), command: .copyRelativePath) { self.copyRelativePath(item) }
+            }
             if item.isDirectory {
                 add(String(localized: "cd Here"), command: .changeTerminalDirectory) { [weak self] in self?.cd(to: item.path) }
             }
@@ -615,6 +629,14 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
 
     private func copyPath(_ path: String) {
         guard AppSettings.shared.isCommandEnabled(.copyPath) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
+    }
+
+    private func copyRelativePath(_ item: FileTreeModel.Item) {
+        guard AppSettings.shared.isCommandEnabled(.copyRelativePath), activeEdit == nil,
+            let path = model?.relativePath(for: item)
+        else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(path, forType: .string)
     }

@@ -1,6 +1,7 @@
 """Replay production file-tree interactions in disposable offscreen Debug apps."""
 
 import argparse
+import contextlib
 import os
 from pathlib import Path
 import platform
@@ -19,14 +20,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--derived-data", type=Path, required=True)
     parser.add_argument("--backend", choices=("libghostty", "alacritty"))
+    parser.add_argument("--remote", action="store_true", help="Exercise relative-path actions through a private SSH host")
     options = parser.parse_args()
     build = options.derived_data.resolve() / "Build"
     products = build / "Products/Debug"
     library = products / "zshell Debug.app/Contents/MacOS/zshell.debug.dylib"
     if not library.is_file():
         parser.error(f"Missing completed Debug build: {library}")
-    with tempfile.TemporaryDirectory(prefix="zshell-file-tree-panel-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zshell-file-tree-panel-") as directory, contextlib.ExitStack() as fixtures:
         temporary = Path(directory).resolve()
+        ssh = None
+        if options.remote:
+            from test_browser_remote_routing import Fixture
+            ssh_directory = temporary / "ssh"
+            ssh_directory.mkdir()
+            ssh = fixtures.enter_context(Fixture(ssh_directory))
         binary = temporary / "file-tree-panel-tests"
         arguments = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-warnings-as-errors",
                      "-target", f"{platform.machine()}-apple-macos15.6",
@@ -70,7 +78,11 @@ def main():
             environment = {key: value for key, value in os.environ.items() if not key.startswith("ZSHELL_")}
             environment.update(CFFIXED_USER_HOME=str(fixture), ZDOTDIR=str(fixture), TMPDIR=str(fixture / "tmp"),
                                ZSHELL_PTY_MUX_DIRECTORY=str(fixture / "mux"), ZSHELL_SSH_AGENT_RESOLVED="1")
-            process = subprocess.Popen([str(executable), backend, str(fixture)], cwd=temporary,
+            arguments = [str(executable), backend, str(fixture)]
+            if ssh:
+                environment["ZSHELL_SSH_CONFIG_FILE"] = str(ssh.config)
+                arguments.append(str(ssh.ssh_port))
+            process = subprocess.Popen(arguments, cwd=temporary,
                                        env=environment, start_new_session=True)
             try:
                 result = process.wait(timeout=30)

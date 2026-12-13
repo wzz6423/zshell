@@ -151,6 +151,12 @@ The checks cover new shells, retained shells, reattachment, stale launch files,
 and a draft retained across reattachment. Set `ZSHELL_TEST_DERIVED_DATA` to use
 an isolated build. The fixture removes its private PTYs and temporary files.
 
+Run `python3 -B mac/tests/test_editor_draft_archive.py` to check draft recovery
+and quota eviction when backups share a second but have different subsecond
+timestamps. It also covers malformed records and expiry without an app build.
+Add `--source-ref <commit>` to reproduce an earlier archive implementation.
+The fixture removes its files, binaries, and module cache.
+
 ### Memory soak checks
 
 Use the PID-scoped sampler for long-running lifecycle or terminal memory checks:
@@ -198,6 +204,8 @@ python3 -B mac/tests/test_terminal_text_shaper.py --benchmark
 
 The Git checks exercise cancellation during repository switches and mutations,
 process cleanup, and directory-decoration lookup against a full-scan reference.
+Run `python3 -B mac/tests/test_git_status_snapshot.py` for combining-mark file
+paths and branch names, including renames, conflicts, ignored paths, and line totals.
 The lifecycle fixture uses real local Git processes and a remote transport test
 double. The text-shaper check compares cached glyphs with fresh CoreText output
 and reports the median of five cache-hit runs. Add `--source-ref <commit>` to

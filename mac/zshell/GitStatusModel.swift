@@ -285,8 +285,8 @@ final class GitStatusModel: nonisolated ObservableObject {
             relativePath = ""
         } else {
             let prefix = repositoryPath + "/"
-            guard itemPath.hasPrefix(prefix) else { return nil }
-            relativePath = String(itemPath.dropFirst(prefix.count))
+            guard itemPath.unicodeScalars.starts(with: prefix.unicodeScalars) else { return nil }
+            relativePath = String(itemPath.unicodeScalars.dropFirst(prefix.unicodeScalars.count))
         }
 
         if let decoration = fileDecorations[relativePath] {
@@ -1652,8 +1652,8 @@ final class GitStatusModel: nonisolated ObservableObject {
             )
             let prefix = "refs/remotes/\(remote)/"
             let ref = strippingTrailingLineEnding(remoteHead.stdout)
-            if remoteHead.status == 0, ref.hasPrefix(prefix) {
-                let branch = String(ref.dropFirst(prefix.count))
+            if remoteHead.status == 0, ref.unicodeScalars.starts(with: prefix.unicodeScalars) {
+                let branch = String(ref.unicodeScalars.dropFirst(prefix.unicodeScalars.count))
                 if result.branches.contains(branch) {
                     result.defaultBranch = branch
                 }
@@ -1821,7 +1821,7 @@ final class GitStatusModel: nonisolated ObservableObject {
     /// Parses NUL-delimited porcelain v2. Unlike Git's default quoted output,
     /// this preserves spaces, quotes, tabs, and newlines in file names.
     nonisolated static func parseStatus(_ output: String) -> StatusResult {
-        let records = output.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)
+        let records = output.unicodeScalars.split(separator: "\0", omittingEmptySubsequences: true)
         var result = StatusResult()
         var index = 0
         // Porcelain v2 can report the same path twice: when a file was removed
@@ -1837,47 +1837,47 @@ final class GitStatusModel: nonisolated ObservableObject {
         }
         while index < records.count {
             let record = records[index]
-            if record.hasPrefix("# branch.oid ") {
+            if record.starts(with: "# branch.oid ".unicodeScalars) {
                 let oid = String(record.dropFirst("# branch.oid ".count))
                 result.hasHead = oid != "(initial)"
                 result.headOID = result.hasHead ? oid : nil
-            } else if record.hasPrefix("# branch.head ") {
+            } else if record.starts(with: "# branch.head ".unicodeScalars) {
                 let name = String(record.dropFirst("# branch.head ".count))
                 result.branch = name == "(detached)" ? "detached HEAD" : name
-            } else if record.hasPrefix("# branch.upstream ") {
+            } else if record.starts(with: "# branch.upstream ".unicodeScalars) {
                 result.upstream = String(record.dropFirst("# branch.upstream ".count))
-            } else if record.hasPrefix("# branch.ab ") {
+            } else if record.starts(with: "# branch.ab ".unicodeScalars) {
                 let parts = record.dropFirst("# branch.ab ".count).split(separator: " ")
                 for part in parts {
-                    if part.hasPrefix("+") { result.ahead = Int(part.dropFirst()) ?? 0 }
-                    if part.hasPrefix("-") { result.behind = Int(part.dropFirst()) ?? 0 }
+                    if part.first == "+" { result.ahead = Int(String(part.dropFirst())) ?? 0 }
+                    if part.first == "-" { result.behind = Int(String(part.dropFirst())) ?? 0 }
                 }
-            } else if record.hasPrefix("1 ") {
+            } else if record.starts(with: "1 ".unicodeScalars) {
                 let fields = record.split(separator: " ", maxSplits: 8)
                 if fields.count == 9, fields[1].count == 2 {
-                    let xy = Array(fields[1])
+                    let xy = Array(String(fields[1]))
                     addEntry(
                         Entry(path: String(fields[8]), staged: xy[0], unstaged: xy[1])
                     )
                 }
-            } else if record.hasPrefix("2 ") {
+            } else if record.starts(with: "2 ".unicodeScalars) {
                 let fields = record.split(separator: " ", maxSplits: 9)
                 if fields.count == 10, fields[1].count == 2, index + 1 < records.count {
-                    let xy = Array(fields[1])
+                    let xy = Array(String(fields[1]))
                     // With -z, the destination is in this record and the
                     // original path is the following NUL-delimited token.
                     addEntry(
                         Entry(
                             path: String(fields[9]), staged: xy[0], unstaged: xy[1],
-                            origPath: records[index + 1]
+                            origPath: String(records[index + 1])
                         )
                     )
                     index += 1
                 }
-            } else if record.hasPrefix("u ") {
+            } else if record.starts(with: "u ".unicodeScalars) {
                 let fields = record.split(separator: " ", maxSplits: 10)
                 if fields.count == 11, fields[1].count == 2 {
-                    let xy = Array(fields[1])
+                    let xy = Array(String(fields[1]))
                     addEntry(
                         Entry(
                             path: String(fields[10]), staged: xy[0], unstaged: xy[1],
@@ -1885,11 +1885,11 @@ final class GitStatusModel: nonisolated ObservableObject {
                         )
                     )
                 }
-            } else if record.hasPrefix("? ") {
+            } else if record.starts(with: "? ".unicodeScalars) {
                 addEntry(
                     Entry(path: String(record.dropFirst(2)), staged: "?", unstaged: "?")
                 )
-            } else if record.hasPrefix("! ") {
+            } else if record.starts(with: "! ".unicodeScalars) {
                 result.ignoredPaths.insert(String(record.dropFirst(2)))
             }
             index += 1
@@ -1938,7 +1938,7 @@ final class GitStatusModel: nonisolated ObservableObject {
             guard !Task.isCancelled, visitedFiles < maximumFiles, remainingBytes > 0 else { break }
             visitedFiles += 1
             let fileURL = rootURL.appendingPathComponent(entry.path).standardizedFileURL
-            guard fileURL.path.hasPrefix(rootPrefix) else { continue }
+            guard fileURL.path.unicodeScalars.starts(with: rootPrefix.unicodeScalars) else { continue }
             let count = textLineCount(
                 at: fileURL,
                 maximumBytes: min(maximumFileBytes, remainingBytes)
@@ -2165,7 +2165,7 @@ extension GitStatusModel {
         guard head.status == verifiedHead.status, head.stdout == verifiedHead.stdout else { return .unavailable }
         let localPrefix = "refs/heads/"
         let reference = strippingTrailingLineEnding(head.stdout)
-        guard head.status == 1 || reference.hasPrefix(localPrefix) else { return .unavailable }
+        guard head.status == 1 || reference.unicodeScalars.starts(with: localPrefix.unicodeScalars) else { return .unavailable }
         var values: [String: [String]] = [:]
         for record in configuration.stdout.split(separator: "\0") {
             guard let separator = record.firstIndex(of: "\n") else { continue }
@@ -2176,7 +2176,7 @@ extension GitStatusModel {
             BranchSnapshot(
                 root: strippingTrailingLineEnding(root.stdout),
                 gitDirectory: directories[0], commonGitDirectory: directories[1],
-                branch: head.status == 0 ? String(reference.dropFirst(localPrefix.count)) : nil,
+                branch: head.status == 0 ? String(reference.unicodeScalars.dropFirst(localPrefix.unicodeScalars.count)) : nil,
                 configuration: values
             ))
     }

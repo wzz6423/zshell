@@ -43,6 +43,7 @@ private final class BrowserContextMenuBridge: NSObject, WKScriptMessageHandler {
 /// the outer SwiftUI host is not enough to keep pane focus in sync.
 final class BrowserWebView: WKWebView {
     weak var browserTab: BrowserTab?
+    lazy var pageFind = BrowserFind(webView: self)
     var onFocused: (() -> Void)?
     var onNewBrowserTab: ((String?) -> Void)?
     var onNewBrowserPane: ((String?) -> Void)?
@@ -163,6 +164,7 @@ final class BrowserWebView: WKWebView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard let browserTab, let responder = window?.firstResponder as? NSView, responder.isDescendant(of: self)
         else { return super.performKeyEquivalent(with: event) }
+        if pageFind.handleKeyEquivalent(event) { return true }
         let settings = AppSettings.shared
         if settings.matches(event, command: .focusBrowserAddressBar) { browserTab.requestAddressFocus(); return true }
         if settings.matches(event, command: .browserBack) { browserTab.goBack(); return true }
@@ -357,6 +359,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             return
         }
         let url = (pendingURL ?? webView.url).map(displayed)
+        webView.pageFind.dismiss(restoringFocus: false)
         cancelLoading()
         observations.removeAll()
         contentRulesObservation = nil
@@ -389,6 +392,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     func belongs(to manager: TerminalManager) -> Bool {
         hostManagerID == ObjectIdentifier(manager)
+    }
+
+    func performFindAction(_ action: FindAction) {
+        guard !isClosed else { return }
+        webView.pageFind.perform(action)
     }
 
     var snapshotURL: String? {
@@ -487,6 +495,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     func close() {
         isClosed = true
+        webView.pageFind.dismiss(restoringFocus: false)
         contentRulesObservation = nil
         faviconTask?.cancel()
         automation.invalidateDocument()
@@ -760,11 +769,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        self.webView.pageFind.dismiss(restoringFocus: false)
         automation.invalidateDocument()
         errorMessage = String(localized: "The webpage stopped responding.")
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        self.webView.pageFind.dismiss(restoringFocus: false)
         automation.invalidateDocument()
     }
 
@@ -1572,6 +1583,7 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> BrowserWebViewContainer {
         let container = BrowserWebViewContainer()
+        container.manager = manager
         guard browser.belongs(to: manager) else { return container }
         container.mount(browser.webView)
         updateCallbacks()
@@ -1579,6 +1591,7 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ container: BrowserWebViewContainer, context: Context) {
+        container.manager = manager
         guard browser.belongs(to: manager) else {
             container.releaseWebView(browser.webView)
             return
@@ -1658,6 +1671,7 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
                     container.webView === webView,
                     webView.superview === container
                 else { return }
+                if webView.pageFind.hasFieldFocus { return }
                 if let window = webView.window,
                     window.makeFirstResponder(webView)
                 {
@@ -1677,29 +1691,65 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
 }
 
 @MainActor
-private final class BrowserWebViewContainer: NSView {
+final class BrowserWebViewContainer: NSView {
     weak var webView: BrowserWebView?
+    weak var manager: TerminalManager?
     private var webViewConstraints: [NSLayoutConstraint] = []
+    private var webViewTop: NSLayoutConstraint?
+
+    var isFindTarget: Bool {
+        guard let manager, let webView, let browser = webView.browserTab, !browser.isClosed,
+            browser.belongs(to: manager), window != nil, !isHiddenOrHasHiddenAncestor,
+            case .browser(let focused)? = manager.selectedProject?.focusedContent
+        else { return false }
+        return focused === browser && browser.webView === webView
+    }
+
+    func showFindBar(_ bar: NSView, visible: Bool) {
+        if visible {
+            if bar.superview !== self { addSubview(bar) }
+            bar.isHidden = false
+        } else {
+            bar.removeFromSuperview()
+        }
+        webViewTop?.constant = visible ? 34 : 0
+        needsLayout = true
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        if let bar = webView?.pageFind.bar, bar.superview === self {
+            bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 34)
+        }
+    }
 
     func mount(_ webView: BrowserWebView) {
+        if let previous = self.webView { previous.pageFind.detach(from: self) }
         NSLayoutConstraint.deactivate(webViewConstraints)
         webViewConstraints.removeAll()
         self.webView = webView
         webView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(webView)
+        let top = webView.topAnchor.constraint(equalTo: topAnchor)
+        webViewTop = top
         webViewConstraints = [
             webView.leadingAnchor.constraint(equalTo: leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            webView.topAnchor.constraint(equalTo: topAnchor),
+            top,
             webView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ]
         NSLayoutConstraint.activate(webViewConstraints)
+        webView.pageFind.attach(to: self)
     }
 
     func releaseWebView(_ requested: BrowserWebView) {
         guard webView === requested else { return }
+        requested.pageFind.detach(from: self)
         NSLayoutConstraint.deactivate(webViewConstraints)
         webViewConstraints.removeAll()
+        webViewTop = nil
         webView = nil
     }
 }
