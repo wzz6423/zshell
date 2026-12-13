@@ -724,19 +724,25 @@ final class TerminalMetalRenderer {
             return contrastColors.foreground(of: cell, default: defaultBackground)
         }
 
-        func unselectedForeground(at column: Int) -> UInt32 {
-            var cell = cells[row * columns + column]
-            cell.flags &= ~UInt16(ZSHELL_CELL_SELECTED)
-            return contrastColors.foreground(of: cell, default: defaultBackground)
-        }
-
         for glyph in textShaper.glyphs(row: row, snapshot: snapshot, metrics: metrics) {
             guard let entry = atlas.entry(for: glyph.glyph, font: glyph.font) else { continue }
             let left = originX + Float(glyph.position.x) + entry.bearing.x
             let right = left + entry.size.x
             let baseline = top + Float(metrics.baseline) - Float(glyph.position.y)
-            var column = max(0, min(columns - 1, glyph.columns.lowerBound))
-            let lastColumn = max(column + 1, min(columns, glyph.columns.upperBound))
+            let firstColumn = max(0, min(columns - 1, glyph.columns.lowerBound))
+            let lastColumn = max(firstColumn + 1, min(columns, glyph.columns.upperBound))
+
+            func glyphForeground(at column: Int) -> UInt32 {
+                if column >= firstColumn, column < lastColumn { return foreground(at: column) }
+                // Overhanging ink keeps its source ANSI color unless it lands inside the selection.
+                if column >= 0, column < columns, cells[row * columns + column].flags & UInt16(ZSHELL_CELL_SELECTED) != 0 {
+                    return foreground(at: column)
+                }
+                let source = column < firstColumn ? firstColumn : lastColumn - 1
+                var cell = cells[row * columns + source]
+                cell.flags &= ~UInt16(ZSHELL_CELL_SELECTED)
+                return contrastColors.foreground(of: cell, default: defaultBackground)
+            }
 
             func appendGlyph(from clipLeft: Float, to clipRight: Float, color: UInt32) {
                 let width = clipRight - clipLeft
@@ -753,24 +759,16 @@ final class TerminalMetalRenderer {
                     ))
             }
 
-            while column < lastColumn {
-                let color = foreground(at: column)
+            // Split only the texture's color coverage. Selection and a
+            // block cursor must not reshape a ligature or move its ink.
+            var column = Int(((left - originX) / cellWidth).rounded(.down))
+            let endColumn = Int(((right - originX) / cellWidth).rounded(.up))
+            while column < endColumn {
+                let color = glyphForeground(at: column)
                 var end = column + 1
-                while end < lastColumn, foreground(at: end) == color { end += 1 }
-                // Split only the texture's color coverage. Selection and a
-                // block cursor must not reshape a ligature or move its ink.
-                var clipLeft = min(right, max(left, originX + Float(column) * cellWidth))
-                var clipRight = max(left, min(right, originX + Float(end) * cellWidth))
-                // Narrow cells can leave glyph ink outside its owned columns.
-                // Preserve that ink without extending selection/cursor colors.
-                if column == glyph.columns.lowerBound, left < clipLeft {
-                    let outsideColor = unselectedForeground(at: column)
-                    if outsideColor == color { clipLeft = left } else { appendGlyph(from: left, to: clipLeft, color: outsideColor) }
-                }
-                if end == glyph.columns.upperBound, right > clipRight {
-                    let outsideColor = unselectedForeground(at: end - 1)
-                    if outsideColor == color { clipRight = right } else { appendGlyph(from: clipRight, to: right, color: outsideColor) }
-                }
+                while end < endColumn, glyphForeground(at: end) == color { end += 1 }
+                let clipLeft = max(left, originX + Float(column) * cellWidth)
+                let clipRight = min(right, originX + Float(end) * cellWidth)
                 appendGlyph(from: clipLeft, to: clipRight, color: color)
                 column = end
             }
