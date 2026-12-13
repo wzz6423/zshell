@@ -28,6 +28,12 @@ import Foundation
   try write(plainRoot.appendingPathComponent("main.swift"))
   try write(plainRoot.appendingPathComponent("guide.txt"))
   try write(plainRoot.appendingPathComponent(".git/objects/dummy"))
+  let markedPaths=["\u{0301}quartz.txt", "\u{0903}quartz.md", "\u{200D}quartz.log", "\u{FE0F}dir/quartz.swift"]
+  for path in markedPaths {
+   let file=plainRoot.appendingPathComponent(path)
+   try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+   try write(file)
+  }
   let runner=GitCommandRunner()
   let initialized=await runner.run(["init","-q"],in:gitRoot.path); precondition(initialized.status==0)
   let staged=await runner.run(["add","--",".gitignore","src/main.swift","space newline\nname.swift","sub/common.swift"],in:gitRoot.path); precondition(staged.status==0)
@@ -40,7 +46,12 @@ import Foundation
   let roots=[searchRoot(gitRoot,name:"Git"),searchRoot(alias,name:"Alias"),searchRoot(gitRoot.appendingPathComponent("sub"),name:"Nested"),searchRoot(plainRoot,name:"Plain")]
   check(ProjectFileSearch.canonicalRoots(roots).count==3)
   let files=await ProjectFileSearch.index(roots:roots)
-  check(files.count==7)
+  let plainFiles=files.filter { $0.projectName=="Plain" }
+  check(Set(plainFiles.map(\.relativePath))==Set(markedPaths + ["main.swift", "guide.txt"]))
+  check(files.count==7 + markedPaths.count)
+  let markedMatches=await ProjectFileSearch.search("quartz",in:files)
+  check(Set(markedMatches.map(\.file.relativePath))==Set(markedPaths))
+  check(markedMatches.allSatisfy { $0.file.absolutePath == $0.file.projectRoot + "/" + $0.file.relativePath })
   check(Set(files.map(\.canonicalAbsolutePath)).count==files.count)
   check(!files.contains { $0.name=="ignored.log" || $0.relativePath.hasPrefix(".git/") })
   check(files.contains { $0.relativePath=="space newline\nname.swift" })
@@ -90,7 +101,7 @@ class ProjectFileSearchTests(unittest.TestCase):
                 timeout=120,
             )
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertIn("13 assertions passed", result.stdout)
+            self.assertIn("16 assertions passed", result.stdout)
 
 
 if __name__ == "__main__":
