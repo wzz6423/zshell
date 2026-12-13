@@ -201,8 +201,10 @@ private final class FileTreePanelProbe {
         check(folderCell.accessibilityPerformPress(), "Accessibility press is handled")
         wait("Accessibility press expands folder") { self.manager.fileTree.items.contains { $0.name == "child.txt" } }
 
+        try checkRelativePaths(in: target)
+
         table.selectRowIndexes(IndexSet(integer: row("ordinary.txt")), byExtendingSelection: false)
-        key(120)
+        manager.performPanelCommand(.renameFile)
         let rename = editField()
         check(
             abs(rename.convert(rename.bounds, to: panel).minX - rootFile.label.minX) < 0.5,
@@ -215,7 +217,7 @@ private final class FileTreePanelProbe {
             "Escape cancels rename")
         check(descendants(table).compactMap { $0 as? NSTextField }.allSatisfy { !$0.isEditable }, "Cancelled editor is removed")
 
-        key(120)
+        manager.performPanelCommand(.renameFile)
         let committedRename = editField()
         type("renamed.txt", into: committedRename)
         _ = panel.control(committedRename, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
@@ -335,6 +337,159 @@ private final class FileTreePanelProbe {
         print("PASS \(CommandLine.arguments[1]): \(checks) production file-tree AppKit, keyboard, accessibility and drop checks")
         cleanup()
         exit(0)
+    }
+
+    private func checkRelativePaths(in root: URL) throws {
+        let pasteboard = NSPasteboard.general
+        let previous = (pasteboard.pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types {
+                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+            }
+            return copy
+        }
+        let settings = AppSettings.shared
+        let oldShortcut = settings.commandShortcuts[.copyRelativePath]
+        defer {
+            pasteboard.clearContents()
+            pasteboard.writeObjects(previous)
+            settings.commandShortcuts[.copyRelativePath] = oldShortcut
+            settings.setCommandEnabled(true, for: .copyRelativePath)
+        }
+        func resetClipboard() {
+            pasteboard.clearContents()
+            pasteboard.setString("relative-path-sentinel", forType: .string)
+        }
+        func menu(_ name: String?) -> NSMenu {
+            let point =
+                name.map { table.convert(NSPoint(x: 40, y: table.rect(ofRow: row($0)).midY), to: nil) }
+                ?? table.convert(NSPoint(x: 40, y: table.bounds.maxY + 50), to: nil)
+            let event = NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!
+            return table.menu(for: event)!
+        }
+        func copyItem(_ name: String) -> NSMenuItem {
+            guard let item = menu(name).items.first(where: { $0.title == "Copy Relative Path" }) else {
+                fail("Relative path menu missing: \(name)")
+            }
+            return item
+        }
+        func invoke(_ item: NSMenuItem) {
+            check(NSApp.sendAction(item.action!, to: item.target, from: item), "Relative path menu action dispatches")
+        }
+        for (name, relative) in [("folder", "folder"), ("child.txt", "folder/child.txt"), ("ordinary.txt", "ordinary.txt")] {
+            let item = copyItem(name)
+            check(item.isEnabled, "Relative path menu enabled: \(name)")
+            resetClipboard()
+            invoke(item)
+            check(pasteboard.string(forType: .string) == relative, "Menu copies tree-relative path: \(relative)")
+        }
+        let unicode = root.appendingPathComponent("folder/空 格 'file'.txt")
+        try Data().write(to: unicode)
+        manager.fileTree.sync(root: root.path)
+        wait("Unicode relative-path file appears") { self.manager.fileTree.items.contains { $0.path == unicode.path } }
+        invoke(copyItem(unicode.lastPathComponent))
+        check(pasteboard.string(forType: .string) == "folder/空 格 'file'.txt", "Menu preserves Unicode, spaces and quotes")
+
+        let staleItem = copyItem("ordinary.txt")
+        settings.setCommandEnabled(false, for: .copyRelativePath)
+        resetClipboard()
+        invoke(staleItem)
+        check(pasteboard.string(forType: .string) == "relative-path-sentinel", "Disabling a command rejects an open menu")
+        check(!AppKitFileTreePanel.canPerformCommand(.copyRelativePath, for: manager), "Disabled command rejects panel routing")
+        check(copyItem("ordinary.txt").isEnabled == false, "Disabled command disables a new context menu")
+        settings.setCommandEnabled(true, for: .copyRelativePath)
+
+        table.selectRowIndexes(IndexSet(integer: row("child.txt")), byExtendingSelection: false)
+        check(AppKitFileTreePanel.canPerformCommand(.copyRelativePath, for: manager), "Selected child enables panel routing")
+        resetClipboard()
+        manager.performPanelCommand(.copyRelativePath)
+        check(pasteboard.string(forType: .string) == "folder/child.txt", "Manager routes the existing relative-path command")
+        let shortcut = CommandShortcut(character: "y", modifiers: [.command, .option, .control])
+        check(settings.setCommandShortcut(shortcut, for: .copyRelativePath) == nil, "Relative path accepts a custom shortcut")
+        resetClipboard()
+        table.keyDown(
+            with: NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command, .option, .control], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "y", charactersIgnoringModifiers: "y",
+                isARepeat: false, keyCode: 16)!)
+        check(pasteboard.string(forType: .string) == "folder/child.txt", "Remapped shortcut copies the selected child's relative path")
+        check(copyItem("child.txt").keyEquivalent == "y", "Context menu reflects the custom shortcut")
+        check(menu(nil).items.allSatisfy { $0.title != "Copy Relative Path" }, "Empty tree space has no relative-path command")
+
+        manager.fileTree.beginNewFile(in: root.path)
+        settle()
+        check(!AppKitFileTreePanel.canPerformCommand(.copyRelativePath, for: manager), "Inline drafts disable relative-path routing")
+        check(menu("").items.allSatisfy { $0.title != "Copy Relative Path" }, "Draft rows have no relative-path command")
+        manager.fileTree.cancelDraft()
+        settle()
+
+        let removed = copyItem(unicode.lastPathComponent)
+        try FileManager.default.removeItem(at: unicode)
+        manager.fileTree.sync(root: root.path)
+        wait("Removed copy target leaves tree") { !self.manager.fileTree.items.contains { $0.path == unicode.path } }
+        resetClipboard()
+        invoke(removed)
+        check(pasteboard.string(forType: .string) == "relative-path-sentinel", "An open menu cannot copy a removed row")
+
+        let rootMenu = copyItem("ordinary.txt")
+        manager.fileTree.sync(root: root.path + "-other")
+        manager.fileTree.sync(root: root.path)
+        wait("Original root returns") { self.manager.fileTree.items.contains { $0.name == "ordinary.txt" } }
+        resetClipboard()
+        invoke(rootMenu)
+        check(pasteboard.string(forType: .string) == "relative-path-sentinel", "A root round trip invalidates an old context menu")
+
+        let remoteMenu = copyItem("ordinary.txt")
+        manager.fileTree.configureRemote(try SSHEndpoint(host: "127.0.0.1", port: 1))
+        manager.fileTree.configureRemote(nil)
+        manager.fileTree.sync(root: root.path)
+        wait("Local rows return after endpoint switch") { self.manager.fileTree.items.contains { $0.name == "ordinary.txt" } }
+        resetClipboard()
+        invoke(remoteMenu)
+        check(pasteboard.string(forType: .string) == "relative-path-sentinel", "An endpoint round trip invalidates an old context menu")
+
+        let projectMenu = copyItem("ordinary.txt")
+        let originalProject = manager.selectedProject!
+        let otherProject = Project(fallbackName: "Same-root copy fixture", manager: manager, createInitialSession: false)
+        otherProject.customDirectory = root.path
+        manager.projects.append(otherProject)
+        manager.selectedProjectID = otherProject.id
+        manager.fileTree.sync(root: root.path)
+        resetClipboard()
+        invoke(projectMenu)
+        check(pasteboard.string(forType: .string) == "relative-path-sentinel", "A different project at the same root rejects an old menu")
+        manager.selectedProjectID = originalProject.id
+        manager.projects.removeAll { $0 === otherProject }
+        settle()
+
+        if CommandLine.arguments.count > 3 {
+            let endpoint = try SSHEndpoint(host: "127.0.0.1", port: Int(CommandLine.arguments[3]))
+            manager.fileTree.configureRemote(endpoint)
+            manager.fileTree.sync(root: root.path)
+            wait("SSH root listing arrives") {
+                !self.manager.fileTree.isRemoteLoading && self.manager.fileTree.items.contains { $0.name == "ordinary.txt" }
+            }
+            invoke(copyItem("ordinary.txt"))
+            check(pasteboard.string(forType: .string) == "ordinary.txt", "SSH root file copies relative path")
+            table.selectRowIndexes(IndexSet(integer: row("folder")), byExtendingSelection: false)
+            key(124)
+            wait("SSH child listing arrives") {
+                !self.manager.fileTree.isRemoteLoading && self.manager.fileTree.items.contains { $0.name == "child.txt" }
+            }
+            invoke(copyItem("child.txt"))
+            check(pasteboard.string(forType: .string) == "folder/child.txt", "SSH child menu copies relative path")
+            resetClipboard()
+            manager.performPanelCommand(.copyRelativePath)
+            check(pasteboard.string(forType: .string) == "folder/child.txt", "SSH child supports the existing command route")
+            manager.fileTree.configureRemote(nil)
+            manager.fileTree.sync(root: root.path)
+            wait("Local rows return after SSH fixture") {
+                !self.manager.fileTree.isRemote && self.manager.fileTree.items.contains { $0.name == "ordinary.txt" }
+            }
+        }
+        table.selectRowIndexes(IndexSet(integer: row("ordinary.txt")), byExtendingSelection: false)
     }
 
     private func checkHover(in root: URL) throws {
