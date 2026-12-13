@@ -474,7 +474,8 @@ final class BrowserAutomation {
           let node, visited = 0, truncated = false;
           while ((node = walker.nextNode())) {
             if (++visited > 10000 || elements.length >= max_elements) { truncated = true; break; }
-            if (!node.matches('a[href],button,input:not([type="hidden"]),textarea,select,summary,[role],h1,h2,h3,h4,h5,h6,[contenteditable="true"],[tabindex]') || !visible(node)) continue;
+            const editingHost = node.isContentEditable && !node.parentElement?.isContentEditable;
+            if ((!editingHost && !node.matches('a[href],button,input:not([type="hidden"]),textarea,select,summary,[role],h1,h2,h3,h4,h5,h6,[tabindex]')) || !visible(node)) continue;
             const reference = token + ':' + elements.length;
             state.refs.set(reference, node);
             const entry = {ref: reference, tag: node.tagName.toLowerCase(), role: role(node), name: name(node), disabled: node.matches(':disabled') || node.getAttribute('aria-disabled') === 'true'};
