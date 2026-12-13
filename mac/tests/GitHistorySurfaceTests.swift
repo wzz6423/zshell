@@ -171,7 +171,7 @@ struct GitHistorySurfaceTests {
                 check(
                     CATransform3DIsIdentity(graph.layer?.transform ?? CATransform3DIdentity)
                         && (graph.layer?.opacity ?? 1) == 1,
-                    "Shared graph rails retain their geometry and opacity")
+                    "History document stays fixed while individual graph rows scale")
                 for row in rows {
                     check(
                         row.hitTest(NSPoint(x: row.frame.minX + 80, y: row.frame.midY)) === row, "Animated content retains row hit testing")
@@ -187,24 +187,47 @@ struct GitHistorySurfaceTests {
                     "History content fades without fading graph rails")
                 let bottom = rows.last!
                 check(((bottom.layer?.transform.m11 ?? 1) > 1) == !reduceMotion, "History content grows at the lower edge")
+                let pixelScale = 4
                 let bitmap = NSBitmapImageRep(
-                    bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 240, bitsPerSample: 8,
+                    bitmapDataPlanes: nil, pixelsWide: 320 * pixelScale, pixelsHigh: 240 * pixelScale, bitsPerSample: 8,
                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                     bytesPerRow: 0, bitsPerPixel: 0)!
                 let context = NSGraphicsContext(bitmapImageRep: bitmap)!
                 NSGraphicsContext.saveGraphicsState()
                 NSGraphicsContext.current = context
-                context.cgContext.clear(NSRect(x: 0, y: 0, width: 320, height: 240))
+                context.cgContext.clear(NSRect(x: 0, y: 0, width: 320 * pixelScale, height: 240 * pixelScale))
+                context.cgContext.translateBy(x: 0, y: CGFloat(240 * pixelScale))
+                context.cgContext.scaleBy(x: CGFloat(pixelScale), y: -CGFloat(pixelScale))
                 let translation = NSAffineTransform()
                 translation.translateX(by: 0, yBy: -visible.minY)
                 translation.concat()
                 graph.draw(visible)
                 context.flushGraphics()
                 NSGraphicsContext.restoreGraphicsState()
-                let railX = Int(14 * SidebarLayoutMetrics(fontScale: scale).growthScale)
+                let railX = 14 * SidebarLayoutMetrics(fontScale: scale).growthScale
+                let railLimit = Int(ceil(railX + 20)) * pixelScale
+                var previousPixels = Set<Int>()
+                var continuous = true
+                for pixelY in 1 ..< 239 * pixelScale {
+                    let pixels = Set((0 ..< railLimit).filter { bitmap.colorAt(x: $0, y: pixelY)!.alphaComponent > 0.3 })
+                    if pixels.isEmpty || (!previousPixels.isEmpty && pixels.isDisjoint(with: previousPixels)) { continuous = false }
+                    previousPixels = pixels
+                }
                 check(
-                    (1 ..< 239).allSatisfy { bitmap.colorAt(x: railX, y: $0)!.alphaComponent > 0.3 },
-                    "Rendered graph rail has no gaps across the viewport")
+                    continuous, "Rendered graph rail follows scaled rows without gaps across the viewport")
+                if !expanded {
+                    for node in [rows[1], rows.last { $0.frame.maxY <= visible.maxY }!] {
+                        let nodeScale = node.layer?.transform.m11 ?? 1
+                        let pixelY = Int((node.frame.midY - visible.minY) * CGFloat(pixelScale))
+                        let samples = (0 ..< railLimit).filter { bitmap.colorAt(x: $0, y: pixelY)!.alphaComponent > 0.9 }
+                        check(!samples.isEmpty, "Rendered commit node remains visible")
+                        let centerX = CGFloat(samples.first! + samples.last! + 1) / CGFloat(2 * pixelScale)
+                        let expectedX = node.frame.midX + (railX - node.bounds.midX) * nodeScale
+                        check(abs(centerX - expectedX) < 0.4, "Rendered node follows the row's horizontal scale")
+                        let radius = CGFloat(samples.count) / CGFloat(2 * pixelScale)
+                        check(abs(radius - 4 * nodeScale) < 0.3, "Rendered node radius scales with the row")
+                    }
+                }
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, target.frame.midY - visible.height / 2)))
                 scroll.reflectScrolledClipView(scroll.contentView)
                 RunLoop.main.run(until: Date().addingTimeInterval(0.03))
@@ -214,7 +237,7 @@ struct GitHistorySurfaceTests {
                     "Returning to the viewport center restores row content")
             }
         }
-        print("History scroll motion: connected rails, content scaling, expanded files, three font scales; reduceMotion=\(reduceMotion)")
+        print("History scroll motion: connected scaled nodes and rails, expanded files, three font scales; reduceMotion=\(reduceMotion)")
     }
 
     private static func verifySidebarMotion(root: String) throws {
@@ -240,11 +263,13 @@ struct GitHistorySurfaceTests {
             scroll.reflectScrolledClipView(scroll.contentView)
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
             let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            let transformed = descendants(document).contains {
-                !CATransform3DIsIdentity($0.layer?.transform ?? CATransform3DIdentity)
-                    || !CATransform3DIsIdentity($0.layer?.sublayerTransform ?? CATransform3DIdentity)
+            wait("\(name) rows share scroll motion and Reduce Motion") {
+                document.layoutSubtreeIfNeeded()
+                return descendants(document).contains {
+                    !CATransform3DIsIdentity($0.layer?.transform ?? CATransform3DIdentity)
+                        || !CATransform3DIsIdentity($0.layer?.sublayerTransform ?? CATransform3DIdentity)
+                } == !reduced
             }
-            check(transformed == !reduced, "\(name) rows share scroll motion and Reduce Motion")
             check(
                 document.frame == frame && tables.map { table in (0 ..< table.numberOfRows).map { table.rect(ofRow: $0) } } == rowFrames,
                 "\(name) motion preserves document and row geometry")

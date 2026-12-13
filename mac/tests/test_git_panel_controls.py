@@ -189,9 +189,10 @@ import AppKit
         }
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
         func pump(_ panel: NSView) {
-            panel.layoutSubtreeIfNeeded()
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.025))
-            panel.layoutSubtreeIfNeeded()
+            for _ in 0..<3 {
+                panel.layoutSubtreeIfNeeded()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.025))
+            }
         }
         for title in ["Commit Staged", "提交暂存", "Gestagte Änderungen committen"] {
             for scale in [0.9, 1.0, 1.5, 2.0, 24.0 / 14.0 * 1.5] {
