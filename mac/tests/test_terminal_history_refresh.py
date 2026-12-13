@@ -25,6 +25,7 @@ import Foundation
 @MainActor final class RefreshSurface: TerminalBackendSurface {
     var foregroundPid: pid_t? = 4242
     var screen = "COMPLETED_SHELL_OUTPUT"
+    func clearScreen() { screen = "" }
     func exportScrollbackFile() -> String? { nil }
     func exportScreenFile() -> String? {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -66,6 +67,8 @@ nonisolated final class PersistentPTY: @unchecked Sendable {
     var persistentPTY: PersistentPTY?
     let surface = RefreshSurface()
     var commandLifecycle = RefreshLifecycle()
+    var commandBookmarks = TerminalCommandBookmarks()
+    var clearedHistorySequence: UInt64?
     var hasExited = false
     var isTerminating = false
     var shellPid: pid_t? = 4242
@@ -80,12 +83,25 @@ PROBE = r'''
 
 @main @MainActor struct RefreshProbe {
     static func main() async {
-        for scenario in ["late-screen", "failed-query", "superseded", "executing", "disabled", "terminated"] {
+        let scenarios = ["late-screen", "failed-query", "superseded", "executing", "disabled", "terminated", "clear-pending", "after-clear"]
+        for scenario in scenarios {
             AppSettings.shared.restoreTerminalHistory = true
             let session = RefreshSession(pid: scenario == "failed-query" ? nil : 4242)
             let pty = session.persistentPTY!
+            if scenario == "after-clear" {
+                session.clear()
+                session.commandLifecycle.completionSequence += 1
+                session.surface.screen = "NEW_COMMAND_OUTPUT"
+            }
             session.startRefresh()
             pty.waitForQuery()
+            if scenario == "clear-pending" {
+                session.clear()
+                guard session.serializedHistory(captureLive: false) == nil else {
+                    fputs("FAIL clear-pending: autosave retained the cleared history\n", stderr)
+                    exit(1)
+                }
+            }
             session.surface.screen = "NEXT_COMMAND_TUI"
             if scenario == "superseded" { session.commandLifecycle.completionSequence += 1 }
             if scenario == "executing" { session.commandLifecycle.phase = .executing }
@@ -93,14 +109,21 @@ PROBE = r'''
             if scenario == "terminated" { session.isTerminating = true }
             pty.released.signal()
             try? await Task.sleep(for: .milliseconds(50))
-            let expected = scenario == "late-screen" ? "COMPLETED_SHELL_OUTPUT" : "PREVIOUS_HISTORY"
-            guard session.lastHistorySnapshot == expected else {
-                fputs("FAIL \(scenario): expected \(expected), got \(session.lastHistorySnapshot ?? "nil")\n", stderr)
+            let expected: String? = switch scenario {
+            case "late-screen": "COMPLETED_SHELL_OUTPUT"
+            case "clear-pending": nil
+            case "after-clear": "NEW_COMMAND_OUTPUT"
+            default: "PREVIOUS_HISTORY"
+            }
+            session.surface.foregroundPid = 5151
+            let actual = scenario == "disabled" ? session.lastHistorySnapshot : session.serializedHistory(captureLive: true)
+            guard actual == expected else {
+                fputs("FAIL \(scenario): expected \(expected ?? "nil"), got \(actual ?? "nil")\n", stderr)
                 exit(1)
             }
-            print("PASS \(scenario): \(expected)")
+            print("PASS \(scenario): \(expected ?? "nil")")
         }
-        print("Terminal history refresh: 6 scenarios passed")
+        print("Terminal history refresh: \(scenarios.count) scenarios passed")
     }
 }
 '''
@@ -118,7 +141,7 @@ def main():
         return (ROOT / path).read_text()
 
     session = source("TerminalSession.swift")
-    start = session.index("    private func refreshHistoryAfterCommandFinished() {")
+    start = session.index("    func clear() {")
     end = session.index("    var shellName: String {", start)
     with tempfile.TemporaryDirectory(prefix="zshell-history-refresh-") as directory:
         temporary = Path(directory)
@@ -130,6 +153,7 @@ def main():
         subprocess.run([
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-default-isolation", "MainActor",
             "-warnings-as-errors", "-module-cache-path", str(temporary / "modules"),
+            str(ROOT / "mac/zshell/TerminalCommandRecord.swift"), str(ROOT / "mac/zshell/TerminalCommandBookmarks.swift"),
             str(history), str(probe), "-o", str(binary),
         ], cwd=ROOT, check=True, timeout=90)
         subprocess.run([str(binary)], cwd=ROOT, check=True, timeout=10)

@@ -99,6 +99,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     private var didAttachTerminalEvents = false
     private var cachedShellPid: pid_t?
     private var lastHistorySnapshot: String?
+    private var clearedHistorySequence: UInt64?
     private(set) var isTerminating = false
     private var teardownTask: Task<Void, Never>?
     private let persistentPTY: PersistentPTY?
@@ -761,6 +762,9 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     /// Clears the emulator's visible screen and scrollback, then asks the
     /// foreground shell to repaint its prompt at the top.
     func clear() {
+        // A pending foreground PID query must not restore the pre-clear capture.
+        clearedHistorySequence = commandLifecycle.completionSequence
+        lastHistorySnapshot = nil
         commandBookmarks.clear()
         surface.clearScreen()
     }
@@ -810,7 +814,8 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
                 guard let self, !self.hasExited, !self.isTerminating,
                     AppSettings.shared.restoreTerminalHistory,
                     self.commandLifecycle.phase != .executing,
-                    self.commandLifecycle.completionSequence == generation
+                    self.commandLifecycle.completionSequence == generation,
+                    self.clearedHistorySequence != generation
                 else { return }
                 TerminalHistorySerializer.storeFinishedCommandCapture(
                     capture, into: &self.lastHistorySnapshot,
