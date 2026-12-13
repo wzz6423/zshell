@@ -28,8 +28,34 @@ import Foundation
         precondition(unicode.total == 2)
         let clipped = WorkspaceLogSearchIndex.search(text: String(repeating: "文", count: 80) + "hit", query: "hit", limit: 1)
         precondition(!clipped.matches[0].snippet.contains("\u{fffd}"))
-        let cancelled = WorkspaceLogSearchIndex.search(text: "needle", query: "needle", limit: 1, isCancelled: { true })
-        precondition(cancelled.cancelled && cancelled.matches.isEmpty)
+        for text in ["needle", "n"] {
+            let cancelled = WorkspaceLogSearchIndex.search(text: text, query: "needle", limit: 1, isCancelled: { true })
+            precondition(cancelled.cancelled && cancelled.matches.isEmpty)
+        }
+
+        let block = 64 * 1024
+        let prefix = String(repeating: "x", count: block - 1)
+        let boundary = WorkspaceLogSearchIndex.search(
+            text: prefix + "文HiT\nsecond 文hit", query: "文hit", limit: 2)
+        precondition(boundary.total == 2 && boundary.matches.map(\.occurrence) == [0, 1])
+        precondition(boundary.matches[0].snippet == String(repeating: "x", count: 100) + "文HiT")
+        precondition(boundary.matches[1].snippet == "second 文hit")
+        let overlap = WorkspaceLogSearchIndex.search(text: prefix + "aAaA", query: "AA", limit: 1)
+        precondition(overlap.total == 2 && overlap.matches.count == 1)
+        let longQuery = String(repeating: "a", count: block) + "b"
+        let long = WorkspaceLogSearchIndex.search(text: prefix + longQuery + longQuery, query: longQuery, limit: 0)
+        precondition(long.total == 2 && long.matches.isEmpty)
+
+        let log = String(repeating: "INFO work done.\n", count: 65_536)
+        for text in [log, log + "NEEDLE", "NEEDLE\n" + log] {
+            var polls = 0
+            let interrupted = WorkspaceLogSearchIndex.search(text: text, query: "needle", limit: 1) {
+                polls += 1
+                return polls >= 4
+            }
+            precondition(interrupted.cancelled && interrupted.matches.isEmpty && interrupted.total == 0,
+                         "A long scan must observe cancellation even without another match")
+        }
     }
 }
 ''')
