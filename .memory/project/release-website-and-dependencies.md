@@ -1,0 +1,22 @@
+# Releases, website and dependencies
+
+## Which host serves what?
+
+| Surface | Current contract | Where to check |
+| --- | --- | --- |
+| Stable releases | GitHub and Gitee each receive arm64, x86_64 and Universal packages with three signed architecture feeds per host. A feed points to its own host's versioned ZIP. | [Release guide](../../mac/RELEASING.md), [publisher](../../mac/scripts/publish-release.ts) |
+| Sparkle | Gitee uses `update-release`; GitHub uses `releases/latest`. The app prefers Gitee for mainland China and GitHub elsewhere. It falls back to the system region when country lookup fails, defaults to Gitee if both are unknown, and can retry the other host once. | [App metadata](../../mac/zshell/Info.plist), [runtime selection](../../mac/zshell/Updater.swift) |
+| Website downloads | Prerendering reads the Gitee feed with GitHub fallback. The site links to DMGs, while the cask uses native-architecture ZIPs. The older single-host release design is historical, not the current upload layout. | [Website release data](../../web/src/lib/release.ts), [cask generator](../../mac/scripts/bump-cask.ts) |
+| Local packaging | `make build-package` prepares signed packages and feeds for all three architectures without publishing. It is not a release or an unsigned Debug build. | [macOS Makefile](../../mac/Makefile), [release workflow](../../skills/zshell-release/SKILL.md) |
+
+## Why a successful Pages build can still render a blank page
+
+[The site](https://wzz6423.github.io/zshell/) lives under `/zshell/`. [Vite](../../web/vite.config.ts) sets the base, the [router](../../web/src/router.tsx) reads `BASE_URL`, and [withBase](../../web/src/lib/utils.ts) prefixes literal public assets and manually fetched endpoints. A root-relative URL can work in development but request a nonexistent resource at the domain root in production.
+
+Publish `web/dist/client` as-is: the prefix belongs inside generated URLs, not in another directory wrapped around the artifact. `dist/server` is only for prerendering. The repository's deployment contract uses the Pages project path. A custom domain needs coordinated DNS and Pages configuration; do not add only a `CNAME` or switch to root-absolute links. Verify both the rendered site and its linked assets, not only the deployment status. See the [site guide](../../web/README.md) and [deployment workflow](../../.github/workflows/web-pages.yml).
+
+## Which dependencies are built?
+
+- The [vendor inventory](../../mac/Vendor/DEPENDENCIES.md) records revisions and patches. These are [vendored copies, not submodules](https://github.com/wzz6423/zshell/commit/2353425f8379de44fc8bf9376e9ed2135d0e9bbc). The [Markdown packages](https://github.com/wzz6423/zshell/commit/75e9480ced2784e241be84245cccb858bcf3910b) also resolve locally.
+- Preserve the [STTextView patches](../../mac/Vendor/STTextView/ZSHELL_PATCHES.md) and its Xcode root-package registration. Adding another local dependency with the same SwiftPM identity as the plugin's dependency can cause a conflict. See [development setup](../../CONTRIBUTING.md#development-setup).
+- [Dependabot](../../.github/dependabot.yml) schedules Actions, web Bun and Alacritty Cargo updates. Its scope is not an inventory of shipped dependencies. The [Alacritty bridge](../../mac/scripts/build-alacritty-bridge.sh) and [remote server](../../mac/scripts/build-remote-server.sh) are real Rust build inputs. Check how a nested manifest is used before treating a change as either required or irrelevant.
