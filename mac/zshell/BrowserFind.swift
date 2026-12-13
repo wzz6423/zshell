@@ -63,7 +63,7 @@ final class BrowserFind: NSObject, NSSearchFieldDelegate {
         switch action {
         case .show:
             // Reissuing the same WebKit search would advance to the next match.
-            if hasFieldFocus { bar.field.selectText(nil); return }
+            if isPresented { refocus(); return }
             present()
         case .next, .previous:
             guard AppSettings.shared.isCommandEnabled(.find) else { return }
@@ -97,6 +97,27 @@ final class BrowserFind: NSObject, NSSearchFieldDelegate {
         }
         // WebKit's default shortcuts must not bypass the app's disabled or remapped commands.
         return Self.actions.contains { $0.1.defaultShortcut?.matches(event) == true }
+    }
+
+    private func refocus() {
+        guard matchFound == true, let webView, let responder = webView.window?.firstResponder as? NSView,
+            responder.isDescendant(of: webView)
+        else { bar.field.selectText(nil); return }
+
+        // WebKit clears the selection it uses for Find Next/Previous when it resigns first responder.
+        // Queue both sides of the focus change in the same isolated world, ahead of any subsequent find.
+        webView.evaluateJavaScript(
+            """
+            globalThis.zshellFindRange = getSelection()?.type === 'Range' ? getSelection().getRangeAt(0).cloneRange() : null;
+            """, in: nil, in: .defaultClient, completionHandler: nil)
+        bar.field.selectText(nil)
+        webView.evaluateJavaScript(
+            """
+            if (globalThis.zshellFindRange && getSelection()?.rangeCount === 0) {
+                getSelection().addRange(globalThis.zshellFindRange);
+            }
+            delete globalThis.zshellFindRange;
+            """, in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     private func present(backwards: Bool = false) {

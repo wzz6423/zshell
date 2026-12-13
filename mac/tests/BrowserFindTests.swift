@@ -161,6 +161,39 @@ struct BrowserFindTests {
         window.makeFirstResponder(find.bar.field)
         try await Task.sleep(for: .milliseconds(180))
         try check(find.hasFieldFocus, "SwiftUI deferred focus stole the find field after switching splits")
+
+        browser.webView.loadHTMLString(html, baseURL: URL(string: "https://fixture.test/refocus"))
+        try await wait { browser.webView.url?.path == "/refocus" && !browser.webView.isLoading }
+        manager.performFindAction(.show)
+        try await wait { find.matchFound == true }
+        manager.performFindAction(.next)
+        try await wait { find.matchFound == true }
+        let middle = try await scroll(browser)
+        try check(abs(middle - secondPosition) < 100, "Expected the middle match before moving focus, got \(middle)")
+        browser.requestAddressFocus()
+        try await wait { (window.firstResponder as? NSTextView)?.string == browser.urlString }
+        try check(find.isPresented && !find.hasFieldFocus, "Address field did not take focus from Find")
+        manager.performFindAction(.show)
+        try await wait { find.matchFound == true }
+        try check(find.hasFieldFocus, "Find did not reclaim focus from the address field")
+        let afterAddress = try await scroll(browser)
+        try check(abs(afterAddress - middle) < 5, "Find after address focus moved from \(middle) to \(afterAddress)")
+
+        for action in [FindAction.next, .previous] {
+            try check(window.makeFirstResponder(browser.webView) && !find.hasFieldFocus, "Page did not take focus from Find")
+            manager.performFindAction(.show)
+            try await wait { find.hasFieldFocus && find.matchFound == true }
+            try check(abs(try await scroll(browser) - middle) < 5, "Find after page focus moved the current match")
+            manager.performFindAction(action)
+            try await wait { find.matchFound == true }
+            let position = try await scroll(browser)
+            try check(
+                action == .next ? position > middle + 500 : position < middle - 500,
+                "After refocusing Find, \(action) went from \(middle) to \(position)")
+            manager.performFindAction(action == .next ? .previous : .next)
+            try await wait { find.matchFound == true }
+        }
+
         browser.webView.superview.map { parent in
             if let mounted = parent as? BrowserWebViewContainer { mounted.releaseWebView(browser.webView) }
         }
@@ -207,10 +240,10 @@ struct BrowserFindTests {
         NSError(domain: "BrowserFindTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
-    @MainActor private static func wait(_ condition: () -> Bool) async throws {
+    @MainActor private static func wait(line: Int = #line, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(6)
         while !condition() {
-            guard Date() < deadline else { throw failure("Timed out waiting for browser find state") }
+            guard Date() < deadline else { throw failure("Timed out waiting for browser find state at \(line)") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
