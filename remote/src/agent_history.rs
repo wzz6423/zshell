@@ -643,6 +643,10 @@ mod fork_tests {
 
     #[test]
     fn native_fork_help_reads_both_streams_and_enforces_combined_limit() {
+        let test = "agent_history::fork_tests::native_fork_help_reads_both_streams_and_enforces_combined_limit";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let timeout = Duration::from_secs(2);
         for script in [
             "printf '%s' '--fork-session'",
@@ -674,6 +678,11 @@ mod fork_tests {
 
     #[test]
     fn native_fork_help_requires_process_exit_within_the_deadline() {
+        let test =
+            "agent_history::fork_tests::native_fork_help_requires_process_exit_within_the_deadline";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let timeout = Duration::from_secs(1);
         for script in [
             "exec 1>&- 2>&-; exec /bin/sleep 30",
