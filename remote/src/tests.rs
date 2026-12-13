@@ -716,6 +716,66 @@ fn reconnect_recovers_input_after_pty_write_timeout() {
 }
 
 #[test]
+fn reconnect_discards_input_queued_before_pty_write_failure() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    let original = fixture.create(
+        &id,
+        vec![
+            "/bin/sh",
+            "-c",
+            "stty raw -echo; printf 'INPUT_READY'; while [ ! -f input-release ]; do sleep 0.02; done; exec cat",
+        ],
+    );
+    let (mut first, snapshot, _) = fixture.attach(&id, 80, 24);
+    if !String::from_utf8_lossy(&snapshot).contains("INPUT_READY") {
+        collect_until(&mut first, |_, output| {
+            output.windows(11).any(|bytes| bytes == b"INPUT_READY")
+        });
+    }
+    for (byte, length) in [(b'x', MAX_INPUT / 2), (b'y', MAX_INPUT / 4)] {
+        let mut frame = Frame::new("input");
+        frame.data = Some(STANDARD.encode(vec![byte; length]));
+        write_frame(&mut first, &frame).unwrap();
+    }
+    write_frame(&mut first, &Frame::new("ping")).unwrap();
+    collect_until(&mut first, |frame, _| frame.kind == "pong");
+    loop {
+        match read_frame(&mut first) {
+            Ok(frame) => assert!(frame.error.is_none(), "{frame:?}"),
+            Err(error) => {
+                assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+                break;
+            }
+        }
+    }
+    let (mut second, _, _) = fixture.attach(&id, 80, 24);
+    let deadline = Instant::now() + Duration::from_millis(2300);
+    while Instant::now() < deadline {
+        write_frame(&mut second, &Frame::new("ping")).unwrap();
+        collect_until(&mut second, |frame, _| frame.kind == "pong");
+        thread::sleep(Duration::from_millis(50));
+    }
+    fs::write(fixture.project.join("input-release"), "").unwrap();
+    for (index, length) in [64 * 1024, 64 * 1024, 72 * 1024].into_iter().enumerate() {
+        let mut recovered = vec![b'z'; length];
+        if index == 2 {
+            recovered.extend_from_slice(b"RECOVERED_INPUT");
+        }
+        let mut frame = Frame::new("input");
+        frame.data = Some(STANDARD.encode(recovered));
+        write_frame(&mut second, &frame).unwrap();
+    }
+    let output = collect_until(&mut second, |_, output| {
+        output.windows(15).any(|bytes| bytes == b"RECOVERED_INPUT")
+    });
+    assert!(!output.contains(&b'y'), "Stale input reached the PTY");
+    assert_eq!(fixture.get(&id)["running"], true);
+    assert_eq!(fixture.get(&id)["pid"], original["pid"]);
+    second.shutdown();
+}
+
+#[test]
 fn reconnect_and_input_during_exit_preserve_final_output() {
     let fixture = Fixture::new();
     for _ in 0..8 {
