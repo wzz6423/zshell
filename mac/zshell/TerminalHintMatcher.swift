@@ -20,13 +20,14 @@ nonisolated enum TerminalHintMatcher {
     static let alphabet = "asdfqwerzxcvjklmiuopghtybn"
 
     private static let bareHost = #"\b(?:www\.[\w.-]+|localhost)(?::\d{1,5})?"#
-    private static let webSuffix = #"[/?#][^\s<>"']*"#
+    private static let bareDelimiters = Set("<>\"'|;`{}。，、；：？！（）")
 
     // Kaku PATTERNS, in their original precedence and capture-group form.
     static let patterns = [
         #"\[[^]]*\]\(([^)]+)\)"#,
         // Match standalone hosts before the path rule can claim just `3000/health`.
-        #"(?:https?://|git@|git://|ssh://|ftp://|file://)\S+|(?<![.~@/-])\#(bareHost)\#(webSuffix)"#,
+        // Match only starts: a scheme inside a query must not consume the next host.
+        #"(?:https?://|git@|git://|ssh://|ftp://|file://)(?=\S)|(?<![.~@/-])\#(bareHost)(?=[/?#])"#,
         #"--- a/(\S+)"#,
         #"\+\+\+ b/(\S+)"#,
         #"sha256:([0-9a-f]{64})"#,
@@ -44,9 +45,35 @@ nonisolated enum TerminalHintMatcher {
     private static let expressions = patterns.map { try! NSRegularExpression(pattern: $0) }
     // Bare hosts and filename diagnostics use Zshell's existing link router.
     private static let supplemental = try! NSRegularExpression(
-        pattern: #"\#(bareHost)(?:\#(webSuffix))?|(?:[.\w~@-]+/)*[\w.@-]+:\d+(?::\d+)?"#
+        pattern: #"\#(bareHost)|(?:[.\w~@-]+/)*[\w.@-]+:\d+(?::\d+)?"#
     )
     private static let locationSuffix = try! NSRegularExpression(pattern: #"^:\d+(?::\d+)?"#)
+
+    private static func bareSuffixLength(_ suffix: Substring) -> Int {
+        var parentheses = 0
+        var brackets = 0
+        var inQuery = false
+        var rest = suffix
+        scan: while let character = rest.first, !character.isWhitespace, !bareDelimiters.contains(character) {
+            switch character {
+            case "(": parentheses += 1
+            case ")": parentheses -= 1
+            case "[": brackets += 1
+            case "]": brackets -= 1
+            case "?", "#": inQuery = true
+            case "&" where !inQuery || rest.hasPrefix("&&"): break scan
+            case ",":
+                let next = rest.dropFirst()
+                if ["localhost", "www.", "https://", "http://"].contains(where: next.hasPrefix) { break scan }
+            default: break
+            }
+            guard parentheses >= 0, brackets >= 0 else { break }
+            rest.removeFirst()
+        }
+        var value = suffix[..<rest.startIndex]
+        while let last = value.last, ".,:!?&".contains(last) { value.removeLast() }
+        return value.utf16.count
+    }
 
     static func labels(alphabet: String = alphabet, count: Int) -> [String] {
         guard count > 0 else { return [] }
@@ -90,7 +117,7 @@ nonisolated enum TerminalHintMatcher {
             expression.enumerateMatches(in: text, range: all) { match, _, _ in
                 guard let match else { return }
                 var range = match.numberOfRanges > 1 ? match.range(at: 1) : match.range
-                guard range.location != NSNotFound, range.length > 0 else { return }
+                guard range.location != NSNotFound, range.length > 0, !occupied.contains(range.location) else { return }
                 if index == 5, NSMaxRange(range) < nsText.length {
                     let suffix = NSRange(location: NSMaxRange(range), length: nsText.length - NSMaxRange(range))
                     if let location = locationSuffix.firstMatch(in: text, options: .anchored, range: suffix) {
@@ -98,10 +125,19 @@ nonisolated enum TerminalHintMatcher {
                     }
                 }
                 if index == 1 || index == expressions.count {
-                    while range.length > 0,
-                        ").,;!?\"'>]}。，、；？！）".contains(nsText.substring(with: NSRange(location: NSMaxRange(range) - 1, length: 1)))
+                    let value = nsText.substring(with: range)
+                    let suffix = text[String.Index(utf16Offset: NSMaxRange(range), in: text)...]
+                    if value.hasPrefix("localhost") || value.hasPrefix("www."),
+                        let first = suffix.first, "/?#".contains(first)
                     {
-                        range.length -= 1
+                        range.length += bareSuffixLength(suffix)
+                    } else {
+                        if index == 1 { range.length += suffix.prefix { !$0.isWhitespace }.utf16.count }
+                        while range.length > 0,
+                            ").,;!?\"'>]}。，、；？！）".contains(nsText.substring(with: NSRange(location: NSMaxRange(range) - 1, length: 1)))
+                        {
+                            range.length -= 1
+                        }
                     }
                 }
                 guard range.length > 0,
