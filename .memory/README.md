@@ -13,13 +13,13 @@ Start with a symptom in **Fixes** or a user action in **Features**. Follow the s
 ## Project notes
 
 - [Product and architecture](project/product-and-architecture.md): baseline workflows, source layout and backend boundaries.
-- [Development and verification](project/development-and-verification.md): build entry points, real-window checks, isolated fixtures and cleanup.
+- [Development and verification](project/development-and-verification.md): build entry points, real-window checks, isolated fixtures, cleanup and required memory updates.
 - [Decisions and watch points](project/decisions-and-watch-points.md): provenance, external effects of AI settings, mirrors and branch rules.
 - [Releases, website and dependencies](project/release-website-and-dependencies.md): update routing, Pages asset paths and which packages are built.
 - [Performance and regression lessons](project/performance-and-regressions.md): cache invalidation, sustained load, test failures and fixes outside the `fix` history.
 
 ## Coverage and maintenance
 
-The snapshot ends at `main` commit `7c34e2f` (2026-12-13). The two indexes cite all **149 `fix`** and **142 `feat`** commits on its first-parent history, including subjects without a scope. These are counts of commits, not distinct defects or shipped features. A feature may span multiple commits; a merge does not imply a release. See the [changelog](../CHANGELOG.md) for release boundaries.
+The snapshot ends at `main` commit `afeffb1` (2026-12-13). The two indexes cite all **150 `fix`** and **143 `feat`** commits on its first-parent history, including subjects without a scope. Multiple commits can address one defect or implement one feature. See the [changelog](../CHANGELOG.md) for release boundaries.
 
 To extend the snapshot, inspect the first-parent changes since that commit. Record the symptom and actual resolution or the capability and its limits in the appropriate module. Use a full commit URL with a short label, link a relevant regression or guide, and update the cutoff and counts together. Keep unmerged proposals, private transcripts, local paths and credentials out of this archive. Use the [user guides](../web/content/docs/index.mdx) for current behavior and the [contribution guide](../CONTRIBUTING.md) for policy.

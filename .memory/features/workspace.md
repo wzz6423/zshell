@@ -27,6 +27,7 @@ Product guides cover [projects and sessions](../../web/content/docs/projects.mdx
 | Focus ring | Toggle the active pane's outline and adjust its opacity independently of the split and zoom controls. | [6c356b3](https://github.com/wzz6423/zshell/commit/6c356b3f3d85b5349e761d5f737a992ca5be25be) |
 | Focus Last Active Pane | Toggle between the two most recently focused panes in the current tab. Each tab has its own history. Quick Terminal supports the same command. | [eff6be7](https://github.com/wzz6423/zshell/commit/eff6be7959a8a2e388b13f3f2d5d1221d2c73b0f) |
 | Swap Pane | Exchange the focused pane with its nearest neighbor in a chosen direction. Focus follows the pane and zoom exits. Split proportions, unsaved edits and running processes remain intact. | [fef6d38](https://github.com/wzz6423/zshell/commit/fef6d3830abe47fd83e3b0418e0d4ffb50bae743) |
+| Rotate Panes | With at least two panes, move each pane one slot forward or backward in focus order, wrapping at the ends. Rotation exits zoom but keeps dividers, focus and focus history intact. Quick Terminal supports both directions. | [2ceaba4](https://github.com/wzz6423/zshell/commit/2ceaba41d8b38bf7a245caec3d17423f070752ee), [rotation tests](../../mac/tests/SwapPaneTests.swift) |
 
 ## Sessions in Git worktrees
 

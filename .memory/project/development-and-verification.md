@@ -26,3 +26,5 @@ Debug and Release have separate identities (`sh.zshell.dev` and `sh.zshell`) and
 ## Before submitting
 
 [CONTRIBUTING.md](../../CONTRIBUTING.md) and the [PR template](../../.github/PULL_REQUEST_TEMPLATE.md) define the current contract. Run `make format` before each commit, inspect the diff and stage only the intended files. `make format-check` is read-only. Keep versions and intermediate implementation notes out of ordinary PR release metadata. When changing CI, verify that the workflow and job names still match the manifest with `ruby .github/scripts/ci-skip-directives.rb verify-manifest`.
+
+For every coding task, read the [memory index](../README.md) and relevant entries, then update the appropriate memory document before completion. Keep notes verifiable and concise; update the index when adding a file, and exclude private transcripts and machine-specific details. The [app development skill](../../skills/zshell-app-development/SKILL.md) makes this a required part of the workflow.
