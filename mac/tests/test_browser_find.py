@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import signal
 import subprocess
 import tempfile
 import uuid
@@ -64,8 +65,22 @@ with tempfile.TemporaryDirectory(prefix="zshell-browser-find-tests-", dir="/tmp"
         "ZSHELL_PTY_MUX_DIRECTORY": str(home / "pty-mux"),
         "ZSHELL_TEST_EXECUTABLE": str(bundle / "Contents/MacOS/zshell"),
     })
+    process = None
     try:
-        subprocess.run([str(binary)], cwd=root, env=environment, check=True, timeout=60)
+        process = subprocess.Popen([str(binary)], cwd=root, env=environment, start_new_session=True)
+        if process.wait(timeout=60) != 0:
+            raise subprocess.CalledProcessError(process.returncode, [str(binary)])
     finally:
+        if process is not None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            if process.poll() is None:
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
         subprocess.run(["/usr/bin/defaults", "delete", domain],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
