@@ -12,7 +12,7 @@ struct EditorDraftArchiveTests {
         try "baseline".write(to: path, atomically: true, encoding: .utf8)
         let baseline = try FileSaveCoordinator.read(path: path.path)
         var failures = 0
-        for action in ["roundtrip", "normalization", "records", "load", "insert", "refresh", "invalid", "expiry"] {
+        for action in ["roundtrip", "normalization", "resave", "records", "load", "insert", "refresh", "invalid", "expiry"] {
             let previousChecks = checks
             do {
                 try await run(action, root: root, baseline: baseline)
@@ -60,7 +60,47 @@ struct EditorDraftArchiveTests {
         }
     }
 
+    private static func resave(at path: URL) throws {
+        try Data("editable".utf8).write(to: path)
+        var baseline = try FileSaveCoordinator.read(path: path.path)
+        func save(_ text: String, expectingConflict: Bool = false, _ label: String) throws {
+            switch try FileSaveCoordinator.save(text: text, path: path.path, baseline: baseline, protectionEnabled: true) {
+            case .saved(let snapshot):
+                try check(!expectingConflict, label)
+                baseline = snapshot
+            case .conflict: try check(expectingConflict, label)
+            }
+        }
+
+        let limit = FileSaveCoordinator.maxBytes
+        for size in [limit - 1, limit, limit + 1] {
+            try save(String(repeating: "x", count: size), "growing a file to \(size) bytes succeeds")
+            let reopened = try FileSaveCoordinator.read(path: path.path)
+            try check(reopened.size == size && reopened.data?.count == (size <= limit ? size : nil), "ordinary reads keep the size limit")
+            try save("short", "shrinking an unchanged \(size)-byte file should not conflict")
+            try check(try Data(contentsOf: path) == Data("short".utf8), "the second save replaces all \(size) bytes")
+        }
+
+        let large = String(repeating: "x", count: limit + 1)
+        try save(large, "saving past the limit succeeds")
+        let identity = baseline.identity
+        try save(large, "saving identical large content succeeds")
+        try check(baseline.identity == identity, "saving identical large content does not replace the file")
+        let writer = try FileHandle(forWritingTo: path)
+        try writer.seek(toOffset: UInt64(limit))
+        try writer.write(contentsOf: Data("y".utf8))
+        try writer.close()
+        try timestamp(path, seconds: Int(baseline.modificationSeconds), nanoseconds: Int(baseline.modificationNanoseconds))
+        try save("short", expectingConflict: true, "a same-size edit past the limit conflicts even with the original timestamp")
+        try check(try Data(contentsOf: path).last == UInt8(ascii: "y"), "the external last byte survives the conflict")
+
+        try Data(large.utf8).write(to: path, options: .atomic)
+        try timestamp(path, seconds: Int(baseline.modificationSeconds), nanoseconds: Int(baseline.modificationNanoseconds))
+        try save("short", expectingConflict: true, "replacement by identical large content still conflicts")
+    }
+
     private static func run(_ action: String, root: URL, baseline: FileSaveSnapshot) async throws {
+        if action == "resave" { return try resave(at: root.appendingPathComponent("resave.txt")) }
         let directory = root.appendingPathComponent(action)
         let archive = EditorDraftArchive(directory: directory, enabled: true)
         func record(_ id: UUID = UUID(), text: String = "unsaved draft") -> EditorDraftRecord {

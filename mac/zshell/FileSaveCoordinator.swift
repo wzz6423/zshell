@@ -62,6 +62,30 @@ nonisolated enum FileSaveCoordinator {
     }
 
     static func read(path: String, captureBytes: Bool = true) throws -> FileSaveSnapshot {
+        try read(path: path, captureBytes: captureBytes, verifying: nil)
+    }
+
+    private static func largeBaseline(for current: FileSaveSnapshot, matching expected: FileSaveSnapshot?) -> Data? {
+        guard current.size > maxBytes, let expected, let data = expected.data, current.size == data.count,
+            current.identity == expected.identity, current.destinationPath == expected.destinationPath
+        else { return nil }
+        return data
+    }
+
+    private static func matches(_ handle: FileHandle, bytes: Data) throws -> Bool {
+        var offset = bytes.startIndex
+        while offset < bytes.endIndex {
+            // FileHandle's autoreleased chunks can otherwise accumulate until the save returns.
+            let count = min(64 * 1024, bytes.endIndex - offset)
+            guard let chunk = try autoreleasepool(invoking: { try handle.read(upToCount: count) }),
+                !chunk.isEmpty, chunk == bytes[offset ..< offset + chunk.count]
+            else { return false }
+            offset += chunk.count
+        }
+        return true
+    }
+
+    private static func read(path: String, captureBytes: Bool, verifying expected: FileSaveSnapshot?) throws -> FileSaveSnapshot {
         let destination = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         var entry = stat()
         guard lstat(destination.path, &entry) == 0 else {
@@ -89,17 +113,21 @@ nonisolated enum FileSaveCoordinator {
         else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: path])
         }
-        guard before.st_size <= maxBytes else {
-            return snapshot(path: destination.path, entry: before, data: nil)
-        }
-
-        var data = Data()
-        data.reserveCapacity(Int(max(0, before.st_size)))
-        while data.count <= maxBytes {
-            guard let chunk = try handle.read(upToCount: min(64 * 1024, maxBytes + 1 - data.count)),
-                !chunk.isEmpty
-            else { break }
-            data.append(chunk)
+        let bytes: Data?
+        if before.st_size > maxBytes {
+            let current = snapshot(path: destination.path, entry: before, data: nil)
+            guard let saved = largeBaseline(for: current, matching: expected) else { return current }
+            bytes = try matches(handle, bytes: saved) ? saved : nil
+        } else {
+            var data = Data()
+            data.reserveCapacity(Int(max(0, before.st_size)))
+            while data.count <= maxBytes {
+                guard let chunk = try handle.read(upToCount: min(64 * 1024, maxBytes + 1 - data.count)),
+                    !chunk.isEmpty
+                else { break }
+                data.append(chunk)
+            }
+            bytes = data.count <= maxBytes ? data : nil
         }
         var after = stat()
         guard fstat(handle.fileDescriptor, &after) == 0 else {
@@ -114,9 +142,7 @@ nonisolated enum FileSaveCoordinator {
         else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: path])
         }
-        return snapshot(
-            path: destination.path, entry: after,
-            data: data.count <= maxBytes ? data : nil)
+        return snapshot(path: destination.path, entry: after, data: bytes)
     }
 
     static func encodedText(_ text: String, preservingBOMFrom baseline: Data?) -> Data {
@@ -137,8 +163,10 @@ nonisolated enum FileSaveCoordinator {
     ) throws -> Result {
         let data = encodedText(text, preservingBOMFrom: baseline?.data)
         let current = try read(path: path, captureBytes: protectionEnabled)
+        let expected = overwrite ?? baseline
         if protectionEnabled {
-            guard let expected = overwrite ?? baseline, current.matches(expected) else {
+            // Edits can grow past the open limit. Verify those bytes only once, on the final read.
+            guard let expected, current.matches(expected) || largeBaseline(for: current, matching: expected) != nil else {
                 return .conflict(Conflict(path: path, current: current))
             }
         }
@@ -149,13 +177,14 @@ nonisolated enum FileSaveCoordinator {
         if current.data == data { return .saved(current) }
         // Recheck immediately before the atomic replacement, including symlink
         // resolution. A process can still write after this check and be overwritten.
-        let latest = try read(path: path, captureBytes: protectionEnabled)
-        if protectionEnabled, !latest.matches(current) {
+        let latest = try read(path: path, captureBytes: protectionEnabled, verifying: expected)
+        if protectionEnabled, let expected, !latest.matches(expected) {
             return .conflict(Conflict(path: path, current: latest))
         }
         guard latest.canWrite else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: path])
         }
+        if latest.size > maxBytes, latest.data == data { return .saved(latest) }
         let destination = URL(fileURLWithPath: latest.destinationPath)
         try data.write(to: destination, options: .atomic)
         // Keep the bytes we wrote even if an agent changes the path immediately after.
