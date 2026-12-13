@@ -83,12 +83,20 @@ struct BrowserFindTests {
         try await wait { find.matchFound == true }
         let secondPosition = try await scroll(browser)
         try check(secondPosition > firstPosition + 500, "Find Next did not advance to the next visible result")
+        find.bar.field.currentEditor()?.selectedRange = NSRange(location: 0, length: 0)
+        manager.performFindAction(.show)
+        try await wait { find.matchFound == true }
+        try check(
+            find.bar.field.currentEditor()?.selectedRange == NSRange(location: 0, length: find.bar.field.stringValue.utf16.count),
+            "Repeating Find did not select the query")
+        try check(abs(try await scroll(browser) - secondPosition) < 5, "Repeating Find moved the current match")
         manager.performFindAction(.previous)
         try await wait { find.matchFound == true }
         try check(try await scroll(browser) < secondPosition - 500, "Find Previous did not return to the earlier result")
 
         find.bar.field.stringValue = "MissingNeedle"
         find.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: find.bar.field))
+        manager.performFindAction(.show)
         try await wait { find.matchFound == false }
         find.bar.field.stringValue = "ZshellNeedle"
         find.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: find.bar.field))
