@@ -202,9 +202,7 @@ nonisolated enum FileTreeImportService {
         try destination.validate()
         let canonicalDirectory = destination.directory
         let descriptor = destination.directoryDescriptor
-        let caseSensitive =
-            (try? canonicalDirectory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
-            .volumeSupportsCaseSensitiveNames ?? false
+        let volume = try? canonicalDirectory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey, .volumeTypeNameKey])
         var seenPaths: Set<String> = []
         var names: Set<String> = []
         var entries: [Entry] = []
@@ -222,7 +220,14 @@ nonisolated enum FileTreeImportService {
             guard seenPaths.insert(canonicalSource.path).inserted else { continue }
             let name = canonicalSource.lastPathComponent
             let comparison = name.precomposedStringWithCanonicalMapping
-            guard names.insert(caseSensitive ? comparison : comparison.lowercased()).inserted else {
+            let key: String
+            switch (volume?.volumeSupportsCaseSensitiveNames, volume?.volumeTypeName) {
+            case (true, _): key = comparison
+            // Case-insensitive APFS aliases σ/ς and ß/ss, while HFS+ can keep them distinct.
+            case (false, "apfs"): key = comparison.folding(options: .caseInsensitive, locale: nil)
+            default: key = comparison.lowercased()
+            }
+            guard names.insert(key).inserted else {
                 throw Failure.duplicateName(name)
             }
             guard let sourceSnapshot = try snapshot(canonicalSource.path) else { throw Failure.changed }

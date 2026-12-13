@@ -193,6 +193,25 @@ struct FileTreeImportTests {
         try fm.createDirectory(at: another, withIntermediateDirectories: false)
         let duplicate = try file(another, "plain.txt")
         try fails("duplicate source names") { _ = try run([plain, duplicate]) }
+        for (left, right) in [("σ.txt", "ς.txt"), ("µ.txt", "μ.txt"), ("ß.txt", "ss.txt"), ("A.txt", "a.txt"), ("é.txt", "e.txt")] {
+            let pair = try [file(source, left, "first"), file(another, right, "second")]
+            // The source and target share a volume, so lookup tells us which spellings alias there.
+            if fm.fileExists(atPath: source.appendingPathComponent(right).path) {
+                do {
+                    _ = try FileTreeImportService.prepare(
+                        sources: pair, root: target.path, directory: target.path, operation: FileTreeImportOperation())
+                    throw TestFailure(description: "Preflight accepted colliding names \(left) and \(right)")
+                } catch FileTreeImportService.Failure.duplicateName(let name) {
+                    try require(name == right, "Duplicate error names the second item")
+                }
+                try require(!fm.fileExists(atPath: target.appendingPathComponent(left).path), "Preflight leaves the destination untouched")
+            } else {
+                try require(run(pair).count == 2, "Distinct names \(left) and \(right) both import")
+                try require(read(target, left) == "first" && read(target, right) == "second", "Distinct names retain both contents")
+            }
+        }
+        try cleanStaging()
+        print("PASS: batch name collisions follow the destination volume")
 
         let link = source.appendingPathComponent("link")
         try fm.createSymbolicLink(atPath: link.path, withDestinationPath: "missing-target")
