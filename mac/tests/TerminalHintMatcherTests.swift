@@ -47,6 +47,22 @@ struct TerminalHintMatcherTests {
         let wrapped = TerminalHintMatcher.matches(in: snapshot([row("https://example.com/", wraps: true), row("path")]))
         try check(wrapped.map(\.value) == ["https://example.com/path"], "soft-wrapped URL is one hint")
         try check(wrapped[0].fragments.count == 2 && wrapped[0].fragments[1].columns == 0 ..< 4, "soft-wrap fragments align with cells")
+        let bareHosts = ["localhost:3000/health", "www.example.com:8080/docs?q=x#h", "www.example.com/path?q=hello"]
+        let bareHints = TerminalHintMatcher.matches(in: snapshot(bareHosts.map { row($0) }))
+        try check(bareHints.map(\.value) == bareHosts, "bare hosts retain ports, paths, queries and fragments")
+        let wrappedHost = TerminalHintMatcher.matches(in: snapshot([row("at localhost:3000/", wraps: true), row("health.")]))
+        try check(wrappedHost.map(\.value) == ["localhost:3000/health"], "wrapped bare host excludes sentence punctuation")
+        try check(
+            wrappedHost[0].fragments == [.init(row: 0, columns: 3 ..< 18), .init(row: 1, columns: 0 ..< 6)],
+            "wrapped bare host spans the exact URL cells")
+        let existing = [
+            "/tmp/www.example.com/file", "./docs/localhost/log", "localhost-tools/main.swift:12:3", "src/www.example.com/file:12:7",
+            "gateway-localhost/health", "mirror.www.example.com/file", "https://localhost:3000/health?q=x", "www.example.com:8080",
+            "localhost:3000",
+        ]
+        try check(
+            TerminalHintMatcher.matches(in: snapshot(existing.map { row($0) })).map(\.value) == existing,
+            "paths, diagnostics, explicit URLs and plain host ports stay whole")
         var cells = [
             TerminalViewportCell(text: "中", column: 0, width: 2), .init(text: "😀", column: 2, width: 2),
             .init(text: "e\u{301}", column: 4, width: 1), .init(text: " ", column: 5, width: 1),
