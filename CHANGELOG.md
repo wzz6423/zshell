@@ -18,8 +18,8 @@ the original feature bullet instead of adding separate entries for them.
 
 ### Added
 
-- Customize keyboard shortcuts and choose which workspace commands appear in
-  the command palette.
+- Enable or disable workspace features and the command palette, and customize
+  command shortcuts in a categorized Settings catalog.
 - Reorder tabs from the keyboard, return to the last active pane, and swap the
   focused pane with its nearest neighbor in any direction.
 - Navigate between command outputs with keyboard shortcuts, copy the latest
@@ -30,17 +30,31 @@ the original feature bullet instead of adding separate entries for them.
 - Change terminal font size for an individual pane.
 - Choose whether to confirm keeping or removing an associated Git worktree
   when closing its tab.
-- Review updates inline in Settings and browse release history, with a glow
-  around the update action when an update is available.
+- Check, download, and restart for updates inline in Settings, with progress
+  and paginated release history. On macOS 26 or later, installed language
+  models can translate release notes into the selected app language.
+
+### Changed
+
+- Give the update check and restart actions a continuous perimeter glow that
+  respects Reduce Motion.
+- Reduce background Git refresh work and repeated terminal text layout to
+  keep workspaces responsive.
+
+### Fixed
+
+- Keep retained Git diffs accurate after staged renames and file replacements,
+  and bind pull request reviews to the content displayed.
+- Preserve project and working-directory context when extracting a terminal
+  pane, and restore keyboard focus to Markdown previews.
+- Keep host-owned remote sessions accessible after removing their project,
+  and handle large terminal snapshots and exited remote shells reliably.
+- Exclude zsh prompt marks from copied terminal output.
 
 ## [0.1.20]
 
 ### Added
 
-- Protect terminal keyboard input from other apps with optional Secure Keyboard
-  Entry, including Quick Terminal, while releasing it when terminal focus ends.
-- Jump to the previous or next command output from the Terminal menu or with
-  Command-Shift-Up and Command-Shift-Down on either backend and Quick Terminal.
 - Search sidebar projects and tabs by name, then switch directly to the result.
 - Navigate terminal output and scrollback, select text, and copy it with the
   keyboard in Copy Mode on Ghostty, Alacritty, and Quick Terminal.
