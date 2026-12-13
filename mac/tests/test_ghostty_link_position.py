@@ -185,10 +185,8 @@ class GhosttyLinkPositionTests(unittest.TestCase):
             session_source.index("    func terminalDidScroll(")
         ]
         view_source = (REPO / "mac/zshell/ZshellTerminalView.swift").read_text()
-        link_target = view_source[
-            view_source.index("    private func linkTarget(for event:"):
-            view_source.index("    private func contextMenu(")
-        ]
+        start = view_source.index("    private func linkTarget(for event:")
+        link_target = view_source[start:view_source.index("\n    }", start) + len("\n    }")]
         with tempfile.TemporaryDirectory(prefix="zshell-ghostty-links-") as directory:
             package = Path(directory)
             sources = package / "Sources/Harness"
@@ -198,6 +196,7 @@ class GhosttyLinkPositionTests(unittest.TestCase):
                 "enum TerminalLinkTarget: Equatable { case file(URL), url(URL) }\n"
                 "struct Session {\n"
                 "    var foregroundDirectoryPath: String? = nil\n"
+                "    var remoteConnection: String? = nil\n"
                 "    let currentDirectoryPath: String\n"
                 + classifier + "\n}\n"
                 "@MainActor final class ProbeView: AppTerminalView, "
