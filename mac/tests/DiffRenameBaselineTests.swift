@@ -54,16 +54,16 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
     }
 
     @MainActor private static func tab(
-        root: String, path: String, original: String? = nil, staged: Bool = false,
+        root: String, path: String, original: String? = nil, staged: Bool = false, untracked: Bool = false,
         commitHash: String? = nil, treeComparison: DiffTab.TreeComparison? = nil
     ) -> DiffTab {
         #if ZSHELL_DIFF_RENAME_BUILT_APP
             return DiffTab(
-                repoRoot: root, path: path, staged: staged, untracked: false, origPath: original,
+                repoRoot: root, path: path, staged: staged, untracked: untracked, origPath: original,
                 commitHash: commitHash, treeComparison: treeComparison)
         #else
             return DiffTab(
-                root: root, path: path, original: original, staged: staged,
+                root: root, path: path, original: original, staged: staged, untracked: untracked,
                 commitHash: commitHash, treeComparison: treeComparison)
         #endif
     }
@@ -120,7 +120,47 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
             if let statusProcesses {
                 check(commands.filter { $0.contains("status") }.count == statusProcesses, "\(name): bounded status processes")
             }
+            if tab.untracked, tab.origPath == nil {
+                check(!commands.contains { $0.contains("status") && $0.last != tab.path }, "\(name): no repository-wide status")
+            }
         #endif
+    }
+
+    @MainActor private static func retainedUntracked(root: URL, hasHead: Bool) async throws {
+        let name = hasHead ? "untracked" : "unborn-untracked"
+        let original = "source.txt", path = "new.txt"
+        let directory: URL
+        if hasHead {
+            directory = try repository(root, name: name, original: original, content: Data(base.utf8))
+        } else {
+            directory = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            _ = try git(["init", "-q", "--initial-branch=main"], in: directory)
+        }
+        let file = directory.appendingPathComponent(path)
+        try Data(base.utf8).write(to: file)
+        let tab = tab(root: directory.path, path: path, untracked: true)
+        try await expect(tab, old: "", new: base, original: nil, name: name)
+        check(tab.reviewSnapshot != nil, "\(name): untracked file can be reviewed")
+
+        _ = try git(["add", "--", path], in: directory)
+        try Data(edited.utf8).write(to: file)
+        try await expect(tab, old: base, new: edited, original: nil, name: "\(name)-edited")
+        _ = try git(["add", "--", path], in: directory)
+        try await expect(tab, old: edited, new: edited, original: nil, name: "\(name)-staged")
+        check(tab.reviewSnapshot == nil, "\(name): fully staged file has no worktree review")
+        try FileManager.default.removeItem(at: file)
+        try await expect(tab, old: edited, new: "", original: nil, name: "\(name)-deleted")
+        check(tab.reviewSnapshot != nil, "\(name): worktree deletion can be reviewed")
+
+        guard hasHead else { return }
+        try FileManager.default.moveItem(at: directory.appendingPathComponent(original), to: file)
+        _ = try git(["add", "--", original, path], in: directory)
+        try await expect(tab, old: base, new: base, original: nil, name: "\(name)-staged-rename")
+        _ = try git(["commit", "-qm", "rename"], in: directory)
+        _ = try git(["rm", "-q", "--", path], in: directory)
+        try Data(edited.utf8).write(to: file)
+        try await expect(tab, old: "", new: edited, original: nil, name: "\(name)-recreated")
     }
 
     @MainActor private static func retainedRename(root: URL, name: String, original: String, path: String) async throws {
@@ -293,6 +333,8 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
 
     @MainActor static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try await retainedUntracked(root: root, hasHead: true)
+        try await retainedUntracked(root: root, hasHead: false)
         try await retainedRename(root: root, name: "plain", original: "before.txt", path: "after.txt")
         try await retainedRename(root: root, name: "literal", original: "old [*]\t\\name\n.txt", path: ":new [?]\n\\name.txt")
         try await retainedStagedRename(root: root, name: "staged-plain", original: "before.txt", path: "after.txt")
