@@ -54,9 +54,9 @@ nonisolated struct EditorDraftRecord: Codable, Sendable {
             updatedAt <= Date().addingTimeInterval(300),
             Self.absolutePath(baseline.destinationPath), baseline.isRegular,
             let data = baseline.data, data.count <= FileSaveCoordinator.maxBytes,
-            baseline.text != nil, !text.contains("\0"),
+            let baselineText = baseline.text, !text.contains("\0"),
             text.utf8.count <= FileSaveCoordinator.maxBytes,
-            text != baseline.text, (previousPaths?.count ?? 0) <= 8,
+            !text.matchesEditorText(baselineText), (previousPaths?.count ?? 0) <= 8,
             previousPaths?.allSatisfy(Self.absolutePath) != false
         else { return false }
         switch source {
@@ -171,7 +171,7 @@ nonisolated final class EditorDraftArchive: @unchecked Sendable {
                     // A save may have reached disk just before the process
                     // exited. Never resurrect an already-saved stale backup.
                     if let current = try? FileSaveCoordinator.read(path: record.path),
-                        current.text == record.text
+                        record.text.matchesEditorText(current.text)
                     {
                         continuation.resume(returning: nil)
                     } else {
@@ -514,7 +514,7 @@ final class EditorDraftStore: ObservableObject {
     }
 
     private func snapshot(_ id: UUID) -> EditorDraftRecord? {
-        guard let record = clients[id]?.snapshot(), record.text != suppressedText[id] else { return nil }
+        guard let record = clients[id]?.snapshot(), !record.text.matchesEditorText(suppressedText[id]) else { return nil }
         return record
     }
 

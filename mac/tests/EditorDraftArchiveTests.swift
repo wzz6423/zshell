@@ -12,7 +12,7 @@ struct EditorDraftArchiveTests {
         try "baseline".write(to: path, atomically: true, encoding: .utf8)
         let baseline = try FileSaveCoordinator.read(path: path.path)
         var failures = 0
-        for action in ["roundtrip", "records", "load", "insert", "refresh", "invalid", "expiry"] {
+        for action in ["roundtrip", "normalization", "records", "load", "insert", "refresh", "invalid", "expiry"] {
             let previousChecks = checks
             do {
                 try await run(action, root: root, baseline: baseline)
@@ -74,6 +74,21 @@ struct EditorDraftArchiveTests {
             archive.remove(draft.id)
             try archive.flush()
             try check(try await archive.records().isEmpty, "ordered removal clears the draft")
+            return
+        }
+        if action == "normalization" {
+            let path = root.appendingPathComponent("normalization.txt")
+            let composed = "Caf\u{E9}"
+            let decomposed = "Cafe\u{301}"
+            try Data(composed.utf8).write(to: path)
+            let snapshot = try FileSaveCoordinator.read(path: path.path)
+            let draft = EditorDraftRecord(id: UUID(), source: .file(path: path.path), text: decomposed, baseline: snapshot)
+            try check(draft.isValid, "normalization-only edits are valid drafts")
+            try archive.flush([draft])
+            let restored = try await archive.load(draft.id)
+            try check(restored?.text.utf8.elementsEqual(decomposed.utf8) == true, "recovery preserves the exact draft bytes")
+            try Data(decomposed.utf8).write(to: path)
+            try check(try await archive.load(draft.id) == nil, "an exact match on disk still suppresses recovery")
             return
         }
         let originals = (0 ..< EditorDraftArchive.maximumEntries).map { record(text: "draft \($0)") }

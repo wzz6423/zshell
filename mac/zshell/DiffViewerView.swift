@@ -266,7 +266,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         guard !isRestoringDraft else { return }
         // Keep the editor's document and undo history stable until the user
         // leaves edit mode, and never replace an unsaved buffer from disk.
-        guard force || !isEditing, !isDirty || draft == editedNewContent else { return }
+        guard force || !isEditing, !isDirty || editedNewContent.matchesEditorText(draft) else { return }
         reloadGeneration &+= 1
         let generation = reloadGeneration
         (webHostView as? DiffWebHostingView)?.clearReviewSelection()
@@ -386,7 +386,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 new = ""
             }
             if let draft {
-                guard self.editedNewContent == draft else {
+                guard self.editedNewContent.matchesEditorText(draft) else {
                     self.isLoading = false
                     return
                 }
@@ -548,9 +548,9 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     /// the live document; this mirrored value drives dirty state and saving.
     func updateEditedContent(fileID: String, contents: String) {
         guard isEditable, fileID == web.fileID else { return }
-        let changed = editedNewContent != contents
+        let changed = !editedNewContent.matchesEditorText(contents)
         editedNewContent = contents
-        isDirty = contents != savedNewContent
+        isDirty = !contents.matchesEditorText(savedNewContent)
         if changed, isDirty || isLoading {
             // A reload already in flight must not win after the first edit.
             reloadGeneration &+= 1
@@ -631,7 +631,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             case .saved(let snapshot):
                 saveBaseline = snapshot
                 savedNewContent = draft
-                isDirty = editedNewContent != draft
+                isDirty = !editedNewContent.matchesEditorText(draft)
                 if isDirty { EditorDraftStore.shared.schedule(draftID) } else { EditorDraftStore.shared.remove(draftID) }
                 saveError = nil
                 return !isDirty
@@ -668,7 +668,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     func draftSnapshot() -> EditorDraftRecord? {
-        guard isEditable, isDirty, editedNewContent != discardedDraftText, let saveBaseline,
+        guard isEditable, isDirty, !editedNewContent.matchesEditorText(discardedDraftText), let saveBaseline,
             commitHash == nil, treeComparison == nil, !staged
         else { return nil }
         return EditorDraftRecord(
