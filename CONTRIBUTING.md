@@ -151,6 +151,12 @@ The checks cover new shells, retained shells, reattachment, stale launch files,
 and a draft retained across reattachment. Set `ZSHELL_TEST_DERIVED_DATA` to use
 an isolated build. The fixture removes its private PTYs and temporary files.
 
+Run `python3 -B mac/tests/test_editor_draft_archive.py` to check draft recovery
+and quota eviction when backups share a second but have different subsecond
+timestamps. It also covers malformed records and expiry without an app build.
+Add `--source-ref <commit>` to reproduce an earlier archive implementation.
+The fixture removes its files, binaries, and module cache.
+
 ### Memory soak checks
 
 Use the PID-scoped sampler for long-running lifecycle or terminal memory checks:
