@@ -82,18 +82,6 @@ def main():
     application = parser.parse_args().built_app.resolve()
     with tempfile.TemporaryDirectory(prefix="zshell-history-surfaces-", dir="/tmp") as directory:
         temporary = Path(directory)
-        home = temporary / "home"
-        config = home / ".config/zshell-dev/config.toml"
-        config.parent.mkdir(parents=True)
-        config.write_text("ai.enabled = false\nterminal.preserve-sessions = false\n")
-        environment = {key: value for key, value in os.environ.items() if not key.startswith("ZSHELL_")}
-        environment.update(HOME=str(home), CFFIXED_USER_HOME=str(home), ZDOTDIR=str(home),
-                           GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
-
-        repo = temporary / "repo"
-        expected = repository_fixture(repo, temporary / "signing", environment)
-        fixture = temporary / "expected.json"
-        fixture.write_text(json.dumps(expected))
         contents = temporary / "Git History Probe.app/Contents"
         binary = contents / "MacOS/history-probe"
         binary.parent.mkdir(parents=True)
@@ -107,7 +95,20 @@ def main():
         arguments = compiler_arguments(temporary) + built_app_arguments(application)
         arguments += [str(ROOT / "mac/tests/GitHistorySurfaceTests.swift"), "-o", str(binary)]
         subprocess.run(arguments, cwd=ROOT, check=True, timeout=120)
-        for motion in ([], ["--reduce-motion"]):
+        for mode, motion in (("standard", []), ("reduce-motion", ["--reduce-motion"])):
+            run_directory = temporary / mode
+            run_directory.mkdir()
+            home = run_directory / "home"
+            config = home / ".config/zshell-dev/config.toml"
+            config.parent.mkdir(parents=True)
+            config.write_text("ai.enabled = false\nterminal.preserve-sessions = false\n")
+            environment = {key: value for key, value in os.environ.items() if not key.startswith("ZSHELL_")}
+            environment.update(HOME=str(home), CFFIXED_USER_HOME=str(home), ZDOTDIR=str(home),
+                               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+            repo = run_directory / "repo"
+            expected = repository_fixture(repo, run_directory / "signing", environment)
+            fixture = run_directory / "expected.json"
+            fixture.write_text(json.dumps(expected))
             subprocess.run([str(binary), str(repo), str(fixture), *motion], cwd=ROOT,
                            env=environment, check=True, timeout=90)
     print("Git history probe bundle, signing key, repository, preferences, cache, and binary cleaned")
