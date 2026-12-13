@@ -14,6 +14,25 @@ Write release notes for the final product users receive, not the development
 history. When a feature is still unreleased, fold its fixes and refinements into
 the original feature bullet instead of adding separate entries for them.
 
+## [0.1.21]
+
+### Added
+
+- Customize keyboard shortcuts and choose which workspace commands appear in
+  the command palette.
+- Reorder tabs from the keyboard, return to the last active pane, and swap the
+  focused pane with its nearest neighbor in any direction.
+- Navigate between command outputs with keyboard shortcuts, copy the latest
+  completed command output, and paste a terminal selection without changing
+  the clipboard.
+- Enable Secure Keyboard Entry to prevent other apps from observing terminal
+  input while a terminal has focus.
+- Change terminal font size for an individual pane.
+- Choose whether to confirm keeping or removing an associated Git worktree
+  when closing its tab.
+- Review updates inline in Settings and browse release history, with a glow
+  around the update action when an update is available.
+
 ## [0.1.20]
 
 ### Added
