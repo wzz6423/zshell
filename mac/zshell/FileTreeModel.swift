@@ -31,6 +31,7 @@ final class FileTreeModel: nonisolated ObservableObject {
 
     @Published private(set) var rootPath = ""
     @Published private(set) var items: [Item] = []
+    private(set) var contextRevision = 0
     /// Path of the row currently being renamed inline, if any.
     @Published private(set) var renamingPath: String?
     /// The pending new-file/folder input row, if any.
@@ -51,6 +52,17 @@ final class FileTreeModel: nonisolated ObservableObject {
 
     func isExpanded(_ item: Item) -> Bool {
         expanded.contains(item.path)
+    }
+
+    func relativePath(for item: Item) -> String? {
+        guard !item.isDraft, items.contains(item), !rootPath.isEmpty else { return nil }
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard item.path.hasPrefix(prefix) else { return nil }
+        let relative = String(item.path.dropFirst(prefix.count))
+        guard !relative.isEmpty,
+            relative.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
+        else { return nil }
+        return relative
     }
 
     // MARK: - Remote projects
@@ -110,6 +122,7 @@ final class FileTreeModel: nonisolated ObservableObject {
 
     func configureRemote(_ endpoint: SSHEndpoint?, authentication: SSHAuthentication = .agent, credentialID: UUID? = nil) {
         guard endpoint != remoteEndpoint || authentication != remoteAuthentication || credentialID != remoteCredentialID else { return }
+        contextRevision &+= 1
         invalidateLocalRefresh()
         remoteEndpoint = endpoint
         remoteAuthentication = authentication
@@ -372,6 +385,7 @@ final class FileTreeModel: nonisolated ObservableObject {
     /// trees fetch their listings over SSH instead.
     func sync(root: String) {
         if root != rootPath {
+            contextRevision &+= 1
             invalidateLocalRefresh()
             rootPath = root
             expanded = []
