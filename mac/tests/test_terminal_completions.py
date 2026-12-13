@@ -21,7 +21,7 @@ class TerminalCompletionTests(unittest.TestCase):
         cls.addClassCleanup(test_prompt_selection.PromptSelectionTests.doClassCleanups)
 
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="zshell-completions-'", dir="/tmp")
+        self.temporary = tempfile.TemporaryDirectory(prefix="zshell-completions-'")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.user = self.root / "user"
@@ -36,12 +36,16 @@ class TerminalCompletionTests(unittest.TestCase):
     def start(self, configuration="", enabled=True, startup_input=None):
         config = (
             "bindkey -e; PROMPT='READY> '; RPROMPT=''; HISTFILE=/dev/null\n"
+            # Keep the system functions and the directory appended by the production shim.
+            "fpath=(${fpath:#*/site-functions})\n"
             "autoload -Uz compinit; compinit -D -i\n"
             "_fixture() { compadd alpha bravo; }; compdef _fixture zfixture\n"
             f"zfixture() {{ print ran >| {shlex.quote(str(self.sentinel))}; }}\n"
             "_options_fixture() { _arguments '--format[format]:format:(json yaml)' '*:file:_files'; }; "
             "compdef _options_fixture zoptions\n"
-            f"_dump() {{ print -rn -- \"$BUFFER\"$'\\0'\"$CURSOR\"$'\\0'\"$POSTDISPLAY\" >| {shlex.quote(str(self.dump))}; }}\n"
+            # A NUL on the PTY acknowledges the completed write, not just file creation.
+            f"_dump() {{ print -rn -- \"$BUFFER\"$'\\0'\"$CURSOR\"$'\\0'\"$POSTDISPLAY\" >| {shlex.quote(str(self.dump))} "
+            "&& print -rn -- $'\\0'; }\n"
             "zle -N _dump; for map in emacs viins vicmd; do bindkey -M $map '^T' _dump; done\n" + configuration
         )
         if startup_input is not None:
@@ -60,21 +64,18 @@ class TerminalCompletionTests(unittest.TestCase):
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(self.user)
-            os.environ.update(HOME=str(self.user), ZDOTDIR=integration,
-                              ZSHELL_ORIGINAL_ZDOTDIR=str(self.user), TERM="xterm-256color",
-                              LC_ALL="en_US.UTF-8")
-            os.execv("/bin/zsh", ["zsh", "-dil"])
+            os.execve("/bin/zsh", ["zsh", "-dil"], dict(
+                HOME=str(self.user), ZDOTDIR=integration, ZSHELL_ORIGINAL_ZDOTDIR=str(self.user),
+                PATH="/usr/bin:/bin:/usr/sbin:/sbin", TERM="xterm-256color", LC_ALL="en_US.UTF-8",
+            ))
         if startup_input is not None:
             deadline = time.monotonic() + 5
             while not starting.exists() and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertTrue(starting.exists(), "Shell initialization did not start")
             os.write(self.fd, startup_input.encode())
-            output = self.drain()
             release.touch()
-        else:
-            output = b""
-        output += self.drain(0.6)
+        output = self.read_until(b"READY> ")
         self.assertIn(b"READY> ", output)
         self.assertNotIn(b"error", output)
         return output
@@ -90,21 +91,28 @@ class TerminalCompletionTests(unittest.TestCase):
         os.waitpid(self.pid, 0)
         self.fd = None
 
-    def drain(self, duration=0.12):
+    def read_until(self, expected):
         output = bytearray()
-        deadline = time.monotonic() + duration
-        while time.monotonic() < deadline:
-            if select.select([self.fd], [], [], 0.01)[0]:
-                output.extend(os.read(self.fd, 65536))
-        return bytes(output)
+        deadline = time.monotonic() + 5
+        while (remaining := deadline - time.monotonic()) > 0:
+            if not select.select([self.fd], [], [], remaining)[0]:
+                break
+            chunk = os.read(self.fd, 65536)
+            if not chunk:
+                break
+            output.extend(chunk)
+            if expected in output:
+                return bytes(output)
+        self.fail(f"Expected {expected!r} from zsh, got {bytes(output)!r}")
 
-    def keys(self, value, duration=0.15):
+    def keys(self, value, expected=None):
         os.write(self.fd, value.encode() if isinstance(value, str) else value)
-        return self.drain(duration)
+        if expected is not None:
+            return self.read_until(expected)
 
     def state(self):
         self.dump.unlink(missing_ok=True)
-        self.keys(b"\x14")
+        self.keys(b"\x14", b"\0")
         buffer, cursor, suggestion = self.dump.read_bytes().split(b"\0")
         return buffer.decode(), int(cursor), suggestion.decode()
 
@@ -112,22 +120,22 @@ class TerminalCompletionTests(unittest.TestCase):
         output = self.start(startup_input="z")
         self.assertFalse(output.startswith(b"z"), output)
         self.assertEqual(self.state()[0], "z")
-        self.keys(b"\x15read -r answer\r")
-        self.assertIn(b"echo-restored", self.keys(b"echo-restored"))
-        self.keys(b"\r")
+        self.keys(b"\x15read -r answer\r", b"\x1b]133;C;")
+        self.assertIn(b"echo-restored", self.keys(b"echo-restored", b"echo-restored"))
+        self.keys(b"\r", b"READY> ")
 
     def test_startup_restores_echo_when_line_editing_is_disabled(self):
         self.start("unsetopt zle\n", enabled=False)
-        self.assertIn(b"read -r answer", self.keys(b"read -r answer\r"))
-        self.assertIn(b"echo-restored", self.keys(b"echo-restored"))
-        self.keys(b"\r")
+        self.assertIn(b"read -r answer", self.keys(b"read -r answer\r", b"\x1b]133;C;"))
+        self.assertIn(b"echo-restored", self.keys(b"echo-restored", b"echo-restored"))
+        self.keys(b"\r", b"READY> ")
 
     def test_inline_and_menu_selection_accept_without_execution(self):
         self.start()
-        output = self.keys("zfixture ", 0.5)
+        output = self.keys("zfixture ", b"alpha")
         self.assertIn(b"alpha", output)
         self.assertEqual(self.state(), ("zfixture ", 9, "alpha"))
-        menu = self.keys(b"\t")
+        menu = self.keys(b"\t", b"bravo")
         self.assertIn(b"alpha", menu)
         self.assertIn(b"bravo", menu)
         self.keys(b"\x1b[C\r")
@@ -137,26 +145,26 @@ class TerminalCompletionTests(unittest.TestCase):
     def test_menu_cancel_restores_draft(self):
         self.start()
         for cancel in (b"\x07", b"\x1b"):
-            self.keys(b"\x15zfixture ", 0.3)
-            self.keys(b"\t")
-            self.keys(cancel, 0.5)
+            self.keys(b"\x15zfixture ", b"alpha")
+            self.keys(b"\t", b"bravo")
+            self.keys(cancel)
             self.assertEqual(self.state()[0], "zfixture ")
             self.assertFalse(self.sentinel.exists())
 
     def test_inline_accept_and_dismiss(self):
         self.start()
-        self.keys("zfixture ", 0.4)
+        self.keys("zfixture ", b"alpha")
         self.keys(b"\x1b[C")
         self.assertEqual(self.state()[0], "zfixture alpha")
-        self.keys(b"\x15zfixture ", 0.4)
-        self.keys(b"\x1b", 0.5)
+        self.keys(b"\x15zfixture ", b"alpha")
+        self.keys(b"\x1b")
         self.assertEqual(self.state()[0::2], ("zfixture ", ""))
-        self.keys("b", 0.4)
+        self.keys("b", b"ravo")
         self.assertEqual(self.state()[2], "ravo")
 
     def test_arguments_use_registered_completion(self):
         self.start()
-        self.keys("zoptions --format j", 0.4)
+        self.keys("zoptions --format j", b"son")
         self.assertEqual(self.state()[2], "son")
         self.keys(b"\t")
         self.assertEqual(self.state()[0], "zoptions --format json ")
@@ -173,15 +181,15 @@ class TerminalCompletionTests(unittest.TestCase):
         ]:
             with self.subTest(draft=draft):
                 self.keys(b"\x15")
-                self.keys(draft, 0.35)
+                self.keys(draft)
                 self.keys(b"\t")
                 self.assertEqual(self.state()[0], expected)
                 self.assertFalse((self.user / "sentinel").exists())
 
     def test_middle_cursor_completion_preserves_suffix(self):
         self.start()
-        self.keys("zoptions --format j --other", 0.3)
-        self.keys(b"\x1b[D" * 8, 0.25)
+        self.keys("zoptions --format j --other", b"--other")
+        self.keys(b"\x1b[D" * 8)
         self.assertEqual(self.state()[2], "")
         self.keys(b"\t")
         self.assertEqual(self.state()[0].split(), ["zoptions", "--format", "json", "--other"])
@@ -199,15 +207,26 @@ class TerminalCompletionTests(unittest.TestCase):
 
     def test_disabled_setting_keeps_shell_unchanged(self):
         self.start(enabled=False)
-        self.keys("zfixture ", 0.4)
+        self.keys("zfixture ", b"zfixture ")
         self.assertEqual(self.state()[2], "")
 
     def test_shell_completion_is_broad_and_bundled(self):
-        self.start()
-        self.keys("brew --ver", 0.4)
-        self.keys(b"\t")
-        self.assertEqual(self.state()[0], "brew --version ")
-        self.keys(b"\x15zfix", 0.4)
+        self.start(
+            "zmodload zsh/parameter\n"
+            "_completion_source() {\n"
+            "  local fn=$_comps[hello]\n"
+            # compinit can record functions_source even for an unloaded autoload stub.
+            "  local -a pending=( ${(f)\"$(functions -u +)\"} )\n"
+            "  (( ${pending[(Ie)$fn]} )) || LBUFFER=${functions_source[$fn]:A}\n"
+            "}\n"
+            "zle -N _completion_source; bindkey '^O' _completion_source\n"
+        )
+        self.keys("hello --ver\t")
+        self.assertEqual(self.state()[0], "hello --version ")
+        self.keys(b"\x0f")
+        bundle = test_prompt_selection.PromptSelectionTests.helper.parent / "ShellIntegration/TerminalCompletions"
+        self.assertEqual(self.state()[0], str((bundle / "completions/_hello").resolve()))
+        self.keys(b"\x15zfix", b"ture")
         self.assertEqual(self.state()[2], "ture")
 
     def test_xcode_remote_bundle_declares_every_completion_resource(self):
@@ -220,12 +239,13 @@ class TerminalCompletionTests(unittest.TestCase):
 
     def test_control_keys_and_vi_mode(self):
         self.start()
-        self.keys("zfixture ", 0.3)
-        self.keys(b"\x01X\x05", 0.3)
+        self.keys("zfixture ", b"alpha")
+        self.keys(b"\x01X\x05")
         self.assertTrue(self.state()[0].startswith("Xzfixture "))
-        self.keys(b"\x03", 0.3)
-        self.assertIn(b"READY> ", self.keys(b"\x15bindkey -v\r", 0.3))
-        self.keys("zfixture ", 0.3)
+        # If SIGINT arrives while the dump widget returns, ZLE can wait for input before redrawing.
+        self.keys(b"\x03\x15", b"READY> ")
+        self.assertIn(b"READY> ", self.keys(b"bindkey -v\r", b"READY> "))
+        self.keys("zfixture ", b"alpha")
         self.keys(b"\t\x1b[C\r")
         self.assertEqual(self.state()[0], "zfixture bravo ")
         self.assertFalse(self.sentinel.exists())
