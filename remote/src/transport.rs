@@ -569,6 +569,10 @@ mod tests {
 
     #[test]
     fn tailscale_lookup_drains_split_output_and_checks_process_exit() {
+        let test = "transport::tests::tailscale_lookup_drains_split_output_and_checks_process_exit";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let fixture = LookupFixture::new("printf '{\"ready\":'; /bin/sleep 0.04; printf 'true}'");
         assert_eq!(fixture.policy.command(&[]).unwrap()["ready"], true);
 
@@ -600,6 +604,10 @@ mod tests {
 
     #[test]
     fn tailscale_lookup_enforces_output_limit_before_process_exit() {
+        let test = "transport::tests::tailscale_lookup_enforces_output_limit_before_process_exit";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let fixture = LookupFixture::new("/bin/cat output");
         let mut bytes = b"{\"ready\":true}".to_vec();
         bytes.resize(2 * 1024 * 1024, b' ');
@@ -627,6 +635,11 @@ mod tests {
 
     #[test]
     fn tailscale_lookup_deadline_includes_inherited_pipe_after_root_exit() {
+        let test =
+            "transport::tests::tailscale_lookup_deadline_includes_inherited_pipe_after_root_exit";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let fixture = LookupFixture::new(
             "/bin/sleep 20 &\nprintf '%s' \"$!\" > helper.pid\nprintf '{\"ready\":true}'\nexit 0",
         );
@@ -635,6 +648,10 @@ mod tests {
 
     #[test]
     fn tailscale_lookup_deadline_includes_root_after_pipe_eof() {
+        let test = "transport::tests::tailscale_lookup_deadline_includes_root_after_pipe_eof";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let fixture =
             LookupFixture::new("printf '{\"ready\":true}'; exec 1>&-; exec /bin/sleep 20");
         fixture.timed_out();
@@ -642,12 +659,20 @@ mod tests {
 
     #[test]
     fn tailscale_lookup_deadline_reaps_a_root_that_keeps_its_pipe() {
+        let test = "transport::tests::tailscale_lookup_deadline_reaps_a_root_that_keeps_its_pipe";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let fixture = LookupFixture::new("exec /bin/sleep 20");
         fixture.timed_out();
     }
 
     #[test]
     fn tailscale_lookups_remain_independent_under_concurrent_output() {
+        let test = "transport::tests::tailscale_lookups_remain_independent_under_concurrent_output";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
         let fixture = Arc::new(LookupFixture::new("/bin/cat output"));
         fixture.write_output(b"{\"ready\":true}");
         let threads: Vec<_> = (0..8)
@@ -667,19 +692,8 @@ mod tests {
 
     #[test]
     fn tailscale_failed_lookups_close_pipes_without_reader_threads() {
-        if std::env::var_os("ZSHELL_TAILNET_RESOURCE_PROBE").is_none() {
-            // Process-wide counts need an isolated test process, because other
-            // PTY regressions legitimately create threads and descriptors.
-            let status = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "transport::tests::tailscale_failed_lookups_close_pipes_without_reader_threads",
-                    "--test-threads=1",
-                ])
-                .env("ZSHELL_TAILNET_RESOURCE_PROBE", "1")
-                .status()
-                .unwrap();
-            assert!(status.success());
+        let test = "transport::tests::tailscale_failed_lookups_close_pipes_without_reader_threads";
+        if !crate::tests::isolated_resource_probe(test) {
             return;
         }
         let fixture =
