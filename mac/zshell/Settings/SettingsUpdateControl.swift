@@ -751,8 +751,8 @@ final class SettingsFeedbackLink: SettingsHoverButton {
     init(title: String, symbol: String? = nil, brandIcon: String? = nil, url: URL, compact: Bool = false) {
         destination = url
         isCompact = compact
-        if #available(macOS 26, *) {
-            glassBackground = SettingsGlassBackground(cornerRadius: compact ? 14 : 8)
+        if #available(macOS 26, *), compact {
+            glassBackground = SettingsGlassBackground(cornerRadius: 14)
         } else {
             glassBackground = nil
         }

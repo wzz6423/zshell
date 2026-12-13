@@ -72,6 +72,18 @@ struct UpdateMotionProbe {
             [frame.minX, frame.width, frame.maxX, frame.height]
         }
 
+        let destination = URL(string: "https://example.com")!
+        let feedbackLink = SettingsFeedbackLink(title: "Send Feedback", url: destination)
+        let githubLink = SettingsFeedbackLink(title: "GitHub", brandIcon: "github-mark", url: destination)
+        let giteeLink = SettingsFeedbackLink(title: "Gitee", brandIcon: "gitee", url: destination)
+        let starLink = SettingsFeedbackLink(title: "Star", brandIcon: "github-mark", url: destination, compact: true)
+        if #available(macOS 26, *) {
+            precondition([feedbackLink, githubLink, giteeLink].allSatisfy {
+                !descendants($0).contains { $0 is NSGlassEffectView }
+            } && descendants(starLink).contains { $0 is NSGlassEffectView },
+                         "Feedback destinations must stay flat while the GitHub Star action keeps Liquid Glass")
+        }
+
         let action = control.subviews.compactMap { $0 as? NSButton }.first!
         let text = descendants(action).compactMap { $0 as? NSTextField }.first!
         present("Check for Updates")
