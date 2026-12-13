@@ -200,11 +200,21 @@ struct WorkspaceCommandRoutingTests {
         check(!workspace.handleKeyEquivalent(key("d", code: 2, flags: .command)), "unbound split has no fallback")
         settings.resetCommandShortcuts()
 
-        for command in [AppCommand.focusLastActivePane, .swapPaneLeft, .swapPaneRight, .swapPaneUp, .swapPaneDown] {
+        for command in [
+            AppCommand.focusLastActivePane, .swapPaneLeft, .swapPaneRight, .swapPaneUp, .swapPaneDown,
+            .rotatePanesForward, .rotatePanesBackward,
+        ] {
             settings.commandShortcuts[command] = CommandShortcut(character: "j", modifiers: .option)
             let actionCount = workspace.tab.actions.count
             check(workspace.handleKeyEquivalent(key("j", code: 38, flags: .option)), "new configurable action routes: \(command)")
             check(workspace.tab.actions.count == actionCount + 1, "one action per chord: \(command)")
+            if command == .rotatePanesForward || command == .rotatePanesBackward {
+                let expected = command == .rotatePanesForward ? "rotate-forward" : "rotate-backward"
+                check(workspace.tab.actions.last == expected, "Quick Terminal rotates in the bound direction")
+                workspace.tab.hasMultiplePanes = false
+                check(!workspace.handleKeyEquivalent(key("j", code: 38, flags: .option)), "single pane passes through rotation chord")
+                workspace.tab.hasMultiplePanes = true
+            }
             settings.setCommandEnabled(false, for: command)
             check(!workspace.handleKeyEquivalent(key("j", code: 38, flags: .option)), "disabled configurable action stops: \(command)")
             settings.setCommandEnabled(true, for: command)

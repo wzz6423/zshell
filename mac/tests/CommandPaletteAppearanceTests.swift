@@ -136,6 +136,7 @@ struct CommandPaletteAppearanceTests {
 final class TerminalManager: ObservableObject {
     static var paneCommandTarget: PaneTab? { nil }
     static func swapPane(toward direction: PaneDirection) {}
+    static func rotatePanes(forward: Bool) {}
     var isFPSCounterVisible: Bool { false }
     var selectedProject: Project? { nil }
     var projects: [Project] { [] }
@@ -188,7 +189,26 @@ final class TerminalManager: ObservableObject {
 }
 
 enum PaneDirection { case left, right, up, down }
-struct PaneTab { func canSwapPane(toward direction: PaneDirection) -> Bool { false } }
+struct PaneTab {
+    let hasMultiplePanes = false
+    func canSwapPane(toward direction: PaneDirection) -> Bool { false }
+}
+
+enum PaneContent { case session(TerminalSession) }
+
+extension PaletteCommand {
+    static func editorLineNavigationCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
+}
+
+enum TerminalFontZoomController {
+    static let commands: [AppCommand] = []
+    static func perform(_ command: AppCommand, on surface: TerminalSurface) {}
+}
+
+final class TerminalSurface: NSView {
+    struct Routing { let blocksCommands = false }
+    let commandRouting = Routing()
+}
 
 struct Project {
     let id: UUID
@@ -196,6 +216,7 @@ struct Project {
     let isRemote: Bool
     let sessions: [TerminalSession]
     let selectedSession: TerminalSession?
+    var focusedContent: PaneContent? { nil }
     let customDirectory: String?
     func panelRoot(followingSessionAt: String?, foregroundAt: String?) -> (root: String?, unused: Bool) { (nil, false) }
 }
@@ -206,6 +227,7 @@ struct TerminalSession {
     let workingDirectory: String?
     let currentDirectoryPath: String?
     let foregroundDirectoryPath: String?
+    let surface = TerminalSurface()
 }
 
 enum AppCommand: String {
@@ -220,6 +242,10 @@ enum AppCommand: String {
     case nextProject = "next-project"
     case previousProject = "previous-project"
     case switchProject = "switch-project"
+    case rotatePanesForward = "rotate-panes-forward"
+    case rotatePanesBackward = "rotate-panes-backward"
+
+    var title: String { rawValue }
 
     static func identified(by identifier: String) -> AppCommand? {
         switch identifier {
