@@ -44,9 +44,18 @@ CATEGORY_METADATA
                             content.layoutSubtreeIfNeeded()
                             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
                         }
-                        let labels = descendants(editor).compactMap { $0 as? NSTextField }.filter { !$0.isEditable && !$0.isHidden }
-                        let field = descendants(editor).compactMap { $0 as? NSTextField }.first { $0.isEditable }!
                         let popup = descendants(editor).compactMap { $0 as? NSPopUpButton }.first!
+                        func isInsidePopup(_ view: NSView) -> Bool {
+                            var ancestor = view.superview
+                            while let current = ancestor {
+                                if current === popup { return true }
+                                ancestor = current.superview
+                            }
+                            return false
+                        }
+                        let labels = descendants(editor).compactMap { $0 as? NSTextField }.filter { !$0.isEditable && !$0.isHidden }
+                            .filter { !isInsidePopup($0) }
+                        let field = descendants(editor).compactMap { $0 as? NSTextField }.first { $0.isEditable }!
                         samples.append([
                             "language": language.rawValue, "width": width, "policy": policy.rawValue,
                             "valid": path != "relative", "height": editor.frame.height,

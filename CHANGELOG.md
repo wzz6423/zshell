@@ -19,6 +19,12 @@ the original feature bullet instead of adding separate entries for them.
 ### Changed
 
 - Apply consistent scroll-edge motion across project, Info, Files, search, and Git sidebar content.
+- Use Liquid Glass for settings pickers, shortcut recorders, and feedback links on macOS 26 or later.
+- Align browser settings actions to the upper-left of their group, with wrapping
+  at narrow window widths.
+- Group feedback links, update settings, and version status together, with a
+  GitHub Star action beside the page title and release notes below.
+- Show the last update-check time when the page returns to its idle state.
 
 ### Fixed
 

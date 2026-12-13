@@ -744,19 +744,37 @@ private final class UpdateCaptionButton: SettingsHoverButton {
 final class SettingsFeedbackLink: SettingsHoverButton {
     private let destination: URL
     private let content: NSStackView
+    private let arrow: NSImageView
+    private let glassBackground: SettingsGlassBackground?
+    private let isCompact: Bool
 
-    init(title: String, symbol: String? = nil, brandIcon: String? = nil, url: URL) {
+    init(title: String, symbol: String? = nil, brandIcon: String? = nil, url: URL, compact: Bool = false) {
         destination = url
+        isCompact = compact
+        if #available(macOS 26, *) {
+            glassBackground = SettingsGlassBackground(cornerRadius: compact ? 14 : 8)
+        } else {
+            glassBackground = nil
+        }
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 12, weight: .medium)
         label.lineBreakMode = .byTruncatingTail
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(compact ? .required : .defaultLow, for: .horizontal)
         label.setAccessibilityElement(false)
-        let mark = Self.imageView(symbol: symbol, brandIcon: brandIcon, size: 13)
-        let arrow = Self.imageView(symbol: "arrow.up.right", brandIcon: nil, size: 10)
+        var contentViews: [NSView] = []
+        if let brandIcon {
+            contentViews.append(Self.imageView(symbol: nil, brandIcon: brandIcon, size: 13))
+        }
+        if let symbol {
+            let mark = Self.imageView(symbol: symbol, brandIcon: nil, size: 13)
+            if symbol == "star.fill" { mark.contentTintColor = .systemOrange }
+            contentViews.append(mark)
+        }
+        contentViews.append(label)
+        arrow = Self.imageView(symbol: "arrow.up.right", brandIcon: nil, size: 10)
         arrow.contentTintColor = .secondaryLabelColor
-        content = NSStackView(views: [mark, label])
+        content = NSStackView(views: contentViews)
         super.init(frame: .zero)
         self.title = title
         isBordered = false
@@ -770,25 +788,45 @@ final class SettingsFeedbackLink: SettingsHoverButton {
         content.alignment = .centerY
         content.translatesAutoresizingMaskIntoConstraints = false
         arrow.translatesAutoresizingMaskIntoConstraints = false
+        if let glassBackground { addSubview(glassBackground) }
         addSubview(content)
         addSubview(arrow)
+        let trailingGap =
+            compact
+            ? content.trailingAnchor.constraint(equalTo: arrow.leadingAnchor, constant: -8)
+            : content.trailingAnchor.constraint(lessThanOrEqualTo: arrow.leadingAnchor, constant: -8)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 34),
+            heightAnchor.constraint(equalToConstant: compact ? 28 : 34),
             content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            content.trailingAnchor.constraint(lessThanOrEqualTo: arrow.leadingAnchor, constant: -8),
+            trailingGap,
             content.centerYAnchor.constraint(equalTo: centerYAnchor),
             arrow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             arrow.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        if !compact {
+            setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override var intrinsicContentSize: NSSize {
+        guard isCompact else { return NSSize(width: NSView.noIntrinsicMetric, height: 34) }
+        return NSSize(width: ceil(content.fittingSize.width + arrow.fittingSize.width) + 32, height: 28)
+    }
+
+    override func layout() {
+        super.layout()
+        glassBackground?.frame = bounds
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+        let radius: CGFloat = isCompact ? rect.height / 2 : 8
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         let active = isEnabled && (isHovered || isHighlighted)
+        if glassBackground != nil, !active { return }
         let tint = active ? NSColor.controlAccentColor : NSColor.labelColor
         tint.withAlphaComponent(isHighlighted ? 0.14 : active ? 0.08 : 0.04).setFill()
         path.fill()

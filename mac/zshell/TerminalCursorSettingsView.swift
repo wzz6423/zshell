@@ -31,14 +31,15 @@ final class TerminalCursorShapeSettingsView: NSView {
         }
 
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        popup.translatesAutoresizingMaskIntoConstraints = false
+        let popupSurface = SettingsPopUpSurface.wrap(popup)
+        popupSurface.translatesAutoresizingMaskIntoConstraints = false
         popup.setContentHuggingPriority(.required, for: .horizontal)
         let icon = SettingsIconView(
             symbolName: "cursorarrow", color: SettingsCategory.appearance.iconColor,
             size: SettingsMetrics.rowIconSize)
         addSubview(icon)
         addSubview(titleLabel)
-        addSubview(popup)
+        addSubview(popupSurface)
 
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -46,11 +47,11 @@ final class TerminalCursorShapeSettingsView: NSView {
             titleLabel.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsMetrics.iconLabelGap),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             titleLabel.trailingAnchor.constraint(
-                lessThanOrEqualTo: popup.leadingAnchor,
+                lessThanOrEqualTo: popupSurface.leadingAnchor,
                 constant: -16
             ),
-            popup.trailingAnchor.constraint(equalTo: trailingAnchor),
-            popup.centerYAnchor.constraint(equalTo: centerYAnchor),
+            popupSurface.trailingAnchor.constraint(equalTo: trailingAnchor),
+            popupSurface.centerYAnchor.constraint(equalTo: centerYAnchor),
             popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 112),
         ])
     }
@@ -80,7 +81,10 @@ final class TerminalCursorShapeSettingsView: NSView {
     override var intrinsicContentSize: NSSize {
         NSSize(
             width: NSView.noIntrinsicMetric,
-            height: ceil(max(titleLabel.fittingSize.height, popup.fittingSize.height))
+            height: ceil(
+                max(
+                    titleLabel.fittingSize.height,
+                    (popup.superview as? SettingsPopUpSurface)?.fittingSize.height ?? popup.fittingSize.height))
         )
     }
 }

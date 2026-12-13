@@ -870,6 +870,8 @@ final class Updater: ObservableObject {
     private var sessionObservation: AnyCancellable?
     private var preferenceObservations: Set<AnyCancellable> = []
 
+    var lastUpdateCheckDate: Date? { updater.lastUpdateCheckDate }
+
     @Published private(set) var availableUpdateVersion: String?
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var isUpdating = false

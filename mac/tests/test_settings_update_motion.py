@@ -262,6 +262,10 @@ class SettingsUpdateMotionTests(unittest.TestCase):
             root = Path(temporary)
             harness = root / "Probe.swift"
             harness.write_text(HARNESS)
+            glass = root / "Glass.swift"
+            pane_kit = (ROOT / "mac/zshell/Settings/SettingsPaneKit.swift").read_text()
+            glass.write_text("import AppKit\n" + pane_kit[
+                pane_kit.index("final class SettingsGlassBackground:"):pane_kit.index("enum SettingsRowSymbols")])
             binary = root / "probe"
             subprocess.run([
                 "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
@@ -269,7 +273,7 @@ class SettingsUpdateMotionTests(unittest.TestCase):
                 str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
                 str(ROOT / "mac/zshell/Settings/SettingsNavigationMotion.swift"),
                 str(ROOT / "mac/zshell/Settings/SettingsUpdateControl.swift"),
-                str(harness), "-o", str(binary),
+                str(glass), str(harness), "-o", str(binary),
             ], check=True, capture_output=True, text=True)
             reduced = json.loads(subprocess.check_output([str(binary), "--reduce-motion"], text=True, timeout=20))
             self.assertTrue(reduced["reduceMotion"], reduced)

@@ -27,6 +27,11 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     private var lastReleaseNotes: String?
     private var lastPhase: UpdatePhase
     private var pendingCompletionWave: String?
+    private lazy var starLink = SettingsFeedbackLink(
+        title: String(localized: "Star on GitHub"), symbol: "star.fill", brandIcon: "github-mark",
+        url: URL(string: "https://github.com/wzz6423/zshell")!, compact: true)
+
+    override var headerAccessory: NSView? { starLink }
 
     private var previewHint: String? {
         #if DEBUG
@@ -69,13 +74,20 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let labels = NSStackView(views: [versionLabel, statusLabel])
-        labels.spacing = 8
-        labels.alignment = .firstBaseline
+        labels.orientation = .vertical
+        labels.spacing = 3
+        labels.alignment = .leading
         labels.detachesHiddenViews = true
-        versionLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        return SettingsStackRow(views: [labels, updateControl])
+        labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let icon = SettingsIconView(
+            symbolName: "checkmark.seal.fill", color: SettingsCategory.updates.iconColor,
+            size: SettingsMetrics.rowIconSize)
+        let version = NSStackView(views: [icon, labels])
+        version.spacing = SettingsMetrics.iconLabelGap
+        version.alignment = .centerY
+        return SettingsStackRow(views: [version, updateControl])
     }()
-    private lazy var feedbackGroup: SettingsGroup = {
+    private lazy var feedbackRow: SettingsCustomRow = {
         let feedback = SettingsFeedbackLink(
             title: String(localized: "Send Feedback"), symbol: "bubble.left",
             url: URL(string: "https://github.com/wzz6423/zshell/issues/new")!)
@@ -95,7 +107,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         stack.spacing = links.spacing
         feedback.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         links.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        return SettingsGroup(rows: [SettingsCustomRow(stack)])
+        return SettingsCustomRow(stack)
     }()
     private lazy var automaticCheckRow = SettingsRow(
         title: String(localized: "Automatically check for updates"),
@@ -113,12 +125,9 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
             localized: "Installs downloaded updates and restarts Zshell automatically. Running terminal processes will stop."),
         control: automaticInstallSwitch
     )
-    private lazy var updateGroup = SettingsGroup(rows: [
-        automaticCheckRow,
-        automaticDownloadRow,
-        automaticInstallRow,
-        versionRow,
-    ])
+    private lazy var updateGroup = SettingsGroup(
+        header: String(localized: "Feedback & Updates"),
+        rows: [feedbackRow, automaticCheckRow, automaticDownloadRow, automaticInstallRow, versionRow])
     private lazy var previousPageButton = SettingsActionButton(title: String(localized: "Previous")) { [weak self] in
         guard let self, self.currentPage > 0 else { return }
         self.currentPage -= 1
@@ -196,7 +205,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
                         ? String(localized: "Automatically download updates")
                         : String(localized: "Automatically install updates"))
         }
-        return [updateGroup, feedbackGroup, releaseNotesGroup]
+        return [updateGroup, releaseNotesGroup]
     }
 
     override func viewDidLoad() {
@@ -232,9 +241,9 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         let visibility = SettingsVisibility.current
         automaticSwitch.isOn = updater.automaticallyChecksForUpdates
         automaticDownloadSwitch.isOn = updater.automaticallyDownloadsUpdates
-        updateGroup.setRowHidden(!visibility.automaticUpdateDownloads, at: 1)
+        updateGroup.setRowHidden(!visibility.automaticUpdateDownloads, at: 2)
         automaticInstallSwitch.isOn = updater.automaticallyInstallsUpdates
-        updateGroup.setRowHidden(!visibility.automaticUpdateInstallation, at: 2)
+        updateGroup.setRowHidden(!visibility.automaticUpdateInstallation, at: 3)
 
         let phase = updater.phase
         let newVersion = updater.availableUpdateVersion
@@ -271,6 +280,14 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
 
         statusLabel.textColor = phase == .failed ? .systemRed : .secondaryLabelColor
         switch phase {
+        case .idle:
+            if let lastCheck = updater.lastUpdateCheckDate {
+                let format = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: AppLocalization.current.locale)
+                let timestamp = lastCheck.formatted(format)
+                statusLabel.stringValue = String(localized: "Last checked \(timestamp)")
+            } else {
+                statusLabel.stringValue = String(localized: "Not checked yet")
+            }
         case .available, .readyToInstall:
             statusLabel.stringValue = subtitle ?? ""
         case .upToDate:

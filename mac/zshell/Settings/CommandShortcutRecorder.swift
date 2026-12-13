@@ -19,7 +19,11 @@ final class CommandShortcutRecorder: NSButton {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        bezelStyle = .rounded
+        if #available(macOS 26, *) {
+            bezelStyle = .glass
+        } else {
+            bezelStyle = .rounded
+        }
         controlSize = .small
         font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         target = self
