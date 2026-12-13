@@ -197,7 +197,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
     func refreshDirtyState() {
         let dirty: Bool
         if case .text = content {
-            dirty = text != savedText
+            dirty = !text.matchesEditorText(savedText)
         } else {
             dirty = false
         }
@@ -350,7 +350,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
     func reloadFromDiskIfClean(discarding draft: String? = nil) {
         guard !isClosed, !isRestoringDraft, !isReopening else { return }
         if isRemote, AppSettings.shared.remoteFileWritesEnabled, !remoteCanSave, capabilityTask == nil { refreshRemoteCapability() }
-        guard draft.map({ $0 == text }) ?? !isDirty else { return }
+        guard draft.map({ $0.matchesEditorText(text) }) ?? !isDirty else { return }
         if let task = reloadTask, !task.isCancelled {
             return
         }
@@ -376,7 +376,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
             guard !Task.isCancelled,
                 self.reloadGeneration == generation,
                 self.path == expectedPath,
-                draft.map({ $0 == self.text }) ?? !self.isDirty
+                draft.map({ $0.matchesEditorText(self.text) }) ?? !self.isDirty
             else { return }
 
             let loaded = Self.loadedContent(path: expectedPath, result: result)
@@ -467,7 +467,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
                 let snapshot = try await reading.value
                 try Task.checkCancellation()
                 guard !self.isClosed, self.reloadGeneration == generation, self.path == expectedPath,
-                    draft.map({ $0 == self.text }) ?? !self.isDirty
+                    draft.map({ $0.matchesEditorText(self.text) }) ?? !self.isDirty
                 else { return }
                 guard snapshot.isRegular, let data = snapshot.data else {
                     throw snapshot.isRegular ? RemoteFileService.Failure.tooLarge : RemoteFileService.Failure.unsafePath
@@ -512,7 +512,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     func draftSnapshot() -> EditorDraftRecord? {
-        guard !isRemote, isDirty, text != discardedDraftText, let saveBaseline else { return nil }
+        guard !isRemote, isDirty, !text.matchesEditorText(discardedDraftText), let saveBaseline else { return nil }
         return EditorDraftRecord(
             id: draftID, source: .file(path: path), text: text,
             baseline: saveBaseline, editorState: editorState,
@@ -551,7 +551,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
     private func matches(_ loaded: LoadedContent) -> Bool {
         switch (content, loaded.content) {
         case (.text, .text):
-            return savedText == loaded.text
+            return savedText.matchesEditorText(loaded.text)
         case (.image, .image):
             return imageData == loaded.imageData
         case (.quickLook, .quickLook):

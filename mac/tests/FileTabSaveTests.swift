@@ -33,6 +33,56 @@ struct FileTabSaveTests {
         PaneContent.file(file).save()
     }
 
+    @MainActor private static func exactText(root: URL) async throws {
+        let path = root.appendingPathComponent("normalization.txt")
+        let composed = "Caf\u{E9}\r\n"
+        let decomposed = "Cafe\u{301}\r\n"
+        try Data(composed.utf8).write(to: path)
+        let file = try await loaded(path)
+        let source = SourceEditorController(
+            file: file, font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+            palette: .theme(dark: true), wrapLines: false, isFocused: false, onFocused: {}, onSplit: { _ in })
+        func replace(_ text: String) {
+            let editor = source.scrollView.documentView as! STTextView
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: file.text.utf16.count))
+        }
+        replace(decomposed)
+        try check(file.isDirty && file.text.utf8.elementsEqual(decomposed.utf8), "normalization-only typing marks the file dirty")
+        replace(composed)
+        try check(!file.isDirty && file.draftSnapshot() == nil, "restoring identical bytes clears the draft")
+        replace(decomposed)
+        try check(file.save() && !file.isDirty && (try Data(contentsOf: path)) == Data(decomposed.utf8), "file save writes the edited form")
+
+        let revision = file.reloadRevision
+        try Data(composed.utf8).write(to: path, options: .atomic)
+        file.reloadFromDiskIfClean()
+        for _ in 0 ..< 200 where file.reloadRevision == revision { try await Task.sleep(for: .milliseconds(10)) }
+        try check(file.text.utf8.elementsEqual(composed.utf8) && !file.isDirty, "clean reload follows external normalization changes")
+        editAndSave(file, text: file.text + "!")
+        try check(try Data(contentsOf: path) == Data((composed + "!").utf8), "the next edit preserves the reloaded form")
+
+        let first = "x\u{323}\u{301}"
+        let reordered = "x\u{301}\u{323}"
+        try Data(first.utf8).write(to: path)
+        let diff = DiffTab(repoRoot: root.path, path: path.lastPathComponent, staged: false, untracked: true, origPath: nil)
+        for _ in 0 ..< 200 where diff.isLoading { try await Task.sleep(for: .milliseconds(10)) }
+        diff.updateEditedContent(fileID: diff.web.fileID, contents: reordered)
+        try check(
+            diff.isDirty && diff.draftSnapshot()?.isValid == true, "same-length combining mark edits produce a recoverable diff draft")
+        try check(
+            diff.save() && !diff.isDirty && (try Data(contentsOf: path)) == Data(reordered.utf8), "diff save writes the exact mark order")
+        diff.updateEditedContent(fileID: diff.web.fileID, contents: composed)
+        try Data("external".utf8).write(to: path)
+        let saved = diff.save { _, _ in
+            diff.updateEditedContent(fileID: diff.web.fileID, contents: decomposed)
+            return .overwrite
+        }
+        try check(
+            !saved && diff.isDirty && diff.unsavedText?.utf8.elementsEqual(decomposed.utf8) == true
+                && (try Data(contentsOf: path)) == Data(composed.utf8),
+            "changes during conflict resolution stay dirty after saving the compared draft")
+    }
+
     @MainActor private static func compareLayout(path: URL) throws {
         let disk = (0 ..< 300).map { "\($0) disk 中文 👩🏽‍💻 " + String(repeating: "長😀", count: 80) }.joined(separator: "\n")
         let draft = (0 ..< 320).map { "\($0) draft 中文 👩🏽‍💻 " + String(repeating: "長😀", count: 90) }.joined(separator: "\n")
@@ -501,6 +551,7 @@ struct FileTabSaveTests {
         git.arguments = ["init", "--quiet", root.path]
         try git.run()
         git.waitUntilExit()
+        try await exactText(root: root)
         let diff = DiffTab(repoRoot: root.path, path: diffPath.lastPathComponent, staged: false, untracked: true, origPath: nil)
         for _ in 0 ..< 200 where diff.isLoading { try await Task.sleep(for: .milliseconds(10)) }
         try check(diff.isEditable && diff.saveBaseline?.text == "before", "editable diff records the worktree baseline from its real load")

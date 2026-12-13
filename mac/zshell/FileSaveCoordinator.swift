@@ -39,6 +39,15 @@ nonisolated struct FileSaveSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+extension String {
+    /// Swift equality folds canonically equivalent spellings. Editor snapshots
+    /// must compare literally so a change in Unicode normalization survives saving.
+    nonisolated func matchesEditorText(_ other: String?) -> Bool {
+        guard let other else { return false }
+        return (self as NSString).isEqual(to: other)
+    }
+}
+
 nonisolated enum FileSaveCoordinator {
     static let maxBytes = 5 << 20
 

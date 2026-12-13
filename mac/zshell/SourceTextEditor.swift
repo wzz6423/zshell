@@ -285,7 +285,7 @@ final class SourceEditorController: NSObject, STTextViewDelegate {
         guard let editor = textView as? FocusReportingTextView,
             editor.isTextSnapshotValid,
             let pendingTextChange,
-            pendingTextChange.replacement == replacementString,
+            pendingTextChange.replacement.matchesEditorText(replacementString),
             pendingTextChange.range.location >= 0,
             pendingTextChange.range.location + pendingTextChange.range.length
                 <= editor.textSnapshotUTF16Length
@@ -325,7 +325,7 @@ final class SourceEditorController: NSObject, STTextViewDelegate {
             newText,
             utf16Length: textView.textContentManager.length
         )
-        guard newText != file.text else { return }
+        guard !newText.matchesEditorText(file.text) else { return }
         file.text = newText
         file.refreshDirtyState()
     }
