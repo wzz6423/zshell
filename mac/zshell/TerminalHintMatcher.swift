@@ -19,10 +19,14 @@ nonisolated struct TerminalHint: Equatable, Sendable {
 nonisolated enum TerminalHintMatcher {
     static let alphabet = "asdfqwerzxcvjklmiuopghtybn"
 
+    private static let bareHost = #"\b(?:www\.[\w.-]+|localhost)(?::\d{1,5})?"#
+    private static let webSuffix = #"[/?#][^\s<>"']*"#
+
     // Kaku PATTERNS, in their original precedence and capture-group form.
     static let patterns = [
         #"\[[^]]*\]\(([^)]+)\)"#,
-        #"(?:https?://|git@|git://|ssh://|ftp://|file://)\S+"#,
+        // Match standalone hosts before the path rule can claim just `3000/health`.
+        #"(?:https?://|git@|git://|ssh://|ftp://|file://)\S+|(?<![.~@/-])\#(bareHost)\#(webSuffix)"#,
         #"--- a/(\S+)"#,
         #"\+\+\+ b/(\S+)"#,
         #"sha256:([0-9a-f]{64})"#,
@@ -40,7 +44,7 @@ nonisolated enum TerminalHintMatcher {
     private static let expressions = patterns.map { try! NSRegularExpression(pattern: $0) }
     // Bare hosts and filename diagnostics use Zshell's existing link router.
     private static let supplemental = try! NSRegularExpression(
-        pattern: #"(?:\b(?:www\.[\w.-]+|localhost)(?::\d{1,5})?(?:[/?#][^\s<>"']*)?|(?:[.\w~@-]+/)*[\w.@-]+:\d+(?::\d+)?)"#
+        pattern: #"\#(bareHost)(?:\#(webSuffix))?|(?:[.\w~@-]+/)*[\w.@-]+:\d+(?::\d+)?"#
     )
     private static let locationSuffix = try! NSRegularExpression(pattern: #"^:\d+(?::\d+)?"#)
 
