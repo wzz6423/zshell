@@ -521,7 +521,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
 
     func discardDraftBackup() {
         guard !isRemote else { return }
-        discardedDraftText = text
+        discardedDraftText = isDirty ? text : nil
         EditorDraftStore.shared.remove(draftID)
     }
 

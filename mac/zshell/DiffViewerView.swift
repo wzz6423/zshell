@@ -699,7 +699,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     }
 
     func discardDraftBackup() {
-        discardedDraftText = editedNewContent
+        discardedDraftText = unsavedText
         EditorDraftStore.shared.remove(draftID)
     }
 

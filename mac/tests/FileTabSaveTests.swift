@@ -155,6 +155,64 @@ struct FileTabSaveTests {
         try check(descendants(accessory, NSButton.self).isEmpty, "Compare removes its original button")
     }
 
+    @MainActor private static func reloadDraftBackups(root: URL) async throws {
+        let store = EditorDraftStore.shared
+        let filePath = root.appendingPathComponent("reload-backup.txt")
+        let diffPath = root.appendingPathComponent("reload-diff-backup.txt")
+        for path in [filePath, diffPath] { try "original".write(to: path, atomically: true, encoding: .utf8) }
+        let file = try await loaded(filePath)
+        let diff = DiffTab(repoRoot: root.path, path: diffPath.lastPathComponent, staged: false, untracked: true, origPath: nil)
+        for _ in 0 ..< 200 where diff.isLoading { try await Task.sleep(for: .milliseconds(10)) }
+        file.text = "old draft"
+        file.refreshDirtyState()
+        diff.updateEditedContent(fileID: diff.web.fileID, contents: "old draft")
+        store.flush()
+        try check(try await store.archive.load(file.draftID)?.text == "old draft", "file backup exists before conflict reload")
+        try check(try await store.archive.load(diff.draftID)?.text == "old draft", "diff backup exists before Delete Backup")
+        store.discard(diff.draftID)
+        store.flush()
+        try check(try await store.archive.load(diff.draftID) == nil, "Delete Backup survives a flush with no new edits")
+
+        for path in [filePath, diffPath] { try "external".write(to: path, atomically: true, encoding: .utf8) }
+        file.save { _, _ in .reload }
+        diff.save { _, _ in .reload }
+        for _ in 0 ..< 200 where file.isDirty || diff.isLoading { try await Task.sleep(for: .milliseconds(10)) }
+        try check(file.text == "external" && diff.web.newContent == "external", "both editors reload the external text")
+        try check(try await store.archive.load(file.draftID) == nil, "conflict reload removes the discarded file backup")
+
+        let source = SourceEditorController(
+            file: file, font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+            palette: .theme(dark: true), wrapLines: false, isFocused: false, onFocused: {}, onSplit: { _ in })
+        let editor = source.scrollView.documentView as! STTextView
+        editor.insertText("saved", replacementRange: NSRange(location: 0, length: file.text.utf16.count))
+        try check(file.save(), "save a new file baseline after reload")
+        editor.undoManager?.undo()
+        try check(file.isDirty && file.text == "external", "undo returns to the reloaded text as an unsaved edit")
+        diff.updateEditedContent(fileID: diff.web.fileID, contents: "old draft")
+        store.flush()
+        let undone = try await store.archive.load(file.draftID)
+        let retyped = try await store.archive.load(diff.draftID)
+        try check(undone?.text == "external" && undone?.baseline.text == "saved", "undo after save backs up the reloaded file text")
+        try check(
+            retyped?.text == "old draft" && retyped?.baseline.text == "external", "retyping a deleted draft after reload backs it up again")
+
+        try check(diff.save(), "save a new diff baseline after reload")
+        diff.updateEditedContent(fileID: diff.web.fileID, contents: "intermediate")
+        store.flush()
+        try check(try await store.archive.load(diff.draftID)?.text == "intermediate", "intermediate diff backup reaches disk")
+        diff.updateEditedContent(fileID: diff.web.fileID, contents: "external")
+        store.flush()
+        let latest = try await store.archive.load(diff.draftID)
+        try check(
+            latest?.text == "external" && latest?.baseline.text == "old draft", "retyping the reloaded diff replaces the stale backup")
+
+        for pane in [PaneContent.file(file), .diff(diff)] {
+            pane.discardDraftBackup()
+            store.flush()
+            try check(try await store.archive.load(pane.draftID!) == nil, "Don’t Save keeps the \(pane.title) backup removed on quit")
+        }
+    }
+
     @MainActor static func main() async {
         setbuf(stdout, nil)
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -606,5 +664,7 @@ struct FileTabSaveTests {
         try check(
             diff.isDirty && diff.unsavedText == "failed diff reload draft" && diff.saveError != nil,
             "failed diff reload preserves the dirty draft and reports its error")
+
+        try await reloadDraftBackups(root: root)
     }
 }
