@@ -352,9 +352,11 @@ final class RightPanelContainer: NSView {
 
     func updateTabs(manager: TerminalManager, scale: CGFloat) {
         self.manager = manager
-        layer?.backgroundColor = Theme.sidebar.cgColor
         let language = AppLocalization.current.identifier
-        guard selection != manager.panelTab || self.scale != scale || self.language != language else { return }
+        guard selection != manager.panelTab || self.scale != scale || self.language != language else {
+            refreshAppearance()
+            return
+        }
         if selection != nil, selection != manager.panelTab, window?.isVisible == true,
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer
         {
@@ -381,8 +383,15 @@ final class RightPanelContainer: NSView {
             button.setAccessibilityLabel(title)
             button.setAccessibilitySelected(selected)
         }
-        updateHighlight()
+        refreshAppearance()
         needsLayout = true
+    }
+
+    private func refreshAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Theme.sidebar.cgColor
+            updateHighlight()
+        }
     }
 
     private func updateHighlight() {
@@ -393,8 +402,7 @@ final class RightPanelContainer: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        layer?.backgroundColor = Theme.sidebar.cgColor
-        updateHighlight()
+        refreshAppearance()
     }
 
     override func viewDidMoveToWindow() {

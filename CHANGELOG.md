@@ -28,6 +28,7 @@ the original feature bullet instead of adding separate entries for them.
 
 ### Fixed
 
+- Keep the right sidebar and its selected tab colors aligned with dark appearance during redraws.
 - Keep the Git history graph connected while its rows animate at scroll edges, including expanded files.
 
 ## [0.1.21]
