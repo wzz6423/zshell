@@ -918,6 +918,7 @@ struct SettingsReloadTests {
         check(TOML.parse(at: url)?["font-size"]?.double == 32, "termination flush saves last UI update")
         check(Theme.reloads == unchangedThemeReloads + 1, "reset reloads changed themes once")
         try checkLineEndings(settings: settings, url: url)
+        try checkTableComments(settings: settings, url: url)
         print(
             "SettingsReload: all \(parsed.values.count) config keys, changed-only publication, theme/hotkey batching, invalid/delete/empty edits, AI contracts, CRLF/CR/BOM TOML handling and termination flush passed"
         )
@@ -1049,5 +1050,24 @@ struct SettingsReloadTests {
         let liveBOMCRLF = "\u{FEFF}" + liveCRLF.replacingOccurrences(of: "font-size = 22", with: "font-size = 23")
         try Data(liveBOMCRLF.utf8).write(to: url, options: .atomic)
         wait({ settings.fontSize == 23 }, "live reload applies settings from a UTF-8 BOM + CRLF config.toml file")
+    }
+
+    @MainActor private static func checkTableComments(settings: AppSettings, url: URL) throws {
+        let config = """
+            [terminal] # Session settings
+            custom-directory = "~/工作 #1"
+            [editor]#\u{0301} wrap-lines = true [default]
+            wrap-lines = false
+            """
+        try Data(config.utf8).write(to: url, options: .atomic)
+        let expected: [String: TOML.Value] = ["terminal.custom-directory": .string("~/工作 #1"), "editor.wrap-lines": .bool(false)]
+        let imported = TOML.parseStrictly(at: url)
+        check(imported?.malformed == nil && imported?.values == expected, "import ignores table comments but keeps hashes inside strings")
+        check(TOML.parse(at: url) == expected, "startup reads settings under commented table headers")
+        wait(
+            { settings.newSessionCustomDirectory == "~/工作 #1" && !settings.wrapLines },
+            "live reload applies every table with a commented header")
+        let invalid = TOML.parseStrictly(text: "[terminal] extra # comment")
+        check(invalid.malformed?.number == 1, "non-comment text after a table header remains invalid")
     }
 }

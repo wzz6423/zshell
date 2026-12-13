@@ -2042,13 +2042,15 @@ nonisolated enum TOML {
         for (index, rawLine) in lines.enumerated() {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
-            if line.hasPrefix("["), line.hasSuffix("]") {
-                table = String(line.dropFirst().dropLast())
-                    .trimmingCharacters(in: .whitespaces)
-                if table.isEmpty || table.contains("[") || table.contains("]") {
-                    if reportingMalformed {
-                        return (result, MalformedLine(number: index + 1, text: line))
-                    }
+            if line.hasPrefix("[") {
+                let end = line.unicodeScalars.firstIndex(of: "#") ?? line.endIndex
+                let header = line[..<end].trimmingCharacters(in: .whitespaces)
+                if header.hasSuffix("]") {
+                    table = header.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)
+                    if !table.isEmpty, !table.contains("["), !table.contains("]") { continue }
+                }
+                if reportingMalformed {
+                    return (result, MalformedLine(number: index + 1, text: line))
                 }
                 continue
             }
