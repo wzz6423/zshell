@@ -92,7 +92,7 @@ struct GitRepositorySectionMetrics {
     }
 }
 
-final class GitRepositorySectionNSView: NSView, NSTableViewDataSource, NSTableViewDelegate {
+final class GitRepositorySectionNSView: NSView, NSTableViewDataSource, NSTableViewDelegate, ScrollEdgeMotion.Container {
     private let header = NSButton(title: String(localized: "WORKTREES"), target: nil, action: nil)
     private let addButton = NSButton(title: "", target: nil, action: nil)
     private let countLabel = NSTextField(labelWithString: "")
@@ -136,6 +136,11 @@ final class GitRepositorySectionNSView: NSView, NSTableViewDataSource, NSTableVi
     override var intrinsicContentSize: NSSize {
         NSSize(
             width: NSView.noIntrinsicMetric, height: metrics.height(count: rows.count, collapsed: isCollapsed, branchRows: rows.isBranches))
+    }
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        for view in [header, addButton, countLabel] { motion.apply(view, as: .section) }
+        motion.applyRows(in: tableView)
     }
 
     override init(frame frameRect: NSRect) {
