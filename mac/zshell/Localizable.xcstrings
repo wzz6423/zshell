@@ -37753,6 +37753,28 @@
         }
       }
     },
+    "Find in Folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Find in Folder" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在文件夹中查找" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在資料夾中尋找" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "フォルダ内を検索" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "폴더에서 찾기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Rechercher dans le dossier" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Im Ordner suchen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Buscar en la carpeta" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Buscar na Pasta" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Cerca nella cartella" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Zoeken in map" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Найти в папке" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "البحث في المجلد" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ค้นหาในโฟลเดอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Cari di Folder" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tìm trong thư mục" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Klasörde Bul" } }
+      }
+    },
     "Find Next": {
       "localizations": {
         "ar": {

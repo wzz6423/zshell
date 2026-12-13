@@ -63,10 +63,8 @@ final class FileContentSearchPanel: NSView {
 
     private func setUpViews() {
         let searchField = self.searchField
-        searchField.placeholderString = String(localized: "Search File Contents")
         searchField.bezelStyle = .roundedBezel
         searchField.delegate = self
-        searchField.setAccessibilityLabel(String(localized: "Search File Contents"))
 
         // A recessed push-on/push-off button reads as pressed while matching
         // case, the way VS Code's "Aa" toggle does.
@@ -214,8 +212,7 @@ final class FileContentSearchPanel: NSView {
     }
 
     private func refreshLanguage() {
-        searchField.placeholderString = String(localized: "Search File Contents")
-        searchField.setAccessibilityLabel(searchField.placeholderString)
+        refreshScope()
         for (button, title) in [
             (caseButton, String(localized: "Match Case")),
             (stopButton, String(localized: "Stop Search")),
@@ -229,14 +226,23 @@ final class FileContentSearchPanel: NSView {
 
     // MARK: - Model sync
 
+    private func refreshScope() {
+        guard let model else { return }
+        searchField.placeholderString =
+            model.folderPath == nil ? String(localized: "Search File Contents") : String(localized: "Find in Folder")
+        searchField.setAccessibilityLabel(searchField.placeholderString)
+        rootLabel.stringValue = model.searchPath
+        rootLabel.toolTip = model.searchPath
+        rootLabel.isHidden = model.searchPath.isEmpty
+    }
+
     private func syncFromModel() {
         guard let model else { return }
         if searchField.stringValue != model.query {
             searchField.stringValue = model.query
         }
         statusLabel.stringValue = statusText(for: model)
-        rootLabel.stringValue = model.rootPath
-        rootLabel.isHidden = model.rootPath.isEmpty
+        refreshScope()
         stopButton.isHidden = !model.isRunning
         caseButton.state = model.isCaseSensitive ? .on : .off
         tableView.reloadData()

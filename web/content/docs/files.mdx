@@ -22,6 +22,7 @@ Click a file to open it in the focused pane. Right-click for the rest:
 | **Copy Path** | The absolute path |
 | **Copy Relative Path** | The path relative to the current file-tree root, for local and SSH files and folders |
 | **cd Here** | Run `cd <folder>` in the focused terminal |
+| **Find in Folder** | Search file contents only in this local folder and its subfolders |
 | **New File…** / **New Folder…** | Create inside the selected folder |
 | **Rename** | |
 | **Move to Trash** | To the Trash, not deleted outright |
@@ -62,6 +63,11 @@ To search the text inside files, click the magnifying glass in the Files panel,
 or choose **Search File Contents** in the command palette. Enter text and press
 <kbd>Return</kbd> to search the current local project directory. Use **Aa** to
 match case, and open a result to jump to its matching line in the editor.
+
+Right-click a local folder and choose **Find in Folder** to limit the search.
+The path below the search field shows the selected folder. Results still show
+paths relative to the project. Close search and click the magnifying glass to
+search the whole project again.
 
 Content search matches literal text, skips binary files and common dependency
 and build folders, and stops at 2,000 matches. You can stop a running search

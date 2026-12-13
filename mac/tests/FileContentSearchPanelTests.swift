@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 #if ZSHELL_BUILT_APP
+    import Combine
     import STTextView
     import SwiftUI
     @testable import zshell
@@ -25,8 +26,8 @@ struct FileContentSearchPanelTests {
                 try workspaceSettings(root: root)
                 return
             }
-            if mode == "sidebar" {
-                try sidebar(root: root, query: CommandLine.arguments[3])
+            if mode == "sidebar" || mode == "folder-sidebar" {
+                try sidebar(root: root, query: CommandLine.arguments[3], inFolder: mode == "folder-sidebar")
                 return
             }
         #endif
@@ -63,6 +64,57 @@ struct FileContentSearchPanelTests {
             model.sync(root: (root as NSString).appendingPathComponent("empty"))
             try flushPanelUpdates()
             result["rerooted"] = snapshot(model, panel: panel, table: table)
+        } else if mode == "folder" {
+            let folder = (root as NSString).appendingPathComponent("nested")
+            let other = (root as NSString).appendingPathComponent("empty")
+            model.isCaseSensitive = true
+            model.activate(in: folder)
+            try search(model)
+            let revision = model.resultRevision
+            model.sync(root: root)
+            guard model.resultRevision == revision, model.searchPath == folder, model.rootPath == root else {
+                throw failure("Periodic root sync reset the folder search")
+            }
+            result["folder"] = snapshot(model, panel: panel, table: table)
+            model.run()
+            model.activate(in: other)
+            try waitForCallbacks()
+            guard model.searchPath == other, !model.isRunning, model.resultRevision != revision else {
+                throw failure("The previous search still owns the new folder")
+            }
+            result["changed"] = snapshot(model, panel: panel, table: table)
+            try FileManager.default.removeItem(atPath: other)
+            try FileManager.default.createSymbolicLink(atPath: other, withDestinationPath: folder)
+            model.run()
+            guard model.failureMessage != nil, !model.isRunning, model.matches.isEmpty else {
+                throw failure("A folder replaced by a link was searched")
+            }
+            model.activate(in: folder)
+            model.run()
+            AppSettings.shared.setCommandEnabled(false, for: .searchFileContents)
+            model.activate(in: folder)
+            AppSettings.shared.setCommandEnabled(true, for: .searchFileContents)
+            try waitForCallbacks()
+            guard !model.isActive, model.searchPath == root, model.matches.isEmpty, !model.isRunning else {
+                throw failure("Disabling search retained the folder scope or late results")
+            }
+            model.activate(in: folder)
+            model.run()
+            panel.cancelOperation(nil)
+            try waitForCallbacks()
+            guard !model.isActive, model.matches.isEmpty, model.searchPath == root else {
+                throw failure("Closing search left the folder scope or late results")
+            }
+            model.toggle()
+            try search(model)
+            result["reopened"] = snapshot(model, panel: panel, table: table)
+            model.activate(in: folder)
+            model.run()
+            model.sync(root: folder)
+            try waitForCallbacks()
+            guard model.folderPath == nil, model.matches.isEmpty, !model.isRunning, model.query == CommandLine.arguments[3],
+                model.isCaseSensitive, model.failureMessage == nil
+            else { throw failure("A different project root retained folder results or dropped the search options") }
         } else if mode == "settings" || mode == "settings-running" {
             let saved = model.matches
             let query = model.query
@@ -283,7 +335,14 @@ struct FileContentSearchPanelTests {
                 throw failure("The remapped project search shortcut did not dispatch")
             }
             try wait("The remapped shortcut did not open project search") { searchField() != nil }
+            // The window can disappear before AppKit finishes closing the popover and allows it to reopen.
+            var popoverClosed = false
+            let closeObserver = NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)
+                .filter { ($0.object as? NSPopover)?.contentViewController is WorkspaceSearchViewController }
+                .sink { _ in popoverClosed = true }
+            defer { closeObserver.cancel() }
             AppSettings.shared.setCommandEnabled(false, for: .searchWorkspace)
+            try wait("The remapped search popover did not close") { popoverClosed }
             AppSettings.shared.setCommandEnabled(true, for: .searchWorkspace)
             guard AppSettings.shared.setCommandShortcut(nil, for: .searchWorkspace) == nil else {
                 throw failure("The project search shortcut could not be unbound")
@@ -324,7 +383,7 @@ struct FileContentSearchPanelTests {
         }
 
         /// Keep the production sidebar callback intact; inspect the FileTab it places in the project.
-        private static func sidebar(root: String, query: String) throws {
+        private static func sidebar(root: String, query: String, inFolder: Bool) throws {
             let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
             let expectedHome = URL(fileURLWithPath: root).appendingPathComponent("home").resolvingSymlinksInPath()
             guard home == expectedHome else { throw failure("The sidebar fixture requires its disposable HOME") }
@@ -347,7 +406,7 @@ struct FileContentSearchPanelTests {
             let model = manager.fileContentSearch
             model.sync(root: root)
             model.query = query
-            model.activate()
+            if !inFolder { model.activate() }
             let hosting = NSHostingView(rootView: RightSidebarView(manager: manager, git: GitStatusModel()))
             hosting.frame = NSRect(x: 0, y: 0, width: 420, height: 500)
             let window = SearchPanelFixtureWindow(
@@ -355,6 +414,9 @@ struct FileContentSearchPanelTests {
                 styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = hosting
             defer { window.contentView = nil; window.close() }
+            if inFolder {
+                try openFolderMenu(root: root, manager: manager, hosting: hosting, window: window)
+            }
             try wait("The production sidebar did not mount its search panel") {
                 hosting.layoutSubtreeIfNeeded()
                 return descendants(hosting).contains { $0 is FileContentSearchPanel }
@@ -364,7 +426,19 @@ struct FileContentSearchPanelTests {
             else {
                 throw failure("The production sidebar result table is missing")
             }
-            try search(model)
+            if inFolder {
+                let labels = panel.subviews.compactMap { $0 as? NSTextField }
+                guard let path = model.folderPath,
+                    labels.contains(where: { !$0.isHidden && $0.stringValue == path && $0.toolTip == path }),
+                    let field = labels.first(where: { $0.isEditable }), field.stringValue == query,
+                    field.accessibilityLabel() == String(localized: "Find in Folder"),
+                    panel.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+                else { throw failure("Missing active folder label or search field") }
+                try wait("Folder grep did not complete") { !model.isRunning }
+                try flushPanelUpdates()
+            } else {
+                try search(model)
+            }
             var result = snapshot(model, panel: panel, table: table)
             var editors: [[String: Any]] = []
             if table.numberOfRows > 1 {
@@ -400,9 +474,71 @@ struct FileContentSearchPanelTests {
             result["editors"] = editors
             result["projectFileTabs"] = project.tabs.count
             result["terminalSessions"] = project.sessions.count
+            if inFolder {
+                let other = Project(fallbackName: "Same root", manager: manager, createInitialSession: false)
+                other.customDirectory = root
+                manager.projects.append(other)
+                model.run()
+                manager.selectedProjectID = other.id
+                model.sync(root: root)
+                try waitForCallbacks()
+                guard model.folderPath == nil, model.matches.isEmpty, !model.isRunning, model.query == query else {
+                    throw failure("A project sharing the same root inherited a folder search")
+                }
+            }
             result["offscreenSafe"] = QuickTerminalOffscreen.isSafe()
             result["windowVisible"] = window.isVisible
             print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self))
+        }
+
+        private static func openFolderMenu(root: String, manager: TerminalManager, hosting: NSView, window: NSWindow) throws {
+            try wait("The production Files panel did not mount") {
+                hosting.layoutSubtreeIfNeeded()
+                return descendants(hosting).contains { $0 is AppKitFileTreePanel }
+            }
+            let tree = manager.fileTree
+            tree.sync(root: root)
+            guard let files = descendants(hosting).compactMap({ $0 as? AppKitFileTreePanel }).first,
+                let table = descendants(files).compactMap({ $0 as? NSTableView }).first
+            else { throw failure("Missing file tree table") }
+            try wait("The local tree did not load") {
+                hosting.layoutSubtreeIfNeeded()
+                return tree.items.contains { $0.name == "nested" } && table.numberOfRows == tree.items.count
+            }
+            func action(_ name: String?) throws -> NSMenuItem? {
+                let y: CGFloat
+                if let name {
+                    guard let row = tree.items.firstIndex(where: { $0.name == name }) else { throw failure("Missing row: \(name)") }
+                    y = table.rect(ofRow: row).midY
+                } else {
+                    y = table.bounds.maxY + 50
+                }
+                let event = NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: table.convert(NSPoint(x: 40, y: y), to: nil), modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!
+                return table.menu(for: event)?.item(withTitle: String(localized: "Find in Folder"))
+            }
+            guard try action(nil) == nil, try action("outside.txt") == nil, let stale = try action("nested"), stale.isEnabled else {
+                throw failure("Find in Folder should appear only on real folders")
+            }
+            AppSettings.shared.setCommandEnabled(false, for: .searchFileContents)
+            guard try action("nested")?.isEnabled == false, NSApp.sendAction(stale.action!, to: stale.target, from: stale),
+                !manager.fileContentSearch.isActive
+            else { throw failure("An open context menu bypassed the search setting") }
+            AppSettings.shared.setCommandEnabled(true, for: .searchFileContents)
+            let original = manager.selectedProjectID
+            let remote = Project(
+                fallbackName: "Remote", manager: manager,
+                location: .ssh(endpoint: try SSHEndpoint(host: "localhost"), remoteDirectory: root),
+                createInitialSession: false)
+            manager.projects.append(remote)
+            manager.selectedProjectID = remote.id
+            guard try action("nested") == nil else { throw failure("SSH folder menu exposed a local search") }
+            manager.selectedProjectID = original
+            manager.projects.removeAll { $0 === remote }
+            guard let item = try action("nested"), NSApp.sendAction(item.action!, to: item.target, from: item),
+                manager.fileContentSearch.folderPath == (root as NSString).appendingPathComponent("nested")
+            else { throw failure("Find in Folder did not activate the clicked folder") }
         }
 
         private static func focusedFile(_ project: Project) -> FileTab? {

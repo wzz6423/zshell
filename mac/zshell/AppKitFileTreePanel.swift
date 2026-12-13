@@ -604,6 +604,11 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
             }
             if item.isDirectory {
                 add(String(localized: "cd Here"), command: .changeTerminalDirectory) { [weak self] in self?.cd(to: item.path) }
+                add(String(localized: "Find in Folder"), command: .searchFileContents) { [weak self] in
+                    guard let self, !isRemote, let search = manager?.fileContentSearch, model.items.contains(item) else { return }
+                    search.sync(root: root)
+                    search.activate(in: item.path)
+                }
             }
             menu.addItem(.separator())
         }

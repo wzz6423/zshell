@@ -18,6 +18,7 @@ Fai clic su un file per aprirlo nel pannello attivo. Il clic destro offre il res
 | **Mostra nel Finder** | |
 | **Copia percorso** | Il percorso assoluto |
 | **cd qui** | Esegue `cd <folder>` nel terminale attivo |
+| **Cerca nella cartella** | Cerca testo solo nei file di questa cartella locale e delle sue sottocartelle |
 | **Nuovo file…** / **Nuova cartella…** | Crea nella cartella selezionata |
 | **Rinomina** | |
 | **Sposta nel Cestino** | Sposta nel Cestino senza eliminare definitivamente |
@@ -51,6 +52,8 @@ In caso di nomi esistenti puoi **Sostituire**, **Ignorare** o **Annullare**. Una
 La palette (<kbd>Cmd</kbd>+<kbd>P</kbd>) trova file per nome o percorso tra i progetti locali aperti nella finestra corrente, insieme a comandi e sessioni. Selezionare un file passa al suo progetto e lo apre lì.
 
 Per cercare testo nei file, fai clic sulla lente nel pannello File o scegli **Cerca contenuto dei file** nella palette. Inserisci il testo e premi <kbd>Return</kbd> per cercare nella directory del progetto locale corrente. **Aa** distingue maiuscole e minuscole; apri un risultato per raggiungere la riga corrispondente nell'editor.
+
+Per limitare la ricerca, fai clic con il pulsante destro su una cartella locale e scegli **Cerca nella cartella**. Sotto il campo di ricerca appare il percorso della cartella selezionata. I risultati mostrano sempre i percorsi relativi alla radice del progetto. Chiudi la ricerca e fai clic sulla lente per cercare di nuovo nell'intero progetto.
 
 La ricerca usa testo letterale, salta binari e cartelle comuni di dipendenze e build, e si ferma a 2.000 corrispondenze. Puoi interromperla mantenendo i risultati o chiuderla per tornare all'albero. I progetti SSH sono esclusi dalle ricerche locali.
 

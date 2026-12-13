@@ -141,6 +141,16 @@ class FileContentSearchPanelTests(unittest.TestCase):
         _, _, expected = self.write_matches()
         self.assert_actions(self.probe("actions"), expected)
 
+    def test_folder_search_keeps_options_but_clears_scope_and_late_results(self):
+        _, _, expected = self.write_matches()
+        (self.root / "outside.txt").write_text("needle outside\nNEEDLE uppercase\n")
+        result = self.probe("folder")
+        self.assert_rows(result["folder"], expected)
+        self.assert_rows(result["changed"], [])
+        self.assertCountEqual(result["reopened"]["matches"], expected + [
+            {"path": "outside.txt", "line": 1, "content": "needle outside"},
+        ])
+
     def test_disabled_search_preserves_context_and_restarts_when_enabled(self):
         _, _, expected = self.write_matches()
         result = self.probe("settings")
@@ -187,7 +197,15 @@ class FileContentSearchPanelTests(unittest.TestCase):
     @unittest.skipUnless(BUILT_APP, "Use --built-app or ZSHELL_TEST_DERIVED_DATA for the production sidebar")
     def test_production_sidebar_opens_and_reuses_the_project_file_from_result_actions(self):
         path, text, expected = self.write_matches()
-        result = self.probe("sidebar")
+        self.assert_sidebar_results(self.probe("sidebar"), path, text, expected)
+
+    @unittest.skipUnless(BUILT_APP, "Use --built-app or ZSHELL_TEST_DERIVED_DATA for the production folder menu")
+    def test_folder_menu_limits_search_and_reveals_the_project_file_and_line(self):
+        path, text, expected = self.write_matches()
+        (self.root / "outside.txt").write_text("needle outside\n")
+        self.assert_sidebar_results(self.probe("folder-sidebar"), path, text, expected)
+
+    def assert_sidebar_results(self, result, path, text, expected):
         self.assert_rows(result, expected)
         self.assertFalse(result["selectionOnlyOpenedFile"])
         self.assertEqual(result["clickedRow"], 0)
