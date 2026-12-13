@@ -18,11 +18,13 @@ import Darwin
 import Foundation
 
 @MainActor protocol TerminalBackendSurface {
+    func historyTail(maxLines: Int) -> (text: String, truncated: Bool)?
     func exportScreenFile() -> String?
     func exportScrollbackFile() -> String?
 }
 
 @MainActor final class RefreshSurface: TerminalBackendSurface {
+    func historyTail(maxLines: Int) -> (text: String, truncated: Bool)? { nil }
     var foregroundPid: pid_t? = 4242
     var screen = "COMPLETED_SHELL_OUTPUT"
     func clearScreen() { screen = "" }

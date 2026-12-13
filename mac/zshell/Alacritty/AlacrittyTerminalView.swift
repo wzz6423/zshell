@@ -198,6 +198,8 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     private let metalDevice = AlacrittyTerminalView.sharedDevice
     private var renderScheduled = false
+    private var frozenFrameTimer: Timer?
+    private var lastFrozenFrame: CFTimeInterval = 0
     /// IME callbacks change only transient Metal instances, not emulator rows.
     private var preeditChanged = false
     /// The blink timer toggled the cursor. The next frame must present, but
@@ -252,6 +254,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     deinit {
+        frozenFrameTimer?.invalidate()
         directoryTimer?.invalidate()
         cursorTimer?.invalidate()
         selectionAutoscrollTimer?.invalidate()
@@ -318,6 +321,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     private func updateBackingLayerActivity(forceFrame: Bool = false) {
         if shouldKeepMetalLayerActive {
+            cancelFrozenFrame()
             let needsMetalLayer = !(layer is CAMetalLayer)
             guard needsMetalLayer || forceFrame else { return }
             if needsMetalLayer {
@@ -341,6 +345,8 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// same surface directly without copying it through the CPU.
     private func freezeVisibleFrame(cursorHasFocus: Bool? = nil) {
         guard isSurfaceVisible, layer is CAMetalLayer else { return }
+        cancelFrozenFrame()
+        lastFrozenFrame = CACurrentMediaTime()
         let cursorWasVisible = !cursorBlinking || cursorVisible
         // The last active frame may be the hidden half of a cursor blink.
         // Present the steady inactive cursor before retaining that drawable.
@@ -389,6 +395,31 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         }
         replaceBackingLayer(with: makeBackingLayer())
         freezeVisibleFrame(cursorHasFocus: false)
+    }
+
+    private func cancelFrozenFrame() {
+        frozenFrameTimer?.invalidate()
+        frozenFrameTimer = nil
+    }
+
+    /// Rebuilding a frozen frame creates a Metal renderer and waits for the GPU.
+    /// Keep the first output immediate and coalesce bursts without postponing the last frame.
+    private func scheduleOutputFrame() {
+        guard frozenFrameTimer == nil else { return }
+        let delay = lastFrozenFrame + 0.05 - CACurrentMediaTime()
+        guard !(layer is CAMetalLayer), delay > 0 else {
+            scheduleRender()
+            return
+        }
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.frozenFrameTimer = nil
+                self.scheduleRender()
+            }
+        }
+        frozenFrameTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// AppKit can revoke CAMetalLayer drawables before focus-loss callbacks
@@ -470,6 +501,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     func detach() {
+        cancelFrozenFrame()
         logContentRevision &+= 1
         hintMode.dismiss(restoringFocus: false)
         foregroundProcessProvider = nil
@@ -503,6 +535,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             updateActiveTimers()
             updateFocusReport()
         } else {
+            cancelFrozenFrame()
             events?.terminalDidResignFocus()
             stopSelectionAutoscroll()
             isPointerInside = false
@@ -1082,19 +1115,11 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// AppKit abandon it part-way, leaving stale rows on screen.
     private func reportScroll() {
         guard let handle else { return }
-        var snapshot = ZshellSnapshot()
-        zshell_alacritty_snapshot(handle, &snapshot)
-
-        let total = UInt64(snapshot.total_lines)
-        let viewport = UInt64(snapshot.screen_lines)
-        // `display_offset` counts up as the viewport moves back through the
-        // scrollback; Zshell's scrollbar measures down from the oldest row.
-        let scrolledBack = UInt64(snapshot.display_offset)
-        let top =
-            total > viewport
-            ? (total - viewport) - min(scrolledBack, total - viewport) : 0
+        let scroll = zshell_alacritty_scroll_metrics(handle)
+        // `display_offset` counts up from the prompt, the scrollbar down from the oldest row.
         let position = TerminalScrollPosition(
-            totalRows: total, viewportRows: viewport, topRow: top
+            totalRows: UInt64(scroll.history_lines + scroll.screen_lines), viewportRows: UInt64(scroll.screen_lines),
+            topRow: UInt64(max(0, scroll.history_lines - scroll.display_offset))
         )
         events?.terminalDidScroll(position)
     }
@@ -1213,7 +1238,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
                 inputContext?.invalidateCharacterCoordinates()
             }
             if isSurfaceVisible {
-                scheduleRender()
+                scheduleOutputFrame()
                 reportScroll()
             }
         case ZSHELL_EVENT_TITLE:
@@ -1438,11 +1463,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     func scroll(toFraction fraction: Double) {
         events?.terminalWillChangeViewport()
         guard let handle else { return }
-        var snapshot = ZshellSnapshot()
-        zshell_alacritty_snapshot(handle, &snapshot)
-        let history =
-            snapshot.total_lines > snapshot.screen_lines
-            ? snapshot.total_lines - snapshot.screen_lines : 0
+        let history = zshell_alacritty_scroll_metrics(handle).history_lines
         // The scrollbar runs oldest-to-newest; display offset runs the other way.
         let fromTop = Int((Double(history) * fraction).rounded())
         zshell_alacritty_scroll_to_offset(handle, history - min(fromTop, history))
@@ -1501,6 +1522,15 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         }
         if revealed { scheduleRender(force: true); reportScroll() }
         return revealed
+    }
+
+    func historyTail(maxLines: Int) -> (text: String, truncated: Bool)? {
+        var truncated = false
+        guard maxLines > 0, let handle,
+            let text = zshell_alacritty_history_tail(handle, maxLines, &truncated)
+        else { return nil }
+        defer { zshell_alacritty_string_free(text) }
+        return (String(cString: text), truncated)
     }
 
     func exportScreenFile() -> String? {
@@ -1791,11 +1821,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         if event.modifierFlags.contains(.command), let handle {
             switch Int(event.keyCode) {
             case 115: // Command-Home
-                var snapshot = ZshellSnapshot()
-                zshell_alacritty_snapshot(handle, &snapshot)
-                let history =
-                    snapshot.total_lines > snapshot.screen_lines
-                    ? snapshot.total_lines - snapshot.screen_lines : 0
+                let history = zshell_alacritty_scroll_metrics(handle).history_lines
                 zshell_alacritty_scroll_to_offset(handle, history)
                 scheduleRender(force: true)
                 reportScroll()

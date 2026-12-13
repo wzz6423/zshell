@@ -206,6 +206,35 @@ pub(crate) fn serialize_vt<T: EventListener>(
     serialize_vt_range(term, theme, first_line, last_line, 0, usize::MAX).unwrap()
 }
 
+/// Start at a logical line boundary so the first cell never loses its
+/// preceding soft-wrapped text, SGR state or hyperlink.
+#[cfg(feature = "renderer")]
+pub(crate) fn serialize_vt_tail<T: EventListener>(
+    term: &Term<T>,
+    theme: &ZshellTheme,
+    lines: usize,
+) -> (Vec<u8>, bool) {
+    let top = term.topmost_line();
+    let bottom = term.bottommost_line();
+    let mut first = bottom;
+    let mut remaining = lines;
+    while first > top {
+        let previous = Line(first.0 - 1);
+        if !term.grid()[previous][Column(term.columns() - 1)]
+            .flags
+            .contains(Flags::WRAPLINE)
+        {
+            if remaining <= 1 {
+                break;
+            }
+            remaining -= 1;
+        }
+        first = previous;
+    }
+    let bytes = serialize_vt_range(term, theme, first, bottom, 0, usize::MAX).unwrap();
+    (bytes, first > top)
+}
+
 pub(crate) fn serialize_vt_bounded<T: EventListener>(
     term: &Term<T>,
     theme: &ZshellTheme,

@@ -7,9 +7,8 @@ import AppKit
 import Darwin
 import Foundation
 
-/// Captures and normalizes styled terminal history without reaching into a
-/// terminal backend's buffer representation. A backend writes its screen to a
-/// temporary VT file; the rest of this utility operates only on that stream.
+/// Captures styled history from a backend's in-memory VT tail or validated
+/// screen export without reaching into the emulator's grid.
 enum TerminalHistorySerializer {
     nonisolated enum CaptureResult: Sendable {
         case captured(String?)
@@ -73,15 +72,19 @@ enum TerminalHistorySerializer {
     static func capture(
         from surface: any TerminalBackendSurface, maxLines: Int
     ) -> CaptureResult {
-        guard maxLines > 0,
-            let captureFile = validatedCaptureFile(for: surface.exportScreenFile())
-        else { return .failed }
+        guard maxLines > 0 else { return .failed }
+        if let tail = surface.historyTail(maxLines: maxLines),
+            case .captured(let history) = normalizedHistory(from: tail.text, maxLines: maxLines, truncated: tail.truncated)
+        {
+            return .captured(history)
+        }
+        guard let captureFile = validatedCaptureFile(for: surface.exportScreenFile()) else { return .failed }
         defer { removeCaptureFile(captureFile) }
 
         guard let capturedVT = try? String(contentsOf: captureFile.fileURL, encoding: .utf8) else {
             return .failed
         }
-        return .captured(normalizedHistory(from: capturedVT, maxLines: maxLines))
+        return normalizedHistory(from: capturedVT, maxLines: maxLines, truncated: false)
     }
 
     /// Plain visible rows for the Ctrl-Tab thumbnail. This uses the backend's
@@ -313,42 +316,54 @@ enum TerminalHistorySerializer {
     }
 
     /// Normalizes a backend-emitted VT stream for replay into a fresh terminal.
-    private static func normalizedHistory(from capture: String, maxLines: Int) -> String? {
-        let capture = strippingColorConfigurationOSC(from: capture)
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-
-        var lines =
-            capture
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map(String.init)
-            .filter { !isRestoredBanner($0) }
-
-        // Screen dumps include unused rows below the last prompt. ANSI-only
-        // rows (for example a trailing SGR reset) are blank for this purpose.
-        while let last = lines.last, isVisiblyBlank(last) {
-            lines.removeLast()
+    private static func normalizedHistory(from capture: String, maxLines: Int, truncated: Bool) -> CaptureResult {
+        // A palette OSC can span rows. Remove it before locating line boundaries,
+        // then walk backwards so discarded scrollback never becomes an array of strings.
+        var text = strippingColorConfigurationOSC(from: capture)
+        if text.utf8.contains(13) {
+            // Preserve Foundation's handling of combining marks after a carriage return.
+            text = text.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
         }
-        guard !lines.isEmpty else { return nil }
-
-        if lines.count > maxLines {
-            lines.removeFirst(lines.count - maxLines)
+        let bytes = text.utf8
+        var end = bytes.endIndex
+        var lines: [String] = []
+        while lines.count < maxLines {
+            let separator = bytes[..<end].lastIndex(of: 10)
+            let start = separator.map { bytes.index(after: $0) } ?? bytes.startIndex
+            let line = String(decoding: bytes[start ..< end], as: UTF8.self)
+            if !isRestoredBanner(line), !lines.isEmpty || !isVisiblyBlank(line) {
+                lines.append(line)
+            }
+            guard let separator else { break }
+            end = separator
         }
+        // Blank rows and old dividers may have consumed the entire suffix.
+        // In that case retry with the full export instead of shortening history.
+        guard !truncated || lines.count == maxLines else { return .failed }
+        guard !lines.isEmpty else { return .captured(nil) }
 
-        let history = lines.joined(separator: "\r\n")
-        guard containsANSI(in: history) else { return history }
+        let history = lines.reversed().joined(separator: "\r\n")
+        guard containsANSI(in: history) else { return .captured(history) }
 
         // A capped capture may begin in the middle of an attribute run, and a
         // backend dump must never leak its final SGR state into the live prompt.
         var wrapped = history
         if !startsWithReset(wrapped) { wrapped = reset + wrapped }
         if !endsWithReset(wrapped) { wrapped += reset }
-        return wrapped
+        return .captured(wrapped)
     }
 
     /// Removes only palette/default-color OSC commands. SGR and semantic OSC
     /// sequences such as hyperlinks remain byte-for-byte intact.
     private static func strippingColorConfigurationOSC(from input: String) -> String {
+        // Look for ESC ] or U+009D before allocating a scalar array for the whole export.
+        var previous: UInt8 = 0
+        let hasOSC = input.utf8.contains { byte in
+            defer { previous = byte }
+            return (previous == 0x1b && byte == 0x5d) || (previous == 0xc2 && byte == 0x9d)
+        }
+        guard hasOSC else { return input }
         let scalars = Array(input.unicodeScalars)
         var output = ""
         var index = 0
@@ -431,9 +446,9 @@ enum TerminalHistorySerializer {
     }
 
     private static func isRestoredBanner(_ line: String) -> Bool {
-        restoredBannerTexts.contains(
-            visibleText(in: line).trimmingCharacters(in: .whitespaces)
-        )
+        // The rule survives even when style sequences separate its glyphs.
+        guard line.unicodeScalars.contains("\u{2500}") else { return false }
+        return restoredBannerTexts.contains(visibleText(in: line).trimmingCharacters(in: .whitespaces))
     }
 
     private static func isVisiblyBlank(_ line: String) -> Bool {

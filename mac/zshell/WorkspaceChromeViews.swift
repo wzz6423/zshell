@@ -10,6 +10,8 @@ import AppKit
 class WorkspaceChromeButton: NSButton {
     var onAction: (() -> Void)?
     private var isHovered = false
+    private var configuredSymbol: (name: String, size: CGFloat)?
+    private weak var symbolImage: NSImage?
 
     init(symbol: String, label: String, action: (() -> Void)? = nil) {
         super.init(frame: .zero)
@@ -29,8 +31,13 @@ class WorkspaceChromeButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func configure(symbol: String, label: String, pointSize: CGFloat = 12) {
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: pointSize, weight: .medium))
+        // Reassigning the image invalidates the cell's raster on every workspace refresh.
+        if configuredSymbol?.name != symbol || configuredSymbol?.size != pointSize || image !== symbolImage || image == nil {
+            image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: pointSize, weight: .medium))
+            configuredSymbol = (symbol, pointSize)
+            symbolImage = image
+        }
         contentTintColor = .secondaryLabelColor
         toolTip = label
         setAccessibilityLabel(label)

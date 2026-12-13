@@ -297,6 +297,10 @@ protocol TerminalBackendSurface: NSView {
     /// TerminalFind to navigate the backend's asynchronous native search.
     func revealLogMatch(needle: String, occurrence: Int, total: Int) -> Bool?
 
+    /// A suffix of whole logical VT lines for history restore. Backends that
+    /// cannot export a suffix use the validated full-screen file instead.
+    func historyTail(maxLines: Int) -> (text: String, truncated: Bool)?
+
     /// Writes the screen and scrollback to a temporary file as a VT stream and
     /// returns its path, for `TerminalHistorySerializer`.
     ///
@@ -322,6 +326,7 @@ extension TerminalBackendSurface {
         guard maxBytes > 0, let text = commandText(at: location, part: part), text.utf8.count <= maxBytes else { return nil }
         return text
     }
+    func historyTail(maxLines: Int) -> (text: String, truncated: Bool)? { nil }
     var logContentRevision: UInt64 { 0 }
     var findMatchesNewestFirst: Bool { false }
     func revealLogMatch(needle: String, occurrence: Int, total: Int) -> Bool? { nil }

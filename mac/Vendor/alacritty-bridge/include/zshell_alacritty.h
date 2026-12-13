@@ -211,6 +211,14 @@ void zshell_alacritty_resolve_clipboard(ZshellTerminal *handle, uint64_t request
                                       const uint8_t *bytes, size_t len, bool approved);
 void zshell_alacritty_resize(ZshellTerminal *handle, uint16_t columns, uint16_t rows,
                            uint16_t cell_width, uint16_t cell_height);
+typedef struct {
+  size_t history_lines;
+  size_t screen_lines;
+  size_t display_offset;
+} ZshellScrollMetrics;
+
+ZshellScrollMetrics zshell_alacritty_scroll_metrics(ZshellTerminal *handle);
+
 /// Scrolls by `delta` lines, positive toward older output.
 void zshell_alacritty_scroll(ZshellTerminal *handle, int32_t delta);
 /// Puts the viewport `offset` lines above the live prompt.
@@ -231,6 +239,10 @@ bool zshell_alacritty_has_selection(ZshellTerminal *handle);
 /// Copies into `buffer`, returning bytes written — or the length required when
 /// `buffer` is NULL or `capacity` is too small.
 size_t zshell_alacritty_selection_text(ZshellTerminal *handle, uint8_t *buffer, size_t capacity);
+
+/// Styled logical rows plus the viewport. Free with zshell_alacritty_string_free.
+/// `truncated` reports whether older rows were omitted.
+char *zshell_alacritty_history_tail(ZshellTerminal *handle, size_t lines, bool *truncated);
 
 /// Whole buffer (or scrollback alone) as a styled VT stream, same length
 /// protocol. ANSI attributes, truecolor, hyperlinks and combining marks are

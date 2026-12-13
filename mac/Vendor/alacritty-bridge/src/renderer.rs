@@ -1327,6 +1327,33 @@ pub unsafe extern "C" fn zshell_alacritty_resize(
     terminal.notifier.on_resize(window_size);
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct ZshellScrollMetrics {
+    pub history_lines: usize,
+    pub screen_lines: usize,
+    pub display_offset: usize,
+}
+
+/// Scroll notifications need only the grid dimensions, not a copy of every cell.
+///
+/// # Safety
+/// `handle` must be live or null.
+#[no_mangle]
+pub unsafe extern "C" fn zshell_alacritty_scroll_metrics(
+    handle: *mut ZshellTerminal,
+) -> ZshellScrollMetrics {
+    let Some(terminal) = handle.as_ref() else {
+        return ZshellScrollMetrics::default();
+    };
+    let term = terminal.term.lock();
+    ZshellScrollMetrics {
+        history_lines: term.history_size(),
+        screen_lines: term.screen_lines(),
+        display_offset: term.grid().display_offset(),
+    }
+}
+
 /// Scrolls by `delta` lines, positive toward older output.
 ///
 /// # Safety
@@ -1714,6 +1741,31 @@ fn regex_escape(needle: &str) -> String {
 }
 
 // MARK: - Screen contents
+
+/// Leave room for blank rows below the prompt. Swift can request the full
+/// export if removing old restore banners takes it below the requested count.
+///
+/// # Safety
+/// `handle` must be live and `truncated` writable. Free the result with
+/// `zshell_alacritty_string_free`.
+#[no_mangle]
+pub unsafe extern "C" fn zshell_alacritty_history_tail(
+    handle: *mut ZshellTerminal,
+    lines: usize,
+    truncated: *mut bool,
+) -> *mut c_char {
+    if handle.is_null() || truncated.is_null() || lines == 0 {
+        return std::ptr::null_mut();
+    }
+    let terminal = &*handle;
+    let theme = terminal.shared.lock().theme;
+    let (bytes, omitted) = {
+        let term = terminal.term.lock();
+        serialize_vt_tail(&term, &theme, lines.saturating_add(term.screen_lines()))
+    };
+    *truncated = omitted;
+    std::ffi::CString::new(bytes).map_or(std::ptr::null_mut(), std::ffi::CString::into_raw)
+}
 
 /// Writes the whole buffer — scrollback and screen — as a styled VT stream
 /// into `buffer`, using the same length protocol as selection text. This backs
@@ -2152,6 +2204,23 @@ mod tests {
     }
 
     #[test]
+    fn scroll_metrics_match_the_grid_without_consuming_damage() {
+        let mut terminal = DamageTerminal::new();
+        terminal.damage();
+        terminal.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\n");
+        unsafe { zshell_alacritty_scroll(terminal.0, 2) };
+        let metrics = unsafe { zshell_alacritty_scroll_metrics(terminal.0) };
+        assert_eq!(metrics.history_lines, 4);
+        assert_eq!(metrics.screen_lines, 4);
+        assert_eq!(metrics.display_offset, 2);
+        assert_eq!(terminal.damage(), (ZSHELL_DAMAGE_FULL, vec![]));
+        terminal.feed(b"\x1b[?1049h");
+        let alternate = unsafe { zshell_alacritty_scroll_metrics(terminal.0) };
+        assert_eq!(alternate.history_lines, 0);
+        assert_eq!(alternate.display_offset, 0);
+    }
+
+    #[test]
     fn damage_resize_scroll_and_grid_mutations_keep_full_invalidation() {
         let mut terminal = DamageTerminal::new();
         terminal.damage();
@@ -2577,6 +2646,23 @@ mod tests {
             let term = parse(text.as_bytes());
 
             assert_eq!(url_in(&term, ascii_point(text, needle)), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn history_tail_matches_full_export_across_soft_wraps() {
+        let text = format!(
+            "{}\x1b[1;32m{}\x1b[0m\r\n\x1b]8;;https://example.org\x07link\x1b]8;;\x07\r\nend",
+            "older\r\n".repeat(20),
+            "Cafe\u{301}中文".repeat(30)
+        );
+        let term = parse(text.as_bytes());
+        let full = serialize_vt(&term, &theme(), false);
+        let rows: Vec<_> = full.split_inclusive(|byte| *byte == b'\n').collect();
+        for count in [1, 2, 3, 4, rows.len(), usize::MAX] {
+            let (tail, truncated) = serialize_vt_tail(&term, &theme(), count);
+            assert_eq!(tail, rows[rows.len().saturating_sub(count)..].concat());
+            assert_eq!(truncated, count < rows.len());
         }
     }
 

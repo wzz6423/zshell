@@ -61,9 +61,12 @@ with tempfile.TemporaryDirectory(prefix="zshell-history-persistence-", dir="/tmp
             source = temporary / "TerminalHistory.swift"
             source.write_bytes(subprocess.check_output(
                 ["git", "show", f"{options.source_ref}:mac/zshell/TerminalHistory.swift"], cwd=ROOT))
+        else:
+            command += ["-D", "HISTORY_TAIL_PROBE"]
         support = temporary / "Surface.swift"
         support.write_text("""import Foundation
 @MainActor protocol TerminalBackendSurface {
+    func historyTail(maxLines: Int) -> (text: String, truncated: Bool)?
     func exportScreenFile() -> String?
     func exportScrollbackFile() -> String?
 }
