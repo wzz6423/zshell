@@ -56,8 +56,9 @@ final class SettingsRow: NSView {
         )
         super.init(frame: .zero)
 
+        let controlSurface = if let popup = control as? NSPopUpButton { SettingsPopUpSurface.wrap(popup) } else { control }
         stack.addArrangedSubview(labels)
-        stack.addArrangedSubview(control)
+        stack.addArrangedSubview(controlSurface)
         stack.orientation = .horizontal
         stack.alignment = horizontalAlignment
         stack.spacing = SettingsMetrics.labelControlGap
@@ -65,6 +66,7 @@ final class SettingsRow: NSView {
         labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
         labels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         control.setContentHuggingPriority(.required, for: .horizontal)
+        controlSurface.setContentHuggingPriority(.required, for: .horizontal)
         if let actions {
             actions.setHuggingPriority(.required, for: .horizontal)
             for view in actions.arrangedSubviews {
@@ -288,8 +290,7 @@ final class SettingsButtonFlowRow: NSView {
         var rowHeight: CGFloat = 0
         var line: [(NSButton, NSRect)] = []
         func placeLine() {
-            let offset = availableWidth - x + spacing
-            for (button, frame) in line { button.frame = frame.offsetBy(dx: offset, dy: 0) }
+            for (button, frame) in line { button.frame = frame }
             line.removeAll(keepingCapacity: true)
         }
         for button in buttons where !button.isHidden {

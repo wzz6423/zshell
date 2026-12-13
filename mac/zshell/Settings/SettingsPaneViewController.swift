@@ -22,7 +22,22 @@ class SettingsPaneViewController: NSViewController {
     private var category: SettingsCategory?
     private var observations: Set<AnyCancellable> = []
 
-    var transitionViews: [NSView] { [categoryTitle, groupStack] }
+    var headerAccessory: NSView? { nil }
+    private lazy var categoryHeader: NSView = {
+        guard let headerAccessory else { return categoryTitle }
+        let stack = NSStackView(views: [categoryTitle, headerAccessory])
+        stack.alignment = .centerY
+        stack.spacing = SettingsMetrics.labelControlGap
+        stack.distribution = .fill
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.wantsLayer = true
+        categoryTitle.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        headerAccessory.setContentHuggingPriority(.required, for: .horizontal)
+        headerAccessory.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return stack
+    }()
+
+    var transitionViews: [NSView] { [categoryHeader, groupStack] }
     var isTransitioningOut = false {
         didSet {
             (view as? SettingsScrollView)?.isTransitioningOut = isTransitioningOut
@@ -49,7 +64,7 @@ class SettingsPaneViewController: NSViewController {
     }
 
     func applyScrollMotion(_ motion: ScrollEdgeMotion) {
-        motion.apply(categoryTitle, as: .title)
+        motion.apply(categoryHeader, as: .title)
         for view in groupStack.arrangedSubviews { motion.apply(view) }
     }
 
@@ -58,7 +73,7 @@ class SettingsPaneViewController: NSViewController {
         let content = SettingsPaneContentView()
         content.translatesAutoresizingMaskIntoConstraints = false
         content.wantsLayer = true
-        content.addSubview(categoryTitle)
+        content.addSubview(categoryHeader)
 
         groupStack.orientation = .vertical
         groupStack.alignment = .leading
@@ -74,15 +89,15 @@ class SettingsPaneViewController: NSViewController {
             content.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
             content.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            categoryTitle.leadingAnchor.constraint(
+            categoryHeader.leadingAnchor.constraint(
                 equalTo: content.leadingAnchor,
                 constant: SettingsMetrics.paneInset
             ),
-            categoryTitle.trailingAnchor.constraint(
+            categoryHeader.trailingAnchor.constraint(
                 equalTo: content.trailingAnchor,
                 constant: -SettingsMetrics.paneInset
             ),
-            categoryTitle.topAnchor.constraint(
+            categoryHeader.topAnchor.constraint(
                 equalTo: content.topAnchor,
                 constant: SettingsMetrics.paneVerticalInset
             ),
@@ -95,7 +110,7 @@ class SettingsPaneViewController: NSViewController {
                 constant: -SettingsMetrics.paneInset
             ),
             groupStack.topAnchor.constraint(
-                equalTo: categoryTitle.bottomAnchor,
+                equalTo: categoryHeader.bottomAnchor,
                 constant: SettingsMetrics.groupSpacing
             ),
             groupStack.bottomAnchor.constraint(
