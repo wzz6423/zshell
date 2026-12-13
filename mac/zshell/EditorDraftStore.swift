@@ -50,12 +50,14 @@ nonisolated struct EditorDraftRecord: Codable, Sendable {
     }
 
     var isValid: Bool {
+        let textByteCount = text.utf8.count
         guard version == 1, updatedAt.timeIntervalSince1970.isFinite,
             updatedAt <= Date().addingTimeInterval(300),
             Self.absolutePath(baseline.destinationPath), baseline.isRegular,
             let data = baseline.data, data.count <= FileSaveCoordinator.maxBytes,
-            let baselineText = baseline.text, !text.contains("\0"),
-            text.utf8.count <= FileSaveCoordinator.maxBytes,
+            let baselineText = baseline.text, textByteCount <= FileSaveCoordinator.maxBytes,
+            // Only U+0000 encodes a zero byte in UTF-8. Scan the payload without the C terminator.
+            text.withCString({ memchr($0, 0, textByteCount) == nil }),
             !text.matchesEditorText(baselineText), (previousPaths?.count ?? 0) <= 8,
             previousPaths?.allSatisfy(Self.absolutePath) != false
         else { return false }
