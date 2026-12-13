@@ -262,7 +262,8 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
             progress: downloadProgress,
             enabled: updater.canPerformUpdateAction || previewHint != nil, busy: isBusy,
             cancellable: isBusy && updater.canCancelUpdate,
-            discoveryWave: detectedUpdate, completionRipple: downloadCompleted)
+            discoveryWave: detectedUpdate, completionRipple: downloadCompleted,
+            persistentAura: phase == .idle || phase == .upToDate || wantsRestart)
         updateControl.actionMenu = updater.canSkipUpdate ? updateMenu : nil
 
         lastAvailableVersion = newVersion

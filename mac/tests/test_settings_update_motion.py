@@ -58,11 +58,11 @@ struct UpdateMotionProbe {
             return (layer.animationKeys() ?? []) + (layer.sublayers ?? []).flatMap { animations(in: $0) }
         }
         func present(_ title: String, busy: Bool = false, progress: Double? = nil,
-                     cancel: Bool = false, discovery: Bool = false, completion: Bool = false) {
+                     cancel: Bool = false, discovery: Bool = false, completion: Bool = false, aura: Bool = false) {
             control.present(
                 title: title, subtitle: nil, symbol: completion ? "checkmark" : "arrow.down", progress: progress,
                 enabled: !busy, busy: busy, cancellable: cancel,
-                discoveryWave: discovery, completionRipple: completion)
+                discoveryWave: discovery, completionRipple: completion, persistentAura: aura)
             host.layoutSubtreeIfNeeded()
             control.layoutSubtreeIfNeeded()
             CATransaction.flush()
@@ -84,7 +84,49 @@ struct UpdateMotionProbe {
                      "Check must give immediate feedback unless Reduce Motion is on")
         for direction in [NSUserInterfaceLayoutDirection.rightToLeft, .leftToRight] {
             control.userInterfaceLayoutDirection = direction
+            present("Check for Updates", aura: true)
+            wait(0.03)
+            let perimeter = control.layer!.sublayers!.flatMap { $0.sublayers ?? [] }.first {
+                $0.name == "update.perimeter"
+            }!
+            let gradient = perimeter.sublayers!.compactMap { $0 as? CAGradientLayer }.first!
+            precondition(!perimeter.isHidden && (perimeter.mask as? CAShapeLayer)?.path?.isEmpty == false,
+                         "The idle check action must show a perimeter aura, including under Reduce Motion")
+            precondition(gradient.type == .conic && gradient.bounds.width >= hypot(control.bounds.width, control.bounds.height),
+                         "The rotating gradient must cover the whole outline")
+            let rotation = gradient.animation(forKey: "update.perimeter.rotation") as? CABasicAnimation
+            precondition((rotation != nil) == !reduceMotion
+                         && animations(in: perimeter).contains("update.perimeter.breathe") == !reduceMotion,
+                         "Reduce Motion must keep the aura static")
+            if let rotation {
+                precondition(rotation.duration == 4.8 && rotation.repeatCount == .infinity,
+                             "The perimeter must flow continuously at the reference speed")
+                precondition(((rotation.toValue as! NSNumber).doubleValue > 0) == (direction == .leftToRight),
+                             "The perimeter must follow the reading direction")
+                wait(0.08)
+                let before = gradient.presentation()!.transform
+                present("Check for Updates", aura: true)
+                wait(0.01)
+                let after = gradient.presentation()!.transform
+                precondition(abs(before.m11 - after.m11) < 0.1 && abs(before.m12 - after.m12) < 0.1,
+                             "Repeated state notifications must not restart the perimeter")
+            }
+            let auraTarget = text.convert(NSPoint(x: text.bounds.midX, y: text.bounds.midY), to: host)
+            precondition(host.hitTest(auraTarget) === action, "The perimeter must preserve the action hit target")
+            control.isHidden = true
+            precondition(!animations(in: perimeter).contains("update.perimeter.rotation"),
+                         "Hiding the update control must stop the perimeter")
+            control.isHidden = false
+            precondition(animations(in: perimeter).contains("update.perimeter.rotation") == !reduceMotion,
+                         "Showing the update control must resume the perimeter")
+            present("Restart to Finish Update", completion: true, aura: true)
+            wait(0.03)
+            precondition(!perimeter.isHidden, "The ready-to-restart action must retain the perimeter")
+            present("Try Again")
+            precondition(perimeter.isHidden && animations(in: perimeter).isEmpty,
+                         "A failed check must clear the perimeter")
             present("Download Update", discovery: true)
+            precondition(perimeter.isHidden, "An available download must not look completed")
             control.playPendingWave()
             wait(0.05)
             let layers = control.layer!.sublayers!
@@ -177,8 +219,21 @@ struct UpdateMotionProbe {
         present("Check for Updates")
         wait(0.45)
         let cleanAfterCancel = animations(in: control.layer).allSatisfy {
-            !["update.transition.wave", "update.completion.ripple", "update.activity", "update.state.geometry"].contains($0)
+            !["update.transition.wave", "update.completion.ripple", "update.activity", "update.state.geometry",
+              "update.perimeter.rotation", "update.perimeter.breathe"].contains($0)
         }
+        present("Check for Updates", aura: true)
+        window.orderOut(nil)
+        wait(0.05)
+        precondition(!animations(in: control.layer).contains("update.perimeter.rotation"),
+                     "Closing the settings window must stop the perimeter")
+        window.orderBack(nil)
+        wait(0.05)
+        precondition(animations(in: control.layer).contains("update.perimeter.rotation") == !reduceMotion,
+                     "Reopening settings must resume the perimeter")
+        control.removeFromSuperview()
+        precondition(!animations(in: control.layer).contains("update.perimeter.rotation"),
+                     "Removing the update pane must stop the perimeter")
         let cancelButton = control.subviews.compactMap { $0 as? NSButton }.last!
         let result: [String: Any] = [
             "reduceMotion": reduceMotion,
