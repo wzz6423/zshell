@@ -339,6 +339,12 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         ) {
             TerminalManager.swapPane(toward: .down)
         }
+        for forward in [true, false] {
+            command(
+                tabs, forward ? .rotatePanesForward : .rotatePanesBackward,
+                enabled: { TerminalManager.paneCommandTarget?.hasMultiplePanes == true }
+            ) { TerminalManager.rotatePanes(forward: forward) }
+        }
         tabs.addItem(.separator())
         managed(
             tabs, .togglePaneZoom, enabled: { $0.hasSplitPanes }

@@ -255,15 +255,13 @@ indirect enum PaneNode {
         }
     }
 
-    func swapping(_ first: Pane, with second: Pane) -> PaneNode {
+    func mapPanes(_ transform: (Pane) -> Pane) -> PaneNode {
         switch self {
         case .pane(let pane):
-            if pane.id == first.id { return .pane(second) }
-            if pane.id == second.id { return .pane(first) }
-            return self
+            return .pane(transform(pane))
         case .split(var split):
-            split.first = split.first.swapping(first, with: second)
-            split.second = split.second.swapping(first, with: second)
+            split.first = split.first.mapPanes(transform)
+            split.second = split.second.mapPanes(transform)
             return .split(split)
         }
     }
@@ -555,7 +553,10 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
         }
     }
 
-    var hasMultiplePanes: Bool { allPanes.count > 1 }
+    var hasMultiplePanes: Bool {
+        if case .split = layout { return true }
+        return false
+    }
 
     var canReplaceFilePreview: Bool {
         guard isFilePreview, customName == nil, allPanes.count == 1,
@@ -755,7 +756,23 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
             let neighbor = allPanes.first(where: { $0.id == neighborID })
         else { return }
         unzoom()
-        layout = layout.swapping(focused, with: neighbor)
+        layout = layout.mapPanes { pane in
+            if pane.id == focused.id { return neighbor }
+            if pane.id == neighbor.id { return focused }
+            return pane
+        }
+    }
+
+    func rotatePanes(forward: Bool) {
+        let panes = allPanes
+        guard panes.count > 1 else { return }
+        unzoom()
+        // Fill slots in focus order. Forward wraps the last pane into the first slot.
+        var source = forward ? panes.count - 1 : 1
+        layout = layout.mapPanes { _ in
+            defer { source = (source + 1) % panes.count }
+            return panes[source]
+        }
     }
 
     /// Inserts `pane` inside the focused pane's rectangle, taking half of that

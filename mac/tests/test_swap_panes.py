@@ -1,4 +1,4 @@
-"""Run pane-swap regressions against Debug with offscreen native surfaces."""
+"""Run pane swap and rotation regressions against Debug with offscreen native surfaces."""
 
 import argparse
 import os
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-swap-panes-", dir="/tmp") as dir
     domain = "sh.zshell.swap-pane-test." + uuid.uuid4().hex
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     info.update(CFBundleIdentifier=domain, CFBundleExecutable=binary.name,
-                LSUIElement=True, SUEnableAutomaticChecks=False)
+                LSUIElement=not options.gui, SUEnableAutomaticChecks=False)
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     arguments = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
                  "-target", f"{platform.machine()}-apple-macos15.6",

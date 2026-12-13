@@ -507,6 +507,8 @@ class SettingsSearchTests(unittest.TestCase):
 
     def test_panel_command_destinations_in_every_language(self):
         commands = {
+            "rotate-panes-forward": ("Rotate Panes Forward", "Panes"),
+            "rotate-panes-backward": ("Rotate Panes Backward", "Panes"),
             "navigate-browser": ("Submit Browser Address", "Browser"),
             "browser-back": ("Back", "Browser"),
             "browser-forward": ("Forward", "Browser"),

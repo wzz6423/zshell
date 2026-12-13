@@ -121,6 +121,7 @@ final class PaneTab {
     func resizeUp() { actions.append("resize-up") }
     func resizeDown() { actions.append("resize-down") }
     func swapPane(toward direction: PaneDirection) { actions.append("swap-\(direction)") }
+    func rotatePanes(forward: Bool) { actions.append(forward ? "rotate-forward" : "rotate-backward") }
 }
 final class Project {
     var customName: String?

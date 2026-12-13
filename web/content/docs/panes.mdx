@@ -34,6 +34,14 @@ preview shows the resulting split before you release it.
 
 Use **Window → Tabs → Swap Pane → Left / Right / Up / Down** to exchange the focused pane with its nearest neighbor in that direction. The command palette offers the available **Swap Pane Left / Right / Up / Down** actions, without default shortcuts. Focus follows your pane. Split sizes, running terminals, unsaved files, and browser pages stay intact. Swapping exits zoom. Directions without a neighbor are disabled. Quick Terminal supports this too.
 
+With two or more panes, choose **Rotate Panes Forward** or **Rotate Panes Backward**
+from **Window → Tabs** or the command palette. Forward moves each pane to the next
+position in **Focus Next Pane** order, wrapping the last to the first (`ABC → CAB`).
+Backward reverses the move (`ABC → BCA`). Rotation exits zoom, keeps the dividers
+in place, and preserves focus and focus history. It also works in Quick Terminal.
+Neither command has a default shortcut. Assign keys or disable either command in
+**Settings → Shortcuts**.
+
 ## Moving between panes
 
 | Action | Shortcut |

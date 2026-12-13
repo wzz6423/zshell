@@ -617,6 +617,50 @@
         "tr": { "stringUnit": { "state": "translated", "value": "Bölmeyi aşağı değiştir" } }
       }
     },
+    "Rotate Panes Forward": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Rotate Panes Forward" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正向轮换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正向輪換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを順方向に移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "분할 창 정방향 순환 이동" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Décaler les volets vers l’avant" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereiche vorwärts verschieben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Rotar paneles hacia delante" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Girar painéis para a frente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ruota i pannelli in avanti" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvensters vooruit schuiven" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сдвинуть панели вперёд" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تدوير الأجزاء للأمام" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หมุนเวียนช่องไปข้างหน้า" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Putar panel ke depan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xoay các ô theo chiều thuận" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeleri ileri kaydır" } }
+      }
+    },
+    "Rotate Panes Backward": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Rotate Panes Backward" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "反向轮换窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "反向輪換窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペインを逆方向に移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "분할 창 역방향 순환 이동" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Décaler les volets vers l’arrière" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Bereiche rückwärts verschieben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Rotar paneles hacia atrás" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Girar painéis para trás" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ruota i pannelli indietro" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deelvensters achteruit schuiven" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сдвинуть панели назад" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تدوير الأجزاء للخلف" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หมุนเวียนช่องย้อนกลับ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Putar panel ke belakang" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xoay các ô theo chiều ngược" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölmeleri geri kaydır" } }
+      }
+    },
     "File not found": {
       "extractionState": "manual",
       "localizations": {
