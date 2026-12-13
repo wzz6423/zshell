@@ -209,9 +209,9 @@ nonisolated enum ProjectFileSearch {
             guard let values = try? url.resourceValues(forKeys: keySet),
                 values.isDirectory != true,
                 values.isRegularFile == true,
-                absolutePath.hasPrefix(rootPrefix)
+                absolutePath.unicodeScalars.starts(with: rootPrefix.unicodeScalars)
             else { continue }
-            let relativePath = String(absolutePath.dropFirst(rootPrefix.count))
+            let relativePath = String(absolutePath.unicodeScalars.dropFirst(rootPrefix.unicodeScalars.count))
             files.append(makeFile(relativePath: relativePath, absolutePath: absolutePath, root: root))
         }
         return files.sorted(by: fileOrder)
