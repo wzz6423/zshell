@@ -1,0 +1,39 @@
+import Foundation
+
+nonisolated enum EditorLineLocation {
+    static func location(for input: String, in text: String) -> Int? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf8.allSatisfy({ (48 ... 57).contains($0) }),
+            let line = Int(value), line > 0
+        else { return nil }
+        let source = text as NSString
+        var location = 0
+        var currentLine = 1
+        while currentLine < line {
+            guard location < source.length else { return nil }
+            var end = 0
+            var contentsEnd = 0
+            source.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
+            guard contentsEnd < end else { return nil }
+            location = end
+            currentLine += 1
+        }
+        return location
+    }
+
+    static func lineNumber(at location: Int, in text: String) -> Int {
+        let source = text as NSString
+        let target = min(max(0, location), source.length)
+        var offset = 0
+        var line = 1
+        while offset < target {
+            var end = 0
+            var contentsEnd = 0
+            source.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 0))
+            guard contentsEnd < end, end <= target else { break }
+            offset = end
+            line += 1
+        }
+        return line
+    }
+}

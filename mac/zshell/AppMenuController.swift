@@ -154,6 +154,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         managed(find, .useSelectionForFind, enabled: { $0.canFind }) {
             $0.performFindAction(.useSelection)
         }
+        managed(find, .goToLine, enabled: { $0.canGoToLine }) { $0.showGoToLine() }
         find.addItem(.separator())
         managed(find, .searchWorkspace) { $0.showWorkspaceSearch() }
         managed(find, .searchFileContents, enabled: { $0.selectedProject?.isRemote == false }) {

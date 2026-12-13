@@ -1,6 +1,72 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Go to Line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Go to Line" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "跳转到行" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "跳至行" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "行へ移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "줄로 이동" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aller à la ligne" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zu Zeile gehen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ir a la línea" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ir para a linha" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Vai alla riga" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Ga naar regel" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Перейти к строке" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الانتقال إلى السطر" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไปยังบรรทัด" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Ke Baris" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đi đến dòng" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Satıra Git" } }
+      }
+    },
+    "Line Number": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Line Number" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "行号" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "行號" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "行番号" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "줄 번호" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Numéro de ligne" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zeilennummer" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Número de línea" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Número da linha" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Numero di riga" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Regelnummer" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Номер строки" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "رقم السطر" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หมายเลขบรรทัด" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Nomor Baris" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Số dòng" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Satır Numarası" } }
+      }
+    },
+    "Enter an existing line number starting at 1.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enter an existing line number starting at 1." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入从 1 开始的有效行号。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "請輸入從 1 開始的有效行號。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "1 以上の存在する行番号を入力してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "1부터 시작하는 유효한 줄 번호를 입력하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez un numéro de ligne existant à partir de 1." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Gib eine vorhandene Zeilennummer ab 1 ein." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Introduce un número de línea existente a partir de 1." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite um número de linha existente a partir de 1." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Inserisci un numero di riga esistente a partire da 1." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voer een bestaand regelnummer vanaf 1 in." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите существующий номер строки, начиная с 1." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "أدخل رقم سطر موجودًا يبدأ من 1." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ป้อนหมายเลขบรรทัดที่มีอยู่โดยเริ่มจาก 1" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Masukkan nomor baris yang ada mulai dari 1." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhập số dòng hiện có bắt đầu từ 1." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "1’den başlayan mevcut bir satır numarası girin." } }
+      }
+    },
     "Clear Shortcut": {
       "extractionState": "manual",
       "localizations": {
