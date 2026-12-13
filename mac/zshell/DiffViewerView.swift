@@ -321,7 +321,8 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                     new = Self.gitContent("\(commitHash):\(path)", in: root)
                 } else if staged {
                     old = Self.gitContent("HEAD:\(oldPath)", in: root)
-                    new = Self.gitContent(":\(path)", in: root)
+                    // An explicit stage keeps Git from parsing a leading `0:` through `3:` as a stage selector.
+                    new = Self.gitContent(":0:\(path)", in: root)
                 } else {
                     if untracked {
                         old = .missing
@@ -331,7 +332,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                         // meaningful before-side instead of the whole file as new.
                         old = Self.firstGitContent(
                             [
-                                ":\(oldPath)", ":2:\(oldPath)", ":1:\(oldPath)", "HEAD:\(oldPath)",
+                                ":0:\(oldPath)", ":2:\(oldPath)", ":1:\(oldPath)", "HEAD:\(oldPath)",
                             ], in: root)
                     }
                     new = Self.readWorktreeContent(root: root, path: path, baseline: &baseline, error: &failureVar)

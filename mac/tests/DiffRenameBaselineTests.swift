@@ -235,6 +235,40 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         try await expect(tab, old: base, new: base, original: nil, name: "copy-reused-source", statusProcesses: 1)
     }
 
+    @MainActor private static func stagePrefixedPaths(root: URL) async throws {
+        let directory = try repository(root, name: "stage-prefix", original: "report.txt", content: Data("unrelated\n".utf8))
+        let paths = (0 ... 3).map { "\($0):report.txt" }
+        for path in paths { try Data(base.utf8).write(to: directory.appendingPathComponent(path)) }
+        _ = try git(["add", "--"] + paths, in: directory)
+        _ = try git(["commit", "-qm", "prefixed paths"], in: directory)
+        for path in paths {
+            let file = directory.appendingPathComponent(path)
+            let indexed = "index \(path)\n"
+            try Data(indexed.utf8).write(to: file)
+            _ = try git(["add", "--", path], in: directory)
+            try Data(edited.utf8).write(to: file)
+            let staged = tab(root: directory.path, path: path, staged: true)
+            let worktree = tab(root: directory.path, path: path)
+            try await expect(staged, old: base, new: indexed, original: nil, name: "\(path)-staged", statusProcesses: 0)
+            try await expect(worktree, old: indexed, new: edited, original: nil, name: "\(path)-worktree", statusProcesses: 0)
+            check(staged.reviewSnapshot != nil && worktree.reviewSnapshot != nil, "\(path): both layers can be reviewed")
+        }
+
+        _ = try git(["rm", "-f", "--", paths[1]], in: directory)
+        _ = try git(["commit", "-qam", "ours"], in: directory)
+        _ = try git(["switch", "-qc", "other", "HEAD^"], in: directory)
+        for path in paths.prefix(2) { try Data("theirs\n".utf8).write(to: directory.appendingPathComponent(path)) }
+        _ = try git(["commit", "-qam", "theirs"], in: directory)
+        _ = try git(["switch", "-q", "main"], in: directory)
+        let merge = GitCommandRunner.runData(["merge", "other"], in: directory.path)
+        check(merge.status == 1, "stage prefix: fixture merge conflicts")
+        for (path, before) in [(paths[0], edited), (paths[1], base)] {
+            let conflict = tab(root: directory.path, path: path)
+            _ = try await load(conflict)
+            check(conflict.isUnmerged && conflict.web.oldContent == before, "\(path): conflict prefers ours, then the merge base")
+        }
+    }
+
     @MainActor private static func otherLayers(root: URL) async throws {
         let original = "before.txt", path = "after.txt"
         let directory = try repository(root, name: "layers", original: original, content: Data(base.utf8))
@@ -299,6 +333,7 @@ nonisolated final class DiffGitCommands: @unchecked Sendable {
         try await retainedStagedRename(root: root, name: "staged-literal", original: "old [*]\t\\name\n.txt", path: ":new [?]\n\\name.txt")
         try await retainedRenameSource(root: root, staged: true)
         try await retainedRenameSource(root: root, staged: false)
+        try await stagePrefixedPaths(root: root)
         try await retainedStagedCopy(root: root)
         try await otherLayers(root: root)
         try await imageRename(root: root)
