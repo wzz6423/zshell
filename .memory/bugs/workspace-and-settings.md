@@ -61,4 +61,4 @@ See [workspace features](../features/workspace.md) and [settings](../features/se
 
 | Symptom | Resolution | Source |
 | --- | --- | --- |
-| The right sidebar could show a light fill in dark appearance after a redraw, while its content remained dark. | Resolve layer colors inside the container's effective appearance during updates, tab changes, appearance changes, and reattachment. Regression coverage: [right sidebar appearance](../../mac/tests/test_right_sidebar_appearance.py). | [RightPanelContainer](../../mac/zshell/RightSidebarView.swift). |
+| The right sidebar could show a light fill in dark appearance after a redraw, while its content remained dark. | Resolve layer colors inside the container's effective appearance during updates, tab changes, appearance changes, and reattachment. Regression coverage: [right sidebar appearance](../../mac/tests/test_right_sidebar_appearance.py). | [RightPanelContainer](../../mac/zshell/RightSidebarView.swift); [c0a1bde](https://github.com/wzz6423/zshell/commit/c0a1bdee0fd98a19e61a054bd8ca06ea7fe5ab89); [PR #436](https://github.com/wzz6423/zshell/pull/436). |
