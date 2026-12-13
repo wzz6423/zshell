@@ -627,6 +627,11 @@ final class GlobalTerminalOverlay: NSObject {
 }
 
 extension GlobalTerminalOverlay: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? GlobalTerminalOverlayWindow else { return }
+        window.releaseContent()
+    }
+
     func windowDidResignKey(_ notification: Notification) {
         guard !isPinned, let resignedWindow = notification.object as? NSWindow,
             resignedWindow === terminalWindow
@@ -786,6 +791,13 @@ private final class GlobalTerminalOverlayWindow: NSPanel {
 
     func hideSettings() {
         settingsPopover?.close()
+    }
+
+    func releaseContent() {
+        hideSettings()
+        settingsPopover = nil
+        contentView = nil
+        content = nil
     }
 
     private func showSettings(from button: NSButton) {
