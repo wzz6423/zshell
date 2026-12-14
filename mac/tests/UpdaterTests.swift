@@ -335,16 +335,19 @@ struct UpdaterTests {
         let installUpdater = SPUUpdater(
             hostBundle: .main, applicationBundle: .main,
             userDriver: installDriver, delegate: installDelegate)
+        let feed = try XMLDocument(contentsOf: URL(fileURLWithPath: "mac/tests/fixtures/appcast-v0.1.22.xml"))
+        let item = try feed.nodes(forXPath: "/rss/channel/item").first as! XMLElement
+        let description = item.elements(forName: "description")[0]
         let updateItem = SUAppcastItem(dictionary: [
-            "enclosure": [
-                "url": "https://example.com/update.zip", "sparkle:version": "2",
-                "sparkle:shortVersionString": "2.0",
-            ]
+            "enclosure": ["url": item.elements(forName: "enclosure")[0].attribute(forName: "url")!.stringValue!],
+            "sparkle:version": item.elements(forName: "sparkle:version")[0].stringValue!,
+            "sparkle:shortVersionString": item.elements(forName: "sparkle:shortVersionString")[0].stringValue!,
+            "description": ["content": description.stringValue!, "format": description.attribute(forName: "sparkle:format")!.stringValue!],
         ])!
         var availableVersion: String?
         installDelegate.onAvailableUpdateChanged = { availableVersion = $0 }
         installDelegate.updater(installUpdater, didFindValidUpdate: updateItem)
-        expect(availableVersion == "2.0", "valid update exposes its version to the sidebar")
+        expect(availableVersion == "0.1.22", "valid update exposes its version to the sidebar")
         installDelegate.updaterDidNotFindUpdate(installUpdater, error: failure)
         expect(availableVersion == nil, "no update clears the sidebar indicator")
         var installations = 0
@@ -443,6 +446,15 @@ struct UpdaterTests {
                 NSLocalizedDescriptionKey: "This update requires a newer version of macOS.",
             ])
         embeddedDriver.foundUpdate(updateItem)
+        let history = try Data(contentsOf: URL(fileURLWithPath: "CHANGELOG.md"))
+        let published = UpdateChangelogParser.parse(history)?.first { $0.version == updateItem.displayVersionString }
+        expect(published?.notes.count == 23, "the v0.1.22 changelog has 23 entries")
+        expect(
+            embeddedDriver.releaseNotes == published?.notes, "v0.1.22 appcast entries match the changelog without the installation footer")
+        expect(
+            embeddedDriver.releaseNotes.contains(
+                "Align browser settings actions to the upper-left of their group, with wrapping at narrow window widths."),
+            "wrapped Markdown lines form one note without a bullet prefix")
         embeddedDriver.showUpdateNotFoundWithError(unsupported) {}
         expect(
             embeddedDriver.phase == .failed && embeddedDriver.errorMessage == unsupported.localizedDescription
@@ -450,7 +462,7 @@ struct UpdaterTests {
             "an incompatible update keeps Sparkle's explanation visible and clears the update indicator")
         embeddedDriver.foundUpdate(updateItem)
         embeddedDriver.setPhase(.upToDate)
-        expect(embeddedDriver.availableUpdateVersion == nil, "no update clears the driver's previous version")
+        expect(embeddedDriver.availableUpdateVersion == nil && embeddedDriver.releaseNotes.isEmpty, "no update clears the previous release")
         embeddedDriver.showUserInitiatedUpdateCheck {}
         embeddedDriver.dismissUpdateInstallation()
         expect(embeddedDriver.phase == .checking, "region deferral keeps the inline check visible")
@@ -463,14 +475,24 @@ struct UpdaterTests {
         expect(!embeddedDriver.canPerformUpdateAction, "session dismissal releases termination retry")
         embeddedDriver.setPhase(.downloading)
         expect(embeddedDriver.downloadProgress == nil, "background download stays indeterminate")
-        expect(UpdateUserDriver.releaseNotesText("# Changes", format: "markdown") == "# Changes", "markdown release notes remain text")
         expect(
-            UpdateUserDriver.releaseNotesText(
-                "<p>Safe &amp; local</p><script>network()</script><img src='https://example.com'>", format: "text/html") == "Safe & local",
+            UpdateUserDriver.parseReleaseNotes("# Changes\nA short update.", format: "markdown") == ["A short update."],
+            "Markdown prose survives without its heading")
+        expect(UpdateUserDriver.parseReleaseNotes("### Added", format: "markdown").isEmpty, "empty sections have no notes")
+        expect(
+            UpdateUserDriver.parseReleaseNotes("* One\r\n  wrapped line.\r\n+ Two.\r\n\r\nFooter", format: "text/markdown; charset=utf-8")
+                == ["One wrapped line.", "Two."], "downloaded Markdown respects item and paragraph boundaries")
+        expect(
+            UpdateUserDriver.parseReleaseNotes(" First \n\nSecond", format: "text/plain") == ["First", "Second"],
+            "plain-text notes retain separate lines")
+        expect(
+            UpdateUserDriver.parseReleaseNotes(
+                "<p>Safe &amp; local</p><script>network()</script><img src='https://example.com'><p>More</p>", format: "text/html")
+                == ["Safe & local", "More"],
             "HTML notes become inert text without scripts or resources")
-        expect(UpdateUserDriver.releaseNotesText("binary", format: "application/octet-stream") == nil, "non-text notes are rejected")
+        expect(UpdateUserDriver.parseReleaseNotes("binary", format: "application/octet-stream").isEmpty, "non-text notes are rejected")
         expect(
-            UpdateUserDriver.releaseNotesText(String(repeating: "a", count: 1_000_001), format: "plain-text") == nil,
+            UpdateUserDriver.parseReleaseNotes(String(repeating: "a", count: 1_000_001), format: "plain-text").isEmpty,
             "release note text is bounded")
         let changelogMarkdown = "## [1.2.3]\n\n### Added\n- A setting for updates.\n  It follows the selected language.\n"
         let changelog = UpdateChangelogParser.parse(Data(changelogMarkdown.utf8))

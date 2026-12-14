@@ -24,7 +24,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     private var releases: [UpdateChangelogRelease] = []
     private var currentPage = 0
     private var lastAvailableVersion: String?
-    private var lastReleaseNotes: String?
+    private var lastReleaseNotes: [String] = []
     private var lastPhase: UpdatePhase
     private var pendingCompletionWave: String?
     private lazy var starLink = SettingsFeedbackLink(
@@ -157,10 +157,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         guard let version = updater.availableUpdateVersion,
             !result.contains(where: { Self.normalizedVersion($0.version) == Self.normalizedVersion(version) })
         else { return result }
-        let notes =
-            updater.releaseNotes?.components(separatedBy: .newlines)
-            .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-            .filter({ !$0.isEmpty }) ?? []
+        let notes = updater.releaseNotes
         result.insert(
             UpdateChangelogRelease(
                 version: Self.normalizedVersion(version),
