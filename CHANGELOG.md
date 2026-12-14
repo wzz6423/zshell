@@ -20,6 +20,10 @@ the original feature bullet instead of adding separate entries for them.
 
 - After an update, a brief notice above the project sidebar toolbar opens the release notes without covering the workspace.
 
+### Fixed
+
+- Show each change once in Feedback & Updates, without extra bullets, section headings, or installation instructions when a new release first appears.
+
 ## [0.1.22]
 
 ### Added

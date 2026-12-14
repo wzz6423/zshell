@@ -393,32 +393,45 @@ nonisolated enum UpdateChangelogParser {
         guard data.count <= maximumBytes, let markdown = String(data: data, encoding: .utf8) else { return nil }
         var releases: [UpdateChangelogRelease] = []
         var version: String?
-        var notes: [String] = []
+        var body: [Substring] = []
 
         func appendRelease() {
-            guard let version, !notes.isEmpty else { return }
+            guard let version else { return }
+            let notes = parseNotes(body)
+            body.removeAll(keepingCapacity: true)
+            guard !notes.isEmpty else { return }
             releases.append(UpdateChangelogRelease(version: version, notes: notes))
-            notes = []
         }
 
-        for line in markdown.components(separatedBy: .newlines) {
+        for line in markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             if line.hasPrefix("## ["), let closingBracket = line.firstIndex(of: "]") {
                 appendRelease()
                 let start = line.index(line.startIndex, offsetBy: 4)
                 let heading = String(line[start ..< closingBracket])
                 version = heading.caseInsensitiveCompare("unreleased") == .orderedSame || heading.isEmpty ? nil : heading
-                continue
-            }
-            guard version != nil else { continue }
-            let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.hasPrefix("- ") {
-                notes.append(String(line.dropFirst(2)))
-            } else if !line.hasPrefix("#"), !line.isEmpty, !notes.isEmpty {
-                notes[notes.count - 1] += " " + line
+            } else if version != nil {
+                body.append(line)
             }
         }
         appendRelease()
         return releases.isEmpty ? nil : releases
+    }
+
+    static func parseNotes(_ lines: [Substring]) -> [String] {
+        var notes: [String] = []
+        var inItem = false
+        for line in lines {
+            let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty || line.hasPrefix("#") {
+                inItem = false
+            } else if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
+                notes.append(line.dropFirst(2).trimmingCharacters(in: .whitespaces))
+                inItem = true
+            } else if inItem {
+                notes[notes.count - 1] += " " + line
+            }
+        }
+        return notes
     }
 }
 
@@ -564,7 +577,7 @@ final class UpdateUserDriver: SPUStandardUserDriver {
     private(set) var phase = UpdatePhase.idle
     private(set) var downloadProgress: Double?
     private(set) var availableUpdateVersion: String?
-    private(set) var releaseNotes: String?
+    private(set) var releaseNotes: [String] = []
     private(set) var updateInformationURL: URL?
     private(set) var errorMessage: String?
     private var expectedLength: UInt64 = 0
@@ -597,7 +610,7 @@ final class UpdateUserDriver: SPUStandardUserDriver {
 
     func foundUpdate(_ item: SUAppcastItem) {
         availableUpdateVersion = item.displayVersionString
-        releaseNotes = Self.releaseNotesText(item.itemDescription, format: item.itemDescriptionFormat)
+        releaseNotes = Self.parseReleaseNotes(item.itemDescription, format: item.itemDescriptionFormat)
         updateInformationURL = item.isInformationOnlyUpdate ? item.infoURL : nil
         currentUpdateCanBeSkipped = !item.isCriticalUpdate || item.isMajorUpgrade
         setPhase(.available)
@@ -673,7 +686,7 @@ final class UpdateUserDriver: SPUStandardUserDriver {
         } else {
             encoding = .utf8
         }
-        releaseNotes = Self.releaseNotesText(String(data: downloadData.data, encoding: encoding), format: downloadData.mimeType)
+        releaseNotes = Self.parseReleaseNotes(String(data: downloadData.data, encoding: encoding), format: downloadData.mimeType)
         onChange?()
     }
 
@@ -826,7 +839,7 @@ final class UpdateUserDriver: SPUStandardUserDriver {
 
     private func clearAvailableUpdate() {
         availableUpdateVersion = nil
-        releaseNotes = nil
+        releaseNotes = []
         updateInformationURL = nil
     }
 
@@ -836,11 +849,16 @@ final class UpdateUserDriver: SPUStandardUserDriver {
         if previousPercent != downloadProgress.map({ ($0 * 100).rounded() }) { onChange?() }
     }
 
-    static func releaseNotesText(_ text: String?, format: String?) -> String? {
-        guard var text, text.utf8.count <= 1_000_000 else { return nil }
+    static func parseReleaseNotes(_ text: String?, format: String?) -> [String] {
+        guard var text, text.utf8.count <= UpdateChangelogParser.maximumBytes else { return [] }
         let format = format?.lowercased().split(separator: ";").first.map(String.init) ?? "html"
         switch format {
-        case "plain-text", "text/plain", "markdown", "text/markdown", "text/x-markdown": break
+        case "markdown", "text/markdown", "text/x-markdown":
+            let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            let notes = UpdateChangelogParser.parseNotes(lines)
+            if !notes.isEmpty { return notes }
+            return lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        case "plain-text", "text/plain": break
         case "html", "text/html":
             // Parse as inert text so remote release notes cannot load scripts or resources.
             text = text.replacingOccurrences(
@@ -850,10 +868,9 @@ final class UpdateUserDriver: SPUStandardUserDriver {
             for (entity, replacement) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
                 text = text.replacingOccurrences(of: entity, with: replacement)
             }
-        default: return nil
+        default: return []
         }
-        let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return result.isEmpty ? nil : result
+        return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 }
 
@@ -884,7 +901,7 @@ final class Updater: ObservableObject {
     #endif
     private(set) var phase = UpdatePhase.idle
     private(set) var downloadProgress: Double?
-    private(set) var releaseNotes: String?
+    private(set) var releaseNotes: [String] = []
     private(set) var errorMessage: String?
 
     @Published var automaticallyInstallsUpdates = UserDefaults.standard.bool(forKey: "ZshellAutomaticallyInstallsUpdates") {

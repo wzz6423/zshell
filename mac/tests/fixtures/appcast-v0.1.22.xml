@@ -1,0 +1,54 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>zshell</title>
+        <item>
+            <title>0.1.22</title>
+            <pubDate>Mon, 14 Dec 2026 14:54:40 +0800</pubDate>
+            <sparkle:version>25</sparkle:version>
+            <sparkle:shortVersionString>0.1.22</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.6</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[### Added
+
+- Rotate panes forward or backward without moving split dividers, including in Quick Terminal.
+- Copy a file or folder path relative to the current file-tree root in local and SSH projects.
+- Search file contents within a selected local folder and its subfolders.
+- Press Command-F in a browser pane to find text on the page and jump between matches.
+- Press Control-G in the source editor to go to a line, including in unsaved or read-only text.
+
+### Changed
+
+- Apply consistent scroll-edge motion across project, Info, Files, search, and Git sidebar content.
+- Use Liquid Glass for settings pickers, shortcut recorders, and the GitHub Star button on macOS 26 or later.
+- Align browser settings actions to the upper-left of their group, with wrapping
+  at narrow window widths.
+- Group feedback links, update settings, and version status together, with a
+  GitHub Star action beside the page title and release notes below.
+- Show the last update-check time when the page returns to its idle state.
+- Reduce background work in inactive terminals and speed up recovery of large editor drafts.
+
+### Fixed
+
+- Keep the right sidebar and its selected tab colors aligned with dark appearance during redraws.
+- Keep the Git history graph connected while its rows animate at scroll edges, including expanded files.
+- Keep cleared scrollback out of restored sessions and prevent a blank Quick Terminal on reopen.
+- Improve the contrast of selected text in Alacritty and keep shell punctuation out of URL hints.
+- Discard queued input after a remote terminal write times out so it cannot replay on reconnect.
+- Preserve changes to Unicode normalization in files, diffs and recovered drafts. Keep leading characters in UTF-8 files with a byte order mark.
+- Keep drafts recoverable after reloading a file during a save conflict and prevent false conflicts when saving large edits again.
+- Refresh open diffs after staging new files and show the correct changes for paths starting with a Git stage number and a colon.
+- Detect file name collisions during batch imports on case-insensitive APFS volumes and allow imported files to replace existing files on HFS+.
+- Include editable regions in browser automation snapshots even when a page uses plain-text editing.
+- Accept trailing comments on TOML section headers in settings files.
+- Let the workspace search shortcut reopen the search field while it is closing.
+
+Requires macOS 15.6+. Stable self-signed certificate; not Apple-notarized. If blocked on first launch, choose System Settings > Privacy & Security > Open Anyway. Sparkle verifies signed appcasts and ZIP archives.
+]]></description>
+            <enclosure url="https://github.com/wzz6423/zshell/releases/download/v0.1.22/zshell-v0.1.22-macOS-universal.zip" length="44269014" type="application/octet-stream" sparkle:edSignature="+jW7usLIKzc3G6zTbubgLuYLkZdSEvFm2Fh2SL6h+hMcXCQDdHI1j6T8bvGZ+lxKsmZ6LMLOj9DVF9A//rKIAA=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: TC4VvP/bPvTNJ8oq3vakF0fBMTMO7AKJKGezXmz+FINJGw3OqFlwwo0nQRw7N56IVuJnT7901aBC30m29pGlCQ==
+length: 3761
+-->
