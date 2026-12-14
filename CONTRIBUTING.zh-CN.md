@@ -80,6 +80,10 @@ xcodebuild -project mac/zshell.xcodeproj -scheme zshell -configuration Debug -de
 可以验证下载进度、取消和重启操作。空闲的检查按钮和等待重启的按钮显示持续的蓝色轮廓流光。
 启用「减少动态效果」后，轮廓保持静止。预览只改变内存中的状态。
 
+运行 `make run ZSHELL_DEBUG_UPDATE_NOTICE=1`，在项目侧栏底部工具栏上方预览「更新已安装」。
+如果侧栏已收起，展开后即可看到提示。提示每次启动只显示一次，6 秒后自动消失。
+点击提示可以打开「反馈与更新」。预览不会改写记录的构建号。
+
 运行 `make format` 格式化全部受 Git 跟踪的 Swift 和 Rust 源码，包括 vendored 包。
 `make format-check` 只检查，不写文件。命令使用 Xcode 的 `swift-format`、根目录的
 `.swift-format`、稳定版 `rustfmt` 和 `rustfmt.toml`，按各 Cargo 包的 Rust edition

@@ -9,7 +9,15 @@ struct UpdaterTests {
         application.setActivationPolicy(.prohibited)
         Task {
             do {
-                if ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_PREVIEW"] == "1" {
+                if ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_NOTICE"] == "1" {
+                    let updater = Updater.shared
+                    precondition(updater.consumeUpdateNotice(), "The notice preview queues a post-upgrade notice")
+                    precondition(!updater.consumeUpdateNotice(), "Only one workspace can claim the notice")
+                    precondition(!updater.canCheckForUpdates && !updater.isPreviewingUpdate, "The notice does not enable update checks")
+                    precondition(
+                        UserDefaults.standard.object(forKey: "zshell.lastLaunchedBuild") == nil, "Preview preserves upgrade history")
+                    print("Update notice preview test passed")
+                } else if ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_PREVIEW"] == "1" {
                     try await runUpdatePreviewTest()
                 } else {
                     try await runTests()
@@ -25,6 +33,7 @@ struct UpdaterTests {
 
     @MainActor static func runUpdatePreviewTest() async throws {
         let updater = Updater.shared
+        precondition(!updater.consumeUpdateNotice(), "Simulated downloads do not announce an installation at launch")
         precondition(
             updater.isPreviewingUpdate && updater.canCheckForUpdates && updater.canPerformUpdateAction,
             "Preview enables the check button")
@@ -509,6 +518,7 @@ struct UpdaterTests {
         expect(canceledRetries == 0 && finalErrors == 1, "canceling suppresses fallback and late cycle errors")
         let settingsPresentations = SettingsWindowController.shared.presentations
         expect(!Updater.shared.isPreviewingUpdate && !Updater.shared.canCheckForUpdates, "ordinary Debug keeps Sparkle disabled")
+        expect(!Updater.shared.consumeUpdateNotice(), "ordinary Debug does not show an update notice")
         Updater.shared.checkForUpdates()
         expect(SettingsWindowController.shared.presentations == settingsPresentations + 1, "checking opens the inline updates settings")
         expect(Updater.shared.phase == .idle, "ordinary Debug does not run a check")

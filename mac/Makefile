@@ -8,6 +8,9 @@ DEBUG_BUNDLE_ID := sh.zshell.dev
 ifeq ($(ZSHELL_DEBUG_UPDATE_PREVIEW),1)
 DEBUG_OPEN_ENV := --env ZSHELL_DEBUG_UPDATE_PREVIEW=1
 endif
+ifeq ($(ZSHELL_DEBUG_UPDATE_NOTICE),1)
+DEBUG_OPEN_ENV += --env ZSHELL_DEBUG_UPDATE_NOTICE=1
+endif
 VERBOSE ?= 0
 # Xcode can replay all shell phase output when that phase emits a warning.
 ifneq ($(VERBOSE),1)

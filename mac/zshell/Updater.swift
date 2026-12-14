@@ -876,6 +876,7 @@ final class Updater: ObservableObject {
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var isUpdating = false
     @Published private(set) var allowsAutomaticUpdates = false
+    private(set) var hasPendingUpdateNotice = false
     #if DEBUG
         let isPreviewingUpdate = ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_PREVIEW"] == "1"
     #else
@@ -992,9 +993,10 @@ final class Updater: ObservableObject {
             if !$0 { self?.schedulePendingCheck() }
         }
 
-        // Debug must not schedule network checks or display update prompts.
+        // Debug must not schedule network checks or display real update prompts.
         #if DEBUG
             if isPreviewingUpdate { canCheckForUpdates = true }
+            hasPendingUpdateNotice = ProcessInfo.processInfo.environment["ZSHELL_DEBUG_UPDATE_NOTICE"] == "1"
         #else
             // Existing installations only have Sparkle's preferences until we record the first build.
             let defaults = UserDefaults.standard
@@ -1007,12 +1009,18 @@ final class Updater: ObservableObject {
             } catch {
                 driver.fail(error)
             }
-            showInstalledVersionNoticeIfNeeded(previouslyLaunched: previouslyLaunched)
+            recordLaunch(previouslyLaunched: previouslyLaunched)
         #endif
     }
 
     func showAvailableUpdate() {
         SettingsWindowController.shared.show(category: .updates)
+    }
+
+    func consumeUpdateNotice() -> Bool {
+        guard hasPendingUpdateNotice else { return false }
+        hasPendingUpdateNotice = false
+        return true
     }
 
     func checkForUpdates() {
@@ -1078,15 +1086,13 @@ final class Updater: ObservableObject {
         }
     }
 
-    private func showInstalledVersionNoticeIfNeeded(previouslyLaunched: Bool) {
+    private func recordLaunch(previouslyLaunched: Bool) {
         let key = "zshell.lastLaunchedBuild"
         guard let currentBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return }
         let previousBuild = UserDefaults.standard.string(forKey: key)
         UserDefaults.standard.set(currentBuild, forKey: key)
         let upgraded = previousBuild.map { currentBuild.compare($0, options: .numeric) == .orderedDescending }
-        if upgraded ?? previouslyLaunched {
-            UpdateCompletionNoticeController.shared.show()
-        }
+        hasPendingUpdateNotice = upgraded ?? previouslyLaunched
     }
 
     private func schedulePendingCheck() {

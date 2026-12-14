@@ -14,6 +14,12 @@ Write release notes for the final product users receive, not the development
 history. When a feature is still unreleased, fold its fixes and refinements into
 the original feature bullet instead of adding separate entries for them.
 
+## [Unreleased]
+
+### Changed
+
+- After an update, a brief notice above the project sidebar toolbar opens the release notes without covering the workspace.
+
 ## [0.1.22]
 
 ### Added
