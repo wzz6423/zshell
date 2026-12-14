@@ -14,15 +14,15 @@ Write release notes for the final product users receive, not the development
 history. When a feature is still unreleased, fold its fixes and refinements into
 the original feature bullet instead of adding separate entries for them.
 
-## [Unreleased]
+## [0.1.22]
 
 ### Added
 
 - Rotate panes forward or backward without moving split dividers, including in Quick Terminal.
 - Copy a file or folder path relative to the current file-tree root in local and SSH projects.
 - Search file contents within a selected local folder and its subfolders.
-- Find text in the current browser page and jump between matches.
-- Jump to a line in the source editor with Go to Line, including in unsaved or read-only text.
+- Press Command-F in a browser pane to find text on the page and jump between matches.
+- Press Control-G in the source editor to go to a line, including in unsaved or read-only text.
 
 ### Changed
 
@@ -33,11 +33,22 @@ the original feature bullet instead of adding separate entries for them.
 - Group feedback links, update settings, and version status together, with a
   GitHub Star action beside the page title and release notes below.
 - Show the last update-check time when the page returns to its idle state.
+- Reduce background work in inactive terminals and speed up recovery of large editor drafts.
 
 ### Fixed
 
 - Keep the right sidebar and its selected tab colors aligned with dark appearance during redraws.
 - Keep the Git history graph connected while its rows animate at scroll edges, including expanded files.
+- Keep cleared scrollback out of restored sessions and prevent a blank Quick Terminal on reopen.
+- Improve the contrast of selected text in Alacritty and keep shell punctuation out of URL hints.
+- Discard queued input after a remote terminal write times out so it cannot replay on reconnect.
+- Preserve changes to Unicode normalization in files, diffs and recovered drafts. Keep leading characters in UTF-8 files with a byte order mark.
+- Keep drafts recoverable after reloading a file during a save conflict and prevent false conflicts when saving large edits again.
+- Refresh open diffs after staging new files and show the correct changes for paths starting with a Git stage number and a colon.
+- Detect file name collisions during batch imports on case-insensitive APFS volumes and allow imported files to replace existing files on HFS+.
+- Include editable regions in browser automation snapshots even when a page uses plain-text editing.
+- Accept trailing comments on TOML section headers in settings files.
+- Let the workspace search shortcut reopen the search field while it is closing.
 
 ## [0.1.21]
 
