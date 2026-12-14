@@ -92,6 +92,12 @@ start or cancel the simulated download, and exercise the restart action. The
 idle check action and ready-to-restart action show a continuous blue perimeter
 glow. With Reduce Motion enabled, the glow stays static. The preview only changes
 in-memory state.
+
+Run `make run ZSHELL_DEBUG_UPDATE_NOTICE=1` to preview **Update Installed**
+above the project sidebar toolbar. Open the sidebar if it is hidden. The notice
+appears once per launch and disappears after six seconds. Click it to open
+**Feedback & Updates**. This preview leaves the saved build number unchanged.
+
 Verify the resulting bundle with:
 
 ```bash

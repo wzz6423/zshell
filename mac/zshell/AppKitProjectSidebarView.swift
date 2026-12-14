@@ -110,6 +110,7 @@ final class ProjectSidebarNSView: NSView {
     private let updateButton = WorkspaceChromeButton(symbol: "arrow.down.circle", label: String(localized: "Update Available")) {
         Updater.shared.showAvailableUpdate()
     }
+    private var updateNotice: NSButton?
     private let fpsLabel = NSTextField(labelWithString: "")
     private let fpsCounter = FPSCounter()
     private let menuPresenter = AppKitContextMenuMonitorView()
@@ -518,7 +519,13 @@ final class ProjectSidebarNSView: NSView {
         fpsLabel.isHidden = !manager.isFPSCounterVisible || bounds.width < 250
         fpsLabel.frame = NSRect(x: searchButton.frame.minX - 55, y: 12, width: 52, height: 16)
         let footerY = max(headerHeight, bounds.height - bottomBarHeight)
-        scrollView.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, footerY - headerHeight))
+        var listBottom = footerY
+        if let updateNotice {
+            let height = ceil(30 * scale)
+            updateNotice.frame = NSRect(x: 8, y: footerY - height - 6, width: max(0, bounds.width - 16), height: height)
+            listBottom = updateNotice.frame.minY - 4
+        }
+        scrollView.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, listBottom - headerHeight))
         let buttonCount = footerButtons.count + (updateButton.isHidden ? 0 : 1)
         let side = min(max(24, 26 * scale), max(0, (bounds.width - 16) / CGFloat(buttonCount)))
         for (index, button) in footerButtons.enumerated() {
@@ -575,12 +582,61 @@ final class ProjectSidebarNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { detach() } else { refresh() }
+        guard let window else { detach(); return }
+        refresh()
+        guard Updater.shared.hasPendingUpdateNotice else { return }
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification, object: window)
+            .map { _ in () }.prepend(())
+            .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
+            .first { [weak self] in self?.window?.isKeyWindow == true }
+            .sink { [weak self] in self?.showUpdateNotice() }.store(in: &observations)
+    }
+
+    private func showUpdateNotice() {
+        guard manager.isLeftSidebarVisible, Updater.shared.consumeUpdateNotice() else { return }
+        let notice = SettingsActionButton(title: String(localized: "Update Installed")) { [weak self] in
+            self?.dismissUpdateNotice()
+            Updater.shared.showAvailableUpdate()
+        }
+        notice.font = .systemFont(ofSize: 12 * scale, weight: .medium)
+        notice.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: [.white, .systemGreen]))
+        notice.imagePosition = .imageLeading
+        notice.imageHugsTitle = true
+        notice.lineBreakMode = .byTruncatingTail
+        notice.toolTip = notice.title + "\n" + String(localized: "View Updates")
+        notice.setAccessibilityLabel(notice.title)
+        notice.setAccessibilityHelp(String(localized: "Release notes are available in Feedback & Updates."))
+        updateNotice = notice
+        addSubview(notice)
+        needsLayout = true
+        announce(notice.title)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self, let notice = self.updateNotice else { return }
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.dismissUpdateNotice()
+                return
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = SelectionMotion.fadeDuration
+                notice.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated { self?.dismissUpdateNotice() }
+            }
+        }
+    }
+
+    private func dismissUpdateNotice() {
+        guard let updateNotice else { return }
+        updateNotice.removeFromSuperview()
+        self.updateNotice = nil
+        needsLayout = true
     }
 
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refresh() }
 
     func detach() {
+        dismissUpdateNotice()
         searchPopover?.close()
         searchPopover = nil
         fpsCounter.stop()
