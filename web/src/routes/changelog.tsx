@@ -32,26 +32,26 @@ const RELEASE_LIMIT = 15
 function parseReleases(markdown: string): Release[] {
   const headings = Array.from(markdown.matchAll(/^## \[([^\]]+)\]\s*$/gm))
 
-  return headings
-    .filter((heading) => heading[1].toLowerCase() !== 'unreleased')
-    .map((heading, index, releasedHeadings) => {
-      const bodyStart = (heading.index ?? 0) + heading[0].length
-      const bodyEnd = releasedHeadings[index + 1]?.index ?? markdown.length
-      const notes: string[] = []
+  return headings.map((heading, index) => {
+    const bodyStart = (heading.index ?? 0) + heading[0].length
+    const bodyEnd = headings[index + 1]?.index ?? markdown.length
+    const notes: string[] = []
 
-      for (const line of markdown.slice(bodyStart, bodyEnd).split('\n')) {
-        if (line.startsWith('- ')) {
-          notes.push(line.slice(2).trim())
-        } else if (line.trim() && !line.startsWith('#') && notes.length > 0) {
-          notes[notes.length - 1] += ` ${line.trim()}`
-        }
+    for (const line of markdown.slice(bodyStart, bodyEnd).split('\n')) {
+      if (line.startsWith('- ')) {
+        notes.push(line.slice(2).trim())
+      } else if (line.trim() && !line.startsWith('#') && notes.length > 0) {
+        notes[notes.length - 1] += ` ${line.trim()}`
       }
+    }
 
-      return { version: heading[1], notes }
-    })
+    return { version: heading[1], notes }
+  })
 }
 
-const ALL_RELEASES = parseReleases(changelogSource)
+const CHANGELOG = parseReleases(changelogSource)
+const UNRELEASED = CHANGELOG.find((entry) => entry.version.toLowerCase() === 'unreleased')
+const ALL_RELEASES = CHANGELOG.filter((entry) => entry !== UNRELEASED)
 const RELEASES = ALL_RELEASES.slice(0, RELEASE_LIMIT)
 const HIDDEN_RELEASE_COUNT = ALL_RELEASES.length - RELEASES.length
 
@@ -71,7 +71,7 @@ function Changelog() {
             Changelog
           </h2>
           <p className="max-w-[540px] text-muted-foreground">
-            What changed in each zshell release: new features, improvements, and fixes.
+            Upcoming changes and release notes for Zshell.
           </p>
         </div>
         <dl className="mt-3 grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-card/70">
@@ -83,6 +83,18 @@ function Changelog() {
           <Stat value={`v${latest?.version ?? '—'}`} label="latest" />
         </dl>
       </section>
+
+      {UNRELEASED && UNRELEASED.notes.length > 0 && (
+        <section id="unreleased" aria-labelledby="unreleased-title" className="scroll-mt-8 rounded-xl border border-border bg-card/60 px-5 py-5 sm:px-6">
+          <header className="mb-4 border-b border-border pb-4">
+            <h3 id="unreleased-title" className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
+              Unreleased
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">These changes are not in the current download.</p>
+          </header>
+          <ReleaseNotes notes={UNRELEASED.notes} />
+        </section>
+      )}
 
       {RELEASES.length === 0 ? (
         <p className="rounded-xl border border-border bg-card/60 px-5 py-6 text-center text-foreground/80">
@@ -133,19 +145,7 @@ function Changelog() {
                       </span>
                     </div>
                   </header>
-                  <ul className="flex list-none flex-col gap-3 p-0">
-                    {release.notes.map((note) => (
-                      <li
-                        key={note}
-                        className="grid grid-cols-[12px_1fr] gap-2.5 text-foreground/90"
-                      >
-                        <span aria-hidden className="pt-[1px] text-black dark:text-white">
-                          +
-                        </span>
-                        <span>{note}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <ReleaseNotes notes={release.notes} />
                 </div>
               </article>
             )
@@ -163,6 +163,21 @@ function Changelog() {
         </section>
       )}
     </SiteLayout>
+  )
+}
+
+function ReleaseNotes({ notes }: { notes: string[] }) {
+  return (
+    <ul className="flex list-none flex-col gap-3 p-0">
+      {notes.map((note) => (
+        <li key={note} className="grid grid-cols-[12px_1fr] gap-2.5 text-foreground/90">
+          <span aria-hidden className="pt-[1px] text-black dark:text-white">
+            +
+          </span>
+          <span>{note}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 

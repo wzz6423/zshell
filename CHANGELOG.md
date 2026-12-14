@@ -16,6 +16,14 @@ the original feature bullet instead of adding separate entries for them.
 
 ## [Unreleased]
 
+### Added
+
+- Rotate panes forward or backward without moving split dividers, including in Quick Terminal.
+- Copy a file or folder path relative to the current file-tree root in local and SSH projects.
+- Search file contents within a selected local folder and its subfolders.
+- Find text in the current browser page and jump between matches.
+- Jump to a line in the source editor with Go to Line, including in unsaved or read-only text.
+
 ### Changed
 
 - Apply consistent scroll-edge motion across project, Info, Files, search, and Git sidebar content.

@@ -9,6 +9,10 @@
 | Website downloads | Prerendering reads the Gitee feed with GitHub fallback. The site links to DMGs, while the cask uses native-architecture ZIPs. The older single-host release design is historical, not the current upload layout. | [Website release data](../../web/src/lib/release.ts), [cask generator](../../mac/scripts/bump-cask.ts) |
 | Local packaging | `make build-package` prepares signed packages and feeds for all three architectures without publishing. It is not a release or an unsigned Debug build. | [macOS Makefile](../../mac/Makefile), [release workflow](../../skills/zshell-release/SKILL.md) |
 
+The [website changelog](../../web/src/routes/changelog.tsx) shows merged, unreleased changes separately from published versions. Keep upcoming features under `[Unreleased]` in the [product changelog](../../CHANGELOG.md); they must not affect the latest release, download links, or Sparkle notes for a tagged version.
+
+The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.21) removed installer packages and checksums before v0.1.21 because of repository size limits. Older packages remain on [GitHub Releases](https://github.com/wzz6423/zshell/releases). Editing a historical Gitee release note can change the REST `releases/latest` result without changing the permanent Sparkle feed; verify both after editing notices.
+
 ## Why a successful Pages build can still render a blank page
 
 [The site](https://wzz6423.github.io/zshell/) lives under `/zshell/`. [Vite](../../web/vite.config.ts) sets the base, the [router](../../web/src/router.tsx) reads `BASE_URL`, and [withBase](../../web/src/lib/utils.ts) prefixes literal public assets and manually fetched endpoints. A root-relative URL can work in development but request a nonexistent resource at the domain root in production.
