@@ -11,7 +11,7 @@
 
 The [website changelog](../../web/src/routes/changelog.tsx) shows merged, unreleased changes separately from published versions. Keep upcoming features under `[Unreleased]` in the [product changelog](../../CHANGELOG.md); they must not affect the latest release, download links, or Sparkle notes for a tagged version.
 
-The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.21) removed installer packages and checksums before v0.1.21 because of repository size limits. Older packages remain on [GitHub Releases](https://github.com/wzz6423/zshell/releases). Editing a historical Gitee release note can change the REST `releases/latest` result without changing the permanent Sparkle feed; verify both after editing notices.
+The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.22) removed installer packages and checksums before v0.1.22 because of repository size limits. Older packages remain on [GitHub Releases](https://github.com/wzz6423/zshell/releases). Editing a historical Gitee release note can change the REST `releases/latest` result without changing the permanent Sparkle feed; verify both after editing notices.
 
 ## Why a successful Pages build can still render a blank page
 

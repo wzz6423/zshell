@@ -57,7 +57,7 @@ const copy: HomeCopy = {
           { name: "Sort by usage", detail: "Sort projects and tabs independently by how often you select them. Switch either back to manual order in General settings." },
           { name: "SSH host aliases", detail: "Search hosts from your SSH configuration when creating or editing a saved SSH project." },
           { name: "Sidebar workspace search", detail: "Search open projects and tabs in the current window by name from the sidebar header, including collapsed groups, and jump straight to the result." },
-          { name: 'Keyboard tab and pane controls', detail: 'Move tabs left or right within their group, return to the last active pane, or swap a pane with a directional neighbor. Running sessions and pane content stay in place.' },
+          { name: 'Move tabs and rotate panes', detail: 'Reorder tabs within a group, return to the last active pane, or swap adjacent panes. Rotate all panes forward or backward without moving the dividers, even in Quick Terminal.' },
         ],
       },
       {
@@ -73,6 +73,10 @@ const copy: HomeCopy = {
           { name: "Pull request checks", detail: "Inspect individual checks on the current GitHub pull request commit in the Git panel and open their runs on GitHub." },
           { name: "Worktree setup commands", detail: "Review and approve a repository's .zshell/worktree.toml setup command before running it once in a new worktree session." },
           { name: 'Worktree close preference', detail: 'Keep the worktree when closing its tab by default. Enable the closing prompt to choose whether to keep or safely remove it.' },
+          { name: 'Copy relative paths', detail: 'Copy the path of a file or folder relative to the current file tree root in a local or SSH project.' },
+          { name: 'Find in Folder', detail: 'Right-click a local folder to search file contents in that folder and its subfolders. Open a result to go to the matching line.' },
+          { name: 'Go to Line', detail: 'Press Ctrl+G in the source editor and enter a line number. Navigation works with unsaved changes and read-only files.' },
+          { name: 'Find on page', detail: 'Press Cmd+F in a browser pane to search the page. Use Return or Shift+Return to move between matches.' },
         ],
       },
       {
@@ -98,7 +102,7 @@ const copy: HomeCopy = {
           { name: 'Two terminal engines', detail: "Choose Ghostty or Alacritty for new panes. Set themes, backgrounds, cursors, column spacing, OpenType features, ligatures, minimum contrast and padding colors." },
           { name: 'Recommended tools', detail: "Manage supported tool installations and updates in Settings. Quiet.md offers official project and download links for local notes and rich text editing." },
           { name: 'Settings that travel', detail: "Search settings, remap shortcuts, adjust interface scale and import or export preferences. Set mouse and trackpad speeds separately, right-click actions and starting directories; configure TERM for new shells in config.toml." },
-          { name: 'Updates you control', detail: 'Check, download and restart from Settings, with inline progress and paginated release notes. macOS 26+ can translate notes with installed language models. Check and restart actions show a perimeter glow that respects Reduce Motion. Updates prefer Gitee in mainland China and GitHub elsewhere, with a fallback source.' },
+          { name: 'Updates you control', detail: 'Check, download and restart from Settings, with inline progress and paginated release notes. Settings shows when it last checked after the page returns to idle. macOS 26+ can translate notes with installed language models. Check and restart actions show a perimeter glow that respects Reduce Motion. Updates prefer Gitee in mainland China and GitHub elsewhere, with a fallback source.' },
           { name: "Command history, completion and hints", detail: "Open Command History from the Terminal menu to find commands with duration and exit status, show output, or insert without running. Search retained terminal output across the current window with Cmd+Shift+F; use zsh completion and keyboard hints." },
           { name: "Profiles and Quick Terminal", detail: "Apply terminal profiles by host, user, directory or program. Reuse Quick Terminal workspaces or start fresh, and choose Dock or menu bar presence." },
           { name: "Command block actions", detail: "Copy a command, its output or the whole block from the terminal context menu. Select output or insert the command into an empty zsh prompt for editing on either backend." },
