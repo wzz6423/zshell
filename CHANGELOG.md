@@ -16,6 +16,10 @@ the original feature bullet instead of adding separate entries for them.
 
 ## [Unreleased]
 
+### Added
+
+- Sort local and shared remote processes by CPU usage, memory, or name in the Info panel.
+
 ### Changed
 
 - After an update, a brief notice above the project sidebar toolbar opens the release notes without covering the workspace.

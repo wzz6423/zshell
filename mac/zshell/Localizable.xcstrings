@@ -57679,6 +57679,69 @@
         }
       }
     },
+    "Sort Processes": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sort Processes" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "进程排序" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "程序排序" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プロセスを並べ替える" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "프로세스 정렬" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Trier les processus" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Prozesse sortieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ordenar procesos" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ordenar processos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ordina processi" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Processen sorteren" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сортировка процессов" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فرز العمليات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เรียงลำดับโปรเซส" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Urutkan proses" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Sắp xếp tiến trình" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "İşlemleri Sırala" } }
+      }
+    },
+    "CPU Usage": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "CPU Usage" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "CPU 占用率" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "CPU 使用率" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "CPU 使用率" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "CPU 사용률" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utilisation du CPU" } },
+        "de": { "stringUnit": { "state": "translated", "value": "CPU-Auslastung" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Uso de CPU" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Uso da CPU" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Uso CPU" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "CPU-gebruik" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Загрузка ЦП" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "استخدام المعالج" } },
+        "th": { "stringUnit": { "state": "translated", "value": "การใช้ CPU" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Penggunaan CPU" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Mức dùng CPU" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "CPU Kullanımı" } }
+      }
+    },
+    "Memory": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Memory" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "内存" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "記憶體" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "メモリ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "메모리" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Mémoire" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Speicher" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Memoria" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Memória" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Memoria" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Geheugen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Память" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الذاكرة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หน่วยความจำ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Memori" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bộ nhớ" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bellek" } }
+      }
+    },
     "PROCESSES": {
       "localizations": {
         "ar": {
