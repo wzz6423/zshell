@@ -20,6 +20,7 @@ the original feature bullet instead of adding separate entries for them.
 
 - Sort local and shared remote processes by CPU usage, memory, or name in the Info panel.
 - Add selected text from a local source file to the project's Agent Context Draft with its relative path and line numbers, including unsaved edits.
+- Choose whether to confirm before closing terminal panes or tabs containing terminals, including panes in Quick Terminal.
 
 ### Changed
 

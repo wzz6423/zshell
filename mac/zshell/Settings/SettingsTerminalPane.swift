@@ -29,6 +29,7 @@ final class SettingsTerminalPane: SettingsPaneViewController {
     private let shiftEnterNewlineSwitch = SettingsSwitch { AppSettings.shared.shiftEnterNewline = $0 }
     private let restoreHistorySwitch = SettingsSwitch { AppSettings.shared.restoreTerminalHistory = $0 }
     private let preserveSessionsSwitch = SettingsSwitch { AppSettings.shared.preserveTerminalSessions = $0 }
+    private let confirmTerminalSwitch = SettingsSwitch { AppSettings.shared.confirmTerminalClose = $0 }
     private let confirmWorktreeSwitch = SettingsSwitch { AppSettings.shared.confirmWorktreeOnClose = $0 }
     private let copyOnSelectSwitch = SettingsSwitch { AppSettings.shared.copyOnSelect = $0 }
     private let remotePasteUploadSwitch = SettingsSwitch { AppSettings.shared.remotePasteUpload = $0 }
@@ -167,6 +168,12 @@ final class SettingsTerminalPane: SettingsPaneViewController {
                         "New terminals keep shells, agents, and servers running when Zshell quits. Closing a pane ends its tasks. Turn this off before quitting to end all sessions."
                 ),
                 control: preserveSessionsSwitch
+            ))
+        startupRows.append(
+            SettingsRow(
+                title: String(localized: "Ask before closing terminal panes"),
+                control: confirmTerminalSwitch,
+                symbolName: "xmark.circle"
             ))
         startupRows.append(
             SettingsRow(
@@ -340,6 +347,7 @@ final class SettingsTerminalPane: SettingsPaneViewController {
         shiftEnterNewlineSwitch.isOn = settings.shiftEnterNewline
         restoreHistorySwitch.isOn = settings.restoreTerminalHistory
         preserveSessionsSwitch.isOn = settings.preserveTerminalSessions
+        confirmTerminalSwitch.isOn = settings.confirmTerminalClose
         confirmWorktreeSwitch.isOn = settings.confirmWorktreeOnClose
         copyOnSelectSwitch.isOn = settings.copyOnSelect
         remotePasteUploadSwitch.isOn = settings.remotePasteUpload
