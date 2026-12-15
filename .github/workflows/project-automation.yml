@@ -3,8 +3,14 @@ name: Project Automation
 on:
   issues:
     types: [opened, edited, labeled, unlabeled, reopened, closed]
-  pull_request_target: # zizmor: ignore[dangerous-triggers] Only the default branch is checked out.
-    types: [opened, edited, labeled, unlabeled, reopened, synchronize, ready_for_review, closed]
+  workflow_call:
+    inputs:
+      pull-request:
+        required: true
+        type: string
+    secrets:
+      PROJECT_AUTOMATION_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -12,7 +18,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  group: project-automation-${{ github.event.issue.number || inputs.pull-request || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +30,8 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+    env:
+      ITEM_NUMBER: ${{ github.event.issue.number || inputs.pull-request }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,7 +41,6 @@ jobs:
       - name: Record item timeline
         env:
           GH_TOKEN: ${{ github.token }}
-          ITEM_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
           TIMELINE_MARKER: "<!-- zshell-item-timeline -->"
         run: |
           set -euo pipefail
@@ -41,7 +48,7 @@ jobs:
           timeline="$RUNNER_TEMP/item-timeline.md"
           comments="$RUNNER_TEMP/item-timeline-comments.json"
           # A delayed event must not overwrite the current lifecycle state.
-          resource_path="$(jq -r 'if .issue then "issues/\(.issue.number)" else "pulls/\(.pull_request.number)" end' "$GITHUB_EVENT_PATH")"
+          resource_path="$(jq -r 'if .issue then "issues/\(.issue.number)" else "pulls/\(env.ITEM_NUMBER)" end' "$GITHUB_EVENT_PATH")"
           gh api "repos/$GITHUB_REPOSITORY/$resource_path" \
             | jq --slurpfile event "$GITHUB_EVENT_PATH" 'if $event[0].issue then {issue: .} else {pull_request: .} end' \
             > "$RUNNER_TEMP/item-timeline-event.json"
@@ -91,7 +98,7 @@ jobs:
           event="$GITHUB_EVENT_PATH"
 
           # Replayed or delayed events must not restore an obsolete end date.
-          resource_path="$(jq -r 'if .issue then "issues/\(.issue.number)" else "pulls/\(.pull_request.number)" end' "$event")"
+          resource_path="$(jq -r 'if .issue then "issues/\(.issue.number)" else "pulls/\(env.ITEM_NUMBER)" end' "$event")"
           gh api "repos/$GITHUB_REPOSITORY/$resource_path" \
             | jq --slurpfile event "$event" 'if $event[0].issue then {issue: .} else {pull_request: .} end' \
             > "$RUNNER_TEMP/project-event.json"

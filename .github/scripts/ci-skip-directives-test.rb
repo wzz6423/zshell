@@ -220,9 +220,12 @@ class CiSkipDirectivesTest < Minitest::Test
   def test_the_push_trigger_is_gated_on_the_managed_skip_label
     label = JSON.parse(File.read(File.expand_path('../pr-automation.json', __dir__)))
                 .fetch('skipLabel').fetch('label')
-    workflow = File.read(File.expand_path('../workflows/ci-skip.yml', __dir__))
+    jobs = YAML.load_file(File.expand_path('../workflows/pr-updates.yml', __dir__)).fetch('jobs')
+    refresh = jobs.fetch('refresh-skip')
 
-    assert_includes workflow, "contains(github.event.pull_request.labels.*.name, '#{label}')"
+    assert_includes jobs.fetch('resolve').fetch('steps').first.fetch('run'), %(.name == "#{label}")
+    assert_equal "needs.resolve.outputs.action == 'synchronize' && needs.resolve.outputs.skip == 'true'", refresh.fetch('if')
+    assert_equal './.github/workflows/ci-skip.yml', refresh.fetch('uses')
   end
 
   def test_a_workflow_without_declared_paths_always_runs
@@ -318,6 +321,7 @@ class CiSkipDirectivesTest < Minitest::Test
     errors = CiSkip::ManifestVerifier.new(manifest, File.expand_path('../workflows', __dir__)).run
 
     assert_empty errors, errors.join("\n")
+    assert_nil manifest.find('PR Automation')
   end
 
   def test_repository_manifest_scopes_every_platform_workflow

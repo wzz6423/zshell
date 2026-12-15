@@ -42,6 +42,39 @@ class CiLayoutTest < Minitest::Test
     assert steps.any? { |step| step['run'] == 'ruby .github/scripts/ci-layout-test.rb' }
   end
 
+  def test_pull_request_check_is_read_only_and_writes_run_on_the_default_branch
+    check = YAML.load_file(File.join(ROOT, '.github/workflows/pr-automation.yml'))
+    updates = YAML.load_file(File.join(ROOT, '.github/workflows/pr-updates.yml'))
+    assert_equal %w[opened edited labeled unlabeled reopened synchronize ready_for_review closed],
+                 check.dig(true, 'pull_request', 'types')
+    assert_equal 'PR #${{ github.event.number }} ${{ github.event.action }}', check.fetch('run-name')
+    assert_equal({ 'contents' => 'read', 'pull-requests' => 'read' }, check.fetch('permissions'))
+    job = check.dig('jobs', 'automate')
+    assert_equal 'PR Automation', job.fetch('name')
+    refute job.key?('permissions')
+    assert job.fetch('steps').any? { |step| step['name'] == 'Verify AI co-authorship' }
+    assert_equal [check.fetch('name')], updates.dig(true, 'workflow_run', 'workflows')
+    assert_equal ['completed'], updates.dig(true, 'workflow_run', 'types')
+    assert_includes updates.dig('jobs', 'resolve', 'if'), "github.event.workflow_run.event == 'pull_request'"
+    assert_includes updates.dig('jobs', 'resolve', 'if'), "github.event.workflow_run.path == '.github/workflows/pr-automation.yml'"
+    %w[labels project welcome refresh-skip].each do |name|
+      assert_equal 'resolve', updates.dig('jobs', name, 'needs')
+    end
+    %w[pr-automation pr-updates project-automation contributor-welcome ci-skip].each do |name|
+      workflow = YAML.load_file(File.join(ROOT, '.github/workflows', "#{name}.yml"))
+      refute workflow.fetch(true).key?('pull_request_target')
+      workflow.fetch('jobs').each_value do |task|
+        Array(task['steps']).each do |step|
+          next unless step['uses']
+
+          assert step['uses'].start_with?('actions/checkout@')
+          assert_includes step.dig('with', 'ref'), 'github.event.repository.default_branch'
+          assert_equal false, step.dig('with', 'persist-credentials')
+        end
+      end
+    end
+  end
+
   def test_dependency_review_pin_uses_a_precise_release_comment
     file = 'dependency-review.yml'
     steps = workflow_jobs(file).fetch('review').fetch('steps')

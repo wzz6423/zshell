@@ -292,7 +292,7 @@ Thank you for opening a pull request. Check these requirements while it is await
 - The **PR body** must be in English and contain the `Summary`, `GitHub Project`, `PR Type`, `Validation`, `Risk and Rollback`, `Related Issue`, and `AI Attribution` sections that `.github/PULL_REQUEST_TEMPLATE.md` provides.
   - `GitHub Project` keeps the template value `- Project: zshell Development`. `Project Automation` reads it to place the pull request on the shared board.
   - In `GitHub Project`, add required `Start date` and `Target date` values in `YYYY-MM-DD` format, each exactly once. Missing, blank, duplicate, or invalid dates fail `PR Quality`. `Submitted date` automatically uses the creation date in UTC+08:00; `End date` is filled automatically when the pull request is closed or merged and cleared when it reopens. Neither needs to be entered manually.
-  - `PR Type` declares exactly one `- Type:` value, and it must match the type in the title. `PR Automation` turns it into a label, for example `fix` into `bug`.
+  - `PR Type` declares exactly one `- Type:` value, and it must match the type in the title. `PR Updates` turns it into a label, for example `fix` into `bug`.
   - Every `Validation` block must declare `passed`, `failed`, or `not run`. `passed` and `failed` need `Command` and `Result`; `not run` needs `Reason`.
   - `Related Issue` must either close an issue with a keyword such as `Closes #123`, which also applies the `development` label, or be exactly `None`.
   - `AI Attribution` must declare `- Agent:`. Any agent other than `None` requires a matching `- Co-authored-by: Name <email>` line, which must also appear as a trailer on at least one commit, and applies the `ai-assisted` label.
@@ -330,7 +330,7 @@ Thank you for opening a pull request. Check these requirements while it is await
   - Co-authored-by: Claude <noreply@anthropic.com>
   ```
 
-- The `PR Quality` check validates this format; a pull request cannot be merged while the check is failing. `PR Automation` then applies the labels and assigns the pull request.
+- `PR Quality` validates this format. The read-only `PR Automation` check verifies AI co-authorship. Both checks must pass before merging. `PR Updates` runs on the default branch to apply labels, assign the pull request and synchronize the project.
 - There is no unit test target: app changes are proven by building and running Zshell and exercising the change, so describe what you did and the results in `Validation`. Run `cargo test --locked` in `mac/Vendor/alacritty-bridge` for bridge changes, `bun run typecheck && bun run build` in `web/` for site changes, and `bunx tsc --noEmit` in `mac/` for anything under `mac/scripts/`. Install dependencies with `bun install --frozen-lockfile` in each package before running Bun checks.
 - Build all new UI in AppKit. SwiftUI is legacy and must not be introduced or expanded; materially changing an existing SwiftUI view means migrating the affected UI to AppKit.
 - Update the relevant documentation when changing user-visible behavior, build instructions, or the release process. [CHANGELOG.md](CHANGELOG.md) is written for end users, so it records the shipped outcome rather than the fixes and refactors on the way there, and the version is bumped only by a release, never by a pull request.

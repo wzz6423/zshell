@@ -278,6 +278,7 @@ module CiSkip
         document = YAML.safe_load(File.read(path), aliases: true)
         basename = File.basename(path)
         next unless pull_request_triggered?(document)
+        next if basename == 'pr-automation.yml'
 
         entry = @manifest.workflows.find { |workflow| workflow['file'] == basename }
         unless entry

@@ -206,7 +206,7 @@ Zshell 的开发语言是英文，应用和官网支持相同的 17 种语言，
 - **PR 正文**必须是英文，并包含 `.github/PULL_REQUEST_TEMPLATE.md` 提供的 `Summary`、`GitHub Project`、`PR Type`、`Validation`、`Risk and Rollback`、`Related Issue` 和 `AI Attribution` 各节。
   - `GitHub Project` 保留模板里的 `- Project: zshell Development`。`Project Automation` 读取它把 Pull Request 放到共享看板上。
   - `GitHub Project` 中必填 `Start date` 和 `Target date`，格式为 `YYYY-MM-DD`，每个字段只能填写一次。日期缺失、留空、重复或非法都会导致 `PR Quality` 失败。`Submitted date` 自动取 UTC+08:00 的创建日期；`End date` 在 PR 关闭或合并时自动填写，重新打开后清空，两者都不需要手动输入。
-  - `PR Type` 只声明一个 `- Type:` 值，且必须与标题里的类型一致。`PR Automation` 会把它转成标签，例如 `fix` 转成 `bug`。
+  - `PR Type` 只声明一个 `- Type:` 值，且必须与标题里的类型一致。`PR Updates` 会把它转成标签，例如 `fix` 转成 `bug`。
   - 每个 `Validation` 块都要声明 `passed`、`failed` 或 `not run`。`passed` 和 `failed` 需要 `Command` 和 `Result`；`not run` 需要 `Reason`。
   - `Related Issue` 要么用 `Closes #123` 这类关键字关闭某个 Issue（这也会打上 `development` 标签），要么就写成 `None`。
   - `AI Attribution` 必须声明 `- Agent:`。除 `None` 以外的任何 agent 都需要一行对应的 `- Co-authored-by: Name <email>`，并且它必须同时作为 trailer 出现在至少一个提交里，这会打上 `ai-assisted` 标签。
@@ -244,7 +244,7 @@ Zshell 的开发语言是英文，应用和官网支持相同的 17 种语言，
   - Co-authored-by: Claude <noreply@anthropic.com>
   ```
 
-- `PR Quality` 检查会校验这个格式；检查失败时 Pull Request 无法合并。随后 `PR Automation` 会打标签并指派 Pull Request。
+- `PR Quality` 校验格式。`PR Automation` 使用只读权限核对 AI 共同署名。两项检查都通过后才可以合并。`PR Updates` 在默认分支上添加标签、指派 Pull Request 并同步项目。
 - 项目没有单元测试 target：应用改动靠构建、运行 Zshell 并实际操作来证明，所以请在 `Validation` 里写清楚你做了什么及验证结果。桥接层改动请在 `mac/Vendor/alacritty-bridge` 运行 `cargo test --locked`，站点改动请在 `web/` 运行 `bun run typecheck && bun run build`，`mac/scripts/` 下的改动请在 `mac/` 运行 `bunx tsc --noEmit`。运行 Bun 检查前先在各自的包里用 `bun install --frozen-lockfile` 安装依赖。
 - 所有新 UI 都用 AppKit 写。SwiftUI 属于遗留代码，不得引入也不得扩大；对现有 SwiftUI 视图做实质性修改时，要把受影响的 UI 迁移到 AppKit。
 - 改变用户可见行为、构建说明或发布流程时，请同步更新相关文档。[CHANGELOG.md](CHANGELOG.md) 是写给最终用户的，因此只记录最终交付的结果，而不是过程中的修复和重构；版本号只由发布流程提升，绝不在 Pull Request 里改。

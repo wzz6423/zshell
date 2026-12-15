@@ -3,8 +3,11 @@ name: Contributor Welcome
 on:
   issues:
     types: [opened, edited, reopened, closed]
-  pull_request_target: # zizmor: ignore[dangerous-triggers] Only the default branch is checked out.
-    types: [opened, edited, synchronize, reopened, closed]
+  workflow_call:
+    inputs:
+      number:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       kind:
@@ -21,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.kind || (github.event_name == 'issues' && 'issue' || 'pr') }}-${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
+  group: contributor-welcome-${{ inputs.kind || (github.event_name == 'issues' && 'issue' || 'pr') }}-${{ github.event.issue.number || inputs.number }}
   cancel-in-progress: false
 
 jobs:
@@ -35,8 +38,8 @@ jobs:
       issues: write # Required to create and refresh issue comments.
       pull-requests: write # Required to create and refresh pull request comments.
     env:
-      CONTRIBUTION_KIND: ${{ github.event_name == 'workflow_dispatch' && inputs.kind || (github.event_name == 'issues' && 'issue' || 'pr') }}
-      CONTRIBUTION_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
+      CONTRIBUTION_KIND: ${{ inputs.kind || (github.event_name == 'issues' && 'issue' || 'pr') }}
+      CONTRIBUTION_NUMBER: ${{ github.event.issue.number || inputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

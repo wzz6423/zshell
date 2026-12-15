@@ -5,8 +5,11 @@ on:
     types: [created, edited]
   # A push expires every earlier directive, so the label and the summary comment
   # have to be brought back in line with what the checks will actually do.
-  pull_request_target: # zizmor: ignore[dangerous-triggers] Only the default branch is checked out.
-    types: [synchronize]
+  workflow_call:
+    inputs:
+      pull-request:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       pull-request:
@@ -17,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.issue.number || github.event.pull_request.number || inputs.pull-request }}
+  group: ci-skip-${{ github.event.issue.number || inputs.pull-request }}
   cancel-in-progress: false
 
 jobs:
@@ -28,8 +31,7 @@ jobs:
     # is actually in force, which the label records.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request_target' &&
-      contains(github.event.pull_request.labels.*.name, 'skip-ci')) ||
+      (github.event_name == 'workflow_run' && inputs.pull-request) ||
       (github.event_name == 'issue_comment' &&
       github.event.issue.pull_request != null &&
       contains(github.event.comment.body, 'skip-') &&
@@ -42,6 +44,8 @@ jobs:
       checks: write # Required to report skipped checks as successful.
       issues: write # Required to manage the skip label.
       pull-requests: write # Required to comment the applied decision.
+    env:
+      PR_NUMBER: ${{ github.event.issue.number || inputs.pull-request }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,7 +60,6 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.pull-request }}
         run: |
           set -euo pipefail
 
@@ -94,7 +97,6 @@ jobs:
       - name: Synchronize skip label
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.pull-request }}
           SKIP_COUNT: ${{ steps.resolve.outputs.workflow-count }}
         run: |
           set -euo pipefail
@@ -174,7 +176,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.resolve.outputs.head-sha }}
-          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.pull-request }}
         run: |
           set -euo pipefail
 
@@ -246,7 +247,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MARKER: "<!-- ci-skip-summary -->"
-          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.pull-request }}
           SKIP_COUNT: ${{ steps.resolve.outputs.workflow-count }}
         run: |
           set -euo pipefail
