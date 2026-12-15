@@ -23,9 +23,9 @@
     "@types/three": "^0.187.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "fumadocs-core": "^16.19.10",
+    "fumadocs-core": "16.20.4",
     "fumadocs-mdx": "^15.6.5",
-    "fumadocs-ui": "^16.19.10",
+    "fumadocs-ui": "16.20.4",
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -47,6 +47,6 @@
     "vite": "^8.4.1"
   },
   "patchedDependencies": {
-    "fumadocs-core@16.19.10": "patches/fumadocs-core@16.19.10.patch"
+    "fumadocs-core@16.20.4": "patches/fumadocs-core@16.20.4.patch"
   }
 }

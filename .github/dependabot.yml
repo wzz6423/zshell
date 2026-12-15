@@ -24,6 +24,9 @@ updates:
       time: "04:15"
       timezone: Asia/Shanghai
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: fumadocs-mdx
+        update-types: ["version-update:semver-major"]
     groups:
       bun-dependencies:
         patterns:

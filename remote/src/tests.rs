@@ -680,7 +680,9 @@ fn reconnect_recovers_input_after_pty_write_timeout() {
         vec![
             "/bin/sh",
             "-c",
-            "stty raw -echo; printf 'INPUT_READY'; while [ ! -f input-release ]; do sleep 0.02; done; exec cat",
+            "stty raw -echo min 0 time 1; printf 'INPUT_READY'; \
+             while [ ! -f input-release ]; do dd bs=4096 count=1 of=/dev/null 2>/dev/null; sleep 0.2; done; \
+             stty min 1 time 0; printf 'INPUT_RESUMED'; exec cat",
         ],
     );
     let (mut first, snapshot, _) = fixture.attach(&id, 80, 24);
@@ -706,6 +708,9 @@ fn reconnect_recovers_input_after_pty_write_timeout() {
     assert_eq!(fixture.get(&id)["running"], true);
     let (mut second, _, _) = fixture.attach(&id, 80, 24);
     fs::write(fixture.project.join("input-release"), "").unwrap();
+    collect_until(&mut second, |_, output| {
+        output.windows(13).any(|bytes| bytes == b"INPUT_RESUMED")
+    });
     input(&mut second, "RECOVERED_INPUT");
     collect_until(&mut second, |_, output| {
         output.windows(15).any(|bytes| bytes == b"RECOVERED_INPUT")
