@@ -533,6 +533,7 @@ struct SettingsReloadTests {
             editor.external-editor = "zed"
             terminal.restore-history = true
             terminal.preserve-sessions = true
+            terminal.confirm-close = true
             terminal.confirm-worktree-on-close = true
             terminal.copy-on-select = false
             terminal.remote-paste-upload = false
@@ -615,6 +616,7 @@ struct SettingsReloadTests {
             settings.fontFeatures == "ss01, zero=1" && !settings.fontLigatures,
             "font features compose with column spacing through import and reload")
         check(settings.focusFollowsMouse && !settings.isAtDefaults, "pointer focus imports and changes default state")
+        check(settings.confirmTerminalClose, "terminal close confirmation imports")
         check(settings.confirmWorktreeOnClose, "worktree close confirmation imports")
         check(!settings.remotePasteUpload && !settings.remoteDropUpload, "import applies both remote upload preferences")
         check(settings.diffWrapLines, "diff line wrapping imports through production settings")
@@ -772,6 +774,7 @@ struct SettingsReloadTests {
             !settings.vimCommandHints && !settings.restoreTerminalHistory && !settings.notifyOnError,
             "empty existing config preserves the legacy omitted-key defaults")
         check(!settings.focusFollowsMouse, "pointer focus resets on external config reload")
+        check(!settings.confirmTerminalClose, "omitted terminal close confirmation defaults to off on reload")
         check(!settings.confirmWorktreeOnClose, "omitted worktree close confirmation defaults to off on reload")
         check(settings.remotePasteUpload && settings.remoteDropUpload, "omitted remote upload preferences restore compatible defaults")
         check(
@@ -819,6 +822,13 @@ struct SettingsReloadTests {
 
         settings.resetToDefaults()
         check(settings.isAtDefaults, "reset covers every configurable preference")
+        settings.confirmTerminalClose = true
+        check(!settings.isAtDefaults, "terminal close confirmation enables reset")
+        check(
+            TOML.parseStrictly(text: settings.serializedConfig()).values["terminal.confirm-close"] == .bool(true), "terminal close persists"
+        )
+        settings.resetToDefaults()
+        check(!settings.confirmTerminalClose, "reset disables terminal close confirmation")
         settings.confirmWorktreeOnClose = true
         check(!settings.isAtDefaults, "worktree close confirmation enables reset")
         check(

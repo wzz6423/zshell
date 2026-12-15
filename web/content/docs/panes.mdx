@@ -79,6 +79,8 @@ The **×** appears only on split panes, including when one is zoomed. Click it b
 <kbd>Cmd</kbd>+<kbd>W</kbd> closes the focused pane. Closing the last pane in a
 tab closes the tab as well.
 
+To confirm before closing a terminal pane or a tab containing terminals, enable **Settings → Terminal → Ask before closing terminal panes** (`terminal.confirm-close = true`). One prompt covers a batch of tabs. Quick Terminal also asks when you close a pane. Hiding it follows the usual workspace behavior.
+
 <Callout type="warn">
 Closing a local terminal pane ends its shell and jobs. Closing a [shared remote pane](/en/docs/remote-sessions#sharing) only detaches this client; the host session continues. For a session associated with a Git worktree, closing keeps the worktree by default. Enable **Settings → Terminal → Ask about worktrees when closing tabs** to choose **Keep Worktree**, **Remove Worktree**, or **Cancel**. See [worktree sessions](/en/docs/git#worktree-sessions) for cleanup requirements.
 </Callout>

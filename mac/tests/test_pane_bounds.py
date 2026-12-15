@@ -64,7 +64,10 @@ final class AppSettings: ObservableObject {
 }
 enum TerminalCommandRouting { static func isBlockingCommands(in window: NSWindow) -> Bool { false } }
 final class TerminalManager {}
-final class Project { func closeContent(_ content: PaneContent) {} }
+final class Project {
+    func closeContent(_ content: PaneContent) {}
+    func closePane(_ content: PaneContent) {}
+}
 final class PaneTab: ObservableObject {
     @Published var focusedPaneID = UUID()
     func focusPane(_ id: UUID) { focusedPaneID = id }

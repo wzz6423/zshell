@@ -19,6 +19,7 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
     private var mode: VimMode?
     private var foregroundPid: pid_t?
     private var collapsed: Set<String> = []
+    private var processOrder = ProcessOrder.original
     private var renderInformation: (() -> Void)?
     private var informationSignature = ""
     private var settingsObservation: AnyCancellable?
@@ -384,19 +385,70 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
         }
     }
 
+    enum ProcessOrder: Int, CaseIterable {
+        case original, cpu, memory, name
+
+        var title: String {
+            switch self {
+            case .original: String(localized: "Default")
+            case .cpu: String(localized: "CPU Usage")
+            case .memory: String(localized: "Memory")
+            case .name: String(localized: "Name")
+            }
+        }
+
+        func ordered(_ processes: [SessionInfoModel.ProcessItem]) -> [SessionInfoModel.ProcessItem] {
+            guard self != .original else { return processes }
+            return processes.sorted { first, second in
+                switch self {
+                case .cpu where first.cpu != second.cpu: return first.cpu > second.cpu
+                case .memory where first.memoryKB != second.memoryKB: return first.memoryKB > second.memoryKB
+                case .name:
+                    let order = first.name.localizedStandardCompare(second.name)
+                    if order != .orderedSame { return order == .orderedAscending }
+                default: break
+                }
+                return first.pid < second.pid
+            }
+        }
+    }
+
+    private func processOrderPicker() -> NSPopUpButton {
+        let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+        picker.controlSize = .mini
+        picker.font = .systemFont(ofSize: 10 * fontScale)
+        picker.lineBreakMode = .byTruncatingTail
+        picker.addItems(withTitles: ProcessOrder.allCases.map(\.title))
+        picker.selectItem(at: processOrder.rawValue)
+        picker.toolTip = String(localized: "Sort Processes")
+        picker.setAccessibilityLabel(picker.toolTip)
+        picker.target = self
+        picker.action = #selector(changeProcessOrder)
+        return picker
+    }
+
+    @objc private func changeProcessOrder(_ sender: NSPopUpButton) {
+        guard let order = ProcessOrder(rawValue: sender.indexOfSelectedItem), order != processOrder else { return }
+        processOrder = order
+        renderInformation?()
+    }
+
     /// Remote rows come from the host's `zshell-server` and are read-only:
     /// signalling a pid on another machine needs its own trust decision.
     /// Read-only follows the rows' source, not the selected project, so a
     /// stale remote sample can never be signalled as local PIDs.
     private func processSection(model: SessionInfoModel) {
         let isRemote = model.remoteSource != nil
-        section("processes", title: String(localized: "PROCESSES"), count: model.processes.count, in: information) {
+        section(
+            "processes", title: String(localized: "PROCESSES"), count: model.processes.count, in: information,
+            accessory: processOrderPicker()
+        ) {
             if let error = model.remoteError, isRemote {
                 add(label(error, size: 11, color: .secondaryLabelColor), to: information)
             } else if model.processes.isEmpty {
                 add(label(String(localized: "No running processes"), size: 11, color: .secondaryLabelColor), to: information)
             }
-            for process in model.processes {
+            for process in processOrder.ordered(model.processes) {
                 let row = InfoActionRow()
                 let target = "process:\(process.pid):\(process.executable)"
                 row.targetID = target
@@ -476,7 +528,7 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
 
     private func section(
         _ id: String, title: String, count: Int = 0, in stack: NSStackView,
-        help: String? = nil, body: () -> Void
+        help: String? = nil, accessory: NSView? = nil, body: () -> Void
     ) {
         let heading = button(
             count > 0 ? "\(title)  \(count)" : title,
@@ -490,7 +542,15 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
         heading.font = .systemFont(ofSize: 9.5 * fontScale, weight: .medium)
         heading.contentTintColor = .secondaryLabelColor
         heading.setAccessibilityValue(String(localized: collapsed.contains(id) ? "Collapsed" : "Expanded"))
-        add(heading, to: stack)
+        if let accessory {
+            let header = NSStackView(views: [heading, accessory])
+            header.spacing = 4
+            heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            accessory.widthAnchor.constraint(lessThanOrEqualTo: header.widthAnchor, multiplier: 0.5).isActive = true
+            add(header, to: stack)
+        } else {
+            add(heading, to: stack)
+        }
         if !collapsed.contains(id) { body() }
     }
 

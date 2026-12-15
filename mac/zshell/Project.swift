@@ -1114,8 +1114,16 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
 
     /// Closes the focused pane of the selected tab (⌘W).
     func closeFocusedPane() {
-        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
         guard let content = focusedContent else { return }
+        closePane(content)
+    }
+
+    func closePane(_ content: PaneContent) {
+        guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
+        if case .session = content, AppSettings.shared.confirmTerminalClose {
+            closeBatch([content])
+            return
+        }
         closeContent(content)
     }
 
@@ -1132,8 +1140,8 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
     /// Closes every tab except `keep`.
     func closeOthers(_ keep: PaneTab) {
         guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
-        selectedTabID = keep.id
-        closeBatch(tabs.filter { $0.id != keep.id }.flatMap(\.allContents))
+        guard tabs.contains(where: { $0 === keep }) else { return }
+        closeBatch(tabs.filter { $0.id != keep.id }.flatMap(\.allContents), keeping: keep)
     }
 
     /// Closes every tab positioned to the right of `tab` in the strip.
@@ -1219,23 +1227,28 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         return false
     }
 
-    /// Closes several pieces of content at once. Any unsaved files are
-    /// confirmed *first*, one prompt at a time; the remaining (clean) content
-    /// is only torn down once every prompt has been answered — so cancelling
-    /// out of a save prompt leaves the saved panes open too.
-    private func closeBatch(_ targets: [PaneContent]) {
+    /// Hold all panes until the terminal, save and worktree decisions are complete.
+    private func closeBatch(_ targets: [PaneContent], keeping keep: PaneTab? = nil) {
         guard !UnsavedChangesConfirmation.isPending else { return }
-        let hasWorktrees = targets.contains {
-            if case .session(let session) = $0 { return session.worktree != nil }
-            return false
+        let terminals = targets.compactMap { content -> TerminalSession? in
+            guard case .session(let session) = content else { return nil }
+            return session
         }
-        guard targets.contains(where: \.isDirty) || hasWorktrees else {
+        let hasWorktrees = terminals.contains { $0.worktree != nil }
+        let confirmTerminals = AppSettings.shared.confirmTerminalClose && !terminals.isEmpty
+        let askForTerminals =
+            confirmTerminals && !(AppSettings.shared.confirmWorktreeOnClose && terminals.allSatisfy { $0.worktree != nil })
+        guard askForTerminals || targets.contains(where: \.isDirty) || hasWorktrees else {
+            if let keep { selectedTabID = keep.id }
             targets.forEach { closeContent($0) }
             return
         }
         guard let confirmation = UnsavedChangesConfirmation() else { return }
         let window = manager?.presentationWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
         Task { @MainActor in
+            if askForTerminals {
+                guard manager?.presentationWindow === window, await confirmation.confirmTerminalClose(terminals, in: window) else { return }
+            }
             @MainActor
             func confirmTargets() async -> Bool {
                 while let content = targets.first(where: { content in
@@ -1249,13 +1262,8 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
             guard await confirmTargets() else { return }
             var choices: [(session: TerminalSession, removeWorktree: Bool)] = []
             if let manager {
-                let worktreeSessions = targets.compactMap { content -> TerminalSession? in
-                    if case .session(let session) = content, session.worktree != nil,
-                        sessions.contains(where: { $0 === session })
-                    {
-                        return session
-                    }
-                    return nil
+                let worktreeSessions = terminals.filter { session in
+                    session.worktree != nil && sessions.contains(where: { $0 === session })
                 }
                 for session in worktreeSessions where sessions.contains(where: { $0 === session }) {
                     guard let remove = await manager.confirmCloseWorktreeSession(session, in: self, closingSessions: worktreeSessions)
@@ -1264,6 +1272,18 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
                 }
             }
             guard await confirmTargets() else { return }
+            if confirmTerminals {
+                guard AppSettings.shared.isCommandEnabled(.closePane), let manager,
+                    manager.projects.contains(where: { $0 === self }), manager.presentationWindow === window,
+                    askForTerminals || AppSettings.shared.confirmWorktreeOnClose
+                else { return }
+                let current = Set(sessions.map(ObjectIdentifier.init))
+                guard terminals.allSatisfy({ current.contains(ObjectIdentifier($0)) }) else { return }
+            }
+            if let keep {
+                guard tabs.contains(where: { $0 === keep }) else { return }
+                selectedTabID = keep.id
+            }
             confirmation.commitDiscards()
             closeApprovedContents(targets, preserving: choices.map(\.session))
             if let manager {

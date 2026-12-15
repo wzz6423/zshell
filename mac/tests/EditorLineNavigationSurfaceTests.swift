@@ -43,7 +43,8 @@ struct EditorLineNavigationSurfaceTests {
 
     private static func run() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
-        let path = root.appendingPathComponent("fixture.txt")
+        let path = root.appendingPathComponent("Sources/fixture.txt")
+        try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
         let baseline = "😀中文\r\nsecond\r\nthird\r\n"
         try baseline.write(to: path, atomically: true, encoding: .utf8)
         SessionStore.save([])
@@ -347,6 +348,9 @@ struct EditorLineNavigationSurfaceTests {
         editor.scrollView.isHidden = true
         try check(!manager.canGoToLine, "Hidden source editor has no navigation entry")
         editor.scrollView.isHidden = false
+        try verifyDraftSelection(in: textView, window: window, manager: manager, project: project, other: other, root: root)
+        let saved = try String(contentsOf: path, encoding: .utf8)
+        try check(saved == baseline && file.isDirty, "Capturing editor text leaves the saved file and its dirty state unchanged")
         let safelyOffscreen = QuickTerminalOffscreen.isSafe() && !NSApp.isActive
         if !safelyOffscreen {
             print(
@@ -364,5 +368,105 @@ struct EditorLineNavigationSurfaceTests {
             }
         }
         try check(safelyOffscreen, "All native test windows remain offscreen without activating the app")
+    }
+
+    private static func verifyDraftSelection(
+        in editor: STTextView, window: NSWindow, manager: TerminalManager, project: Project, other: Project, root: URL
+    ) throws {
+        let controller = AgentContextDraftController.shared
+        let draft = project.agentContextDraft
+        let clipboard = NSPasteboard.general.changeCount
+        guard case .file(let file) = project.focusedContent else { throw NSError(domain: "Missing source pane", code: 1) }
+        project.customDirectory = root.path
+        let event = NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        func menuItem() -> NSMenuItem? {
+            let menu = editor.menu(for: event)
+            menu?.update()
+            return menu?.items.first { $0.identifier?.rawValue == "zshell-draft-selection" }
+        }
+        func invoke(_ item: NSMenuItem?) throws {
+            guard let item, let action = item.action, item.isEnabled, NSApp.sendAction(action, to: item.target, from: item) else {
+                throw NSError(domain: "Missing editor draft menu action", code: 1)
+            }
+        }
+        let selection = NSRange(location: 8, length: 14)
+        editor.textSelection = NSRange(location: 0, length: 0)
+        try check(menuItem() == nil, "An insertion point cannot add an excerpt")
+        let caret = editor.textLayoutManager.textSelections
+        editor.textSelection = selection
+        editor.textLayoutManager.textSelections += caret
+        try check(menuItem() == nil, "Multiple selections cannot silently add a partial excerpt")
+        editor.textSelection = selection
+        let remote = Project(
+            fallbackName: "Remote", manager: manager,
+            location: .ssh(endpoint: try SSHEndpoint(host: "fixture.invalid"), remoteDirectory: root.path), createInitialSession: false)
+        remote.customDirectory = root.path
+        remote.append(PaneTab(content: .file(file)))
+        manager.projects.append(remote)
+        manager.selectedProjectID = remote.id
+        try check(menuItem() == nil, "A remote project cannot capture a local editor with the same root")
+        manager.selectedProjectID = project.id
+        manager.projects.removeAll { $0 === remote }
+        editor.isEditable = false
+        AppSettings.shared.setCommandEnabled(false, for: .goToLine)
+        try invoke(menuItem())
+        AppSettings.shared.setCommandEnabled(true, for: .goToLine)
+        editor.isEditable = true
+        let expected = "\"Sources/fixture.txt\":2-3\n😀中文\r\nsecond\r\n"
+        try check(
+            controller.panel?.isVisible == true && controller.editor.string.matchesEditorText(expected)
+                && draft.text.matchesEditorText(expected) && draft.sources.first?.title == "\"Sources/fixture.txt\":2-3",
+            "The draft includes the relative path, unsaved line numbers, Unicode and the selected CRLF endings")
+        controller.close()
+
+        editor.textSelection = NSRange(location: 1, length: 4)
+        try invoke(menuItem())
+        let combined = expected + "\n\n\"Sources/fixture.txt\":1\nnsav"
+        try check(draft.text == combined && draft.sources.count == 2, "An unsaved partial line appends without adjacent text")
+        controller.close()
+
+        let stale = menuItem()
+        AppSettings.shared.setCommandEnabled(false, for: .agentContextDraft)
+        try check(menuItem() == nil && manager.canGoToLine, "Disabling drafts preserves Go to Line")
+        try invoke(stale)
+        AppSettings.shared.setCommandEnabled(true, for: .agentContextDraft)
+        manager.selectedProjectID = other.id
+        try invoke(stale)
+        manager.selectedProjectID = project.id
+        project.customDirectory = root.appendingPathComponent("Sources").path
+        try invoke(stale)
+        project.customDirectory = root.appendingPathComponent("tmp").path
+        try check(menuItem() == nil, "An editor outside the project cannot add a selection")
+        project.customDirectory = root.path
+        let originalPath = file.path
+        file.updatePath(root.appendingPathComponent("renamed.txt").path)
+        try invoke(stale)
+        file.updatePath(originalPath)
+        let originalEditor = file.editorView
+        file.editorView = nil
+        try invoke(stale)
+        file.editorView = originalEditor
+        editor.textSelection = selection
+        try invoke(stale)
+        editor.textSelection = NSRange(location: 1, length: 4)
+        editor.insertText("EDIT")
+        editor.textSelection = NSRange(location: 1, length: 4)
+        try invoke(stale)
+        try check(
+            controller.panel?.isVisible == false && draft.text == combined && other.agentContextDraft.text.isEmpty,
+            "Stale actions reject changed commands, projects, roots, paths, editors, selections and same-length text edits")
+
+        let overLimit = String(repeating: "😀", count: AgentContextDraft.maximumBytes / 4)
+        editor.textSelection = NSRange(location: 0, length: editor.textContentManager.length)
+        editor.insertText(overLimit)
+        editor.textSelection = NSRange(location: 0, length: overLimit.utf16.count)
+        try invoke(menuItem())
+        try check(
+            controller.panel?.isVisible == true && draft.text == combined && draft.sources.count == 2,
+            "The UTF-8 limit includes the path header and preserves earlier sources without truncation")
+        controller.close()
+        try check(NSPasteboard.general.changeCount == clipboard, "Draft capture does not write to the clipboard")
     }
 }

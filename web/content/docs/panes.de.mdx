@@ -53,6 +53,8 @@ Das **×** erscheint nur in geteilten Bereichen, auch wenn einer davon vergröß
 
 <kbd>Cmd</kbd>+<kbd>W</kbd> schließt den fokussierten Bereich. Beim Schließen des letzten Bereichs wird auch der Tab geschlossen.
 
+Aktiviere **Einstellungen → Terminal → Vor dem Schließen von Terminalbereichen nachfragen** (`terminal.confirm-close = true`), um das Schließen von Terminalbereichen oder Tabs mit Terminals zu bestätigen. Eine Abfrage gilt für alle gemeinsam geschlossenen Tabs. Das gilt auch für Bereiche im Schnellterminal. Das Ausblenden bleibt unverändert.
+
 <Callout type="warn">
 Das Schließen eines lokalen Terminalbereichs beendet dessen Shell und Aufgaben. Das Schließen eines [gemeinsamen Remotebereichs](/de/docs/remote-sessions#sharing) trennt nur diesen Client; die Hostsitzung läuft weiter. Beim Schließen einer Sitzung mit Git-Worktree bleibt der Worktree standardmäßig erhalten. Ist die Einstellung aktiviert, bietet Zshell **Worktree behalten**, **Worktree entfernen** oder **Abbrechen** an. Die Voraussetzungen stehen unter [Worktree-Sitzungen](/de/docs/git#worktree-sessions).
 </Callout>
