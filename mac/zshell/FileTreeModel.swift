@@ -55,10 +55,15 @@ final class FileTreeModel: nonisolated ObservableObject {
     }
 
     func relativePath(for item: Item) -> String? {
-        guard !item.isDraft, items.contains(item), !rootPath.isEmpty else { return nil }
+        guard !item.isDraft, items.contains(item) else { return nil }
+        return Self.relativePath(for: item.path, under: rootPath)
+    }
+
+    static func relativePath(for path: String, under rootPath: String) -> String? {
+        guard !rootPath.isEmpty else { return nil }
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard item.path.hasPrefix(prefix) else { return nil }
-        let relative = String(item.path.dropFirst(prefix.count))
+        guard path.hasPrefix(prefix) else { return nil }
+        let relative = String(path.dropFirst(prefix.count))
         guard !relative.isEmpty,
             relative.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
         else { return nil }

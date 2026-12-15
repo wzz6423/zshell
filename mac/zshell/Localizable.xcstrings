@@ -22333,6 +22333,434 @@
         }
       }
     },
+    "Ask before closing terminal panes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before closing terminal panes"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "السؤال قبل إغلاق أجزاء الطرفية"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor dem Schließen von Terminalbereichen nachfragen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preguntar antes de cerrar paneles de terminal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander avant de fermer les volets de terminal"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanya sebelum menutup panel terminal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi prima di chiudere i riquadri del terminale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルペインを閉じる前に確認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널 창을 닫기 전에 확인"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag vóór het sluiten van terminalpanelen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar antes de fechar painéis de terminal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрашивать перед закрытием панелей терминала"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ถามก่อนปิดบานหน้าต่างเทอร์มินัล"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal bölmelerini kapatmadan önce sor"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỏi trước khi đóng ngăn terminal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭终端窗格前询问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉終端機窗格前詢問"
+          }
+        }
+      }
+    },
+    "Close terminal %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close terminal %@?"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد إغلاق الطرفية %@؟"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal %@ schließen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cerrar la terminal %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer le terminal %@ ?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup terminal %@?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudere il terminale %@?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナル「%@」を閉じますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널 ‘%@’을 닫으시겠습니까?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal %@ sluiten?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar o terminal %@?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть терминал «%@»?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิดเทอร์มินัล %@ หรือไม่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ terminali kapatılsın mı?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng terminal %@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭终端“%@”吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要關閉終端機「%@」嗎？"
+          }
+        }
+      }
+    },
+    "Close these terminal panes? (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close these terminal panes? (%lld)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد إغلاق أجزاء الطرفية هذه؟ (%lld)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Terminalbereiche schließen? (%lld)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cerrar estos paneles de terminal? (%lld)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer ces volets de terminal ? (%lld)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup panel terminal ini? (%lld)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudere questi riquadri del terminale? (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのターミナルペインを閉じますか？（%lld）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 터미널 창을 닫으시겠습니까? (%lld개)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze terminalpanelen sluiten? (%lld)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar estes painéis de terminal? (%lld)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть эти панели терминала? (%lld)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิดบานหน้าต่างเทอร์มินัลเหล่านี้หรือไม่ (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu terminal bölmeleri kapatılsın mı? (%lld)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đóng các ngăn terminal này? (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭这 %lld 个终端窗格吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要關閉這 %lld 個終端機窗格嗎？"
+          }
+        }
+      }
+    },
+    "Closing ends local tasks and disconnects SSH. Shared remote sessions keep running.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing ends local tasks and disconnects SSH. Shared remote sessions keep running."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يؤدي الإغلاق إلى إنهاء المهام المحلية وقطع اتصال SSH. تظل الجلسات البعيدة المشتركة قيد التشغيل."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Schließen enden lokale Aufgaben und SSH-Verbindungen werden getrennt. Gemeinsame Remotesitzungen laufen weiter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al cerrar se detienen las tareas locales y se desconecta SSH. Las sesiones remotas compartidas siguen activas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fermeture arrête les tâches locales et déconnecte SSH. Les sessions distantes partagées restent actives."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menutup panel akan menghentikan tugas lokal dan memutus koneksi SSH. Sesi jarak jauh bersama tetap berjalan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La chiusura termina le attività locali e interrompe le connessioni SSH. Le sessioni remote condivise rimangono attive."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閉じるとローカルタスクが終了し、SSH 接続が切断されます。共有リモートセッションは実行を続けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "닫으면 로컬 작업이 종료되고 SSH 연결이 끊깁니다. 공유 원격 세션은 계속 실행됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sluiten beëindigt lokale taken en verbreekt SSH-verbindingen. Gedeelde externe sessies blijven actief."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar encerra as tarefas locais e desconecta o SSH. As sessões remotas compartilhadas continuam em execução."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При закрытии локальные задачи завершатся, а подключения SSH прервутся. Общие удалённые сеансы продолжат работу."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การปิดจะหยุดงานในเครื่องและตัดการเชื่อมต่อ SSH เซสชันระยะไกลที่แชร์จะยังคงทำงานอยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapatma işlemi yerel görevleri sonlandırır ve SSH bağlantısını keser. Paylaşılan uzak oturumlar çalışmaya devam eder."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thao tác đóng sẽ kết thúc tác vụ cục bộ và ngắt kết nối SSH. Các phiên từ xa dùng chung vẫn tiếp tục chạy."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭会结束本地任务并断开 SSH 连接。共享远程会话会继续运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉會結束本機工作並中斷 SSH 連線。共用遠端工作階段會繼續執行。"
+          }
+        }
+      }
+    },
     "Ask about worktrees when closing tabs": {
       "extractionState": "manual",
       "localizations": {
@@ -57677,6 +58105,69 @@
             "value": "連接埠"
           }
         }
+      }
+    },
+    "Sort Processes": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sort Processes" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "进程排序" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "程序排序" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プロセスを並べ替える" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "프로세스 정렬" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Trier les processus" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Prozesse sortieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ordenar procesos" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ordenar processos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ordina processi" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Processen sorteren" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сортировка процессов" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فرز العمليات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เรียงลำดับโปรเซส" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Urutkan proses" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Sắp xếp tiến trình" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "İşlemleri Sırala" } }
+      }
+    },
+    "CPU Usage": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "CPU Usage" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "CPU 占用率" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "CPU 使用率" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "CPU 使用率" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "CPU 사용률" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utilisation du CPU" } },
+        "de": { "stringUnit": { "state": "translated", "value": "CPU-Auslastung" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Uso de CPU" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Uso da CPU" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Uso CPU" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "CPU-gebruik" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Загрузка ЦП" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "استخدام المعالج" } },
+        "th": { "stringUnit": { "state": "translated", "value": "การใช้ CPU" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Penggunaan CPU" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Mức dùng CPU" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "CPU Kullanımı" } }
+      }
+    },
+    "Memory": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Memory" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "内存" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "記憶體" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "メモリ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "메모리" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Mémoire" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Speicher" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Memoria" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Memória" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Memoria" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Geheugen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Память" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الذاكرة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หน่วยความจำ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Memori" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bộ nhớ" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bellek" } }
       }
     },
     "PROCESSES": {

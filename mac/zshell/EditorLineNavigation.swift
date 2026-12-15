@@ -2,7 +2,7 @@ import AppKit
 import STTextView
 
 @MainActor
-private final class EditorLineTarget {
+final class EditorCommandTarget {
     private weak var manager: TerminalManager?
     private weak var project: Project?
     private weak var tab: PaneTab?
@@ -10,9 +10,10 @@ private final class EditorLineTarget {
     private weak var textView: STTextView?
     private weak var window: NSWindow?
     private let paneID: UUID
+    private let command: AppCommand
 
-    init?(manager: TerminalManager) {
-        guard NSApp.modalWindow == nil, AppSettings.shared.isCommandEnabled(.goToLine),
+    init?(manager: TerminalManager, command: AppCommand) {
+        guard NSApp.modalWindow == nil, AppSettings.shared.isCommandEnabled(command),
             let project = manager.selectedProject, let tab = project.selectedTab,
             let pane = tab.focusedPane, case .file(let file) = pane.content,
             case .text = file.content, let textView = file.textView,
@@ -26,10 +27,11 @@ private final class EditorLineTarget {
         self.textView = textView
         self.window = window
         paneID = pane.id
+        self.command = command
     }
 
-    var current: (file: FileTab, textView: STTextView, window: NSWindow)? {
-        guard AppSettings.shared.isCommandEnabled(.goToLine), let manager, let project,
+    var current: (manager: TerminalManager, project: Project, file: FileTab, textView: STTextView, window: NSWindow)? {
+        guard AppSettings.shared.isCommandEnabled(command), let manager, let project,
             let tab, let file, let textView, let window,
             manager.selectedProject === project, project.selectedTab === tab,
             tab.focusedPaneID == paneID, case .file(let focusedFile)? = tab.focusedContent,
@@ -37,20 +39,20 @@ private final class EditorLineTarget {
             manager.presentationWindow === window, window.isVisible, !window.isMiniaturized,
             !textView.isHiddenOrHasHiddenAncestor, case .text = file.content
         else { return nil }
-        return (file, textView, window)
+        return (manager, project, file, textView, window)
     }
 }
 
 @MainActor
 private final class EditorLineNavigationController: NSObject, NSTextFieldDelegate {
     private static var controllers: [ObjectIdentifier: EditorLineNavigationController] = [:]
-    private let target: EditorLineTarget
+    private let target: EditorCommandTarget
     private let alert = NSAlert()
     private let field = NSTextField()
     private let errorLabel = NSTextField(wrappingLabelWithString: "")
     private let hostID: ObjectIdentifier
 
-    private init(target: EditorLineTarget, host: NSWindow) {
+    private init(target: EditorCommandTarget, host: NSWindow) {
         self.target = target
         hostID = ObjectIdentifier(host)
         super.init()
@@ -93,7 +95,7 @@ private final class EditorLineNavigationController: NSObject, NSTextFieldDelegat
         errorLabel.stringValue = String(localized: "Enter an existing line number starting at 1.")
     }
 
-    static func present(target: EditorLineTarget) {
+    static func present(target: EditorCommandTarget) {
         guard let current = target.current, current.window.attachedSheet == nil else { return }
         let controller = EditorLineNavigationController(target: target, host: current.window)
         controllers[controller.hostID] = controller
@@ -140,10 +142,10 @@ private final class EditorLineNavigationController: NSObject, NSTextFieldDelegat
 }
 
 extension TerminalManager {
-    var canGoToLine: Bool { EditorLineTarget(manager: self) != nil }
+    var canGoToLine: Bool { EditorCommandTarget(manager: self, command: .goToLine) != nil }
 
     func showGoToLine() {
-        guard let target = EditorLineTarget(manager: self) else { return }
+        guard let target = EditorCommandTarget(manager: self, command: .goToLine) else { return }
         EditorLineNavigationController.present(target: target)
     }
 }
@@ -151,7 +153,7 @@ extension TerminalManager {
 extension PaletteCommand {
     @MainActor
     static func editorLineNavigationCommands(for manager: TerminalManager) -> [PaletteCommand] {
-        guard let target = EditorLineTarget(manager: manager) else { return [] }
+        guard let target = EditorCommandTarget(manager: manager, command: .goToLine) else { return [] }
         return [
             PaletteCommand(
                 id: AppCommand.goToLine.rawValue, verbatimTitle: AppCommand.goToLine.title,

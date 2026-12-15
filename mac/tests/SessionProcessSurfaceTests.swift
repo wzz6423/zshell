@@ -61,7 +61,7 @@ import Darwin
             let view = SessionInfoPanelView(frame: NSRect(x: 0, y: 0, width: 260, height: 640))
             let window = ProcessTestWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = view
+            window.contentView?.addSubview(view)
             windows.append(window)
             view.configure(
                 model: model, session: session, remoteProject: remoteProject,
@@ -79,6 +79,24 @@ import Darwin
         func sleeper(_ model: SessionInfoModel) -> SessionInfoModel.ProcessItem? {
             model.processes.first { $0.name == "sleep" }
         }
+        typealias Order = SessionInfoPanelView.ProcessOrder
+        func sortPicker(_ view: NSView) -> NSPopUpButton? {
+            descendants(view).compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityLabel() == String(localized: "Sort Processes") }
+        }
+        func selectOrder(_ order: Order, in view: NSView, model: SessionInfoModel) throws {
+            guard let picker = sortPicker(view) else { throw NSError(domain: "Missing process sort picker", code: 1) }
+            let original = model.processes
+            picker.selectItem(withTitle: order.title)
+            try check(picker.sendAction(picker.action, to: picker.target), "select \(order) order")
+            view.layoutSubtreeIfNeeded()
+            try check(sortPicker(view)?.titleOfSelectedItem == order.title, "the picker shows the active order")
+            let rows = order.ordered(original).compactMap { row(in: view, for: $0) }
+            let stack = rows.first?.superview as? NSStackView
+            try check(
+                rows.count == original.count && stack?.arrangedSubviews.filter { rows.contains($0) } == rows,
+                "rows follow \(order) order")
+            try check(original == model.processes, "sorting leaves the original sample unchanged")
+        }
 
         defer {
             terminals.forEach { $0.terminate() }
@@ -87,16 +105,27 @@ import Darwin
             windows.forEach { $0.contentView = nil }
         }
 
+        let sample: [SessionInfoModel.ProcessItem] = [
+            .init(pid: 30, name: "worker10", executable: "/worker10", cpu: 0.9, memoryKB: 900),
+            .init(pid: 10, name: "worker2", executable: "/worker2", cpu: 0.8, memoryKB: 1024),
+            .init(pid: 20, name: "worker10", executable: "/worker10", cpu: 0.9, memoryKB: 900),
+            .init(pid: 40, name: "alpha", executable: "/alpha", cpu: 125, memoryKB: 901),
+        ]
+        try check(Order.original.ordered(sample) == sample, "default order preserves the source sample")
+        try check(Order.cpu.ordered(sample).map(\.pid) == [40, 20, 30, 10], "CPU uses fractions and breaks ties by PID")
+        try check(Order.memory.ordered(sample).map(\.pid) == [10, 40, 20, 30], "memory uses numeric resident size")
+        try check(Order.name.ordered(sample).map(\.pid) == [40, 10, 20, 30], "natural name order breaks ties by PID")
+
         let local = TerminalSession(initialDirectory: home, commandArguments: ["/bin/sh", "-i"])
         mount(local)
         try wait("local terminal did not launch") { local.shellPid != nil }
-        local.sendCommand("sleep 45\r")
+        local.sendCommand("sleep 45 & cat\r")
         let localModel = SessionInfoModel()
         try wait("local sleep did not appear under the shell") {
             localModel.sync(
                 root: home, projectRoot: home, projectRootSource: .shell,
                 shellName: "sh", shellPid: local.shellPid)
-            return sleeper(localModel) != nil
+            return sleeper(localModel) != nil && localModel.processes.contains { $0.name == "cat" }
         }
         try check(localModel.remoteSource == nil && localModel.remoteError == nil, "a local pane samples its own shell")
         let localPanel = panel(localModel, session: local, remoteProject: nil)
@@ -105,6 +134,32 @@ import Darwin
         try check(
             localRow?.menu?.items.map(\.title).contains(String(localized: "Terminate")) == true,
             "local rows keep their Terminate action")
+        try check(sortPicker(localPanel)?.titleOfSelectedItem == Order.original.title, "the original ordering is the default")
+        try selectOrder(.cpu, in: localPanel, model: localModel)
+        try selectOrder(.memory, in: localPanel, model: localModel)
+        localPanel.setFrameSize(NSSize(width: 180, height: 640))
+        localPanel.configure(
+            model: localModel, session: local, remoteProject: nil, editor: .systemDefault, showsVimHints: false, fontScale: 1.1)
+        localPanel.layoutSubtreeIfNeeded()
+        let narrowPicker = sortPicker(localPanel)
+        try check(narrowPicker?.titleOfSelectedItem == Order.memory.title, "a panel refresh keeps the active sort order")
+        try check(
+            narrowPicker.map { picker in
+                let frame = picker.convert(picker.bounds, to: localPanel)
+                return localPanel.bounds.width == 180 && frame.width > 30 && localPanel.bounds.contains(frame)
+            } == true, "the sort control fits the minimum sidebar width")
+        try selectOrder(.name, in: localPanel, model: localModel)
+        guard let menu = localRow?.menu, let terminate = menu.items.firstIndex(where: { $0.title == String(localized: "Terminate") }) else {
+            throw NSError(domain: "Missing local process action", code: 1)
+        }
+        menu.performActionForItem(at: terminate)
+        try wait("the menu no longer targets its original process") { sleeper(localModel) == nil }
+        localPanel.configure(
+            model: localModel, session: local, remoteProject: nil, editor: .systemDefault, showsVimHints: false, fontScale: 1.1)
+        try check(
+            sortPicker(localPanel)?.titleOfSelectedItem == Order.name.title && localModel.processes.contains { $0.name == "cat" },
+            "the original menu targets only its own PID after reordering and the next sample keeps the selection")
+        try selectOrder(.original, in: localPanel, model: localModel)
 
         let manager = TerminalManager()
         let unreachable = try RemoteHost(name: "Unreachable", address: "tailscale://127.0.0.1:1")
@@ -147,6 +202,7 @@ import Darwin
         try check(remoteModel.remoteError == nil && remoteSleep.pid > 1, "the host reports the session's sleep")
         try check(remoteModel.processes.allSatisfy { $0.pid != local.shellPid }, "remote rows never include local pids")
         let remotePanel = panel(remoteModel, session: remote, remoteProject: project)
+        try selectOrder(.memory, in: remotePanel, model: remoteModel)
         let remoteRow = row(in: remotePanel, for: remoteSleep)
         let titles = remoteRow?.menu?.items.map(\.title) ?? []
         try check(remoteRow != nil, "the remote sleep row is rendered under the remote project")

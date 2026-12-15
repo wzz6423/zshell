@@ -352,6 +352,7 @@ final class FocusReportingTextView: STTextView {
     private(set) var textSnapshot = ""
     private(set) var textSnapshotUTF16Length = 0
     private(set) var isTextSnapshotValid = true
+    private(set) var textSnapshotRevision: UInt = 0
 
     private struct SelectionState {
         var ranges: [NSRange]
@@ -543,6 +544,7 @@ final class FocusReportingTextView: STTextView {
     }
 
     func setTextSnapshot(_ text: String, utf16Length: Int? = nil) {
+        textSnapshotRevision &+= 1
         textSnapshot = text
         textSnapshotUTF16Length = utf16Length ?? text.utf16.count
         isTextSnapshotValid = true
@@ -560,9 +562,86 @@ final class FocusReportingTextView: STTextView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
+        if let item = EditorDraftMenuItem(editor: self) {
+            if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+            menu.addItem(item)
+        }
         menu.addItem(.separator())
         for item in splitTarget.menuItems() { menu.addItem(item) }
         return menu
+    }
+
+    fileprivate var draftSelection: NSRange? {
+        guard !hasMarkedText(), isTextSnapshotValid, textSnapshotUTF16Length == textContentManager.length,
+            textLayoutManager.textSelections.count == 1, let selection = textLayoutManager.textSelections.first,
+            selection.textRanges.count == 1, let range = selection.textRanges.first
+        else { return nil }
+        let selected = NSRange(range, in: textContentManager)
+        guard selected.length > 0, selected.location >= 0, selected.location < textSnapshotUTF16Length,
+            selected.length <= textSnapshotUTF16Length - selected.location
+        else { return nil }
+        return selected
+    }
+}
+
+private final class EditorDraftMenuItem: NSMenuItem {
+    private let source: EditorCommandTarget
+    private let selection: NSRange
+    private let revision: UInt
+    private let reloadRevision: UInt
+    private let path: String
+    private let relativePath: String
+
+    init?(editor: FocusReportingTextView) {
+        guard let selection = editor.draftSelection, let manager = TerminalManager.activeWindowManager,
+            let source = EditorCommandTarget(manager: manager, command: .agentContextDraft),
+            let current = source.current, current.textView === editor,
+            let relativePath = Self.relativePath(for: current.file, in: current.project)
+        else { return nil }
+        self.source = source
+        self.selection = selection
+        revision = editor.textSnapshotRevision
+        reloadRevision = current.file.reloadRevision
+        path = current.file.path
+        self.relativePath = relativePath
+        super.init(title: String(localized: "Add Selection to Agent Draft"), action: #selector(addSelection), keyEquivalent: "")
+        identifier = .init("zshell-draft-selection")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func relativePath(for file: FileTab, in project: Project) -> String? {
+        guard !project.isRemote, !file.isRemote, file.allowsEditing else { return nil }
+        let session = project.selectedSession
+        guard let directory = session?.currentDirectoryPath ?? project.lastSessionDirectory ?? project.customDirectory else { return nil }
+        let root = project.panelRoot(followingSessionAt: directory, foregroundAt: session?.foregroundDirectoryPath).root
+        guard root.hasPrefix("/") else { return nil }
+        return FileTreeModel.relativePath(for: file.path, under: root)
+    }
+
+    @objc private func addSelection() {
+        guard let current = source.current, current.manager === TerminalManager.activeWindowManager,
+            NSApp.modalWindow == nil, current.window.attachedSheet == nil,
+            let editor = current.textView as? FocusReportingTextView,
+            editor.draftSelection == selection, editor.textSnapshotRevision == revision,
+            current.file.reloadRevision == reloadRevision, current.file.path.matchesEditorText(path),
+            relativePath.matchesEditorText(Self.relativePath(for: current.file, in: current.project))
+        else { return }
+        let text = editor.textSnapshot
+        let start = EditorLineLocation.lineNumber(at: selection.location, in: text)
+        let end = EditorLineLocation.lineNumber(at: NSMaxRange(selection) - 1, in: text)
+        let lines = start == end ? "\(start)" : "\(start)-\(end)"
+        let location = "\(String(reflecting: relativePath)):\(lines)"
+        let excerpt: String? = {
+            let budget = AgentContextDraft.maximumBytes - location.utf8.count - 1
+            guard selection.length <= budget else { return nil }
+            let selectedText = (text as NSString).substring(with: selection)
+            guard selectedText.utf8.count <= budget else { return nil }
+            return "\(location)\n\(selectedText)"
+        }()
+        AgentContextDraftController.shared.append(
+            excerpt, source: .init(kind: .selection, title: location, command: nil), for: current.project, manager: current.manager)
     }
 }
 

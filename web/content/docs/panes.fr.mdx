@@ -53,6 +53,8 @@ Le **×** apparaît uniquement dans les volets d’un onglet divisé, y compris 
 
 <kbd>Cmd</kbd>+<kbd>W</kbd> ferme le volet actif. Fermer le dernier volet d'un onglet ferme également l'onglet.
 
+Activez **Réglages → Terminal → Demander avant de fermer les volets de terminal** (`terminal.confirm-close = true`) pour confirmer la fermeture des volets de terminal ou des onglets qui en contiennent. Une seule confirmation suffit pour plusieurs onglets. Le terminal rapide demande aussi confirmation à la fermeture d’un volet. Le masquer fonctionne comme avant.
+
 <Callout type="warn">
 Fermer un volet de terminal local arrête son shell et ses tâches. Fermer un [volet distant partagé](/fr/docs/remote-sessions#sharing) détache seulement ce client ; la session de l’hôte continue. À la fermeture d’une session associée à un worktree Git, le worktree est conservé par défaut. Lorsque le réglage est activé, Zshell propose **Conserver le worktree**, **Supprimer le worktree** ou **Annuler**. Consultez les [sessions de worktree](/fr/docs/git#worktree-sessions) pour les conditions de nettoyage.
 </Callout>

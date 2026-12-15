@@ -53,6 +53,8 @@ La **×** compare solo nei riquadri di una scheda divisa, anche quando uno è in
 
 <kbd>Cmd</kbd>+<kbd>W</kbd> chiude il pannello attivo. Chiudendo l'ultimo pannello si chiude anche la scheda.
 
+Attiva **Impostazioni → Terminale → Chiedi prima di chiudere i riquadri del terminale** (`terminal.confirm-close = true`) per confermare la chiusura dei riquadri del terminale o delle schede che li contengono. Basta una conferma per più schede. Vale anche per la chiusura dei riquadri nel terminale rapido. Nasconderlo funziona come prima.
+
 <Callout type="warn">
 Chiudere un riquadro terminale locale termina la shell e i suoi processi. Chiudere un [riquadro remoto condiviso](/it/docs/remote-sessions#sharing) scollega solo questo client; la sessione sull’host continua. Per impostazione predefinita, chiudere una sessione associata a un worktree Git lo mantiene. Con l’impostazione attiva, Zshell propone **Mantieni worktree**, **Rimuovi worktree** o **Annulla**. Consulta [sessioni worktree](/it/docs/git#worktree-sessions) per i requisiti di pulizia.
 </Callout>
