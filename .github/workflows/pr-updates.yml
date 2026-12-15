@@ -1,0 +1,198 @@
+name: PR Updates
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] Only the default branch is checked out.
+    workflows: [PR Automation]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  resolve:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/pr-automation.yml' &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      number: ${{ steps.pull.outputs.number }}
+      action: ${{ steps.pull.outputs.action }}
+      author: ${{ steps.pull.outputs.author }}
+      skip: ${{ steps.pull.outputs.skip }}
+    steps:
+      - name: Match the run to the current pull request
+        id: pull
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="$(jq -r '.workflow_run.display_title' "$GITHUB_EVENT_PATH")"
+          if [[ ! "$title" =~ ^PR[[:space:]]#([1-9][0-9]*)[[:space:]](opened|edited|labeled|unlabeled|reopened|synchronize|ready_for_review|closed)$ ]]; then
+            exit 0
+          fi
+          number="${BASH_REMATCH[1]}"
+          action="${BASH_REMATCH[2]}"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" \
+            | jq -r --slurpfile event "$GITHUB_EVENT_PATH" --arg action "$action" '
+              $event[0].workflow_run as $run
+              | select(.base.repo.id == $event[0].repository.id and $run.head_repository.id != null)
+              | select((.head.repo.id == $run.head_repository.id and .head.ref == $run.head_branch and .head.sha == $run.head_sha)
+                  or (.merged and .base.repo.id == $run.head_repository.id and .base.ref == $run.head_branch and .merge_commit_sha == $run.head_sha))
+              | select((.state == "closed") == ($action == "closed"))
+              | "number=\(.number)", "action=\($action)", "author=\(.user.login)",
+                "skip=\(any(.labels[]; .name == "skip-ci"))"
+            ' >> "$GITHUB_OUTPUT"
+
+  labels:
+    needs: resolve
+    if: >-
+      needs.resolve.outputs.number && needs.resolve.outputs.action != 'closed' &&
+      needs.resolve.outputs.action != 'labeled' && needs.resolve.outputs.action != 'unlabeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pr-labels-${{ needs.resolve.outputs.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      PR_NUMBER: ${{ needs.resolve.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Read pull request metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          ruby .github/scripts/pr-metadata.rb json \
+            --body-file "$RUNNER_TEMP/pr-body.md" > "$RUNNER_TEMP/metadata.json"
+          ruby .github/scripts/pr-metadata.rb labels > "$RUNNER_TEMP/contract-labels.json"
+          cat "$RUNNER_TEMP/metadata.json"
+
+      - name: Create missing labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" \
+            | jq 'flatten(1) | [.[].name]' > "$RUNNER_TEMP/existing-labels.json"
+
+          jq -r --slurpfile have "$RUNNER_TEMP/existing-labels.json" \
+            '.[] | . as $entry
+             | select(($have[0] | index($entry.label)) == null)
+             | [$entry.label, $entry.color, $entry.description] | @tsv' \
+            "$RUNNER_TEMP/contract-labels.json" > "$RUNNER_TEMP/missing-labels.tsv"
+
+          while IFS=$'\t' read -r name color description; do
+            [ -n "$name" ] || continue
+            jq -n --arg name "$name" --arg color "$color" --arg description "$description" \
+              '{name: $name, color: $color, description: $description}' \
+              | gh api --method POST "repos/$GITHUB_REPOSITORY/labels" --input - >/dev/null
+            echo "::notice::Created label $name"
+          done < "$RUNNER_TEMP/missing-labels.tsv"
+
+      - name: Apply contract labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          metadata="$RUNNER_TEMP/metadata.json"
+          current="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '[.[].name]')"
+
+          # Only labels this contract owns are removed, so skip-ci and any
+          # manually curated label survive an edit.
+          printf '%s' "$current" | jq -r --slurpfile meta "$metadata" \
+            '. - $meta[0].labels | map(select(. as $name | $meta[0].managedLabels | index($name))) | .[]' \
+            > "$RUNNER_TEMP/stale-labels.txt"
+
+          while IFS= read -r label; do
+            [ -n "$label" ] || continue
+            gh api --method DELETE \
+              "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/$label" >/dev/null
+            echo "::notice::Removed stale label $label"
+          done < "$RUNNER_TEMP/stale-labels.txt"
+
+          if [ "$(jq '.labels | length' "$metadata")" -eq 0 ]; then
+            echo '::warning::The body declares no type, so no label was applied.'
+            exit 0
+          fi
+
+          jq '{labels: .labels}' "$metadata" \
+            | gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" \
+              --input - >/dev/null
+          echo "::notice::Applied $(jq -r '.labels | join(", ")' "$metadata")"
+
+      - name: Ensure the pull request has an assignee
+        if: ${{ !endsWith(needs.resolve.outputs.author, '[bot]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_AUTHOR: ${{ needs.resolve.outputs.author }}
+        run: |
+          set -euo pipefail
+
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.assignees | length')" -gt 0 ]; then
+            exit 0
+          fi
+
+          jq -n --arg login "$PR_AUTHOR" '{assignees: [$login]}' \
+            | gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/assignees" \
+              --input - >/dev/null
+          echo "::notice::Assigned $PR_AUTHOR"
+
+      - name: Remove pull request metadata files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/pr-body.md" "$RUNNER_TEMP/metadata.json" \
+            "$RUNNER_TEMP/contract-labels.json" "$RUNNER_TEMP/existing-labels.json" \
+            "$RUNNER_TEMP/missing-labels.tsv" "$RUNNER_TEMP/stale-labels.txt"
+
+  project:
+    needs: resolve
+    if: needs.resolve.outputs.number
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/project-automation.yml
+    with:
+      pull-request: ${{ needs.resolve.outputs.number }}
+    secrets:
+      PROJECT_AUTOMATION_TOKEN: ${{ secrets.PROJECT_AUTOMATION_TOKEN }}
+
+  welcome:
+    needs: resolve
+    if: >-
+      needs.resolve.outputs.number && needs.resolve.outputs.action != 'labeled' &&
+      needs.resolve.outputs.action != 'unlabeled' && needs.resolve.outputs.action != 'ready_for_review'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/contributor-welcome.yml
+    with:
+      number: ${{ needs.resolve.outputs.number }}
+
+  refresh-skip:
+    needs: resolve
+    if: needs.resolve.outputs.action == 'synchronize' && needs.resolve.outputs.skip == 'true'
+    permissions:
+      contents: read
+      actions: write
+      checks: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ci-skip.yml
+    with:
+      pull-request: ${{ needs.resolve.outputs.number }}

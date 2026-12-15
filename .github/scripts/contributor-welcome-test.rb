@@ -191,7 +191,13 @@ class ContributorWelcomeTest < Minitest::Test
   def test_workflow_refresh_triggers_and_trust_boundary
     triggers = workflow.fetch(true)
     assert_equal %w[opened edited reopened closed], triggers.fetch('issues').fetch('types')
-    assert_equal %w[opened edited synchronize reopened closed], triggers.fetch('pull_request_target').fetch('types')
+    assert triggers.dig('workflow_call', 'inputs', 'number', 'required')
+    updates = YAML.load_file(File.join(ROOT, '.github/workflows/pr-updates.yml')).fetch('jobs').fetch('welcome')
+    assert_equal './.github/workflows/contributor-welcome.yml', updates.fetch('uses')
+    assert_equal '${{ needs.resolve.outputs.number }}', updates.dig('with', 'number')
+    %w[labeled unlabeled ready_for_review].each do |action|
+      assert_includes updates.fetch('if'), "needs.resolve.outputs.action != '#{action}'"
+    end
     inputs = triggers.fetch('workflow_dispatch').fetch('inputs')
     assert_equal 'choice', inputs.fetch('kind').fetch('type')
     assert_equal %w[issue pr], inputs.fetch('kind').fetch('options')

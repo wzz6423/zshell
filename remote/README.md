@@ -153,8 +153,9 @@ shows client count, ownership of input/size, host, port and remote directory.
 Unexpected disconnections reconnect with bounded exponential backoff and a
 heartbeat. Keystrokes typed while offline are discarded, so they cannot execute
 later at a different prompt. Remote notifications include the host name.
-If PTY input times out, the server discards its remaining queued input and
-disconnects the attached clients; reconnecting keeps the same shell and accepts new input.
+If the server cannot finish writing an input frame to the PTY within two seconds,
+it discards the remaining queued input and disconnects the attached clients.
+Reconnecting keeps the same shell and accepts new input.
 
 Closing a remote pane/project/window or quitting Zshell only detaches that
 client, including **Quit and End All Sessions** in the local app. To end shared

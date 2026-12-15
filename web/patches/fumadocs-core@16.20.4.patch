@@ -1,5 +1,5 @@
 diff --git a/dist/search/client/orama-static.js b/dist/search/client/orama-static.js
-index 673807b7ea5ff169a34aeacb34678a6ca1598a92..0aa7e3c1727b3cbf02a2269b3b6a242eeb3fa347 100644
+index f734239c2dcaff140551d438e4a3b287866fea60..4abca16a612b0eb63ea06c844767ef5b834b8ca7 100644
 --- a/dist/search/client/orama-static.js
 +++ b/dist/search/client/orama-static.js
 @@ -41,7 +41,10 @@ function getDBCached({ from = join(BASE_PATH, "/api/search"), initDB, initOrama

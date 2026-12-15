@@ -6,6 +6,7 @@ use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 pub struct Pty {
     master: RwLock<Option<File>>,
@@ -185,13 +186,20 @@ fn open_pty(columns: u16, rows: u16) -> io::Result<(File, File)> {
 }
 
 fn write_pty(fd: RawFd, bytes: &[u8]) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
     let mut offset = 0;
     while offset < bytes.len() {
+        if Instant::now() >= deadline {
+            return Err(invalid("PTY input timed out"));
+        }
         let count =
             unsafe { libc::write(fd, bytes[offset..].as_ptr().cast(), bytes.len() - offset) };
         if count > 0 {
             offset += count as usize;
             continue;
+        }
+        if count == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
         }
         let error = io::Error::last_os_error();
         if error.kind() == io::ErrorKind::Interrupted {
@@ -205,8 +213,13 @@ fn write_pty(fd: RawFd, bytes: &[u8]) -> io::Result<()> {
             events: libc::POLLOUT,
             revents: 0,
         };
-        if unsafe { libc::poll(&mut descriptor, 1, 2_000) } <= 0 {
-            return Err(invalid("PTY input timed out"));
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let wait = remaining.as_nanos().div_ceil(1_000_000) as i32;
+        if unsafe { libc::poll(&mut descriptor, 1, wait) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
         }
     }
     Ok(())

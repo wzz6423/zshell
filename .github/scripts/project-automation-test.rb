@@ -23,6 +23,38 @@ class ProjectAutomationTest < Minitest::Test
     FileUtils.remove_entry(@directory)
   end
 
+  def test_pr_updates_match_the_current_head_including_forks
+    install_workflow_fixture
+    run = { 'display_title' => 'PR #153 synchronize', 'head_repository' => { 'id' => 2 },
+            'head_branch' => 'topic', 'head_sha' => 'current', 'pull_requests' => [] }
+    pull = { 'number' => 153, 'state' => 'open', 'user' => { 'login' => 'author' },
+             'base' => { 'repo' => { 'id' => 1 }, 'ref' => 'main' },
+             'head' => { 'repo' => { 'id' => 2 }, 'ref' => 'topic', 'sha' => 'current' },
+             'labels' => [{ 'name' => 'skip-ci' }] }
+    assert_equal %w[number=153 action=synchronize author=author skip=true], resolve_pull(run, pull)
+    assert_empty resolve_pull(run.merge('head_sha' => 'old'), pull)
+    assert_empty resolve_pull(run.merge('head_repository' => { 'id' => 3 }), pull)
+    assert_empty resolve_pull(run.merge('head_branch' => 'other'), pull)
+    assert_empty resolve_pull(run.merge('display_title' => 'PR #153 closed'), pull)
+    assert_empty resolve_pull(run.merge('display_title' => 'unrelated run'), pull)
+  end
+
+  def test_pr_updates_match_the_merge_commit_after_branch_deletion
+    install_workflow_fixture
+    run = { 'display_title' => 'PR #153 closed', 'head_repository' => { 'id' => 1 },
+            'head_branch' => 'main', 'head_sha' => 'merge' }
+    pull = workflow_event('pull_request', 'closed', closed_at: '2026-10-05T16:30:00Z',
+                          merged_at: '2026-10-05T16:30:00Z').fetch('pull_request')
+    pull.merge!('merged' => true, 'merge_commit_sha' => 'merge', 'user' => { 'login' => 'author' },
+                'base' => { 'repo' => { 'id' => 1 }, 'ref' => 'main' }, 'head' => { 'repo' => nil })
+    assert_empty resolve_pull(run.merge('head_sha' => 'other'), pull)
+    assert_equal %w[number=153 action=closed author=author skip=false], resolve_pull(run, pull)
+    output, status = run_timeline_step
+    assert status.success?, output
+    assert_includes JSON.parse(File.read(File.join(@directory, 'comments.json'))).last['body'], '(merged)'
+    assert_equal 3, calls.count { |call| call['args'].include?('repos/fixture/repository/pulls/153') }
+  end
+
   def test_project_workflow_writes_dates_for_open_closed_merge_and_reopen
     install_workflow_fixture
     install_project_fields
@@ -586,6 +618,18 @@ class ProjectAutomationTest < Minitest::Test
     File.write(File.join(@directory, 'resource.json'), JSON.generate(current_resource))
   end
 
+  def resolve_pull(run, pull)
+    install_event({ 'repository' => { 'id' => 1 }, 'workflow_run' => run }, current_resource: pull)
+    path = File.join(@directory, 'outputs')
+    File.write(path, '')
+    output, status = run_step(step('pr-updates', 'Match the run to the current pull request'), {
+      'GITHUB_EVENT_PATH' => File.join(@directory, 'event.json'),
+      'RESOURCE_PATH' => File.join(@directory, 'resource.json'), 'GITHUB_OUTPUT' => path
+    })
+    assert status.success?, output
+    File.readlines(path, chomp: true)
+  end
+
   def run_timeline_step(env = {})
     run_step(step('project-automation', 'Record item timeline'), {
       'GITHUB_EVENT_PATH' => File.join(@directory, 'event.json'),
@@ -612,7 +656,7 @@ class ProjectAutomationTest < Minitest::Test
 
   def step(workflow, name)
     YAML.load_file(File.join(ROOT, '.github/workflows', "#{workflow}.yml"))
-        .fetch('jobs').values.flat_map { |job| job.fetch('steps') }.find { |entry| entry['name'] == name } || raise(name)
+        .fetch('jobs').values.flat_map { |job| job.fetch('steps', []) }.find { |entry| entry['name'] == name } || raise(name)
   end
 
   def run_step(step, env = {})
