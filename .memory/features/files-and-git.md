@@ -26,6 +26,7 @@ See the [files and editor guide](../../web/content/docs/files.mdx) and [Git guid
 | Diff wrapping | Persist a unified preference for wrapping long diff lines, including historical and editable diffs. | [4e0e12c](https://github.com/wzz6423/zshell/commit/4e0e12c5e1f0ab7b68837e3a46bd2a271678521a) |
 | Diff navigation | Move between change blocks in the open text diff. | [574584d](https://github.com/wzz6423/zshell/commit/574584d985749b9ecfbe94eddd254c4be6cd7789) |
 | Diff selections for agent drafts | Add selected local diff lines and their path and revision as sources in the current project's Agent Context Draft. Review and send manually. | [d23792f](https://github.com/wzz6423/zshell/commit/d23792f55a3b73ac672e6a19765f4cc1ebe07259) |
+| Editor selections for agent drafts | The [source editor](../../web/content/docs/files.mdx#the-editor) adds one local selection from the current buffer with project-relative path and inclusive line numbers. A changed target, selection, text or project root invalidates the menu action. | [#446](https://github.com/wzz6423/zshell/pull/446), [Editor menu](../../mac/zshell/SourceTextEditor.swift), [AppKit checks](../../mac/tests/EditorLineNavigationSurfaceTests.swift) |
 
 ## Git review and repository controls
 
