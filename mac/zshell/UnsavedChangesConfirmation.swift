@@ -9,6 +9,12 @@ final class UnsavedChangesConfirmation {
     static var isPending: Bool { active != nil }
     private var discardedText: [UUID: String] = [:]
     private var discardedContents: [UUID: PaneContent] = [:]
+    private weak var terminalCloseSheet: NSWindow?
+
+    static func cancelTerminalClose(in window: NSWindow) {
+        guard let sheet = active?.terminalCloseSheet, sheet.sheetParent === window else { return }
+        window.endSheet(sheet, returnCode: .cancel)
+    }
 
     func commitDiscards() {
         for (id, content) in discardedContents where content.unsavedText == discardedText[id] {
@@ -24,6 +30,30 @@ final class UnsavedChangesConfirmation {
     func requiresConfirmation(_ content: PaneContent) -> Bool {
         guard let text = content.unsavedText else { return false }
         return discardedText[content.id] != text
+    }
+
+    func confirmTerminalClose(_ sessions: [TerminalSession], in window: NSWindow?) async -> Bool {
+        guard let first = sessions.first, let window, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else {
+            return false
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let title = String(first.title.prefix(80))
+        alert.messageText =
+            sessions.count == 1
+            ? String(localized: "Close terminal \(title)?", comment: "The placeholder is the terminal pane title.")
+            : String(localized: "Close these terminal panes? (\(sessions.count))", comment: "The number is the count of terminal panes.")
+        alert.informativeText = String(localized: "Closing ends local tasks and disconnects SSH. Shared remote sessions keep running.")
+        let close = alert.addButton(withTitle: String(localized: "Close"))
+        close.hasDestructiveAction = true
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.window.defaultButtonCell = nil
+        close.keyEquivalent = ""
+        cancel.keyEquivalent = "\u{1b}"
+        terminalCloseSheet = alert.window
+        defer { terminalCloseSheet = nil }
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn && window.isVisible
+            && AppSettings.shared.isCommandEnabled(.closePane)
     }
 
     func confirm(_ content: PaneContent, in window: NSWindow?) async -> Bool {

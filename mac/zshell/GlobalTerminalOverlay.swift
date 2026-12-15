@@ -475,6 +475,7 @@ final class GlobalTerminalOverlay: NSObject {
     private func dismiss(restorePreviousApplication: Bool = true, preserveWorkspace: Bool = false) {
         guard let terminalWindow, terminalWindow.isVisible else { return }
 
+        UnsavedChangesConfirmation.cancelTerminalClose(in: terminalWindow)
         backdropWindow?.orderOut(nil)
         terminalWindow.hideSettings()
         for session in workspace?.sessions ?? [] {
@@ -522,9 +523,21 @@ final class GlobalTerminalOverlay: NSObject {
     }
 
     func closeFocusedPane() {
-        guard let workspace, let pane = workspace.focusedPane,
+        guard AppSettings.shared.isCommandEnabled(.closePane), let workspace, let pane = workspace.focusedPane,
             case .session(let session) = pane.content
         else { return }
+        if AppSettings.shared.confirmTerminalClose {
+            guard let terminalWindow, let confirmation = UnsavedChangesConfirmation() else { return }
+            Task { @MainActor in
+                guard await confirmation.confirmTerminalClose([session], in: terminalWindow),
+                    self.workspace === workspace, self.terminalWindow === terminalWindow,
+                    workspace.sessions.contains(where: { $0 === session })
+                else { return }
+                session.terminate()
+                removeSession(session, from: workspace)
+            }
+            return
+        }
         session.terminate()
         removeSession(session, from: workspace)
     }
@@ -642,6 +655,7 @@ extension GlobalTerminalOverlay: NSWindowDelegate {
                 window === resignedWindow,
                 window.isVisible,
                 !window.isKeyWindow,
+                window.attachedSheet == nil,
                 !window.isShowingSettings
             else { return }
             self.dismiss()

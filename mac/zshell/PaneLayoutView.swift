@@ -483,10 +483,7 @@ private struct PaneView: View {
                         onMove: onMove,
                         onMoveEnded: onMoveEnded,
                         onSplit: splitFromMenu,
-                        onClose: {
-                            guard AppSettings.shared.isCommandEnabled(.closePane) else { return }
-                            project.closeContent(pane.content)
-                        }
+                        onClose: { project.closePane(pane.content) }
                     )
                     .frame(height: 30)
                     content
