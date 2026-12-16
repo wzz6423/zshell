@@ -29,6 +29,7 @@ the original feature bullet instead of adding separate entries for them.
 ### Fixed
 
 - Show each change once in Feedback & Updates, without extra bullets, section headings, or installation instructions when a new release first appears.
+- Keep Git history lines from bending back at the top edge during scrolling, including when commit files are expanded.
 
 ## [0.1.22]
 
