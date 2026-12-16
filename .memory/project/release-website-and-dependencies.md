@@ -17,6 +17,8 @@ The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.22) remove
 
 Release 0.1.23 uses Sparkle build 26 and preserves the existing code-signing identity and update key. Its [release notes](../../CHANGELOG.md#0123) include process sorting, source selections in agent context drafts, terminal close confirmation, the sidebar update notice, and release-note and Git-history rendering fixes. The release follows the same three-architecture, dual-host contract above.
 
+The package source is [f6895bb](https://github.com/wzz6423/zshell/commit/f6895bb458b7c195ec0a3b7ea943eecaa16084ef). Later website and cask commits leave that source record intact. All 17 [homepage translations](../../web/src/lib/home-copy/) describe process sorting, source selections, close confirmation and the sidebar update notice. The [installation guides](../../web/content/docs/installation.mdx) and [release fallback](../../web/src/lib/release.ts) point to 0.1.23 while the Gitee retention boundary remains 0.1.22.
+
 ## Why a successful Pages build can still render a blank page
 
 [The site](https://wzz6423.github.io/zshell/) lives under `/zshell/`. [Vite](../../web/vite.config.ts) sets the base, the [router](../../web/src/router.tsx) reads `BASE_URL`, and [withBase](../../web/src/lib/utils.ts) prefixes literal public assets and manually fetched endpoints. A root-relative URL can work in development but request a nonexistent resource at the domain root in production.
