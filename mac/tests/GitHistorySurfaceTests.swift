@@ -216,7 +216,7 @@ struct GitHistorySurfaceTests {
                     hasMoreCommits: false, isLoadingMore: false)
                 graph.frame = NSRect(x: 0, y: 0, width: 320, height: graph.requiredHeight)
                 graph.layoutSubtreeIfNeeded()
-                let target = graph.subviews[4]
+                let target = graph.subviews[expanded ? 5 : 4]
                 let offset = target.frame.minY + target.frame.height / 4
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
                 scroll.reflectScrolledClipView(scroll.contentView)
@@ -271,6 +271,15 @@ struct GitHistorySurfaceTests {
                 }
                 check(
                     continuous, "Rendered graph rail follows scaled rows without gaps across the viewport")
+                func railCenter(at y: CGFloat) -> CGFloat {
+                    let pixelY = Int(y * CGFloat(pixelScale))
+                    let samples = (0 ..< railLimit).filter { bitmap.colorAt(x: $0, y: pixelY)!.alphaComponent > 0.3 }
+                    check(!samples.isEmpty, "Clipped graph rail remains visible")
+                    return CGFloat(samples.first! + samples.last! + 1) / CGFloat(2 * pixelScale)
+                }
+                check(
+                    railCenter(at: 0.5) + 0.5 >= railCenter(at: target.frame.midY - visible.minY),
+                    "Graph rail continues toward the clipped row without bending back at the top")
                 if !expanded {
                     for node in [rows[1], rows.last { $0.frame.maxY <= visible.maxY }!] {
                         let nodeScale = node.layer?.transform.m11 ?? 1

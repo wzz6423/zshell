@@ -70,7 +70,7 @@ final class ScrollEdgeMotion {
     }
 
     // Search results and release notes can contain hundreds of rows, in document order.
-    func applyRows<Row: NSView>(_ rows: [Row], as item: Item) {
+    func applyRows<Row: NSView>(_ rows: [Row], as item: Item, includingAdjacentRows: Bool = false) {
         guard let document else { return }
         var first = rows.startIndex
         var end = rows.endIndex
@@ -83,13 +83,16 @@ final class ScrollEdgeMotion {
                 end = mid
             }
         }
+        if includingAdjacentRows, first > rows.startIndex { first -= 1 }
         for row in rows[first...] {
-            if row.convert(row.bounds, to: document).minY >= viewport.maxY { break }
-            apply(row, as: item)
+            let belowViewport = row.convert(row.bounds, to: document).minY >= viewport.maxY
+            if belowViewport, !includingAdjacentRows { break }
+            apply(row, as: item, includingOffscreen: includingAdjacentRows)
+            if belowViewport { break }
         }
     }
 
-    func apply(_ view: NSView, as item: Item = .content) {
+    func apply(_ view: NSView, as item: Item = .content, includingOffscreen: Bool = false) {
         guard !view.isHidden, let document else { return }
         if let container = view as? Container {
             if intersectsEdge(view) { container.applyScrollMotion(self) }
@@ -97,7 +100,7 @@ final class ScrollEdgeMotion {
         }
         let frame = view.superview === document ? view.frame : view.convert(view.bounds, to: document)
         // Long editors and previews can span both edges at once.
-        guard viewport.intersects(frame), frame.height < viewport.height / 2 else { return }
+        guard includingOffscreen || viewport.intersects(frame), frame.height < viewport.height / 2 else { return }
         let sidebar = item == .sidebar || item == .section
         let top: CGFloat = sidebar ? (viewport.minY > 0.5 ? 64 : 0) : (item == .title ? 24 : 76)
         let bottom: CGFloat = sidebar ? 68 : 76

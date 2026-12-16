@@ -144,7 +144,7 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
     override var isFlipped: Bool { true }
 
     func applyScrollMotion(_ motion: ScrollEdgeMotion) {
-        motion.applyRows(orderedRows, as: .sidebar)
+        motion.applyRows(orderedRows, as: .sidebar, includingAdjacentRows: true)
         needsDisplay = true
     }
 
