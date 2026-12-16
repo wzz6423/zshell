@@ -169,6 +169,16 @@ extension NSApplication {
             return header
         }
         let settingsPane = SettingsTerminalPane()
+        let terminalLabel = String(localized: "Ask before closing terminal panes")
+        guard
+            let terminalSwitch = descendants(settingsPane.view, as: NSSwitch.self).first(where: { $0.accessibilityLabel() == terminalLabel }
+            )
+        else { throw NSError(domain: "terminal settings switch", code: 1) }
+        try check(terminalSwitch.state == .off && !settings.confirmTerminalClose, "terminal close confirmation defaults to off")
+        terminalSwitch.state = .on
+        try check(
+            NSApp.sendAction(terminalSwitch.action!, to: terminalSwitch.target, from: terminalSwitch) && settings.confirmTerminalClose,
+            "native settings switch enables terminal close confirmation")
         let worktreeLabel = String(localized: "Ask about worktrees when closing tabs")
         guard
             let worktreeSwitch = descendants(settingsPane.view, as: NSSwitch.self).first(where: {
@@ -274,6 +284,10 @@ extension NSApplication {
         }
         try await wait("explicit Shell exit closes its tab") { project.tabs.count == 2 }
         try check(Set(project.tabs.map(\.id)) == Set(survivorTabs), "Shell exit closes only its own tab")
+        try check(window.attachedSheet == nil && !UnsavedChangesConfirmation.isPending, "natural shell exit skips terminal confirmation")
+        settings.confirmTerminalClose = false
+        settingsPane.syncFromSettings()
+        try check(terminalSwitch.state == .off, "terminal switch reflects external changes")
         let selectedBeforeMuxLoss = project.selectedTabID
         guard ProcessInfo.processInfo.environment["ZSHELL_PTY_MUX_DIRECTORY"] == root.appendingPathComponent("mux").path,
             let shellPID = muxSessions[0].shellPid,
@@ -366,8 +380,31 @@ extension NSApplication {
         try check(
             ObjectIdentifier(first.surface) == firstID && ObjectIdentifier(second.surface) == secondID,
             "header refresh and focus changes preserve terminal surfaces")
+        settings.confirmTerminalClose = true
+        manager.closeSelectedTab()
+        manager.closeSelectedTab()
+        try await wait("close pane sheet appears") { window.attachedSheet != nil }
+        let closeSheet = window.attachedSheet!
+        let buttons = descendants(closeSheet.contentView!, as: NSButton.self)
+        try check(
+            buttons.contains {
+                $0.title == String(localized: "Close") && $0.keyEquivalent != "\r" && $0.hasDestructiveAction
+                    && $0.cell !== closeSheet.defaultButtonCell
+            },
+            "Return does not select the destructive close action")
+        let escape = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: closeSheet.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+        try check(closeSheet.performKeyEquivalent(with: escape), "Escape cancels the terminal sheet")
+        try await wait("duplicate close requests share a single prompt") {
+            !UnsavedChangesConfirmation.isPending && window.attachedSheet == nil
+        }
+        try check(tab.sessions.count == 2 && !first.hasExited && !second.hasExited, "cancel retains both split jobs")
+        let closeSplit = PaneCloseAlertResponder([.alertFirstButtonReturn]); responders.append(closeSplit)
         try header("FIRST").closeButton.performClick(nil)
         try await wait("unfocused pane closes") { !project.sessions.contains { $0.id == first.id } }
+        try closeSplit.finish()
+        settings.confirmTerminalClose = false
         try check(
             tab.focusedContent?.id == second.id && !second.hasExited
                 && second.shellPid.map { Darwin.kill($0, 0) == 0 } == true,
@@ -386,8 +423,34 @@ extension NSApplication {
         try check(
             tab.allPanes.count == 1 && tab.focusedContent?.id == second.id && !tab.isZoomed && !second.hasExited,
             "zoom close restores surviving pane without ending its shell")
+        settings.confirmTerminalClose = true
+        let keepSession = try await session()
+        let keepTab = project.selectedTab!
+        let closing = try await session()
+        let cancelBatch = PaneCloseAlertResponder([.alertSecondButtonReturn]); responders.append(cancelBatch)
+        project.closeOthers(keepTab)
+        try await wait("batch cancellation completes") { cancelBatch.prompts == 1 && !UnsavedChangesConfirmation.isPending }
+        try cancelBatch.finish()
+        try check(
+            project.sessions.count == 3 && project.selectedSession === closing && !second.hasExited && !closing.hasExited,
+            "canceling Close Others keeps selection and both target terminals")
+        let confirmBatch = PaneCloseAlertResponder([.alertFirstButtonReturn]); responders.append(confirmBatch)
+        project.closeOthers(keepTab)
+        try await wait("Close Others completes") { project.tabs.count == 1 && !UnsavedChangesConfirmation.isPending }
+        try confirmBatch.finish()
+        try check(project.selectedTab === keepTab && !keepSession.hasExited, "one batch confirmation keeps the requested tab")
+        project.closeFocusedPane()
+        try await wait("closing session awaits approval") { window.attachedSheet != nil }
+        project.closeContent(.session(keepSession), confirmWorktree: false, recordClosedSession: false)
+        let replacement = try await session()
+        window.endSheet(window.attachedSheet!, returnCode: .alertFirstButtonReturn)
+        try await wait("stale terminal response completes") { !UnsavedChangesConfirmation.isPending }
+        try check(project.selectedSession === replacement && !replacement.hasExited, "late approval cannot close a replacement terminal")
+        let closeLast = PaneCloseAlertResponder([.alertFirstButtonReturn]); responders.append(closeLast)
         project.closeFocusedPane()
         try await wait("last terminal closes") { project.tabs.isEmpty }
+        try closeLast.finish()
+        settings.confirmTerminalClose = false
         try check(
             manager.projects.contains { $0 === project } && project.selectedTabID == nil,
             "closing last terminal keeps its empty project")
@@ -444,6 +507,12 @@ extension NSApplication {
         survivorTab.split(Pane(content: .file(file)), toward: .right)
         _ = survivorTab.focusPane(survivorTab.paneID(forContent: survivor.id)!)
         try await layout()
+        settings.confirmTerminalClose = true
+        let mixed = PaneCloseAlertResponder([.alertFirstButtonReturn, .alertThirdButtonReturn]); responders.append(mixed)
+        project.close(survivorTab)
+        try await wait("mixed tab cancellation completes") { mixed.prompts == 2 && !UnsavedChangesConfirmation.isPending }
+        try mixed.finish()
+        try check(file.isDirty && survivorTab.allPanes.count == 2 && !survivor.hasExited, "canceling Save also keeps the approved shell")
         let fileResponder = PaneCloseAlertResponder([.alertThirdButtonReturn]); responders.append(fileResponder)
         try header(file.name).closeButton.performClick(nil)
         try await wait("file cancel completes") { fileResponder.prompts == 1 && !UnsavedChangesConfirmation.isPending }
@@ -498,6 +567,7 @@ extension NSApplication {
         try check(
             !survivor.hasExited && survivorTab.allPanes.count == 1 && !survivorTab.isZoomed,
             "closing Diff leaves original terminal alive and clears zoom")
+        settings.confirmTerminalClose = false
         project.closeAll()
         for kind in ["file", "diff"] {
             let content: PaneContent
@@ -532,6 +602,7 @@ extension NSApplication {
         git.currentDirectoryURL = repository; try git.run(); git.waitUntilExit()
         guard git.terminationStatus == 0 else { throw NSError(domain: "worktree", code: 1) }
         settings.confirmWorktreeOnClose = true
+        settings.confirmTerminalClose = true
         let association = try await SessionWorktreeService().association(at: worktreeURL.path, sourceDirectory: repository.path)
         let baseSession = try await session(); baseSession.title = "BASE"
         let worktreeSession = project.newSession(
@@ -562,6 +633,7 @@ extension NSApplication {
             "Keep Worktree closes only target pane and preserves checkout")
 
         settings.confirmWorktreeOnClose = false
+        settings.confirmTerminalClose = false
         let silentWorktreeURL = root.appendingPathComponent("silent-worktree")
         let silentGit = Process(); silentGit.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         silentGit.arguments = ["worktree", "add", "-q", "-b", "silent-close-worktree", silentWorktreeURL.path]
@@ -612,6 +684,45 @@ extension NSApplication {
             (added.layer?.animation(forKey: "opacity") != nil) == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
             "new project appears with the sidebar row animation")
         try await wait("new project row settles") { added.layer?.animation(forKey: "opacity") == nil && added.alphaValue == 1 }
+        settings.quickTerminalEnabled = true
+        settings.quickTerminalMode = .reuse
+        settings.confirmTerminalClose = true
+        let overlay = GlobalTerminalOverlay.shared
+        defer { overlay.stop() }
+        overlay.toggle()
+        overlay.split(toward: .right)
+        try await wait("quick split mounts") { overlay.workspace?.sessions.last?.surface.window != nil }
+        guard let quickTab = overlay.workspace, let firstQuick = quickTab.sessions.first, let secondQuick = quickTab.sessions.last,
+            firstQuick !== secondQuick, let quickWindow = secondQuick.surface.window
+        else { throw NSError(domain: "quick terminal split", code: 1) }
+        allSessions += quickTab.sessions
+        try await wait("quick split starts") { quickTab.sessions.allSatisfy { $0.shellPid != nil } }
+        overlay.closeFocusedPane()
+        try await wait("quick close sheet appears") { quickWindow.attachedSheet != nil }
+        overlay.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: quickWindow))
+        try await Task.sleep(for: .milliseconds(100))
+        try check(quickWindow.isVisible && quickWindow.attachedSheet != nil, "the quick close sheet keeps the unpinned panel visible")
+        quickWindow.endSheet(quickWindow.attachedSheet!, returnCode: .alertSecondButtonReturn)
+        try await wait("quick close cancellation completes") { !UnsavedChangesConfirmation.isPending }
+        try check(quickTab.sessions.count == 2 && !secondQuick.hasExited, "Cancel preserves Quick Terminal jobs")
+        overlay.closeFocusedPane()
+        try await wait("second quick close sheet appears") { quickWindow.attachedSheet != nil }
+        quickTab.focusedPaneID = quickTab.paneID(forContent: firstQuick.id)!
+        quickWindow.endSheet(quickWindow.attachedSheet!, returnCode: .alertFirstButtonReturn)
+        try await wait("quick close ends its original session") { quickTab.sessions.count == 1 }
+        try check(quickTab.sessions.first === firstQuick && !firstQuick.hasExited, "a focus change cannot redirect quick close")
+        overlay.closeFocusedPane()
+        try await wait("last quick close sheet appears") { quickWindow.attachedSheet != nil }
+        overlay.toggle()
+        try await wait("hiding cancels an outstanding quick close") {
+            quickWindow.attachedSheet == nil && !UnsavedChangesConfirmation.isPending
+        }
+        try check(!quickWindow.isVisible && !firstQuick.hasExited, "hiding Quick Terminal preserves the reusable shell")
+        overlay.toggle()
+        try check(quickWindow.isVisible && quickTab.sessions.first === firstQuick, "showing Quick Terminal restores the same shell")
+        overlay.toggle()
+        try check(
+            !quickWindow.isVisible && !UnsavedChangesConfirmation.isPending && !firstQuick.hasExited, "normal hiding skips confirmation")
         manager.projects.forEach { $0.terminateAll() }
         for session in allSessions { _ = await session.waitUntilTerminated() }
         try check(QuickTerminalOffscreen.isSafe(), "production probes stayed offscreen and never activated")

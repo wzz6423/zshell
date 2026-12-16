@@ -460,6 +460,10 @@ final class AppSettings: nonisolated ObservableObject {
         didSet { save() }
     }
 
+    @Published var confirmTerminalClose: Bool {
+        didSet { save() }
+    }
+
     @Published var confirmWorktreeOnClose: Bool {
         didSet { save() }
     }
@@ -802,6 +806,7 @@ final class AppSettings: nonisolated ObservableObject {
         )
         restoreTerminalHistory = toml["terminal.restore-history"]?.bool ?? (existing == nil)
         preserveTerminalSessions = toml["terminal.preserve-sessions"]?.bool ?? false
+        confirmTerminalClose = toml["terminal.confirm-close"]?.bool ?? false
         confirmWorktreeOnClose = toml["terminal.confirm-worktree-on-close"]?.bool ?? false
         copyOnSelect = toml["terminal.copy-on-select"]?.bool ?? true
         remotePasteUpload = toml["terminal.remote-paste-upload"]?.bool ?? true
@@ -1028,6 +1033,7 @@ final class AppSettings: nonisolated ObservableObject {
             && externalEditor == .systemDefault
             && restoreTerminalHistory
             && !preserveTerminalSessions
+            && !confirmTerminalClose
             && !confirmWorktreeOnClose
             && copyOnSelect
             && remotePasteUpload
@@ -1111,6 +1117,7 @@ final class AppSettings: nonisolated ObservableObject {
         externalEditor = .systemDefault
         restoreTerminalHistory = true
         preserveTerminalSessions = false
+        confirmTerminalClose = false
         confirmWorktreeOnClose = false
         copyOnSelect = true
         remotePasteUpload = true
@@ -1552,6 +1559,7 @@ final class AppSettings: nonisolated ObservableObject {
         assign(\.externalEditor, ExternalEditor.persisted(toml["editor.external-editor"]?.string))
         assign(\.restoreTerminalHistory, toml["terminal.restore-history"]?.bool ?? false)
         assign(\.preserveTerminalSessions, toml["terminal.preserve-sessions"]?.bool ?? false)
+        assign(\.confirmTerminalClose, toml["terminal.confirm-close"]?.bool ?? false)
         assign(\.confirmWorktreeOnClose, toml["terminal.confirm-worktree-on-close"]?.bool ?? false)
         assign(\.copyOnSelect, toml["terminal.copy-on-select"]?.bool ?? true)
         assign(\.remotePasteUpload, toml["terminal.remote-paste-upload"]?.bool ?? true)
@@ -1840,6 +1848,7 @@ final class AppSettings: nonisolated ObservableObject {
         if preserveTerminalSessions {
             lines.append("terminal.preserve-sessions = true")
         }
+        if confirmTerminalClose { lines.append("terminal.confirm-close = true") }
         if confirmWorktreeOnClose {
             lines.append("terminal.confirm-worktree-on-close = true")
         }

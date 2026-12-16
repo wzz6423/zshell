@@ -215,6 +215,9 @@ enum SettingsSearchIndex {
                 ),
                 keywords: "terminal.preserve-sessions"),
             item(
+                .terminal, String(localized: "Ask before closing terminal panes"),
+                keywords: "terminal.confirm-close tab close pane Cmd W"),
+            item(
                 .terminal, String(localized: "Ask about worktrees when closing tabs"),
                 description: String(
                     localized:
