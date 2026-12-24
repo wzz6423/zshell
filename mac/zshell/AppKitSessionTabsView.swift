@@ -754,7 +754,15 @@ final class SessionTabsNSView: NSView {
         let available = max(0, bounds.width - controlWidth - 4)
         scrollView.frame = NSRect(x: 0, y: 0, width: available, height: bounds.height)
         overlayScroller.frame = NSRect(x: 0, y: max(0, bounds.height - 10), width: available, height: 10)
-        addButton.frame = NSRect(x: available + 4, y: 0, width: controlWidth, height: bounds.height)
+        // Align the button's drawn hover/focus rect vertically with tab selection bounds.
+        let addButtonInset = max(0, WorkspaceItemView.tabStripSelectionVerticalInset - WorkspaceChromeButton.highlightInset)
+        let addButtonHeight = max(0, bounds.height - addButtonInset * 2)
+        addButton.frame = NSRect(
+            x: available + 4,
+            y: (bounds.height - addButtonHeight) / 2,
+            width: controlWidth,
+            height: addButtonHeight
+        )
         document.frame = NSRect(
             x: 0,
             y: 0,
