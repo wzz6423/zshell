@@ -8,6 +8,9 @@ import AppKit
 /// Small native controls shared by the project sidebar and session strip.
 /// Colors are resolved when drawn, including live appearance/theme changes.
 class WorkspaceChromeButton: NSButton {
+    static let highlightInset: CGFloat = 1
+    private static let highlightCornerRadius: CGFloat = 5
+
     var onAction: (() -> Void)?
     private var isHovered = false
     private var configuredSymbol: (name: String, size: CGFloat)?
@@ -95,10 +98,24 @@ class WorkspaceChromeButton: NSButton {
         needsDisplay = true
     }
 
+    private var highlightBounds: NSRect {
+        bounds.insetBy(dx: Self.highlightInset, dy: Self.highlightInset)
+    }
+
+    override var focusRingMaskBounds: NSRect { highlightBounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(
+            roundedRect: highlightBounds, xRadius: Self.highlightCornerRadius, yRadius: Self.highlightCornerRadius
+        ).fill()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         if isHovered || isHighlighted {
             NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.12 : 0.07).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5).fill()
+            NSBezierPath(
+                roundedRect: highlightBounds, xRadius: Self.highlightCornerRadius, yRadius: Self.highlightCornerRadius
+            ).fill()
         }
         super.draw(dirtyRect)
     }
@@ -550,8 +567,10 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
         return self
     }
 
+    static let tabStripSelectionVerticalInset: CGFloat = 6
+
     fileprivate var selectionBounds: NSRect {
-        bounds.insetBy(dx: 0.5, dy: usesTabStripHoverTracking ? 6 : 1)
+        bounds.insetBy(dx: 0.5, dy: usesTabStripHoverTracking ? Self.tabStripSelectionVerticalInset : 1)
     }
 
     fileprivate var selectionRadius: CGFloat {
