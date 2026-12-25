@@ -397,11 +397,22 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
             }
         }
 
+        nonisolated static func formattedCPUPercent(_ value: Double) -> Int {
+            // Clamp before converting so NaN, infinities, negatives, or huge
+            // values from malformed sources cannot trap at runtime.
+            Int(min(SessionInfoModel.normalizedCPU(value), Double(Int.max / 2)))
+        }
+
         func ordered(_ processes: [SessionInfoModel.ProcessItem]) -> [SessionInfoModel.ProcessItem] {
             guard self != .original else { return processes }
             return processes.sorted { first, second in
                 switch self {
-                case .cpu where first.cpu != second.cpu: return first.cpu > second.cpu
+                case .cpu:
+                    // Normalize before comparing so NaN/Infinity never break
+                    // strict weak ordering inside `sorted(by:)`.
+                    let firstCPU = SessionInfoModel.normalizedCPU(first.cpu)
+                    let secondCPU = SessionInfoModel.normalizedCPU(second.cpu)
+                    if firstCPU != secondCPU { return firstCPU > secondCPU }
                 case .memory where first.memoryKB != second.memoryKB: return first.memoryKB > second.memoryKB
                 case .name:
                     let order = first.name.localizedStandardCompare(second.name)
@@ -461,7 +472,9 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
                 name.toolTip = process.executable
                 row.addArrangedSubview(name)
                 row.addArrangedSubview(NSView())
-                let usage = label("\(Int(process.cpu))% · \(process.memoryLabel)", size: 10, color: .secondaryLabelColor)
+                let usage = label(
+                    "\(ProcessOrder.formattedCPUPercent(process.cpu))% · \(process.memoryLabel)",
+                    size: 10, color: .secondaryLabelColor)
                 usage.maximumNumberOfLines = 1
                 row.addArrangedSubview(usage)
                 let copies: [(String, AppCommand, () -> Void)] = [
