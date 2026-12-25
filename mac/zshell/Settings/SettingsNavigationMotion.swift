@@ -104,9 +104,17 @@ class SettingsHoverButton: NSButton {
                 hoverTrackingArea = area
             }
         }
+        synchronizeHover()
+    }
+
+    /// Recomputes hover state from the window's current pointer position after
+    /// an overlay or drag finishes suppressing tracking callbacks.
+    func synchronizeHover() {
+        let rect = bounds.intersection(visibleRect)
         isHovered =
             window.map {
-                $0.isKeyWindow && !isHiddenOrHasHiddenAncestor && rect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil))
+                $0.isKeyWindow && !isHiddenOrHasHiddenAncestor
+                    && rect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil))
             } ?? false
     }
 

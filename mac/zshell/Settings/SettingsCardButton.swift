@@ -57,9 +57,13 @@ class SettingsCardPicker: NSView {
     private var pendingDragDeltaX: CGFloat = 0
     private var dragHighlightedIndex: Int?
     private var settlingTargetCard: SettingsCardButton?
+    private var pendingSelectionTargetCard: SettingsCardButton?
     private var frostedDragActive = false
     private var activeLensUsesChromatic = false
     private var suppressesSelectionMoveAnimation = false
+    private var snapshotNeedsRefresh = false
+    private var snapshotRefreshScheduled = false
+    private var isCapturingSnapshot = false
     private var lastDisplayLinkTimestamp: CFTimeInterval?
     private var displayLink: CADisplayLink?
     private weak var observedWindow: NSWindow?
@@ -73,6 +77,7 @@ class SettingsCardPicker: NSView {
     var isDraggingSelection: Bool { isPressing }
     var isChromaticLensVisible: Bool { lensOverlay.map { !$0.isHidden } ?? false }
     var hasActiveDisplayLink: Bool { displayLink != nil }
+    var lensSnapshotCaptureCount: Int { lensOverlay?.snapshotCaptureCount ?? 0 }
     var activeLensFrame: NSRect {
         NSRect(
             x: lensCenterX.value - lensWidth.value / 2,
@@ -130,6 +135,12 @@ class SettingsCardPicker: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    deinit {
+        stopDisplayLink()
+        removeWindowObservers()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
     private var usesChromaticLens: Bool {
         draggableGlass
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -166,6 +177,12 @@ class SettingsCardPicker: NSView {
                 }
             }
         }
+        if isPressing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, displayLink == nil,
+            let target = targetLensFrame(stretch: CGSize(width: 1, height: 1), usesChromatic: activeLensUsesChromatic),
+            !springsAreSettled(at: target, lift: 1)
+        {
+            startDisplayLink()
+        }
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -178,6 +195,7 @@ class SettingsCardPicker: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        removeWindowObservers()
         guard draggableGlass, let window else { return }
         observedWindow = window
         let center = NotificationCenter.default
@@ -193,6 +211,18 @@ class SettingsCardPicker: NSView {
             name: NSWindow.willCloseNotification,
             object: window
         )
+        center.addObserver(
+            self,
+            selector: #selector(handleWindowCancelDrag),
+            name: NSWindow.willMiniaturizeNotification,
+            object: window
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleWindowCancelDrag),
+            name: NSApplication.didResignActiveNotification,
+            object: NSApp
+        )
     }
 
     @objc private func handleWindowCancelDrag() {
@@ -205,8 +235,30 @@ class SettingsCardPicker: NSView {
     }
 
     func selectCard(_ card: SettingsCardButton?) {
-        if frostedDragActive { cancelDrag() }
+        // Ignore no-op syncs before touching drag state so unrelated settings updates
+        // never abort an active frosted drag.
         guard card !== selectedCard else { return }
+        if let card, card === pendingSelectionTargetCard {
+            // Adopt the optimistically pinned (and possibly animating) background from
+            // frosted or Reduce Motion chromatic release without snapping or re-animating.
+            pendingSelectionTargetCard = nil
+            selectedCard?.isSelectedCard = false
+            selectedCard = card
+            card.isSelectedCard = true
+            selectionBackground.isHidden = false
+            if isChromaticLensVisible {
+                if !isPressing {
+                    settlingTargetCard = card
+                    if displayLink == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                        startDisplayLink()
+                    }
+                }
+                refreshDraggableLensSnapshotIfNeeded()
+            }
+            return
+        }
+        pendingSelectionTargetCard = nil
+        if frostedDragActive { cancelDrag() }
         let layer = selectionBackground.layer
         let current = layer?.presentation()?.frame ?? selectionBackground.frame
         layer?.removeAnimation(forKey: SelectionMotion.key)
@@ -228,6 +280,12 @@ class SettingsCardPicker: NSView {
         card.isSelectedCard = true
         pinSelectionBackground(to: card)
         if isChromaticLensVisible {
+            if !isPressing {
+                settlingTargetCard = card
+                if displayLink == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    startDisplayLink()
+                }
+            }
             refreshDraggableLensSnapshotIfNeeded()
         }
         guard animated, let layer, !current.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -236,19 +294,40 @@ class SettingsCardPicker: NSView {
     }
 
     func refreshDraggableLensSnapshotIfNeeded() {
-        guard let lensOverlay, !lensOverlay.isHidden else { return }
+        guard let lensOverlay, !lensOverlay.isHidden, !isCapturingSnapshot else { return }
+        snapshotNeedsRefresh = true
+        // When a display link is active, its next tick consumes the dirty flag once.
+        // Otherwise coalesce bursts (appearance change + selectCard + refreshPreviews)
+        // onto a single main-queue capture and render pass.
+        guard displayLink == nil, !snapshotRefreshScheduled else { return }
+        snapshotRefreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.snapshotRefreshScheduled = false
+            guard self.snapshotNeedsRefresh, self.isChromaticLensVisible, self.displayLink == nil else { return }
+            guard self.consumePendingSnapshotRefresh() else { return }
+            self.renderChromaticLens()
+        }
+    }
+
+    @discardableResult
+    private func consumePendingSnapshotRefresh() -> Bool {
+        guard snapshotNeedsRefresh, let lensOverlay, !lensOverlay.isHidden else { return true }
+        isCapturingSnapshot = true
+        defer { isCapturingSnapshot = false }
         layoutSubtreeIfNeeded()
+        snapshotNeedsRefresh = false
         let hadSuppression = cards.first?.suppressesInteraction ?? false
         setCardsSuppressInteraction(true)
         let captured = lensOverlay.captureSnapshot(of: stack, appearance: effectiveAppearance)
-        if !hadSuppression && !isPressing {
+        if !hadSuppression && !isPressing && !isChromaticLensVisible {
             setCardsSuppressInteraction(false)
         }
         guard captured else {
             finishChromaticLens()
-            return
+            return false
         }
-        renderChromaticLens()
+        return true
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -284,6 +363,7 @@ class SettingsCardPicker: NSView {
         )
         isPressing = true
         settlingTargetCard = nil
+        pendingSelectionTargetCard = nil
 
         let wasAnimating = displayLink != nil || isChromaticLensVisible || frostedDragActive
         let initialFrame: NSRect
@@ -314,6 +394,7 @@ class SettingsCardPicker: NSView {
             setCardsSuppressInteraction(true)
             let captured = lensOverlay.captureSnapshot(of: stack, appearance: effectiveAppearance)
             if captured {
+                snapshotNeedsRefresh = false
                 lensOverlay.isHidden = false
                 if reduceMotion {
                     snapToTarget(stretch: CGSize(width: 1, height: 1), lift: 1)
@@ -325,7 +406,9 @@ class SettingsCardPicker: NSView {
                 }
                 return
             }
-            // Fall back to frosted drag if snapshot capture fails.
+            // Fall back to frosted drag if snapshot capture fails and drop any stale texture.
+            lensOverlay.clearSnapshot()
+            snapshotNeedsRefresh = false
             setCardsSuppressInteraction(false)
             activeLensUsesChromatic = false
         }
@@ -361,10 +444,13 @@ class SettingsCardPicker: NSView {
             pendingDragDeltaX = 0
             snapToTarget(stretch: CGSize(width: 1, height: 1), lift: 1)
             if activeLensUsesChromatic {
+                if !consumePendingSnapshotRefresh() { return }
                 renderChromaticLens()
             } else if frostedDragActive {
                 selectionBackground.frame = activeLensFrame
             }
+        } else if displayLink == nil {
+            startDisplayLink()
         }
     }
 
@@ -388,27 +474,39 @@ class SettingsCardPicker: NSView {
         setFrostedPressedCard(nil)
 
         if wasChromatic {
-            setCardsSuppressInteraction(false)
             settlingTargetCard = targetCard ?? previousSelected
-            if let targetCard, targetCard !== previousSelected {
-                suppressesSelectionMoveAnimation = true
-                targetCard.triggerAction()
-                suppressesSelectionMoveAnimation = false
-                // Redirect settling back to the actual selection if the action rejected the change.
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, !self.isPressing, self.isChromaticLensVisible else { return }
-                    if self.selectedCard === previousSelected {
-                        self.settlingTargetCard = self.selectedCard
-                        if self.displayLink == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                            self.startDisplayLink()
+            if reduceMotion {
+                if let targetCard, targetCard !== previousSelected {
+                    // Pin optimistically before hiding the lens so an async selectCard cannot flash the old card.
+                    pinPendingSelection(to: targetCard, releaseFrame: nil, animate: false)
+                    suppressesSelectionMoveAnimation = true
+                    targetCard.triggerAction()
+                    suppressesSelectionMoveAnimation = false
+                    schedulePendingSelectionRevertCheck(targetCard: targetCard, previousSelected: previousSelected)
+                } else {
+                    pendingSelectionTargetCard = nil
+                    selectionBackground.isHidden = (selectedCard == nil)
+                }
+                finishChromaticLens()
+            } else {
+                if let targetCard, targetCard !== previousSelected {
+                    suppressesSelectionMoveAnimation = true
+                    targetCard.triggerAction()
+                    suppressesSelectionMoveAnimation = false
+                    // Redirect settling back to the actual selection if the action rejected the change.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.isPressing, self.isChromaticLensVisible else { return }
+                        if self.selectedCard === previousSelected {
+                            self.settlingTargetCard = self.selectedCard
+                            if self.displayLink == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                                self.startDisplayLink()
+                            }
                         }
                     }
                 }
-            }
-            if reduceMotion {
-                finishChromaticLens()
-            } else if displayLink == nil {
-                startDisplayLink()
+                if displayLink == nil {
+                    startDisplayLink()
+                }
             }
             return
         }
@@ -419,19 +517,30 @@ class SettingsCardPicker: NSView {
             frostedDragActive = false
             applyFrostedDragStyle(active: false)
             selectionBackground.translatesAutoresizingMaskIntoConstraints = false
-            if let selectedCard {
-                pinSelectionBackground(to: selectedCard)
-            }
             setCardsSuppressInteraction(false)
             if let targetCard, targetCard !== previousSelected {
+                // Pin optimistically and animate toward the release target so an async selectCard
+                // adopts this frame and animation instead of snapping back to the old selection.
+                pinPendingSelection(to: targetCard, releaseFrame: releaseFrame, animate: !reduceMotion)
                 suppressesSelectionMoveAnimation = true
                 targetCard.triggerAction()
                 suppressesSelectionMoveAnimation = false
-            }
-            layoutSubtreeIfNeeded()
-            if !reduceMotion, let layer = selectionBackground.layer, !releaseFrame.isEmpty {
-                layer.removeAnimation(forKey: SelectionMotion.key)
-                SelectionMotion.move(layer, from: releaseFrame, to: selectionBackground.frame)
+                schedulePendingSelectionRevertCheck(targetCard: targetCard, previousSelected: previousSelected)
+            } else {
+                pendingSelectionTargetCard = nil
+                if let selectedCard {
+                    pinSelectionBackground(to: selectedCard)
+                    selectionBackground.isHidden = false
+                    layoutSubtreeIfNeeded()
+                    if !reduceMotion, let layer = selectionBackground.layer, !releaseFrame.isEmpty {
+                        layer.removeAnimation(forKey: SelectionMotion.key)
+                        SelectionMotion.move(layer, from: releaseFrame, to: selectionBackground.frame)
+                    }
+                } else {
+                    NSLayoutConstraint.deactivate(selectionConstraints)
+                    selectionConstraints.removeAll()
+                    selectionBackground.isHidden = true
+                }
             }
         } else {
             setCardsSuppressInteraction(false)
@@ -441,7 +550,68 @@ class SettingsCardPicker: NSView {
         }
     }
 
+    private func pinPendingSelection(to targetCard: SettingsCardButton, releaseFrame: NSRect?, animate: Bool) {
+        pendingSelectionTargetCard = targetCard
+        selectionBackground.layer?.removeAnimation(forKey: SelectionMotion.key)
+        selectionBackground.translatesAutoresizingMaskIntoConstraints = false
+        pinSelectionBackground(to: targetCard)
+        selectionBackground.isHidden = false
+        layoutSubtreeIfNeeded()
+        if animate, let releaseFrame, let layer = selectionBackground.layer, !releaseFrame.isEmpty {
+            SelectionMotion.move(layer, from: releaseFrame, to: selectionBackground.frame)
+        }
+    }
+
+    private func schedulePendingSelectionRevertCheck(
+        targetCard: SettingsCardButton,
+        previousSelected: SettingsCardButton?
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                self.pendingSelectionTargetCard === targetCard,
+                !self.isPressing,
+                !self.frostedDragActive,
+                !self.isChromaticLensVisible
+            else { return }
+            self.pendingSelectionTargetCard = nil
+            guard self.selectedCard === previousSelected else { return }
+            let layer = self.selectionBackground.layer
+            let current = layer?.presentation()?.frame ?? self.selectionBackground.frame
+            layer?.removeAnimation(forKey: SelectionMotion.key)
+            NSLayoutConstraint.deactivate(self.selectionConstraints)
+            self.selectionConstraints.removeAll()
+            guard let selectedCard = self.selectedCard else {
+                self.selectionBackground.isHidden = true
+                return
+            }
+            self.selectionBackground.isHidden = false
+            self.pinSelectionBackground(to: selectedCard)
+            self.layoutSubtreeIfNeeded()
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer, !current.isEmpty {
+                SelectionMotion.move(layer, from: current, to: self.selectionBackground.frame)
+            }
+        }
+    }
+
     @objc private func refreshMotion() {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            if isChromaticLensVisible || activeLensUsesChromatic {
+                if isPressing,
+                    let pressedIndex = dragHighlightedIndex ?? resolvedEnabledCardIndex(forLocationX: previousDragX)
+                {
+                    let seedFrame = activeLensFrame
+                    enterFrostedDrag(
+                        pressedIndex: pressedIndex,
+                        seedFrame: seedFrame,
+                        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                    )
+                } else {
+                    cancelDrag()
+                }
+            } else if frostedDragActive {
+                applyFrostedDragStyle(active: true)
+            }
+        }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             selectionBackground.layer?.removeAnimation(forKey: SelectionMotion.key)
             if isPressing {
@@ -449,6 +619,7 @@ class SettingsCardPicker: NSView {
                 pendingDragDeltaX = 0
                 snapToTarget(stretch: CGSize(width: 1, height: 1), lift: 1)
                 if activeLensUsesChromatic, isChromaticLensVisible {
+                    if !consumePendingSnapshotRefresh() { return }
                     renderChromaticLens()
                 } else if frostedDragActive {
                     selectionBackground.frame = activeLensFrame
@@ -460,6 +631,10 @@ class SettingsCardPicker: NSView {
     }
 
     private func enterFrostedDrag(pressedIndex: Int, seedFrame: NSRect, reduceMotion: Bool) {
+        lensOverlay?.clearSnapshot()
+        snapshotNeedsRefresh = false
+        activeLensUsesChromatic = false
+        setCardsSuppressInteraction(false)
         frostedDragActive = true
         selectionBackground.layer?.removeAnimation(forKey: SelectionMotion.key)
         NSLayoutConstraint.deactivate(selectionConstraints)
@@ -553,23 +728,39 @@ class SettingsCardPicker: NSView {
             let clampedLift = min(max(lensLift.value, 0), 1)
             let lensOpacity = min(max(clampedLift / Self.crossfadeThreshold, 0), 1)
             selectionBackground.alphaValue = 1 - lensOpacity
+            if isPressing && deltaX == 0 && springsAreSettled(at: target, lift: 1) {
+                snapToTarget(stretch: CGSize(width: 1, height: 1), lift: 1)
+                selectionBackground.alphaValue = 0
+                if !consumePendingSnapshotRefresh() { return }
+                renderChromaticLens()
+                stopDisplayLink()
+                return
+            }
+            if !consumePendingSnapshotRefresh() { return }
             renderChromaticLens()
 
-            if !isPressing
-                && lensLift.value <= 0.002
-                && lensLift.isSettled(at: 0, valueTolerance: 0.002, velocityTolerance: 0.05)
-                && lensCenterX.isSettled(at: target.midX, valueTolerance: 0.25, velocityTolerance: 2)
-                && lensCenterY.isSettled(at: target.midY, valueTolerance: 0.25, velocityTolerance: 2)
-                && lensWidth.isSettled(at: target.width, valueTolerance: 0.25, velocityTolerance: 2)
-                && lensHeight.isSettled(at: target.height, valueTolerance: 0.25, velocityTolerance: 2)
-            {
+            if !isPressing && lensLift.value <= 0.002 && springsAreSettled(at: target, lift: 0) {
                 finishChromaticLens()
             }
         } else if frostedDragActive {
+            if isPressing && deltaX == 0 && springsAreSettled(at: target, lift: 1) {
+                snapToTarget(stretch: CGSize(width: 1, height: 1), lift: 1)
+                selectionBackground.frame = activeLensFrame
+                stopDisplayLink()
+                return
+            }
             selectionBackground.frame = activeLensFrame
         } else {
             stopDisplayLink()
         }
+    }
+
+    private func springsAreSettled(at target: NSRect, lift targetLift: CGFloat) -> Bool {
+        lensLift.isSettled(at: targetLift, valueTolerance: 0.002, velocityTolerance: 0.05)
+            && lensCenterX.isSettled(at: target.midX, valueTolerance: 0.25, velocityTolerance: 2)
+            && lensCenterY.isSettled(at: target.midY, valueTolerance: 0.25, velocityTolerance: 2)
+            && lensWidth.isSettled(at: target.width, valueTolerance: 0.25, velocityTolerance: 2)
+            && lensHeight.isSettled(at: target.height, valueTolerance: 0.25, velocityTolerance: 2)
     }
 
     private func snapToTarget(stretch: CGSize, lift: CGFloat) {
@@ -621,8 +812,12 @@ class SettingsCardPicker: NSView {
 
     private func finishChromaticLens() {
         stopDisplayLink()
+        snapshotNeedsRefresh = false
         lensOverlay?.clearSnapshot()
         selectionBackground.alphaValue = 1
+        if pendingSelectionTargetCard == nil {
+            selectionBackground.isHidden = (selectedCard == nil)
+        }
         settlingTargetCard = nil
         activeLensUsesChromatic = false
         lensLift.snap(to: 0)
@@ -630,7 +825,9 @@ class SettingsCardPicker: NSView {
     }
 
     private func cancelDrag() {
-        let wasActive = isPressing || frostedDragActive || isChromaticLensVisible || displayLink != nil
+        let hadPendingSelection = pendingSelectionTargetCard != nil
+        let wasActive =
+            isPressing || frostedDragActive || isChromaticLensVisible || displayLink != nil || hadPendingSelection
         guard wasActive else { return }
         stopDisplayLink()
         isPressing = false
@@ -639,20 +836,27 @@ class SettingsCardPicker: NSView {
         pendingDragDeltaX = 0
         dragHighlightedIndex = nil
         settlingTargetCard = nil
+        pendingSelectionTargetCard = nil
         activeLensUsesChromatic = false
+        snapshotNeedsRefresh = false
         lensLift.snap(to: 0)
         lensOverlay?.clearSnapshot()
         setFrostedPressedCard(nil)
         setCardsSuppressInteraction(false)
-        if frostedDragActive {
+        if frostedDragActive || hadPendingSelection {
             frostedDragActive = false
             applyFrostedDragStyle(active: false)
+            selectionBackground.layer?.removeAnimation(forKey: SelectionMotion.key)
             selectionBackground.translatesAutoresizingMaskIntoConstraints = false
             if let selectedCard {
                 pinSelectionBackground(to: selectedCard)
+            } else {
+                NSLayoutConstraint.deactivate(selectionConstraints)
+                selectionConstraints.removeAll()
             }
         }
         selectionBackground.alphaValue = 1
+        selectionBackground.isHidden = (selectedCard == nil)
     }
 
     private func pinSelectionBackground(to card: SettingsCardButton) {
@@ -686,6 +890,11 @@ class SettingsCardPicker: NSView {
 
     private func setCardsSuppressInteraction(_ suppress: Bool) {
         for card in cards {
+            // Resynchronize hover before lifting suppression so suppressesInteraction.didSet
+            // animates toward the current pointer location instead of a pre-drag hover state.
+            if !suppress {
+                card.synchronizeHover()
+            }
             card.suppressesInteraction = suppress
         }
     }
@@ -701,6 +910,8 @@ class SettingsCardPicker: NSView {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: observedWindow)
         center.removeObserver(self, name: NSWindow.willCloseNotification, object: observedWindow)
+        center.removeObserver(self, name: NSWindow.willMiniaturizeNotification, object: observedWindow)
+        center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: NSApp)
         self.observedWindow = nil
     }
 }
@@ -798,6 +1009,14 @@ class SettingsCardButton: SettingsHoverButton {
 
     /// Hook for cards whose content restyles itself with the selection.
     func didChangeSelection() {}
+
+    override func synchronizeHover() {
+        let wasHovered = isHovered
+        super.synchronizeHover()
+        if isHovered != wasHovered {
+            refreshInteraction()
+        }
+    }
 
     fileprivate func triggerAction() {
         handler()

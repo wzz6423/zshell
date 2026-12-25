@@ -17,13 +17,24 @@ import QuartzCore
 import simd
 
 extension NSWorkspace {
+    static var themeDragProbeReduceMotionFlag = false
+    static var themeDragProbeReduceTransparencyFlag = false
+
     @objc func themeDragProbeReduceMotion() -> Bool {
-        ProcessInfo.processInfo.arguments.contains("--reduce-motion")
+        Self.themeDragProbeReduceMotionFlag
     }
 
     @objc func themeDragProbeReduceTransparency() -> Bool {
-        ProcessInfo.processInfo.arguments.contains("--reduce-transparency")
+        Self.themeDragProbeReduceTransparencyFlag
     }
+}
+
+private final class HoverProbePanel: NSPanel {
+    var mockIsKeyWindow = false
+    var mockMouseLocation: NSPoint = .zero
+
+    override var isKeyWindow: Bool { mockIsKeyWindow }
+    override var mouseLocationOutsideOfEventStream: NSPoint { mockMouseLocation }
 }
 
 // Minimal stubs matching Theme.swift so the real SettingsThemePicker compiles without GhosttyTheme.
@@ -711,8 +722,378 @@ struct ThemePickerDragProbe {
         rowPanel.close()
     }
 
+    @MainActor static func makeThemePickerHost(
+        panel: NSPanel? = nil,
+        picker: SettingsThemePicker
+    ) -> (NSPanel, [SettingsCardButton]) {
+        let hostPanel = panel ?? makePanel()
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 580, height: 150))
+        picker.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(picker)
+        NSLayoutConstraint.activate([
+            picker.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 40),
+            picker.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -40),
+            picker.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        hostPanel.contentView = container
+        hostPanel.orderBack(nil)
+        container.layoutSubtreeIfNeeded()
+        picker.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+        let cards = descendants(picker).compactMap { $0 as? SettingsCardButton }
+        precondition(cards.count == 3, "SettingsThemePicker must have 3 cards")
+        return (hostPanel, cards)
+    }
+
+    @MainActor static func runLifecycleAndSyncRegressionTests(reduceMotion: Bool, reduceTransparency: Bool) {
+        func expectedLayerX(for card: SettingsCardButton, in picker: SettingsCardPicker) -> CGFloat {
+            let anchorX = picker.selectionBackground.layer?.anchorPoint.x ?? 0
+            return card.frame.minX + 1 + (card.frame.width - 2) * anchorX
+        }
+
+        // Regression 1A: Async onChange in frosted drag keeps optimistic target on mouseUp
+        // without animating backward, and adopts the async selectCard cleanly.
+        if reduceTransparency {
+            var asyncPicker: SettingsThemePicker!
+            asyncPicker = SettingsThemePicker { theme in
+                DispatchQueue.main.async {
+                    asyncPicker.select(theme)
+                }
+            }
+            asyncPicker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: asyncPicker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+            let c1 = NSPoint(x: cards[1].frame.midX, y: cards[1].frame.midY)
+            let c2 = NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY)
+
+            sendMouse(panel, in: asyncPicker, type: .leftMouseDown, point: c0)
+            wait(0.03)
+            sendMouse(panel, in: asyncPicker, type: .leftMouseDragged, point: c1)
+            wait(0.03)
+            // Regression 3A: Unrelated no-op select(.system) during frosted drag must not cancel it.
+            asyncPicker.select(.system)
+            precondition(asyncPicker.isDraggingSelection, "No-op select must not cancel an active frosted drag")
+            sendMouse(panel, in: asyncPicker, type: .leftMouseDragged, point: c2)
+            wait(0.03)
+            sendMouse(panel, in: asyncPicker, type: .leftMouseUp, point: c2)
+
+            // Assert immediately before draining main queue.
+            precondition(!asyncPicker.selectionBackground.isHidden, "Frosted release must keep selection visible")
+            precondition(abs(asyncPicker.selectionBackground.frame.midX - cards[2].frame.midX) < 1,
+                         "Frosted release must optimistically target card 2 instead of snapping back to card 0")
+            if !reduceMotion, let group = asyncPicker.selectionBackground.layer?.animation(forKey: SelectionMotion.key) as? CAAnimationGroup,
+               let position = group.animations?.first(where: { ($0 as? CABasicAnimation)?.keyPath == "position" }) as? CABasicAnimation,
+               let toPoint = (position.toValue as? NSValue)?.pointValue
+            {
+                let targetX = expectedLayerX(for: cards[2], in: asyncPicker)
+                precondition(abs(toPoint.x - targetX) < 1,
+                             "Frosted release animation must target card 2 (\(targetX)), got \(toPoint.x)")
+            }
+            wait(0.40)
+            precondition(abs(asyncPicker.selectionBackground.frame.midX - cards[2].frame.midX) < 1,
+                         "Async select must settle cleanly on card 2")
+            precondition(cards[2].accessibilityValue() as? Bool == true)
+
+            // Regression 1B: Rejected async action in frosted drag falls back to card 0.
+            let rejectFrosted = SettingsThemePicker { _ in }
+            rejectFrosted.select(.system)
+            let (rejectPanel, rejectCards) = makeThemePickerHost(picker: rejectFrosted)
+            sendMouse(rejectPanel, in: rejectFrosted, type: .leftMouseDown, point: NSPoint(x: rejectCards[0].frame.midX, y: rejectCards[0].frame.midY))
+            wait(0.03)
+            sendMouse(rejectPanel, in: rejectFrosted, type: .leftMouseDragged, point: NSPoint(x: rejectCards[2].frame.midX, y: rejectCards[2].frame.midY))
+            wait(0.03)
+            sendMouse(rejectPanel, in: rejectFrosted, type: .leftMouseUp, point: NSPoint(x: rejectCards[2].frame.midX, y: rejectCards[2].frame.midY))
+            precondition(abs(rejectFrosted.selectionBackground.frame.midX - rejectCards[2].frame.midX) < 1,
+                         "Optimistic frosted pin must target card 2 before rejection check")
+            wait(0.40)
+            precondition(abs(rejectFrosted.selectionBackground.frame.midX - rejectCards[0].frame.midX) < 1,
+                         "Rejected frosted release must fall back to card 0")
+            rejectPanel.contentView = nil
+            rejectPanel.close()
+
+            // Regression 1C: selectedCard == nil drag cancel and rejecting release leave selectionBackground hidden.
+            let nilPicker = SettingsThemePicker { _ in }
+            let (nilPanel, nilCards) = makeThemePickerHost(picker: nilPicker)
+            precondition(nilPicker.selectionBackground.isHidden)
+            sendMouse(nilPanel, in: nilPicker, type: .leftMouseDown, point: NSPoint(x: nilCards[0].frame.midX, y: nilCards[0].frame.midY))
+            wait(0.03)
+            precondition(!nilPicker.selectionBackground.isHidden, "Frosted drag shows glass pill while pressing")
+            nilPicker.isHidden = true
+            precondition(nilPicker.selectionBackground.isHidden, "Cancelling nil-selection frosted drag must hide selectionBackground")
+            nilPicker.isHidden = false
+            sendMouse(nilPanel, in: nilPicker, type: .leftMouseDown, point: NSPoint(x: nilCards[0].frame.midX, y: nilCards[0].frame.midY))
+            wait(0.03)
+            sendMouse(nilPanel, in: nilPicker, type: .leftMouseUp, point: NSPoint(x: nilCards[0].frame.midX, y: nilCards[0].frame.midY))
+            wait(0.10)
+            precondition(nilPicker.selectionBackground.isHidden, "Rejected release with nil selection must hide selectionBackground")
+            nilPanel.contentView = nil
+            nilPanel.close()
+
+            panel.contentView = nil
+            panel.close()
+        }
+
+        // Regression 1D: Reduce Motion chromatic async release avoids a 1-frame old-card flash.
+        if reduceMotion && !reduceTransparency {
+            var asyncChromatic: SettingsThemePicker!
+            asyncChromatic = SettingsThemePicker { theme in
+                DispatchQueue.main.async {
+                    asyncChromatic.select(theme)
+                }
+            }
+            asyncChromatic.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: asyncChromatic)
+            sendMouse(panel, in: asyncChromatic, type: .leftMouseDown, point: NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY))
+            sendMouse(panel, in: asyncChromatic, type: .leftMouseDragged, point: NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY))
+            sendMouse(panel, in: asyncChromatic, type: .leftMouseUp, point: NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY))
+            precondition(!asyncChromatic.isChromaticLensVisible)
+            precondition(asyncChromatic.selectionBackground.alphaValue == 1)
+            precondition(abs(asyncChromatic.selectionBackground.frame.midX - cards[2].frame.midX) < 1,
+                         "Reduce Motion chromatic async release must not flash the old card before async select")
+            wait(0.10)
+            precondition(abs(asyncChromatic.selectionBackground.frame.midX - cards[2].frame.midX) < 1)
+            precondition(cards[2].accessibilityValue() as? Bool == true)
+
+            let rejectChromatic = SettingsThemePicker { _ in }
+            rejectChromatic.select(.system)
+            let (rejectPanel, rejectCards) = makeThemePickerHost(picker: rejectChromatic)
+            sendMouse(rejectPanel, in: rejectChromatic, type: .leftMouseDown, point: NSPoint(x: rejectCards[0].frame.midX, y: rejectCards[0].frame.midY))
+            sendMouse(rejectPanel, in: rejectChromatic, type: .leftMouseDragged, point: NSPoint(x: rejectCards[2].frame.midX, y: rejectCards[2].frame.midY))
+            sendMouse(rejectPanel, in: rejectChromatic, type: .leftMouseUp, point: NSPoint(x: rejectCards[2].frame.midX, y: rejectCards[2].frame.midY))
+            wait(0.10)
+            precondition(abs(rejectChromatic.selectionBackground.frame.midX - rejectCards[0].frame.midX) < 1,
+                         "Rejected Reduce Motion chromatic release must revert to card 0")
+            rejectPanel.contentView = nil
+            rejectPanel.close()
+
+            panel.contentView = nil
+            panel.close()
+        }
+
+        // Regression 2: Dynamic Reduce Transparency toggle (with and without notification).
+        if !reduceMotion && !reduceTransparency {
+            defer { NSWorkspace.themeDragProbeReduceTransparencyFlag = reduceTransparency }
+
+            let picker = SettingsThemePicker { _ in }
+            picker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: picker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+            let c2 = NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY)
+
+            // Toggle ON during chromatic settle with notification.
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.04)
+            sendMouse(panel, in: picker, type: .leftMouseDragged, point: c2)
+            wait(0.04)
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c2)
+            precondition(picker.isChromaticLensVisible)
+            NSWorkspace.themeDragProbeReduceTransparencyFlag = true
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
+            precondition(!picker.isChromaticLensVisible && !picker.hasActiveDisplayLink,
+                         "Enabling Reduce Transparency during chromatic settle must hide lens and stop display link")
+            NSWorkspace.themeDragProbeReduceTransparencyFlag = false
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
+
+            // Toggle ON mid-drag while pressing with notification -> clean frosted transition.
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.04)
+            precondition(picker.isChromaticLensVisible && picker.isDraggingSelection)
+            NSWorkspace.themeDragProbeReduceTransparencyFlag = true
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
+            precondition(!picker.isChromaticLensVisible && picker.isDraggingSelection,
+                         "Enabling Reduce Transparency mid-drag must swap cleanly to frosted drag")
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c0)
+            precondition(!picker.isChromaticLensVisible && !picker.hasActiveDisplayLink)
+            NSWorkspace.themeDragProbeReduceTransparencyFlag = false
+
+            // Re-press fallback without posting notification during chromatic settle.
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.04)
+            sendMouse(panel, in: picker, type: .leftMouseDragged, point: c2)
+            wait(0.04)
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c2)
+            precondition(picker.isChromaticLensVisible)
+            NSWorkspace.themeDragProbeReduceTransparencyFlag = true
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            precondition(!picker.isChromaticLensVisible,
+                         "Re-pressing after silent Reduce Transparency toggle must clear stale chromatic lens")
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c0)
+            precondition(!picker.isChromaticLensVisible && !picker.hasActiveDisplayLink,
+                         "Release after silent Reduce Transparency fallback must leave lens hidden and display link stopped")
+
+            panel.contentView = nil
+            panel.close()
+        }
+
+        // Regression 3B: External select(.light) during chromatic settle redirects lens onto card 1.
+        if !reduceMotion && !reduceTransparency {
+            let picker = SettingsThemePicker { _ in }
+            picker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: picker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+            let c2 = NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY)
+
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.04)
+            sendMouse(panel, in: picker, type: .leftMouseDragged, point: c2)
+            wait(0.18)
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c2)
+            picker.select(.light)
+            wait(0.16)
+            precondition(picker.isChromaticLensVisible, "Lens should still be settling mid-redirect")
+            precondition(abs(picker.activeLensFrame.midX - cards[1].frame.midX) < abs(picker.activeLensFrame.midX - cards[2].frame.midX),
+                         "External select(.light) during chromatic settle must redirect lens toward card 1 (midX=\(picker.activeLensFrame.midX), c1=\(cards[1].frame.midX), c2=\(cards[2].frame.midX))")
+            wait(0.50)
+            precondition(!picker.isChromaticLensVisible && !picker.hasActiveDisplayLink)
+            panel.contentView = nil
+            panel.close()
+        }
+
+        // Regression 4: Hover synchronization keeps card 0 unscaled during chromatic settle
+        // and clears stale hover after settle finishes.
+        if !reduceMotion && !reduceTransparency {
+            var selectedTheme: AppTheme = .system
+            let picker = SettingsThemePicker { selectedTheme = $0 }
+            picker.select(.system)
+            let hoverPanel = HoverProbePanel(
+                contentRect: NSRect(x: 40, y: 100, width: 580, height: 150),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            hoverPanel.isReleasedWhenClosed = false
+            hoverPanel.hasShadow = false
+            hoverPanel.alphaValue = 0
+            hoverPanel.ignoresMouseEvents = true
+            hoverPanel.mockIsKeyWindow = true
+
+            let (_, cards) = makeThemePickerHost(panel: hoverPanel, picker: picker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+            let c2 = NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY)
+
+            hoverPanel.mockMouseLocation = picker.convert(c0, to: nil)
+            cards[0].updateTrackingAreas()
+            precondition(cards[0].isHovered, "Card 0 should start hovered")
+
+            sendMouse(hoverPanel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.04)
+            hoverPanel.mockMouseLocation = picker.convert(c2, to: nil)
+            sendMouse(hoverPanel, in: picker, type: .leftMouseDragged, point: c2)
+            wait(0.04)
+            sendMouse(hoverPanel, in: picker, type: .leftMouseUp, point: c2)
+            picker.select(selectedTheme)
+            wait(0.04)
+
+            let card0ContentLayer = cards[0].subviews.first?.layer
+            let settleScale = (card0ContentLayer?.presentation() ?? card0ContentLayer)?.transform.m11 ?? 1
+            precondition(picker.isChromaticLensVisible, "Chromatic lens should still be settling")
+            precondition(abs(settleScale - 1) < 0.001,
+                         "Card 0 must stay unscaled while chromatic lens settles (got \(settleScale))")
+            wait(0.55)
+            precondition(!picker.isChromaticLensVisible)
+            precondition(!cards[0].isHovered, "Card 0 hover state must clear after chromatic settle")
+            precondition(cards[2].isHovered, "Card 2 should reflect the pointer location after settle")
+            hoverPanel.contentView = nil
+            hoverPanel.close()
+        }
+
+        // Regression 5: Stationary hold stops the display link and mouseDragged restarts it.
+        if !reduceMotion {
+            let picker = SettingsThemePicker { _ in }
+            picker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: picker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+            let c1 = NSPoint(x: cards[1].frame.midX, y: cards[1].frame.midY)
+
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.55)
+            precondition(picker.isDraggingSelection && !picker.hasActiveDisplayLink,
+                         "Stationary hold after mouseDown must stop CADisplayLink")
+            sendMouse(panel, in: picker, type: .leftMouseDragged, point: c1)
+            precondition(picker.hasActiveDisplayLink,
+                         "mouseDragged must restart CADisplayLink after stationary hold")
+            wait(0.55)
+            precondition(picker.isDraggingSelection && !picker.hasActiveDisplayLink,
+                         "Stationary hold after mouseDragged must stop CADisplayLink")
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c1)
+            wait(0.55)
+            precondition(!picker.hasActiveDisplayLink)
+            panel.contentView = nil
+            panel.close()
+        }
+
+        // Regression 6: Appearance change + select(.dark) + refreshPreviews() coalesce into 1 capture.
+        if !reduceTransparency {
+            let picker = SettingsThemePicker { _ in }
+            picker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: picker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+            let c2 = NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY)
+
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.04)
+            sendMouse(panel, in: picker, type: .leftMouseDragged, point: c2)
+            wait(0.04)
+            precondition(picker.isChromaticLensVisible)
+
+            let before = picker.lensSnapshotCaptureCount
+            let nextAppearance: NSAppearance.Name =
+                picker.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .aqua : .darkAqua
+            picker.appearance = NSAppearance(named: nextAppearance)
+            picker.select(.dark)
+            picker.refreshPreviews()
+            precondition(picker.lensSnapshotCaptureCount == before,
+                         "Refresh bursts must defer instead of capturing synchronously")
+            wait(0.06)
+            let delta = picker.lensSnapshotCaptureCount - before
+            precondition(delta == 1,
+                         "Appearance change + select + refreshPreviews must coalesce into 1 capture (got \(delta))")
+
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c2)
+            wait(0.55)
+            panel.contentView = nil
+            panel.close()
+        }
+
+        // Regression 6B: willMiniaturize and didResignActive cancel an active drag cleanly.
+        if !reduceMotion && !reduceTransparency {
+            let picker = SettingsThemePicker { _ in }
+            picker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: picker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.03)
+            precondition(picker.isDraggingSelection && picker.isChromaticLensVisible)
+            NotificationCenter.default.post(name: NSWindow.willMiniaturizeNotification, object: panel)
+            precondition(!picker.isDraggingSelection && !picker.isChromaticLensVisible && !picker.hasActiveDisplayLink,
+                         "willMiniaturizeNotification must cancel an active drag")
+
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.03)
+            precondition(picker.isDraggingSelection && picker.isChromaticLensVisible)
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            precondition(!picker.isDraggingSelection && !picker.isChromaticLensVisible && !picker.hasActiveDisplayLink,
+                         "didResignActiveNotification must cancel an active drag")
+
+            panel.contentView = nil
+            panel.close()
+        }
+    }
+
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        NSWorkspace.themeDragProbeReduceMotionFlag = ProcessInfo.processInfo.arguments.contains("--reduce-motion")
+        NSWorkspace.themeDragProbeReduceTransparencyFlag = ProcessInfo.processInfo.arguments.contains("--reduce-transparency")
         method_exchangeImplementations(
             class_getInstanceMethod(NSWorkspace.self, #selector(getter: NSWorkspace.accessibilityDisplayShouldReduceMotion))!,
             class_getInstanceMethod(NSWorkspace.self, #selector(NSWorkspace.themeDragProbeReduceMotion))!
@@ -728,6 +1109,7 @@ struct ThemePickerDragProbe {
         runShaderPixelTests()
         runAppKitDragTests(reduceMotion: reduceMotion, reduceTransparency: reduceTransparency)
         runApplicationIconPickerTests(reduceMotion: reduceMotion, reduceTransparency: reduceTransparency)
+        runLifecycleAndSyncRegressionTests(reduceMotion: reduceMotion, reduceTransparency: reduceTransparency)
 
         FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: [
             "ok": true,
