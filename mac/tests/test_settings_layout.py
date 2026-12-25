@@ -761,6 +761,7 @@ class SettingsLayoutTests(unittest.TestCase):
                 str(source / "RecommendedTool.swift"),
                 str(source / "Settings/SettingsRecommendationsPane.swift"),
                 str(source / "Settings/SettingsBackendPicker.swift"),
+                str(source / "Settings/SettingsDraggableGlassLens.swift"),
                 str(source / "Settings/SettingsCardButton.swift"),
                 str(source / "Settings/SettingsPaneKit.swift"),
                 str(source / "Settings/SettingsPaneViewController.swift"),

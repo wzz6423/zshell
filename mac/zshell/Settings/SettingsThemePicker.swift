@@ -16,7 +16,7 @@ final class SettingsThemePicker: SettingsCardPicker {
             ThemeOptionCard(theme: theme) { onChange(theme) }
         }
 
-        super.init(cards: options, spacing: 14)
+        super.init(cards: options, spacing: 14, draggableGlass: true)
     }
 
     @available(*, unavailable)
@@ -34,6 +34,7 @@ final class SettingsThemePicker: SettingsCardPicker {
         for option in options {
             option.refreshPreview()
         }
+        refreshDraggableLensSnapshotIfNeeded()
     }
 }
 
