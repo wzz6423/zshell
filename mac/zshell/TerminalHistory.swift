@@ -15,7 +15,7 @@ enum TerminalHistorySerializer {
         case failed
     }
 
-    private static let reset = "\u{1b}[0m"
+    nonisolated private static let reset = "\u{1b}[0m"
 
     nonisolated struct LogCapture: Sendable {
         private let file: CaptureFile
@@ -315,6 +315,403 @@ enum TerminalHistorySerializer {
             + restoredBannerLabel + dim + " " + restoredBannerRule + reset
     }
 
+    nonisolated struct LegacyThemePalette: Sendable, Equatable, Hashable {
+        let foreground: UInt32
+        let background: UInt32
+        let ansi: [UInt32]
+    }
+
+    private nonisolated enum LegacySGRColor: Equatable {
+        case `default`
+        case ansi(UInt8)
+        case indexed(UInt8)
+        case rgb(UInt32)
+    }
+
+    private nonisolated struct LegacySGRStyle: Equatable {
+        var foreground: LegacySGRColor = .default
+        var background: LegacySGRColor = .default
+        var flags: UInt16 = 0
+
+        var hasSGR: Bool {
+            foreground != .default || background != .default || flags != 0
+        }
+    }
+
+    private nonisolated struct LegacyRun: Equatable {
+        var text: String
+        var style: LegacySGRStyle
+        var hyperlink: String?
+    }
+
+    private nonisolated struct PreparedLegacyTheme {
+        let palette: LegacyThemePalette
+        let dimForeground: UInt32
+        let ansiColors: Set<UInt32>
+        let dimAnsiColors: Set<UInt32>
+
+        init(_ palette: LegacyThemePalette) {
+            self.palette = palette
+            dimForeground = TerminalHistorySerializer.dim(palette.foreground)
+            ansiColors = Set(palette.ansi.prefix(16))
+            dimAnsiColors = Set(palette.ansi.prefix(8).map(TerminalHistorySerializer.dim))
+        }
+    }
+
+    /// Rewrites history captured by older `vt_snapshot.rs` builds (including
+    /// copies re-exported once through Ghostty) that baked default and ANSI
+    /// colors into explicit 24-bit RGB SGR sequences.
+    nonisolated static func upgradingLegacyBakedHistory(
+        _ history: String,
+        themes: [LegacyThemePalette]
+    ) -> String {
+        guard !themes.isEmpty, history.contains("38;2;"), history.contains("48;2;") else {
+            return history
+        }
+
+        let prepared = themes.map(PreparedLegacyTheme.init)
+        let bytes = Array(history.utf8)
+        var rawLines: [(text: String, separator: String)] = []
+        var lineStart = 0
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == 10 {
+                let hasCR = index > lineStart && bytes[index - 1] == 13
+                let lineEnd = hasCR ? index - 1 : index
+                rawLines.append(
+                    (
+                        String(decoding: bytes[lineStart ..< lineEnd], as: UTF8.self),
+                        hasCR ? "\r\n" : "\n"
+                    ))
+                lineStart = index + 1
+            }
+            index += 1
+        }
+        if lineStart <= bytes.count {
+            rawLines.append((String(decoding: bytes[lineStart...], as: UTF8.self), ""))
+        }
+
+        let parsedLines = rawLines.map { parseLegacyLine($0.text) }
+        var themeScores = Array(repeating: 0, count: prepared.count)
+        var lineScores: [[Int]?] = Array(repeating: nil, count: parsedLines.count)
+
+        for (lineIndex, runs) in parsedLines.enumerated() {
+            guard let runs else { continue }
+            var scores = Array(repeating: 0, count: prepared.count)
+            for (themeIndex, theme) in prepared.enumerated() {
+                let score = legacyMatchScore(runs: runs, theme: theme)
+                scores[themeIndex] = score
+                themeScores[themeIndex] += score
+            }
+            lineScores[lineIndex] = scores
+        }
+
+        let dominantThemeIndex = themeScores.enumerated()
+            .filter { $0.element > 0 }
+            .max(by: { left, right in
+                left.element == right.element ? left.offset > right.offset : left.element < right.element
+            })?.offset
+
+        var changed = false
+        var output = ""
+        output.reserveCapacity(history.utf8.count)
+
+        for (lineIndex, entry) in rawLines.enumerated() {
+            let rewritten: String?
+            if let runs = parsedLines[lineIndex], let scores = lineScores[lineIndex] {
+                let selectedIndex: Int?
+                if let dominantThemeIndex,
+                    lineUsesBackground(prepared[dominantThemeIndex].palette.background, in: runs)
+                {
+                    selectedIndex = dominantThemeIndex
+                } else {
+                    selectedIndex =
+                        scores.enumerated()
+                        .filter { $0.element > 0 }
+                        .max(by: { left, right in
+                            left.element == right.element ? left.offset > right.offset : left.element < right.element
+                        })?.offset
+                }
+                rewritten = selectedIndex.map { rewriteLegacyLine(runs: runs, theme: prepared[$0]) }
+            } else {
+                rewritten = nil
+            }
+            if let rewritten {
+                output += rewritten
+                if rewritten != entry.text { changed = true }
+            } else {
+                output += entry.text
+            }
+            output += entry.separator
+        }
+
+        guard changed else { return history }
+        guard containsANSI(in: output) else { return output }
+        if !startsWithReset(output) { output = reset + output }
+        if !endsWithReset(output) { output += reset }
+        return output
+    }
+
+    private nonisolated static func dim(_ rgb: UInt32) -> UInt32 {
+        let scale: (UInt32) -> UInt32 = { ($0 * 2 / 3) & 0xff }
+        return (scale((rgb >> 16) & 0xff) << 16)
+            | (scale((rgb >> 8) & 0xff) << 8)
+            | scale(rgb & 0xff)
+    }
+
+    private nonisolated static func parseLegacyLine(_ line: String) -> [LegacyRun]? {
+        guard !line.utf8.contains(13) else { return nil }
+        let scalars = Array(line.unicodeScalars)
+        var runs: [LegacyRun] = []
+        var activeStyle = LegacySGRStyle()
+        var activeLink: String?
+        var pendingText = ""
+        var index = 0
+
+        func flush() {
+            guard !pendingText.isEmpty else { return }
+            runs.append(LegacyRun(text: pendingText, style: activeStyle, hyperlink: activeLink))
+            pendingText = ""
+        }
+
+        while index < scalars.count {
+            if let sequence = oscSequence(in: scalars, at: index) {
+                let payload = scalars[sequence.payload]
+                guard payload.count >= 2,
+                    payload[payload.startIndex].value == 0x38,
+                    payload[payload.index(after: payload.startIndex)].value == 0x3b
+                else { return nil }
+                flush()
+                let restStart = payload.index(payload.startIndex, offsetBy: 2)
+                let rest = String(String.UnicodeScalarView(payload[restStart...]))
+                guard let separator = rest.firstIndex(of: ";") else { return nil }
+                let uri = rest[rest.index(after: separator)...]
+                activeLink = uri.isEmpty ? nil : rest
+                index = sequence.end
+                continue
+            }
+            if let end = csiSequenceEnd(in: scalars, at: index) {
+                guard scalars[end - 1].value == 0x6d else { return nil }
+                let paramStart = scalars[index].value == 0x9b ? index + 1 : index + 2
+                flush()
+                guard applyLegacySGR(scalars[paramStart ..< (end - 1)], to: &activeStyle) else {
+                    return nil
+                }
+                index = end
+                continue
+            }
+            let value = scalars[index].value
+            if value == 0x1b || value == 0x7f || (value < 0x20 && value != 0x09)
+                || (0x80 ... 0x9f).contains(value)
+            {
+                return nil
+            }
+            pendingText.unicodeScalars.append(scalars[index])
+            index += 1
+        }
+        flush()
+
+        guard !runs.isEmpty else { return nil }
+        for run in runs {
+            guard case .rgb = run.style.foreground, case .rgb = run.style.background else {
+                return nil
+            }
+        }
+        return runs
+    }
+
+    private nonisolated static func applyLegacySGR(
+        _ parameters: ArraySlice<Unicode.Scalar>,
+        to style: inout LegacySGRStyle
+    ) -> Bool {
+        if parameters.isEmpty {
+            style = LegacySGRStyle()
+            return true
+        }
+        var codes: [Int] = []
+        var value = 0
+        var hasDigit = false
+        for scalar in parameters {
+            let code = scalar.value
+            if code == 0x3b {
+                codes.append(hasDigit ? value : 0)
+                value = 0
+                hasDigit = false
+            } else if (0x30 ... 0x39).contains(code) {
+                value = value * 10 + Int(code - 0x30)
+                guard value <= 65_535 else { return false }
+                hasDigit = true
+            } else {
+                return false
+            }
+        }
+        codes.append(hasDigit ? value : 0)
+
+        var index = 0
+        while index < codes.count {
+            let code = codes[index]
+            switch code {
+            case 0: style = LegacySGRStyle()
+            case 1: style.flags |= 1 << 0
+            case 2: style.flags |= 1 << 1
+            case 3: style.flags |= 1 << 2
+            case 4: style.flags |= 1 << 3
+            case 7: style.flags |= 1 << 4
+            case 8: style.flags |= 1 << 5
+            case 9: style.flags |= 1 << 6
+            case 22: style.flags &= ~((1 << 0) | (1 << 1))
+            case 23: style.flags &= ~(1 << 2)
+            case 24: style.flags &= ~(1 << 3)
+            case 27: style.flags &= ~(1 << 4)
+            case 28: style.flags &= ~(1 << 5)
+            case 29: style.flags &= ~(1 << 6)
+            case 30 ... 37: style.foreground = .ansi(UInt8(code - 30))
+            case 39: style.foreground = .default
+            case 40 ... 47: style.background = .ansi(UInt8(code - 40))
+            case 49: style.background = .default
+            case 90 ... 97: style.foreground = .ansi(UInt8(code - 90 + 8))
+            case 100 ... 107: style.background = .ansi(UInt8(code - 100 + 8))
+            case 38, 48:
+                guard index + 1 < codes.count else { return false }
+                let color: LegacySGRColor
+                if codes[index + 1] == 5 {
+                    guard index + 2 < codes.count, (0 ... 255).contains(codes[index + 2]) else {
+                        return false
+                    }
+                    color = .indexed(UInt8(codes[index + 2]))
+                    index += 2
+                } else if codes[index + 1] == 2 {
+                    guard index + 4 < codes.count,
+                        (0 ... 255).contains(codes[index + 2]),
+                        (0 ... 255).contains(codes[index + 3]),
+                        (0 ... 255).contains(codes[index + 4])
+                    else { return false }
+                    let rgb =
+                        (UInt32(codes[index + 2]) << 16)
+                        | (UInt32(codes[index + 3]) << 8)
+                        | UInt32(codes[index + 4])
+                    color = .rgb(rgb)
+                    index += 4
+                } else {
+                    return false
+                }
+                if code == 38 { style.foreground = color } else { style.background = color }
+            default:
+                return false
+            }
+            index += 1
+        }
+        return true
+    }
+
+    private nonisolated static func legacyMatchScore(
+        runs: [LegacyRun],
+        theme: PreparedLegacyTheme
+    ) -> Int {
+        var score = 0
+        for run in runs {
+            guard case .rgb(let fg) = run.style.foreground,
+                case .rgb(let bg) = run.style.background,
+                bg == theme.palette.background
+            else { continue }
+            let isDim = run.style.flags & (1 << 1) != 0
+            if fg == theme.palette.foreground
+                || (isDim && fg == theme.dimForeground)
+                || theme.ansiColors.contains(fg)
+                || (isDim && theme.dimAnsiColors.contains(fg))
+            {
+                score += 1
+            }
+        }
+        return score
+    }
+
+    private nonisolated static func lineUsesBackground(
+        _ background: UInt32,
+        in runs: [LegacyRun]
+    ) -> Bool {
+        runs.contains { run in
+            if case .rgb(let bg) = run.style.background { return bg == background }
+            return false
+        }
+    }
+
+    private nonisolated static func rewriteLegacyLine(
+        runs: [LegacyRun],
+        theme: PreparedLegacyTheme
+    ) -> String {
+        let palette = theme.palette
+        let ansi = Array(palette.ansi.prefix(16))
+        var output = ""
+        var activeStyle = LegacySGRStyle()
+        var activeLink: String?
+
+        for run in runs {
+            var style = run.style
+            if case .rgb(let bg) = style.background {
+                if bg == palette.background {
+                    style.background = .default
+                } else if let ansiIndex = ansi.firstIndex(of: bg) {
+                    style.background = .ansi(UInt8(ansiIndex))
+                }
+            }
+            if case .rgb(let fg) = style.foreground {
+                let isDim = style.flags & (1 << 1) != 0
+                if fg == palette.foreground || (isDim && fg == theme.dimForeground) {
+                    style.foreground = .default
+                } else if let ansiIndex = ansi.firstIndex(of: fg) {
+                    style.foreground = .ansi(UInt8(ansiIndex))
+                } else if isDim,
+                    let ansiIndex = ansi.prefix(8).firstIndex(where: { dim($0) == fg })
+                {
+                    style.foreground = .ansi(UInt8(ansiIndex))
+                }
+            }
+
+            if activeLink != run.hyperlink {
+                if activeLink != nil { output += "\u{1b}]8;;\u{1b}\\" }
+                if let link = run.hyperlink { output += "\u{1b}]8;\(link)\u{1b}\\" }
+                activeLink = run.hyperlink
+            }
+            if activeStyle != style {
+                output += legacySGRSequence(for: style)
+                activeStyle = style
+            }
+            output += run.text
+        }
+        if activeLink != nil { output += "\u{1b}]8;;\u{1b}\\" }
+        if activeStyle.hasSGR { output += reset }
+        return output
+    }
+
+    private nonisolated static func legacySGRSequence(for style: LegacySGRStyle) -> String {
+        var codes = ["0"]
+        switch style.foreground {
+        case .default: break
+        case .ansi(let index) where index < 8: codes.append(String(30 + Int(index)))
+        case .ansi(let index): codes.append(String(90 + Int(index) - 8))
+        case .indexed(let index): codes.append("38;5;\(index)")
+        case .rgb(let rgb):
+            codes.append("38;2;\((rgb >> 16) & 0xff);\((rgb >> 8) & 0xff);\(rgb & 0xff)")
+        }
+        switch style.background {
+        case .default: break
+        case .ansi(let index) where index < 8: codes.append(String(40 + Int(index)))
+        case .ansi(let index): codes.append(String(100 + Int(index) - 8))
+        case .indexed(let index): codes.append("48;5;\(index)")
+        case .rgb(let rgb):
+            codes.append("48;2;\((rgb >> 16) & 0xff);\((rgb >> 8) & 0xff);\(rgb & 0xff)")
+        }
+        let flags: [(UInt16, String)] = [
+            (1 << 0, "1"), (1 << 1, "2"), (1 << 2, "3"), (1 << 3, "4"),
+            (1 << 4, "7"), (1 << 5, "8"), (1 << 6, "9"),
+        ]
+        for (bit, code) in flags where style.flags & bit != 0 {
+            codes.append(code)
+        }
+        return "\u{1b}[" + codes.joined(separator: ";") + "m"
+    }
+
     /// Normalizes a backend-emitted VT stream for replay into a fresh terminal.
     private static func normalizedHistory(from capture: String, maxLines: Int, truncated: Bool) -> CaptureResult {
         // A palette OSC can span rows. Remove it before locating line boundaries,
@@ -506,18 +903,18 @@ enum TerminalHistorySerializer {
         return nil
     }
 
-    private static func containsANSI(in string: String) -> Bool {
+    nonisolated private static func containsANSI(in string: String) -> Bool {
         string.unicodeScalars.contains {
             $0.value == 0x1b || (0x80 ... 0x9f).contains($0.value)
         }
     }
 
-    private static func startsWithReset(_ string: String) -> Bool {
+    nonisolated private static func startsWithReset(_ string: String) -> Bool {
         string.hasPrefix(reset) || string.hasPrefix("\u{1b}[m")
             || string.hasPrefix("\u{9b}0m") || string.hasPrefix("\u{9b}m")
     }
 
-    private static func endsWithReset(_ string: String) -> Bool {
+    nonisolated private static func endsWithReset(_ string: String) -> Bool {
         string.hasSuffix(reset) || string.hasSuffix("\u{1b}[m")
             || string.hasSuffix("\u{9b}0m") || string.hasSuffix("\u{9b}m")
     }

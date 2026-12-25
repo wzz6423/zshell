@@ -232,6 +232,68 @@ struct TerminalHistoryPersistenceTests {
                 }
                 try check(suffix == "kept\r\nlast", "complete tail bypasses the full export")
             #endif
+
+            let githubDark = TerminalHistorySerializer.LegacyThemePalette(
+                foreground: 0xe6edf3,
+                background: 0x0d1117,
+                ansi: [
+                    0x484f58, 0xff7b72, 0x3fb950, 0xd29922, 0x58a6ff, 0xbc8cff, 0x39c5cf, 0xb1bac4,
+                    0x6e7681, 0xffa198, 0x56d364, 0xe3b341, 0x79c0ff, 0xd2a8ff, 0x56d4dd, 0xffffff,
+                ]
+            )
+            let legacyAlacritty =
+                "\u{1b}[0m"
+                + "\u{1b}[0;38;2;57;197;207;48;2;13;17;23;1mzshell\u{1b}[0;38;2;230;237;243;48;2;13;17;23m plain \u{1b}[0;38;2;188;140;255;48;2;13;17;23mmain\u{1b}[0;38;2;230;237;243;48;2;20;40;60mbadge\u{1b}[0m\r\n"
+                + "\u{1b}]8;;https://example.org\u{1b}\\\u{1b}[0;38;2;63;185;80;48;2;13;17;23m❯\u{1b}[0m\u{1b}]8;;\u{1b}\\\u{1b}[0m"
+            let upgradedAlacritty = TerminalHistorySerializer.upgradingLegacyBakedHistory(
+                legacyAlacritty, themes: [githubDark]
+            )
+            try check(
+                !upgradedAlacritty.contains("48;2;13;17;23")
+                    && !upgradedAlacritty.contains("38;2;230;237;243")
+                    && upgradedAlacritty.contains("48;2;20;40;60")
+                    && upgradedAlacritty.contains("\u{1b}]8;;https://example.org\u{1b}\\")
+                    && upgradedAlacritty.contains("\u{1b}[0;36;1mzshell")
+                    && upgradedAlacritty.contains("\u{1b}[0;35mmain")
+                    && upgradedAlacritty.contains("\u{1b}[0;32m❯"),
+                "legacy Alacritty theme-baked history upgrades to semantic colors"
+            )
+
+            let ghosttyReexported =
+                "\u{1b}[0m\u{1b}[1m\u{1b}[38;2;57;197;207m\u{1b}[48;2;13;17;23mzshell"
+                + "\u{1b}[0m\u{1b}[38;2;230;237;243m\u{1b}[48;2;13;17;23m Fetching origin\u{1b}[0m"
+            let alacrittySingleLine =
+                "\u{1b}[0m\u{1b}[0;38;2;57;197;207;48;2;13;17;23;1mzshell"
+                + "\u{1b}[0;38;2;230;237;243;48;2;13;17;23m Fetching origin\u{1b}[0m"
+            let upgradedGhostty = TerminalHistorySerializer.upgradingLegacyBakedHistory(
+                ghosttyReexported, themes: [githubDark]
+            )
+            try check(
+                upgradedGhostty
+                    == TerminalHistorySerializer.upgradingLegacyBakedHistory(
+                        alacrittySingleLine, themes: [githubDark]
+                    ) && !upgradedGhostty.contains("48;2;13;17;23"),
+                "Ghostty re-exported split-SGR legacy lines upgrade identically"
+            )
+
+            let legacyPlain = "\u{1b}[0m\u{1b}[0;38;2;230;237;243;48;2;13;17;23mFetching origin\u{1b}[0m"
+            try check(
+                TerminalHistorySerializer.upgradingLegacyBakedHistory(legacyPlain, themes: [githubDark])
+                    == "Fetching origin",
+                "legacy default-colored line upgrades to plain text without trailing resets"
+            )
+
+            let nonLegacyInputs = [
+                "\u{1b}[0m\u{1b}[32mplain\u{1b}[0m",
+                "\u{1b}[0;38;2;230;237;243;48;2;20;40;60mbadge\u{1b}[0m",
+                "mixed \u{1b}[0;38;2;230;237;243;48;2;13;17;23mswatch\u{1b}[0m",
+            ]
+            for sample in nonLegacyInputs {
+                try check(
+                    TerminalHistorySerializer.upgradingLegacyBakedHistory(sample, themes: [githubDark]) == sample,
+                    "non-legacy history stays unchanged"
+                )
+            }
         }
 
         private static func finishedCommandKeepsPrimaryHistory() throws {
@@ -449,6 +511,7 @@ struct TerminalHistoryPersistenceTests {
                 try inode() == closedInode && read() == closedHistory,
                 "reopened cached history does not trigger another write")
             try completedHistorySurvivesTUI(root: root)
+            try themeChangePreservesDefaultBackground(root: root)
             settings.restoreTerminalHistory = false
             reopened.objectWillChange.send()
             pump(0.8)
@@ -524,6 +587,107 @@ struct TerminalHistoryPersistenceTests {
                 try check(
                     saved?.contains(marker) == true && saved?.contains("REAL_TUI_VISIBLE") == false,
                     "quit-time capture inside a real TUI retains the completed shell output")
+            }
+        }
+
+        private static func themeChangePreservesDefaultBackground(root: URL) throws {
+            let settings = AppSettings.shared
+            let previousTheme = settings.theme
+            let previousPreservation = settings.preserveTerminalSessions
+            defer {
+                settings.theme = previousTheme
+                settings.preserveTerminalSessions = previousPreservation
+                settings.applyAppearance()
+            }
+            settings.preserveTerminalSessions = false
+            settings.theme = .dark
+            settings.applyAppearance()
+
+            func makeMountedSession(restoredHistory: String?) -> (TerminalSession, NSWindow) {
+                let session = TerminalSession(
+                    initialDirectory: root.path,
+                    restoredHistory: restoredHistory,
+                    usesConfiguredStartupCommand: false,
+                    usesConfiguredInitializationCommand: false
+                )
+                let window = NSWindow(
+                    contentRect: NSRect(x: 0, y: 0, width: 800, height: 440),
+                    styleMask: [.titled], backing: .buffered, defer: false
+                )
+                window.isReleasedWhenClosed = false
+                window.contentView = session.surface
+                session.surface.frame = NSRect(x: 0, y: 0, width: 800, height: 440)
+                session.surface.setSurfaceVisible(true)
+                window.orderFront(nil)
+                return (session, window)
+            }
+
+            let darkHistory: String
+            do {
+                let (session, window) = makeMountedSession(restoredHistory: nil)
+                defer {
+                    session.terminate()
+                    pump(0.3)
+                    window.contentView = nil
+                    window.close()
+                }
+                try wait("dark shell starts for background check") {
+                    session.shellPid != nil && session.terminalPromptQueueIsReady
+                }
+                let completion = session.commandLifecycle.completionSequence
+                session.sendCommand(
+                    "printf '\\033[36mzshell\\033[0m plain \\033[48;2;20;40;60mexplicit\\033[0m\\n'"
+                )
+                session.sendEnter()
+                try wait("dark shell finishes background sample command") {
+                    session.commandLifecycle.completionSequence > completion
+                }
+                pump(0.2)
+                guard let captured = session.serializedHistory(captureLive: true) else {
+                    throw HistoryPersistenceFailure(message: "dark session produced no history")
+                }
+                darkHistory = captured
+            }
+            try check(
+                darkHistory.contains("plain")
+                    && darkHistory.contains("48;2;20;40;60")
+                    && !darkHistory.contains("48;2;13;17;23"),
+                "dark history keeps explicit backgrounds without baking default background"
+            )
+
+            settings.theme = .light
+            settings.applyAppearance()
+
+            let legacyHistory =
+                "\u{1b}[0m\u{1b}[0;38;2;57;197;207;48;2;13;17;23;1mzshell"
+                + "\u{1b}[0;38;2;230;237;243;48;2;13;17;23m Fetching origin\u{1b}[0m"
+            for (label, seed, needle) in [
+                ("dark capture", darkHistory, "plain"),
+                ("legacy baked capture", legacyHistory, "Fetching origin"),
+            ] {
+                let (session, window) = makeMountedSession(restoredHistory: seed)
+                defer {
+                    session.terminate()
+                    pump(0.3)
+                    window.contentView = nil
+                    window.close()
+                }
+                try wait("light shell restores \(label)") {
+                    guard session.shellPid != nil, session.terminalPromptQueueIsReady,
+                        let visible = session.surface.readVisibleText(maxLines: 30, maxColumns: 120)
+                    else { return false }
+                    return visible.contains(needle)
+                        && visible.contains(TerminalHistorySerializer.restoredBannerLabel)
+                }
+                guard let lightHistory = session.serializedHistory(captureLive: true) else {
+                    throw HistoryPersistenceFailure(message: "light session produced no history for \(label)")
+                }
+                try check(
+                    lightHistory.contains(needle)
+                        && !lightHistory.contains("48;2;13;17;23")
+                        && !lightHistory.contains("48;2;255;255;255"),
+                    "restored \(label) in light mode keeps default background"
+                )
             }
         }
 

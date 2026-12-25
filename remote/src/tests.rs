@@ -280,7 +280,8 @@ fn attach_caps_colored_scrollback_and_finishes_snapshot_on_both_screens() {
     let fixture = Fixture::new();
     let line = format!(
         "{}\r\n",
-        "\x1b[38;2;101;102;103mX\x1b[38;2;201;202;203mY".repeat(256)
+        "\x1b[38;2;101;102;103;48;2;111;112;113mX\x1b[38;2;201;202;203;48;2;211;212;213mY"
+            .repeat(256)
     );
     for alternate in [false, true] {
         let id = new_id().unwrap();
