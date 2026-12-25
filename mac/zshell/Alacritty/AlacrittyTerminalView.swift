@@ -279,7 +279,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         supportsInputSelection = launch.usesZsh
         let geometry = gridGeometry(for: bounds.size)
         gridGeometry = geometry
-        var theme = AlacrittyTheme.current()
+        var theme = AlacrittyTheme.current(profileAppearance)
 
         handle = launch.withCConfig(
             columns: UInt16(geometry.columns),
@@ -3063,6 +3063,67 @@ enum AlacrittyTheme {
         theme.background = packed(color: definition.backgroundNSColor)
         theme.cursor = packed(color: definition.cursorNSColor)
         return theme
+    }
+
+    /// Palettes used to recognize and upgrade legacy history snapshots that
+    /// baked theme RGB values onto default and ANSI cells. Active themes come
+    /// first so ties prefer the user's current configuration.
+    static func legacyHistoryPalettes() -> [TerminalHistorySerializer.LegacyThemePalette] {
+        var palettes: [TerminalHistorySerializer.LegacyThemePalette] = []
+        var seen = Set<TerminalHistorySerializer.LegacyThemePalette>()
+        func append(_ palette: TerminalHistorySerializer.LegacyThemePalette) {
+            if seen.insert(palette).inserted { palettes.append(palette) }
+        }
+        func append(_ definition: GhosttyThemeDefinition) {
+            append(
+                TerminalHistorySerializer.LegacyThemePalette(
+                    foreground: packed(color: definition.foregroundNSColor),
+                    background: packed(color: definition.backgroundNSColor),
+                    ansi: (0 ..< 16).map {
+                        definition.palette[$0].flatMap(packed(hex:)) ?? defaultPalette($0)
+                    }
+                )
+            )
+        }
+        append(Theme.terminal(dark: true))
+        append(Theme.terminal(dark: false))
+        for profile in AppSettings.shared.terminalProfiles {
+            if let name = profile.appearance.themeDark, let definition = Theme.definition(named: name) {
+                append(definition)
+            }
+            if let name = profile.appearance.themeLight, let definition = Theme.definition(named: name) {
+                append(definition)
+            }
+        }
+        for definition in Theme.commonDarkThemes + Theme.commonLightThemes {
+            append(definition)
+        }
+        // Headless PTYMux and remote daemon fallback themes.
+        append(
+            TerminalHistorySerializer.LegacyThemePalette(
+                foreground: 0xeeeeee,
+                background: 0x111111,
+                ansi: (0 ..< 16).map(defaultPalette)
+            )
+        )
+        append(
+            TerminalHistorySerializer.LegacyThemePalette(
+                foreground: 0xeeeeee,
+                background: 0x111111,
+                ansi: Array(repeating: 0, count: 16)
+            )
+        )
+        append(
+            TerminalHistorySerializer.LegacyThemePalette(
+                foreground: 0xc5c8c6,
+                background: 0x1d1f21,
+                ansi: [
+                    0x1d1f21, 0xcc6666, 0xb5bd68, 0xf0c674, 0x81a2be, 0xb294bb, 0x8abeb7, 0xc5c8c6,
+                    0x666666, 0xd54e53, 0xb9ca4a, 0xe7c547, 0x7aa6da, 0xc397d8, 0x70c0b1, 0xeaeaea,
+                ]
+            )
+        )
+        return palettes
     }
 
     /// The xterm 256-color palette: 16 ANSI colors, a 6×6×6 cube, then a

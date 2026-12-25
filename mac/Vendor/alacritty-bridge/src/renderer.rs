@@ -2672,9 +2672,50 @@ mod tests {
         let output = serialize_vt(&term, &theme(), false);
         let text = String::from_utf8(output).unwrap();
 
-        assert!(text.contains("\x1b[0;38;2;12;34;56;48;2;17;17;17;1;3m"));
+        assert!(text.contains("\x1b[0;38;2;12;34;56;1;3m"));
+        assert!(!text.contains("48;2;"));
         assert!(text.contains("Cafe\u{301}"));
         assert!(text.contains("\x1b[0m\r\n"));
+    }
+
+    #[test]
+    fn history_export_keeps_default_and_palette_colors_theme_independent() {
+        let dark = ZshellTheme {
+            palette: [0; 256],
+            foreground: 0xe6edf3,
+            background: 0x0d1117,
+            cursor: 0x2f81f7,
+        };
+        let input = b"\x1b[1;36mzshell\x1b[0m plain \x1b[91;44mbright\x1b[0m \x1b[38;5;208midx\x1b[0m \x1b[48;2;20;40;60mbg\x1b[0m";
+        let term = parse(input);
+        let output = serialize_vt(&term, &dark, false);
+        let text = String::from_utf8(output.clone()).unwrap();
+
+        assert!(!text.contains("48;2;13;17;23"), "{text:?}");
+        assert!(!text.contains("38;2;230;237;243"), "{text:?}");
+        assert!(text.contains("\x1b[0;36;1mzshell"), "{text:?}");
+        assert!(text.contains("\x1b[0m plain "), "{text:?}");
+        assert!(text.contains("\x1b[0;91;44mbright"), "{text:?}");
+        assert!(text.contains("\x1b[0;38;5;208midx"), "{text:?}");
+        assert!(text.contains("\x1b[0;48;2;20;40;60mbg"), "{text:?}");
+
+        let replayed = parse(&output);
+        let first_line = replayed.topmost_line();
+        let cell_at = |col| &replayed.grid()[Point::new(first_line, Column(col))];
+        assert_eq!(cell_at(0).fg, Color::Named(NamedColor::Cyan));
+        assert_eq!(cell_at(0).bg, Color::Named(NamedColor::Background));
+        assert_eq!(cell_at(7).fg, Color::Named(NamedColor::Foreground));
+        assert_eq!(cell_at(7).bg, Color::Named(NamedColor::Background));
+        assert_eq!(cell_at(20).fg, Color::Indexed(208));
+        assert_eq!(cell_at(20).bg, Color::Named(NamedColor::Background));
+        assert_eq!(
+            cell_at(24).bg,
+            Color::Spec(alacritty_terminal::vte::ansi::Rgb {
+                r: 20,
+                g: 40,
+                b: 60
+            })
+        );
     }
 
     #[test]

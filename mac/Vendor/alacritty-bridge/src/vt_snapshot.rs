@@ -104,12 +104,71 @@ pub(crate) fn resolve(color: Color, colors: &Colors, theme: &ZshellTheme) -> u32
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum VtColor {
+    #[default]
+    Default,
+    Ansi(u8),
+    Indexed(u8),
+    Rgb(Rgb),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct VtStyle {
-    pub(crate) foreground: u32,
-    pub(crate) background: u32,
+    pub(crate) foreground: VtColor,
+    pub(crate) background: VtColor,
     pub(crate) flags: u16,
     pub(crate) hyperlink: Option<String>,
+}
+
+impl VtStyle {
+    pub(crate) fn has_sgr(&self) -> bool {
+        self.foreground != VtColor::Default
+            || self.background != VtColor::Default
+            || self.flags != 0
+    }
+}
+
+fn vt_color_for(
+    color: Color,
+    is_foreground: bool,
+    flags: &mut u16,
+    colors: &Colors,
+    theme: &ZshellTheme,
+) -> VtColor {
+    match color {
+        Color::Spec(rgb) => VtColor::Rgb(rgb),
+        // Preserve indexed colors unless OSC 4 explicitly overrode the slot.
+        Color::Indexed(index) => colors[index as usize]
+            .map(VtColor::Rgb)
+            .unwrap_or(VtColor::Indexed(index)),
+        Color::Named(NamedColor::Foreground | NamedColor::BrightForeground) if is_foreground => {
+            VtColor::Default
+        }
+        Color::Named(NamedColor::DimForeground) if is_foreground => {
+            *flags |= ZSHELL_CELL_DIM;
+            VtColor::Default
+        }
+        Color::Named(NamedColor::Background) if !is_foreground => VtColor::Default,
+        Color::Named(named) if (named as usize) <= (NamedColor::BrightWhite as usize) => {
+            let index = named as u8;
+            colors[index as usize]
+                .map(VtColor::Rgb)
+                .unwrap_or(VtColor::Ansi(index))
+        }
+        Color::Named(named)
+            if is_foreground
+                && (NamedColor::DimBlack as usize..=NamedColor::DimWhite as usize)
+                    .contains(&(named as usize)) =>
+        {
+            let index = (named as usize - NamedColor::DimBlack as usize) as u8;
+            *flags |= ZSHELL_CELL_DIM;
+            colors[index as usize]
+                .map(VtColor::Rgb)
+                .unwrap_or(VtColor::Ansi(index))
+        }
+        _ => VtColor::Rgb(unpack(resolve(color, colors, theme))),
+    }
 }
 
 pub(crate) fn style_for(cell: &Cell, colors: &Colors, theme: &ZshellTheme) -> VtStyle {
@@ -129,22 +188,32 @@ pub(crate) fn style_for(cell: &Cell, colors: &Colors, theme: &ZshellTheme) -> Vt
     if cell.flags.intersects(Flags::ALL_UNDERLINES) {
         flags |= ZSHELL_CELL_UNDERLINE;
     }
+    let foreground = vt_color_for(cell.fg, true, &mut flags, colors, theme);
+    let background = vt_color_for(cell.bg, false, &mut flags, colors, theme);
     VtStyle {
-        foreground: resolve(cell.fg, colors, theme),
-        background: resolve(cell.bg, colors, theme),
+        foreground,
+        background,
         flags,
         hyperlink: cell.hyperlink().map(|link| link.uri().to_owned()),
     }
 }
 
 pub(crate) fn push_sgr(output: &mut Vec<u8>, style: &VtStyle) {
-    let foreground = unpack(style.foreground);
-    let background = unpack(style.background);
-    let mut codes = vec![
-        "0".to_owned(),
-        format!("38;2;{};{};{}", foreground.r, foreground.g, foreground.b),
-        format!("48;2;{};{};{}", background.r, background.g, background.b),
-    ];
+    let mut codes = vec!["0".to_owned()];
+    match style.foreground {
+        VtColor::Default => {}
+        VtColor::Ansi(index @ 0..=7) => codes.push(format!("{}", 30 + index)),
+        VtColor::Ansi(index) => codes.push(format!("{}", 90 + (index - 8))),
+        VtColor::Indexed(index) => codes.push(format!("38;5;{index}")),
+        VtColor::Rgb(rgb) => codes.push(format!("38;2;{};{};{}", rgb.r, rgb.g, rgb.b)),
+    }
+    match style.background {
+        VtColor::Default => {}
+        VtColor::Ansi(index @ 0..=7) => codes.push(format!("{}", 40 + index)),
+        VtColor::Ansi(index) => codes.push(format!("{}", 100 + (index - 8))),
+        VtColor::Indexed(index) => codes.push(format!("48;5;{index}")),
+        VtColor::Rgb(rgb) => codes.push(format!("48;2;{};{};{}", rgb.r, rgb.g, rgb.b)),
+    }
     for (flag, code) in [
         (ZSHELL_CELL_BOLD, "1"),
         (ZSHELL_CELL_DIM, "2"),
@@ -312,7 +381,7 @@ fn serialize_vt_range<T: EventListener>(
     let colors = term.colors();
     let columns = term.columns();
     let mut output = Vec::new();
-    let mut active_style: Option<VtStyle> = None;
+    let mut active_style = VtStyle::default();
     let mut active_link: Option<String> = None;
 
     for line in (first_line.0..=last_line.0).map(Line::from) {
@@ -337,19 +406,24 @@ fn serialize_vt_range<T: EventListener>(
             }
 
             let style = style_for(cell, colors, theme);
-            if active_style.as_ref() != Some(&style) {
-                if active_link.as_deref() != style.hyperlink.as_deref() {
-                    if active_link.is_some() {
-                        push_hyperlink(&mut output, None);
-                    }
-                    if let Some(uri) = style.hyperlink.as_deref() {
-                        push_hyperlink(&mut output, Some(uri));
-                    }
-                    active_link = style.hyperlink.clone();
+            if active_link.as_deref() != style.hyperlink.as_deref() {
+                if active_link.is_some() {
+                    push_hyperlink(&mut output, None);
                 }
-                push_sgr(&mut output, &style);
-                active_style = Some(style);
+                if let Some(uri) = style.hyperlink.as_deref() {
+                    push_hyperlink(&mut output, Some(uri));
+                }
+                active_link = style.hyperlink.clone();
             }
+            if (
+                active_style.foreground,
+                active_style.background,
+                active_style.flags,
+            ) != (style.foreground, style.background, style.flags)
+            {
+                push_sgr(&mut output, &style);
+            }
+            active_style = style;
 
             let mut encoded = [0; 4];
             output.extend_from_slice(cell.c.encode_utf8(&mut encoded).as_bytes());
@@ -365,16 +439,17 @@ fn serialize_vt_range<T: EventListener>(
             if active_link.take().is_some() {
                 push_hyperlink(&mut output, None);
             }
-            if active_style.take().is_some() {
+            if active_style.has_sgr() {
                 output.extend_from_slice(b"\x1b[0m");
             }
+            active_style = VtStyle::default();
             output.extend_from_slice(b"\r\n");
         }
     }
     if active_link.is_some() {
         push_hyperlink(&mut output, None);
     }
-    if active_style.is_some() {
+    if active_style.has_sgr() {
         output.extend_from_slice(b"\x1b[0m");
     }
     (output.len() <= budget).then_some(output)

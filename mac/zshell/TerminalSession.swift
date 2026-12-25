@@ -158,6 +158,11 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
         usesConfiguredStartupCommand: Bool = true,
         usesConfiguredInitializationCommand: Bool = true
     ) {
+        let restoredHistory = restoredHistory.map {
+            TerminalHistorySerializer.upgradingLegacyBakedHistory(
+                $0, themes: AlacrittyTheme.legacyHistoryPalettes()
+            )
+        }
         let sessionID = restoredSessionID ?? UUID()
         let existingPTY = remoteConnection == nil ? restoredSessionID.flatMap { PersistentPTY.reconnect(id: $0) } : nil
         let preserve =

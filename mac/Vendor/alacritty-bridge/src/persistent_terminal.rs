@@ -1062,7 +1062,8 @@ mod tests {
         original.resize(512, 6, 8, 16);
         let line = format!(
             "{}\r\n",
-            "\x1b[38;2;101;102;103mX\x1b[38;2;201;202;203mY".repeat(256)
+            "\x1b[38;2;101;102;103;48;2;111;112;113mX\x1b[38;2;201;202;203;48;2;211;212;213mY"
+                .repeat(256)
         );
         for _ in 0..1100 {
             original.feed(line.as_bytes(), false);
@@ -1212,5 +1213,48 @@ mod tests {
         }
         assert!(original.term.history_size() <= 10_000);
         assert!(original.snapshot().len() <= 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn snapshot_adapts_default_and_ansi_colors_across_themes() {
+        let dark = ZshellTheme {
+            palette: [0; 256],
+            foreground: 0xe6edf3,
+            background: 0x0d1117,
+            cursor: 0x2f81f7,
+        };
+        let light = ZshellTheme {
+            palette: [0xffffff; 256],
+            foreground: 0x1f2328,
+            background: 0xffffff,
+            cursor: 0x0969da,
+        };
+        let mut original = ZshellPersistentTerminal::new(40, 6, dark);
+        original.feed(
+            b"\x1b[1;36mzshell\x1b[0m plain \x1b[48;2;20;40;60mexplicit\x1b[0m\r\n",
+            false,
+        );
+        let snapshot = original.snapshot().to_vec();
+        let text = String::from_utf8_lossy(&snapshot);
+        assert!(!text.contains("48;2;13;17;23"), "{text:?}");
+        assert!(!text.contains("38;2;230;237;243"), "{text:?}");
+
+        let mut restored = ZshellPersistentTerminal::new(40, 6, light);
+        restored.feed(&snapshot, false);
+        let cell_at = |col| {
+            &restored.term.grid()[alacritty_terminal::index::Point::new(
+                alacritty_terminal::index::Line(0),
+                alacritty_terminal::index::Column(col),
+            )]
+        };
+        let resolve_bg = |col| {
+            crate::vt_snapshot::resolve(cell_at(col).bg, restored.term.colors(), &restored.theme)
+        };
+        assert_eq!(
+            cell_at(7).bg,
+            ansi::Color::Named(ansi::NamedColor::Background)
+        );
+        assert_eq!(resolve_bg(7), 0xffffff);
+        assert_eq!(resolve_bg(13), 0x14283c);
     }
 }
