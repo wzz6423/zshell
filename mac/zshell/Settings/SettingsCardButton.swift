@@ -221,9 +221,15 @@ class SettingsCardPicker: NSView {
         selectedCard?.isSelectedCard = false
         selectedCard = card
         selectionBackground.isHidden = card == nil
-        guard let card else { return }
+        guard let card else {
+            if isChromaticLensVisible { cancelDrag() }
+            return
+        }
         card.isSelectedCard = true
         pinSelectionBackground(to: card)
+        if isChromaticLensVisible {
+            refreshDraggableLensSnapshotIfNeeded()
+        }
         guard animated, let layer, !current.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         layoutSubtreeIfNeeded()
         SelectionMotion.move(layer, from: current, to: selectionBackground.frame)

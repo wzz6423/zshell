@@ -42,6 +42,34 @@ enum AppTheme: String, CaseIterable, Identifiable {
     }
 }
 
+enum ApplicationIcon: String, CaseIterable, Identifiable {
+    case defaultIcon
+    case light
+    case dark
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .defaultIcon: "Default"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    func bundledImage() -> NSImage? {
+        let size = NSSize(width: 56, height: 56)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        let fill: NSColor = self == .light ? .white : .black
+        fill.setFill()
+        NSBezierPath(roundedRect: NSRect(origin: .zero, size: size), xRadius: 12, yRadius: 12).fill()
+        NSColor.systemBlue.setFill()
+        NSBezierPath(ovalIn: NSRect(x: 16, y: 16, width: 24, height: 24)).fill()
+        image.unlockFocus()
+        return image
+    }
+}
+
 enum Theme {
     struct Palette {
         let foregroundNSColor: NSColor
@@ -553,6 +581,136 @@ struct ThemePickerDragProbe {
         precondition(weakPicker == nil, "Picker must deallocate after drag (no CADisplayLink retain cycle)")
     }
 
+    @MainActor static func runApplicationIconPickerTests(reduceMotion: Bool, reduceTransparency: Bool) {
+        var selectedIcon: ApplicationIcon = .defaultIcon
+        var changes: [ApplicationIcon] = []
+        let iconPicker = SettingsApplicationIconPicker { icon in
+            changes.append(icon)
+            selectedIcon = icon
+        }
+        iconPicker.select(.defaultIcon)
+
+        let panel = makePanel(width: 420, height: 140)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+        iconPicker.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(iconPicker)
+        NSLayoutConstraint.activate([
+            iconPicker.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            iconPicker.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        panel.contentView = container
+        panel.orderBack(nil)
+        container.layoutSubtreeIfNeeded()
+        iconPicker.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+
+        let cards = descendants(iconPicker).compactMap { $0 as? SettingsCardButton }
+        precondition(cards.count == 3, "SettingsApplicationIconPicker must have 3 cards")
+        precondition(iconPicker.subviews.first is SettingsGlassBackground, "Selection glass must stay first subview")
+        precondition(cards.allSatisfy { $0.accessibilityRole() == .radioButton })
+        precondition(cards[0].accessibilityValue() as? Bool == true)
+        precondition(cards.allSatisfy { $0.frame.width > 0 })
+
+        func cardLabel(_ card: SettingsCardButton) -> NSTextField {
+            descendants(card).compactMap { $0 as? NSTextField }.first!
+        }
+
+        let card0Center = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+        let card1Center = NSPoint(x: cards[1].frame.midX, y: cards[1].frame.midY)
+        let card2Center = NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY)
+
+        // Drag Default -> Light -> Dark: preview only until mouseUp.
+        sendMouse(panel, in: iconPicker, type: .leftMouseDown, point: card0Center)
+        wait(0.05)
+        precondition(iconPicker.isDraggingSelection)
+        precondition(iconPicker.isChromaticLensVisible == !reduceTransparency,
+                     "Icon picker chromatic lens visibility must honor Reduce Transparency")
+        sendMouse(panel, in: iconPicker, type: .leftMouseDragged, point: card1Center)
+        wait(0.05)
+        sendMouse(panel, in: iconPicker, type: .leftMouseDragged, point: card2Center)
+        wait(0.06)
+        precondition(changes.isEmpty && selectedIcon == .defaultIcon,
+                     "Dragging dock icon picker must preview without committing until mouseUp")
+        precondition(iconPicker.activeLensFrame.midX > cards[0].frame.midX,
+                     "Icon picker lens must track toward the dragged pointer")
+
+        // Release on Dark commits, updates label colors, and settles cleanly.
+        sendMouse(panel, in: iconPicker, type: .leftMouseUp, point: card2Center)
+        iconPicker.select(selectedIcon)
+        wait(0.55)
+        precondition(changes == [.dark], "Releasing on Dark icon must commit once (got \(changes))")
+        precondition(cardLabel(cards[0]).textColor == .secondaryLabelColor)
+        precondition(cardLabel(cards[2]).textColor == .labelColor)
+        precondition(!iconPicker.isDraggingSelection && !iconPicker.isChromaticLensVisible && !iconPicker.hasActiveDisplayLink,
+                     "Icon picker lens and display link must settle cleanly after release")
+        precondition(iconPicker.selectionBackground.alphaValue == 1)
+        precondition(abs(iconPicker.selectionBackground.frame.midX - cards[2].frame.midX) < 1,
+                     "Icon picker resting highlight must land on the committed card")
+
+        // Direct click commits Light.
+        sendMouse(panel, in: iconPicker, type: .leftMouseDown, point: card1Center)
+        wait(0.03)
+        sendMouse(panel, in: iconPicker, type: .leftMouseUp, point: card1Center)
+        iconPicker.select(selectedIcon)
+        wait(0.55)
+        precondition(changes == [.dark, .light], "Direct click on Light icon must commit on mouseUp")
+
+        // Drag away and back emits no change.
+        sendMouse(panel, in: iconPicker, type: .leftMouseDown, point: card1Center)
+        wait(0.03)
+        sendMouse(panel, in: iconPicker, type: .leftMouseDragged, point: card0Center)
+        wait(0.04)
+        sendMouse(panel, in: iconPicker, type: .leftMouseDragged, point: card1Center)
+        wait(0.04)
+        sendMouse(panel, in: iconPicker, type: .leftMouseUp, point: card1Center)
+        wait(0.55)
+        precondition(changes.count == 2, "Returning to the starting dock icon card must not emit a change")
+
+        panel.contentView = nil
+        panel.close()
+
+        // Embedded inside a real SettingsRow (matching SettingsAppearancePane).
+        var rowSelected: ApplicationIcon = .defaultIcon
+        let rowPicker = SettingsApplicationIconPicker { icon in
+            rowSelected = icon
+        }
+        rowPicker.select(.defaultIcon)
+        let row = SettingsRow(title: "Dock icon", control: rowPicker, symbolName: "app")
+        let rowPanel = makePanel(width: 560, height: 140)
+        let rowHost = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 140))
+        row.translatesAutoresizingMaskIntoConstraints = false
+        rowHost.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: rowHost.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: rowHost.trailingAnchor, constant: -16),
+            row.centerYAnchor.constraint(equalTo: rowHost.centerYAnchor),
+        ])
+        rowPanel.contentView = rowHost
+        rowPanel.orderBack(nil)
+        rowHost.layoutSubtreeIfNeeded()
+        row.layoutSubtreeIfNeeded()
+        rowPicker.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+
+        let rowCards = descendants(rowPicker).compactMap { $0 as? SettingsCardButton }
+        let rowFramesBefore = rowCards.map(\.frame)
+        let hitPoint = rowPicker.convert(NSPoint(x: rowCards[0].frame.midX, y: rowCards[0].frame.midY), to: rowHost)
+        precondition(rowHost.hitTest(hitPoint) === rowPicker, "SettingsRow must route pointer events directly to icon picker")
+        sendMouse(rowPanel, in: rowPicker, type: .leftMouseDown, point: NSPoint(x: rowCards[0].frame.midX, y: rowCards[0].frame.midY))
+        wait(0.04)
+        sendMouse(rowPanel, in: rowPicker, type: .leftMouseDragged, point: NSPoint(x: rowCards[2].frame.midX, y: rowCards[2].frame.midY))
+        wait(0.05)
+        precondition(rowSelected == .defaultIcon, "Dragging icon picker inside SettingsRow must not commit early")
+        sendMouse(rowPanel, in: rowPicker, type: .leftMouseUp, point: NSPoint(x: rowCards[2].frame.midX, y: rowCards[2].frame.midY))
+        rowPicker.select(rowSelected)
+        wait(0.55)
+        precondition(rowSelected == .dark, "Releasing icon picker inside SettingsRow must commit Dark")
+        precondition(rowCards.map(\.frame) == rowFramesBefore, "Dragging inside SettingsRow must not drift card layout")
+        precondition(abs(rowPicker.selectionBackground.frame.midX - rowCards[2].frame.midX) < 1)
+        rowPanel.contentView = nil
+        rowPanel.close()
+    }
+
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         method_exchangeImplementations(
@@ -569,6 +727,7 @@ struct ThemePickerDragProbe {
         runGeometryAndOpticsTests()
         runShaderPixelTests()
         runAppKitDragTests(reduceMotion: reduceMotion, reduceTransparency: reduceTransparency)
+        runApplicationIconPickerTests(reduceMotion: reduceMotion, reduceTransparency: reduceTransparency)
 
         FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: [
             "ok": true,
@@ -590,15 +749,11 @@ class SettingsThemePickerDragTests(unittest.TestCase):
             theme_picker = root / "SettingsThemePicker.swift"
             theme_picker.write_text(theme_picker_src)
 
-            pane_kit = (source / "Settings/SettingsPaneKit.swift").read_text()
-            glass_src = "import AppKit\n" + pane_kit[
-                pane_kit.index("final class SettingsGlassBackground:"):pane_kit.index("enum SettingsRowSymbols")
-            ]
-            glass = root / "Glass.swift"
-            glass.write_text(glass_src)
+            category = (source / "Settings/SettingsWindowController.swift").read_text()
+            category = category[category.index("enum SettingsCategory:"):category.index("    func makePane()")] + "}\n"
 
             harness = root / "Probe.swift"
-            harness.write_text(HARNESS)
+            harness.write_text(HARNESS.replace("import simd\n", "import simd\n" + category, 1))
 
             binary = root / "probe"
             subprocess.run(
@@ -606,12 +761,15 @@ class SettingsThemePickerDragTests(unittest.TestCase):
                     "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
                     "-default-isolation", "MainActor",
                     "-module-cache-path", str(root / "Modules"),
+                    str(source / "AppLocalization.swift"),
                     str(source / "ScrollEdgeMotion.swift"),
                     str(source / "SelectionMotion.swift"),
                     str(source / "Settings/SettingsNavigationMotion.swift"),
                     str(source / "Settings/SettingsDraggableGlassLens.swift"),
                     str(source / "Settings/SettingsCardButton.swift"),
-                    str(glass),
+                    str(source / "Settings/SettingsPaneKit.swift"),
+                    str(source / "Settings/SettingsRows.swift"),
+                    str(source / "Settings/SettingsApplicationIconPicker.swift"),
                     str(theme_picker),
                     str(harness),
                     "-o", str(binary),

@@ -14,7 +14,7 @@ final class SettingsApplicationIconPicker: SettingsCardPicker {
             ApplicationIconOptionCard(applicationIcon: icon) { onChange(icon) }
         }
 
-        super.init(cards: options, spacing: 4, distribution: .gravityAreas)
+        super.init(cards: options, spacing: 4, distribution: .gravityAreas, draggableGlass: true)
     }
 
     @available(*, unavailable)
