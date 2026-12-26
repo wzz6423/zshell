@@ -63,6 +63,7 @@ class SettingsCardPicker: NSView {
     private var suppressesSelectionMoveAnimation = false
     private var snapshotNeedsRefresh = false
     private var snapshotRefreshScheduled = false
+    private var deferredLayoutCheckScheduled = false
     private var isCapturingSnapshot = false
     private var lastDisplayLinkTimestamp: CFTimeInterval?
     private var displayLink: CADisplayLink?
@@ -179,11 +180,34 @@ class SettingsCardPicker: NSView {
                 }
             }
         }
-        if isPressing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, displayLink == nil,
-            let target = targetLensFrame(stretch: CGSize(width: 1, height: 1), usesChromatic: activeLensUsesChromatic),
-            !springsAreSettled(at: target, lift: 1)
-        {
-            startDisplayLink()
+        if isPressing, !deferredLayoutCheckScheduled {
+            deferredLayoutCheckScheduled = true
+            // AppKit lays out top-down, so child card frames inside `stack` are still stale
+            // until this layout pass finishes; re-check once the pass settles.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.deferredLayoutCheckScheduled = false
+                guard self.isPressing else { return }
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    self.pendingDragDeltaX = 0
+                    self.snapToTarget(stretch: CGSize(width: 1, height: 1), lift: 1)
+                    if self.activeLensUsesChromatic, self.isChromaticLensVisible {
+                        if !self.consumePendingSnapshotRefresh() { return }
+                        self.renderChromaticLens()
+                    } else if self.frostedDragActive {
+                        self.selectionBackground.frame = self.activeLensFrame
+                    }
+                    return
+                }
+                guard self.displayLink == nil,
+                    let target = self.targetLensFrame(
+                        stretch: CGSize(width: 1, height: 1),
+                        usesChromatic: self.activeLensUsesChromatic
+                    ),
+                    !self.springsAreSettled(at: target, lift: 1)
+                else { return }
+                self.startDisplayLink()
+            }
         }
     }
 
@@ -327,7 +351,11 @@ class SettingsCardPicker: NSView {
             setCardsSuppressInteraction(false)
         }
         guard captured else {
-            finishChromaticLens()
+            if isPressing {
+                fallbackToFrostedDragOrCancel()
+            } else {
+                finishChromaticLens()
+            }
             return false
         }
         return true
@@ -599,18 +627,7 @@ class SettingsCardPicker: NSView {
     @objc private func refreshMotion() {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             if isChromaticLensVisible || activeLensUsesChromatic {
-                if isPressing,
-                    let pressedIndex = dragHighlightedIndex ?? resolvedEnabledCardIndex(forLocationX: previousDragX)
-                {
-                    let seedFrame = activeLensFrame
-                    enterFrostedDrag(
-                        pressedIndex: pressedIndex,
-                        seedFrame: seedFrame,
-                        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                    )
-                } else {
-                    cancelDrag()
-                }
+                fallbackToFrostedDragOrCancel()
             } else if frostedDragActive {
                 applyFrostedDragStyle(active: true)
             }
@@ -630,6 +647,20 @@ class SettingsCardPicker: NSView {
             } else if isChromaticLensVisible || frostedDragActive {
                 cancelDrag()
             }
+        }
+    }
+
+    private func fallbackToFrostedDragOrCancel() {
+        if isPressing,
+            let pressedIndex = dragHighlightedIndex ?? resolvedEnabledCardIndex(forLocationX: previousDragX)
+        {
+            enterFrostedDrag(
+                pressedIndex: pressedIndex,
+                seedFrame: activeLensFrame,
+                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            )
+        } else {
+            cancelDrag()
         }
     }
 

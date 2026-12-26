@@ -37,6 +37,15 @@ private final class HoverProbePanel: NSPanel {
     override var mouseLocationOutsideOfEventStream: NSPoint { mockMouseLocation }
 }
 
+extension NSView {
+    static var themeDragProbeFailBitmapCapture = false
+
+    @objc func themeDragProbeBitmapImageRep(in rect: NSRect) -> NSBitmapImageRep? {
+        if Self.themeDragProbeFailBitmapCapture { return nil }
+        return themeDragProbeBitmapImageRep(in: rect)
+    }
+}
+
 extension NotificationCenter {
     static var trackedPickerID: ObjectIdentifier?
     static var didResignActiveAddCount = 0
@@ -1186,6 +1195,87 @@ struct ThemePickerDragProbe {
                 NotificationCenter.didResignActiveRemoveCount == NotificationCenter.didResignActiveAddCount,
                 "didResignActive observer must be removed even after host window deallocates (added=\(NotificationCenter.didResignActiveAddCount), removed=\(NotificationCenter.didResignActiveRemoveCount))"
             )
+        }
+
+        // Regression 7A: Mid-press snapshot capture failure falls back cleanly to frosted drag
+        // instead of dropping both chromatic and frosted feedback.
+        if !reduceTransparency {
+            let origBitmap = class_getInstanceMethod(
+                NSView.self,
+                #selector(NSView.bitmapImageRepForCachingDisplay(in:))
+            )!
+            let probeBitmap = class_getInstanceMethod(
+                NSView.self,
+                #selector(NSView.themeDragProbeBitmapImageRep(in:))
+            )!
+            method_exchangeImplementations(origBitmap, probeBitmap)
+            defer {
+                NSView.themeDragProbeFailBitmapCapture = false
+                method_exchangeImplementations(origBitmap, probeBitmap)
+            }
+
+            var committedTheme: AppTheme?
+            let picker = SettingsThemePicker { committedTheme = $0 }
+            picker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: picker)
+            let c0 = NSPoint(x: cards[0].frame.midX, y: cards[0].frame.midY)
+            let c2 = NSPoint(x: cards[2].frame.midX, y: cards[2].frame.midY)
+
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c0)
+            wait(0.04)
+            precondition(picker.isDraggingSelection && picker.isChromaticLensVisible)
+
+            NSView.themeDragProbeFailBitmapCapture = true
+            picker.refreshDraggableLensSnapshotIfNeeded()
+            wait(0.06)
+            precondition(picker.isDraggingSelection, "Mid-press capture failure must keep the press active")
+            precondition(!picker.isChromaticLensVisible, "Mid-press capture failure must hide the chromatic lens")
+            precondition(!picker.selectionBackground.isHidden && picker.selectionBackground.alphaValue == 1,
+                         "Mid-press capture failure must reveal the frosted fallback pill")
+
+            NSView.themeDragProbeFailBitmapCapture = false
+            sendMouse(panel, in: picker, type: .leftMouseDragged, point: c2)
+            wait(0.04)
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: c2)
+            wait(0.40)
+            precondition(committedTheme == .dark,
+                         "Releasing after mid-press capture fallback must commit Dark (got \(String(describing: committedTheme)))")
+            precondition(!picker.isDraggingSelection && !picker.isChromaticLensVisible && !picker.hasActiveDisplayLink)
+
+            panel.contentView = nil
+            panel.close()
+        }
+
+        // Regression 7B: Resizing during a stationary press after CADisplayLink stops
+        // restarts the display link against the post-layout card frames.
+        if !reduceMotion {
+            let picker = SettingsThemePicker { _ in }
+            picker.select(.system)
+            let (panel, cards) = makeThemePickerHost(picker: picker)
+            let c1 = NSPoint(x: cards[1].frame.midX, y: cards[1].frame.midY)
+            let oldCard1MidX = cards[1].frame.midX
+
+            sendMouse(panel, in: picker, type: .leftMouseDown, point: c1)
+            wait(0.55)
+            precondition(picker.isDraggingSelection && !picker.hasActiveDisplayLink,
+                         "Stationary hold on card 1 must stop CADisplayLink before resize")
+            precondition(abs(picker.activeLensFrame.midX - oldCard1MidX) < 1.5)
+
+            panel.setContentSize(NSSize(width: 700, height: 150))
+            panel.contentView?.needsLayout = true
+            picker.needsLayout = true
+            wait(0.55)
+            let newCard1MidX = cards[1].frame.midX
+            precondition(abs(newCard1MidX - oldCard1MidX) > 20,
+                         "Resizing host panel must shift card 1 frame (old=\(oldCard1MidX), new=\(newCard1MidX))")
+            precondition(abs(picker.activeLensFrame.midX - newCard1MidX) < 1.5,
+                         "Lens must realign to resized card 1 frame after stationary hold (lens=\(picker.activeLensFrame.midX), card=\(newCard1MidX))")
+
+            sendMouse(panel, in: picker, type: .leftMouseUp, point: NSPoint(x: newCard1MidX, y: cards[1].frame.midY))
+            wait(0.55)
+            precondition(!picker.hasActiveDisplayLink)
+            panel.contentView = nil
+            panel.close()
         }
     }
 
