@@ -81,12 +81,13 @@ final class TerminalManager {
 
 @MainActor
 final class AgentTurnReviewStore {
+    enum StartEvent { case guardedPrompt }
     static let shared = AgentTurnReviewStore()
     var duringBegin: (() -> Void)?
     var started: [UUID] = []
     var aborted: [UUID] = []
 
-    func begin(sessionID: UUID, alias: String, directory: String) async {
+    func begin(sessionID: UUID, alias: String, directory: String, event: StartEvent) async {
         started.append(sessionID)
         await Task.yield()
         duringBegin?()

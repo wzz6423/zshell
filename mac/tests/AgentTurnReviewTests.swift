@@ -81,6 +81,14 @@ struct AgentTurnReviewTests {
         precondition(contents.hunks.count == 2)
         let first = contents.hunks[0]
         let second = contents.hunks[1]
+        _ = try git(["add", "tracked.txt"])
+        let changedIndex = try read(".git/index")
+        try expectFailure {
+            try AgentReviewGit.revert(file: file, contents: contents, hunk: first, revertedIDs: [], before: before, after: after)
+        }
+        check(try read("tracked.txt") == Data(changedText.utf8))
+        check(try read(".git/index") == changedIndex)
+        try index.write(to: repository.appendingPathComponent(".git/index"))
         try AgentReviewGit.revert(file: file, contents: contents, hunk: first, revertedIDs: [], before: before, after: after)
         let partial = try read("tracked.txt")
         precondition(String(decoding: partial, as: UTF8.self).contains("agent second"))
@@ -182,6 +190,14 @@ struct AgentTurnReviewTests {
             try await store.revert(turn: turn, file: concurrentFile, contents: concurrentContents, hunk: concurrentContents.hunks[0])
             fatalError("An overlapping turn allowed revert")
         } catch AgentReviewError.overlapping {}
+
+        await store.begin(sessionID: firstSession, alias: "first", directory: root)
+        let pending = Task { await store.begin(sessionID: secondSession, alias: "second", directory: root) }
+        while store.records(in: root).first?.sessionID != secondSession { await Task.yield() }
+        store.abort(sessionID: secondSession)
+        await pending.value
+        await store.finish(sessionID: firstSession)
+        precondition(store.records(in: root).first(where: { $0.sessionID == firstSession })?.overlapped == true)
         await store.begin(sessionID: firstSession, alias: "first", directory: root)
         store.abort(sessionID: firstSession)
         turn = store.records(in: root).first { $0.sessionID == firstSession }!
@@ -259,8 +275,9 @@ struct AgentTurnReviewTests {
         let originalIndex = try Data(contentsOf: index)
         try write("history.txt", draft)
         try write("gone.txt", "removed\r\nwithout newline")
-        await begin()
+        await store.begin(sessionID: session, alias: "fixture", directory: root, event: .guardedPrompt)
         try write("history.txt", fullEdit)
+        await store.begin(sessionID: session, alias: "fixture", directory: root, event: .nativePrompt)
         await begin()
         try write("a-new.txt", "first\n")
         try write("empty.txt", "")
@@ -324,7 +341,7 @@ struct AgentTurnReviewTests {
         let conflictRepository = repository.deletingLastPathComponent().appendingPathComponent("unmerged")
         try FileManager.default.createDirectory(at: conflictRepository, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: conflictRepository) }
-        _ = try AgentReviewGit.command(["init", "-q"], in: conflictRepository.path)
+        _ = try AgentReviewGit.command(["init", "-q", "-b", "main"], in: conflictRepository.path)
         _ = try AgentReviewGit.command(["config", "user.name", "Review Tests"], in: conflictRepository.path)
         _ = try AgentReviewGit.command(["config", "user.email", "review@example.invalid"], in: conflictRepository.path)
         try Data("base\n".utf8).write(to: conflictRepository.appendingPathComponent("base.txt"))
@@ -342,6 +359,15 @@ struct AgentTurnReviewTests {
         let conflictRoot = conflictRepository.path
         let viewableConflict = try AgentReviewGit.capture(in: conflictRoot)
         precondition(viewableConflict.staged["conflict.txt"]?.hasSuffix(" U") == true)
+        let conflictFile = conflictRepository.appendingPathComponent("conflict.txt")
+        let originalConflict = try Data(contentsOf: conflictFile)
+        try Data("edit during merge\n".utf8).write(to: conflictFile)
+        let editedConflict = try AgentReviewGit.capture(in: conflictRoot)
+        do {
+            try AgentReviewGit.revertTurn(before: viewableConflict, after: editedConflict, reverted: [])
+            fatalError("A conflicted target allowed turn revert")
+        } catch AgentReviewError.conflict {}
+        try originalConflict.write(to: conflictFile)
         try Data("agent\n".utf8).write(to: conflictRepository.appendingPathComponent("base.txt"))
         let changedBesideConflict = try AgentReviewGit.capture(in: conflictRoot)
         let inspected = try AgentReviewGit.files(from: viewableConflict, to: changedBesideConflict)
@@ -351,6 +377,18 @@ struct AgentTurnReviewTests {
         let retainedConflict = try Data(contentsOf: conflictRepository.appendingPathComponent("conflict.txt"))
         precondition(restoredBase == Data("base\n".utf8))
         precondition(String(decoding: retainedConflict, as: UTF8.self).contains("<<<<<<<"))
+        // Staging a draft and then restoring HEAD on disk hides it from 'git diff HEAD'.
+        let baseFile = conflictRepository.appendingPathComponent("base.txt")
+        try Data("staged draft\n".utf8).write(to: baseFile)
+        _ = try AgentReviewGit.command(["add", "base.txt"], in: conflictRoot)
+        try restoredBase.write(to: baseFile)
+        let stagedOnly = try AgentReviewGit.capture(in: conflictRoot)
+        try Data("other agent\n".utf8).write(to: baseFile)
+        let otherAgent = try AgentReviewGit.capture(in: conflictRoot)
+        try AgentReviewGit.revertTurn(before: stagedOnly, after: otherAgent, reverted: [])
+        let restoredDisk = try Data(contentsOf: baseFile)
+        let preservedStage = try AgentReviewGit.command(["show", ":base.txt"], in: conflictRoot)
+        precondition(restoredDisk == restoredBase && preservedStage == Data("staged draft\n".utf8))
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: root)
         precondition(!leftovers.contains { $0.hasPrefix(".zshell-review-") })
     }

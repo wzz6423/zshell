@@ -107,44 +107,16 @@ nonisolated enum AgentReviewGit {
         return String(decoding: data.last == 10 ? data.dropLast() : data[...], as: UTF8.self)
     }
 
-    private static func stagedPaths(in root: String, paths: [String]) throws -> [String: String] {
-        guard paths.count <= maxPaths else { throw AgentReviewError.limit }
-        guard !paths.isEmpty else { return [:] }
-        let unmerged = try command(["ls-files", "--unmerged", "-z"], in: root)
-        guard let unmergedText = String(data: unmerged, encoding: .utf8) else { throw AgentReviewError.unsafePath }
+    private static func stagedPaths(in root: String) throws -> [String: String] {
+        // A staged version can differ from HEAD even when the worktree matches HEAD.
+        let raw = try command(["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z", "--"], in: root)
+        guard let text = String(data: raw, encoding: .utf8) else { throw AgentReviewError.unsafePath }
+        let records = text.split(separator: "\0")
+        guard records.count.isMultiple(of: 2) else { throw AgentReviewError.unsafePath }
+        guard records.count / 2 <= maxPaths else { throw AgentReviewError.limit }
         var staged: [String: String] = [:]
-        for record in unmergedText.split(separator: "\0") {
-            guard let separator = record.firstIndex(of: "\t") else { throw AgentReviewError.unsafePath }
-            staged[String(record[record.index(after: separator)...])] = "000000 000000 000000 000000 U"
-        }
-        let conflicted = Set(staged.keys)
-        let safePaths = paths.filter { !conflicted.contains($0) }
-        guard !safePaths.isEmpty else { return staged }
-        var chunks: [[String]] = []
-        var chunk: [String] = []
-        var chunkBytes = 0
-        for path in safePaths {
-            let pathBytes = path.utf8.count + 1
-            if chunkBytes + pathBytes > (64 << 10), !chunk.isEmpty {
-                chunks.append(chunk)
-                chunk = []
-                chunkBytes = 0
-            }
-            chunk.append(path)
-            chunkBytes += pathBytes
-        }
-        if !chunk.isEmpty { chunks.append(chunk) }
-        for paths in chunks {
-            let raw = try command(
-                ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z", "--"] + paths,
-                in: root
-            )
-            guard let text = String(data: raw, encoding: .utf8) else { throw AgentReviewError.unsafePath }
-            let records = text.split(separator: "\0")
-            guard records.count.isMultiple(of: 2) else { throw AgentReviewError.unsafePath }
-            for index in stride(from: 0, to: records.count, by: 2) {
-                staged[String(records[index + 1])] = String(records[index])
-            }
+        for index in stride(from: 0, to: records.count, by: 2) {
+            staged[String(records[index + 1])] = String(records[index])
         }
         return staged
     }
@@ -208,13 +180,15 @@ nonisolated enum AgentReviewGit {
             environment: environment, input: updates
         )
         let treeData = try command(["write-tree"], in: canonicalRoot, environment: environment)
+        let staged = try stagedPaths(in: canonicalRoot)
         let currentHead = try? string(["rev-parse", "--verify", "HEAD"], in: canonicalRoot)
-        guard head == currentHead else { throw AgentReviewError.stale }
+        let currentBranch = try? string(["symbolic-ref", "--quiet", "--short", "HEAD"], in: canonicalRoot)
+        guard head == currentHead, branch == currentBranch else { throw AgentReviewError.stale }
         guard Date() < deadline else { throw AgentReviewError.limit }
         return AgentWorkspaceSnapshot(
             root: canonicalRoot,
             tree: String(decoding: treeData, as: UTF8.self).trimmingCharacters(in: .newlines),
-            head: head, branch: branch, excluded: excluded, staged: try stagedPaths(in: canonicalRoot, paths: Array(paths))
+            head: head, branch: branch, excluded: excluded, staged: staged
         )
     }
 
@@ -390,9 +364,6 @@ nonisolated enum AgentReviewGit {
         guard file.supportsHunks, contents.hunks.contains(where: { $0.id == hunk.id }),
             !revertedIDs.contains(hunk.id)
         else { throw AgentReviewError.unsafePath }
-        let head = try? string(["rev-parse", "--verify", "HEAD"], in: after.root)
-        let branch = try? string(["symbolic-ref", "--quiet", "--short", "HEAD"], in: after.root)
-        guard head == after.head, branch == after.branch else { throw AgentReviewError.stale }
         let expected = try revertedContents(contents, revertedIDs: revertedIDs)
         let updated = try revertedContents(contents, revertedIDs: revertedIDs.union([hunk.id]))
         let wasDeleted = file.afterBlob == nil && revertedIDs.isEmpty
@@ -401,7 +372,7 @@ nonisolated enum AgentReviewGit {
         let live = try readFile(root: after.root, path: file.path)
         guard live?.data == (wasDeleted ? nil : expected), live?.mode == expectedMode else { throw AgentReviewError.stale }
         let change = try Replacement(root: after.root, file: file, live: live, updated: remove ? nil : updated)
-        try apply([change]) {}
+        try apply([change], files: [file], before: before, after: after)
     }
 
     struct WorktreeFile: Equatable {
@@ -509,7 +480,22 @@ nonisolated enum AgentReviewGit {
         }
     }
 
-    private static func apply(_ changes: [Replacement], validate: () throws -> Void) throws {
+    private static func apply(
+        _ changes: [Replacement], files: [AgentReviewFile], before: AgentWorkspaceSnapshot, after: AgentWorkspaceSnapshot
+    ) throws {
+        func validate() throws {
+            let head = try? string(["rev-parse", "--verify", "HEAD"], in: after.root)
+            let branch = try? string(["symbolic-ref", "--quiet", "--short", "HEAD"], in: after.root)
+            guard before.root == after.root, before.head == after.head, before.branch == after.branch,
+                head == after.head, branch == after.branch
+            else { throw AgentReviewError.stale }
+            let staged = try stagedPaths(in: after.root)
+            for file in files {
+                guard staged[file.path]?.hasSuffix(" U") != true,
+                    before.staged[file.path] == after.staged[file.path], after.staged[file.path] == staged[file.path]
+                else { throw AgentReviewError.conflict }
+            }
+        }
         do {
             try validate()
             for change in changes { try change.install() }
@@ -562,18 +548,6 @@ nonisolated enum AgentReviewGit {
         guard !entries.isEmpty, entries.count <= maxPaths, before.head == after.head, before.branch == after.branch else {
             throw AgentReviewError.stale
         }
-        func validate() throws {
-            let head = try? string(["rev-parse", "--verify", "HEAD"], in: after.root)
-            let branch = try? string(["symbolic-ref", "--quiet", "--short", "HEAD"], in: after.root)
-            guard head == after.head, branch == after.branch else { throw AgentReviewError.stale }
-            let staged = try stagedPaths(in: after.root, paths: entries.map(\.path))
-            for file in entries {
-                if staged[file.path]?.hasSuffix(" U") == true { throw AgentReviewError.conflict }
-                guard before.staged[file.path] == after.staged[file.path], after.staged[file.path] == staged[file.path] else {
-                    throw AgentReviewError.conflict
-                }
-            }
-        }
         var changes: [Replacement] = []
         var bytes = 0
         for file in entries {
@@ -604,7 +578,7 @@ nonisolated enum AgentReviewGit {
             guard bytes <= 2 * maxSnapshotBytes else { throw AgentReviewError.limit }
             changes.append(try Replacement(root: after.root, file: file, live: live, updated: updated))
         }
-        try apply(changes, validate: validate)
+        try apply(changes, files: entries, before: before, after: after)
     }
 
     static func readFile(root: String, path: String) throws -> WorktreeFile? {
@@ -684,6 +658,7 @@ struct AgentReviewTurn: Identifiable, Sendable {
     var before: AgentWorkspaceSnapshot?
     var after: AgentWorkspaceSnapshot?
     var isActive = true
+    var awaitingNativePrompt = false
     var overlapped = false
     var failure: String?
     var kept: Set<String> = []
@@ -693,6 +668,8 @@ struct AgentReviewTurn: Identifiable, Sendable {
 
 @MainActor
 final class AgentTurnReviewStore: ObservableObject {
+    enum StartEvent { case working, guardedPrompt, nativePrompt }
+
     static let shared = AgentTurnReviewStore()
     @Published private(set) var revision: UInt = 0
     private var turns: [UUID: AgentReviewTurn] = [:]
@@ -709,8 +686,7 @@ final class AgentTurnReviewStore: ObservableObject {
 
     private func belongs(_ turn: AgentReviewTurn, to root: String) -> Bool {
         if let snapshot = turn.before { return snapshot.root == root }
-        let directory = URL(fileURLWithPath: turn.directory).resolvingSymlinksInPath().path
-        return directory == root || directory.hasPrefix(root + "/")
+        return turn.directory == root || turn.directory.hasPrefix(root + "/")
     }
 
     func hasActiveTurn(in root: String) -> Bool {
@@ -718,7 +694,7 @@ final class AgentTurnReviewStore: ObservableObject {
             || (activeAgentCheck?(root) ?? false)
     }
 
-    func begin(sessionID: UUID, alias: String, directory: String) async {
+    func begin(sessionID: UUID, alias: String, directory: String, event: StartEvent = .working) async {
         let deadline = Date().addingTimeInterval(10)
         // A revert owns this short interval. Let it finish before releasing a
         // new agent prompt or native turn-start hook back to the provider.
@@ -726,9 +702,15 @@ final class AgentTurnReviewStore: ObservableObject {
         while true {
             if let finishing = finishes[sessionID] {
                 await finishing.value
-            } else if active[sessionID] != nil {
-                _ = try? await starts[sessionID]?.value
-                return
+            } else if let id = active[sessionID] {
+                // A guarded prompt and its provider hook share one baseline. A second
+                // prompt without a Stop must not inherit the previous turn's edits.
+                if event == .working || (event == .nativePrompt && turns[id]?.awaitingNativePrompt == true) {
+                    if event == .nativePrompt { turns[id]?.awaitingNativePrompt = false }
+                    _ = try? await starts[sessionID]?.value
+                    return
+                }
+                abort(sessionID: sessionID)
             } else if mutations.contains(where: { canonicalDirectory == $0 || canonicalDirectory.hasPrefix($0 + "/") }) {
                 try? await Task.sleep(for: .milliseconds(10))
                 await Task.yield()
@@ -738,10 +720,17 @@ final class AgentTurnReviewStore: ObservableObject {
         }
         let turn = AgentReviewTurn(
             id: UUID(), number: nextNumber, sessionID: sessionID, alias: alias,
-            directory: canonicalDirectory, startedAt: Date()
+            directory: canonicalDirectory, startedAt: Date(), awaitingNativePrompt: event == .guardedPrompt
         )
         nextNumber &+= 1
         turns[turn.id] = turn
+        // Another turn can finish before this baseline returns or even if capture fails.
+        for id in active.values {
+            if let root = turns[id]?.before?.root, belongs(turn, to: root) {
+                turns[turn.id]?.overlapped = true
+                turns[id]?.overlapped = true
+            }
+        }
         active[sessionID] = turn.id
         revision &+= 1
         let task = Task.detached(priority: .userInitiated) {

@@ -656,7 +656,7 @@ enum ZshellAutomationRouter {
         if status.phase != .working, session.remoteConnection == nil, session.remotePasteTarget == nil {
             await AgentTurnReviewStore.shared.begin(
                 sessionID: session.id, alias: status.alias,
-                directory: session.currentDirectoryPath
+                directory: session.currentDirectoryPath, event: .guardedPrompt
             )
         }
         // Snapshot capture can suspend while panes move or another agent takes this terminal.
@@ -763,6 +763,7 @@ enum ZshellAutomationRouter {
         var task: ZshellAgentTaskStatus?
         var endsSession = false
         var interrupted = false
+        var hookEvent: String?
         if provider == .codex || provider == .claude {
             guard let payload = request.params["event"]?.objectValue,
                 let event = ZshellAgentLifecycleEvent.parse(provider: provider, payload: payload),
@@ -776,6 +777,7 @@ enum ZshellAutomationRouter {
             task = event.task
             endsSession = event.endsSession
             interrupted = event.interrupted
+            hookEvent = payload["hook_event_name"]?.stringValue
         } else {
             guard [.pi, .opencode, .grok].contains(provider),
                 let name = request.params["state"]?.stringValue,
@@ -808,14 +810,16 @@ enum ZshellAutomationRouter {
         guard task == nil, session.remoteConnection == nil, session.remotePasteTarget == nil else {
             return success(request, paneSnapshot(caller, caller: caller))
         }
-        if interrupted {
+        // Tool and authentication notifications also report working or idle.
+        // Only root prompt and stop events delimit a complete native turn.
+        if interrupted || endsSession || hookEvent == "SessionStart" || hookEvent == "StopFailure" {
             AgentTurnReviewStore.shared.abort(sessionID: session.id)
-        } else if phase == .working, let status = session.agentStatus {
+        } else if phase == .working, hookEvent == nil || hookEvent == "UserPromptSubmit", let status = session.agentStatus {
             await AgentTurnReviewStore.shared.begin(
                 sessionID: session.id, alias: status.alias,
-                directory: session.currentDirectoryPath
+                directory: session.currentDirectoryPath, event: hookEvent == nil ? .working : .nativePrompt
             )
-        } else if phase == .idle || phase == .done {
+        } else if phase == .idle || phase == .done, hookEvent == nil || hookEvent == "Stop" {
             await AgentTurnReviewStore.shared.finish(sessionID: session.id)
         } else if phase == .unknown {
             AgentTurnReviewStore.shared.abort(sessionID: session.id)
