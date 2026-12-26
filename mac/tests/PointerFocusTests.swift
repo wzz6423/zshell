@@ -22,6 +22,9 @@ import ObjectiveC.runtime
         static var blocks = false
         static func isBlockingCommands(in window: NSWindow?) -> Bool { blocks }
     }
+    enum TerminalCopyModeController {
+        static func isPresented(in window: NSWindow?) -> Bool { false }
+    }
     final class FocusSurface: NSView, TerminalBackendSurface {
         var isReadOnly = false
         var onFocus: (() -> Void)?

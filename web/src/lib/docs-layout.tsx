@@ -9,7 +9,7 @@ export function docsLayoutOptions(lang: string): BaseLayoutProps {
   const home = homePath(lang)
 
   return {
-    i18n: false,
+    slots: { languageSelect: false },
     themeSwitch: { enabled: false },
     nav: {
       url: home,

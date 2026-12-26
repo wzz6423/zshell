@@ -1,0 +1,26 @@
+diff --git a/dist/search/client/orama-static.d.ts b/dist/search/client/orama-static.d.ts
+index d386f85634d0a32817aabc6b9c77ba5962903181..a1186078c469ee90bd1bf71768debe581cf43ce9 100644
+--- a/dist/search/client/orama-static.d.ts
++++ b/dist/search/client/orama-static.d.ts
+@@ -24,6 +24,7 @@ export interface StaticOptions {
+    */
+   search?: Partial<SearchParams<AnyZBSearch>>;
+ }
++export declare function searchStatic(options: StaticOptions, query: string): Promise<import("fumadocs-core/search").SortedResult[]>;
+ /**
+  * Search the indexes exported by the search server, in the browser.
+  */
+diff --git a/dist/search/client/orama-static.js b/dist/search/client/orama-static.js
+index 8361d78487a1b40063e66e22652b033aa9670606..faf3d8b02bf64c7b3f5b6f4e6f0960f111a82444 100644
+--- a/dist/search/client/orama-static.js
++++ b/dist/search/client/orama-static.js
+@@ -24,1 +24,4 @@ function getDBCached({ from = join(BASE_PATH, "/api/search"), initDB }) {
+-	const result = loadDB(from, initDB);
++	const result = loadDB(from, initDB).catch((error) => {
++		cache.delete(cacheKey);
++		throw error;
++	});
+@@ -53,2 +56,2 @@ function useStaticSearch({ from, locale, tag, ...rest } = {}) {
+ }
+-export { useStaticSearch };
++export { searchStatic, useStaticSearch };
