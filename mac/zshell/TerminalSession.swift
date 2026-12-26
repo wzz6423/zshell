@@ -25,6 +25,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     @Published var hasExited = false {
         didSet {
             if hasExited {
+                cancelBackgroundSleep()
                 TerminalOutputTriggers.shared.cancel(for: id)
                 commandBookmarks.close()
                 cancelNextCommandNotification()
@@ -72,6 +73,8 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     /// changing the setting only affects terminals opened afterwards.
     let backend: TerminalBackend
     let surface: any TerminalBackendSurface
+    private(set) var backgroundSleepTimer: Timer?
+    private(set) var isBackgroundSleeping = false
     var isReadOnly: Bool { surface.isReadOnly }
     let reconnectedToPersistentPTY: Bool
     var persistentSessionID: UUID? { persistentPTY == nil ? nil : id }
@@ -416,6 +419,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     }
 
     deinit {
+        backgroundSleepTimer?.invalidate()
         clipboardPasteTask?.cancel()
         nextCommandNotificationTask?.cancel()
         if let launchDirectoryURL { TerminalNextCommandNotificationRequest.clear(in: launchDirectoryURL) }
@@ -543,6 +547,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     /// close signal they received before the backend migration.
     func terminate() {
         guard !isTerminating, !hasExited || persistentPTY != nil else { return }
+        cancelBackgroundSleep()
         TerminalOutputTriggers.shared.cancel(for: id)
         cancelNextCommandNotification()
         cancelPromptQueueDispatch()
@@ -584,6 +589,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     /// real PTY and its startup files. Closing a pane still calls terminate().
     func prepareForApplicationQuit(preserve: Bool) {
         guard !isTerminating else { return }
+        cancelBackgroundSleep()
         TerminalOutputTriggers.shared.cancel(for: id)
         cancelNextCommandNotification()
         commandBookmarks.close()
@@ -1647,6 +1653,7 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
     }
 
     func terminalDidClose(processAlive: Bool) {
+        cancelBackgroundSleep()
         quickCommandController?.dismiss()
         guard !isTerminating else { return }
         TerminalOutputTriggers.shared.cancel(for: id)
@@ -1656,6 +1663,7 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
         if remoteConnection != nil {
             Task { @MainActor [self] in
                 await Task.yield()
+                wakeBackgroundTerminal()
                 surface.events = nil
                 hasExited = true
                 ZshellCLIService.shared.revokeTerminal(id: id)
@@ -1833,6 +1841,11 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
         }
         commandScrollPosition = position
         terminalIsAtLiveBottom = position.position >= 0.999
+        guard !isBackgroundSleeping else { return }
+        updateOverlayScrollbar(position)
+    }
+
+    private func updateOverlayScrollbar(_ position: TerminalScrollPosition) {
         overlayScrollbar.update(
             position: position.position,
             proportion: position.proportion,
@@ -1856,6 +1869,50 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
 
     func terminalDidUpdateFindSelected(_ selected: Int?) {
         find.update(selected: selected)
+    }
+
+    private var isInBackground: Bool {
+        guard surface.isSurfaceVisible, let window = surface.window,
+            window.isVisible, !window.isMiniaturized
+        else { return true }
+        // An unfocused window can still be displaying a live log beside the active one.
+        return !window.isKeyWindow && !window.occlusionState.contains(.visible)
+    }
+
+    private func cancelBackgroundSleep() {
+        backgroundSleepTimer?.invalidate()
+        backgroundSleepTimer = nil
+    }
+
+    private func wakeBackgroundTerminal() {
+        cancelBackgroundSleep()
+        guard isBackgroundSleeping else { return }
+        isBackgroundSleeping = false
+        persistentPTY?.setBackgroundSleeping(false)
+        refreshTerminalProfile()
+        surface.setRenderingAsleep(false)
+        if let commandScrollPosition { updateOverlayScrollbar(commandScrollPosition) }
+    }
+
+    func terminalPresentationDidChange() {
+        guard !isTerminating, !hasExited else { return }
+        guard isInBackground else {
+            wakeBackgroundTerminal()
+            return
+        }
+        guard !isBackgroundSleeping, backgroundSleepTimer == nil else { return }
+        let timer = Timer(timeInterval: 5 * 60, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.backgroundSleepTimer = nil
+                guard self.isInBackground, !self.isTerminating, !self.hasExited else { return }
+                self.isBackgroundSleeping = true
+                self.surface.setRenderingAsleep(true)
+                self.persistentPTY?.setBackgroundSleeping(true)
+            }
+        }
+        backgroundSleepTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func terminalDidResignFocus() {
