@@ -90,12 +90,10 @@ final class SourceEditorController: NSObject, STTextViewDelegate {
         textView.onBecomeFirstResponder = onFocused
         textView.splitTarget.onSplit = onSplit
         scrollView.wantsLayer = true
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
+        scrollView.useThinScrollers(horizontal: true)
         scrollView.horizontalScrollElasticity = .none
         scrollView.documentView = textView
 
-        scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
         // The window uses a full-size content view, so automatic insets
         // would add a titlebar-height top inset that misaligns the gutter

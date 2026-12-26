@@ -132,16 +132,6 @@ enum VimCommandCatalog {
 
 func processExecutablePath(pid: pid_t) -> String? { nil }
 
-struct SidebarMotion {
-    enum Role { case sidebar }
-    func apply(_ view: NSView, as role: Role) {}
-    func applyRows(_ views: [NSView], as role: Role) {}
-}
-
-final class SidebarListScrollView: NSScrollView {
-    var applyMotion: ((SidebarMotion) -> Void)?
-}
-
 final class RemoteProjectInfoNSView: NSView {
     func configure(project: Project) {}
 }
@@ -284,6 +274,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-session-info-tests-", dir="/tmp"
             str(temp / "ModuleCache"),
             str(stubs),
             str(MODEL_SOURCE),
+            str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
             str(PANEL_SOURCE),
             str(driver),
             "-o",

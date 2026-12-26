@@ -234,7 +234,7 @@ final class QuickCommandEditorWindowController: NSWindowController,
     private func configureContent() {
         guard let content = window?.contentView else { return }
         let scrollView = NSScrollView()
-        scrollView.hasVerticalScroller = true
+        scrollView.useThinScrollers()
         scrollView.borderType = .bezelBorder
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Name"))
         column.title = String(localized: "Name")

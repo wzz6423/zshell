@@ -7,7 +7,7 @@ import AppKit
 
 /// A native-style overlay scrollbar for the terminal: a slim rounded thumb
 /// floating over the content with no track. It appears on scroll activity,
-/// fades away when idle, widens while hovered or dragged, and supports
+/// fades away when idle, stays visible while hovered or dragged, and supports
 /// dragging and jump-to-spot clicks. Mouse events pass through to the
 /// terminal whenever the thumb is faded out.
 final class OverlayScrollbarView: NSView {
@@ -68,17 +68,14 @@ final class OverlayScrollbarView: NSView {
     }
 
     private var thumbRect: NSRect {
-        let width: CGFloat = (hovering || dragging) ? 8 : 5
+        let width = ThinScroller.thickness
         let y = edgeInset + (trackLength - thumbLength) * CGFloat(position)
-        return NSRect(x: bounds.width - width - edgeInset, y: y, width: width, height: thumbLength)
+        return NSRect(x: floor(bounds.midX - width / 2), y: y, width: width, height: thumbLength)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard active else { return }
-        let rect = thumbRect
-        let path = NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2)
-        NSColor.labelColor.withAlphaComponent((hovering || dragging) ? 0.5 : 0.35).setFill()
-        path.fill()
+        ThinScroller.drawThumb(in: thumbRect)
     }
 
     // MARK: - Visibility

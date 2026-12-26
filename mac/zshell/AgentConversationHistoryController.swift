@@ -161,8 +161,7 @@ final class AgentConversationHistoryController: NSObject, NSWindowDelegate, NSMe
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         scrollView.documentView = table
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.useThinScrollers()
         scrollView.borderType = .bezelBorder
 
         emptyLabel.alignment = .center

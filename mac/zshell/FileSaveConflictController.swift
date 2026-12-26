@@ -160,8 +160,7 @@ final class FileSaveConflictController: NSObject {
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
         let scroll = NSScrollView()
         scroll.borderType = .bezelBorder
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = true
+        scroll.useThinScrollers(horizontal: true)
         let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 310, height: 250))
         editor.isEditable = false
         editor.isRichText = false

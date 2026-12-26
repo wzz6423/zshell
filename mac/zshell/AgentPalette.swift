@@ -182,8 +182,7 @@ final class AgentPaletteController: NSObject {
         tableView.addTableColumn(column)
 
         scrollView.documentView = tableView
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.useThinScrollers()
         scrollView.drawsBackground = false
 
         emptyLabel.alignment = .center

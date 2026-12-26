@@ -160,8 +160,7 @@ final class TerminalCommandHistoryController: NSObject, NSWindowDelegate, NSMenu
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         scrollView.documentView = table
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.useThinScrollers()
         scrollView.borderType = .bezelBorder
         emptyLabel.alignment = .center
         emptyLabel.textColor = .secondaryLabelColor

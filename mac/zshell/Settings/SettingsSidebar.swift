@@ -107,8 +107,7 @@ final class SettingsSidebarViewController: NSViewController, NSSearchFieldDelega
         document.addSubview(stack)
         scroll.drawsBackground = false
         scroll.contentView.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers(style: .legacy)
         scroll.scaleItems = { [weak self] motion in
             guard let self else { return }
             if isSearching {

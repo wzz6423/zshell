@@ -109,7 +109,7 @@ final class RemoteHostsController: NSWindowController, NSTableViewDataSource, NS
         table.allowsEmptySelection = true
         let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         scroll.heightAnchor.constraint(equalToConstant: 130).isActive = true
         let grid = NSGridView(views: [

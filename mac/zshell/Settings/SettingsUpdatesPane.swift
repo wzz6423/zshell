@@ -19,6 +19,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     private let translationLabel = NSTextField(labelWithString: "")
     private let logSpinner = NSProgressIndicator()
     private let timeline = NSStackView()
+    private var featured: SettingsReleaseNodeView?
     private var changelogTask: Task<Void, Never>?
     private var changelogLoaded = false
     private var releases: [UpdateChangelogRelease] = []
@@ -152,24 +153,13 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
             paginationRow,
         ])
 
-    private var displayReleases: [UpdateChangelogRelease] {
-        var result = releases
-        guard let version = updater.availableUpdateVersion,
-            !result.contains(where: { Self.normalizedVersion($0.version) == Self.normalizedVersion(version) })
-        else { return result }
-        let notes = updater.releaseNotes
-        result.insert(
-            UpdateChangelogRelease(
-                version: Self.normalizedVersion(version),
-                notes: notes.isEmpty ? [String(localized: "Release notes are not available yet.")] : notes
-            ),
-            at: 0
-        )
-        return result
+    private var history: [UpdateChangelogRelease] {
+        guard let version = updater.availableUpdateVersion.map(Self.normalizedVersion) else { return releases }
+        return releases.filter { Self.normalizedVersion($0.version) != version }
     }
 
     private var pageCount: Int {
-        max(1, (displayReleases.count + Self.releasesPerPage - 1) / Self.releasesPerPage)
+        max(1, (history.count + Self.releasesPerPage - 1) / Self.releasesPerPage)
     }
 
     init() {
@@ -301,7 +291,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
             pendingCompletionWave = nil
             if newVersion != nil { currentPage = 0 }
         }
-        if versionChanged || notesChanged { renderTimeline(animatedVersion: versionChanged ? newVersion : nil) }
+        if versionChanged || notesChanged { renderTimeline() }
 
         if downloadCompleted {
             pendingCompletionWave = newVersion
@@ -354,7 +344,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         }
         releaseNotesGroup.setRowHidden(translationLabel.isHidden, at: 1)
         releaseNotesGroup.setRowHidden(true, at: 0)
-        renderTimeline(animatedVersion: updater.availableUpdateVersion, animateAll: true)
+        renderTimeline(animateAll: true)
     }
 
     private func failLoadingReleaseNotes() {
@@ -374,43 +364,56 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     private func showSelectedPage() {
         renderTimeline(animateAll: true)
         view.layoutSubtreeIfNeeded()
-        if let first = timeline.arrangedSubviews.first {
+        if let first = timeline.arrangedSubviews.first(where: { $0 !== featured }) {
             first.scrollToVisible(NSRect(x: 0, y: max(0, first.bounds.maxY - 24), width: 1, height: 24))
         }
     }
 
-    private func renderTimeline(animatedVersion: String? = nil, animateAll: Bool = false) {
-        let releases = displayReleases
-        let count = releases.count
+    private func renderTimeline(animateAll: Bool = false) {
+        let version = updater.availableUpdateVersion.map(Self.normalizedVersion)
+        if featured?.version != version {
+            featured?.removeFromSuperview()
+            featured = nil
+        }
+        if let version {
+            let notes = releases.first { Self.normalizedVersion($0.version) == version }?.notes ?? updater.releaseNotes
+            let release = UpdateChangelogRelease(
+                version: version, notes: notes.isEmpty ? [String(localized: "Release notes are not available yet.")] : notes)
+            if let featured {
+                featured.updateNotes(release.notes)
+            } else {
+                let card = SettingsReleaseNodeView(release: release, isAvailable: true, isFirst: true, isLast: true)
+                featured = card
+                timeline.insertArrangedSubview(card, at: 0)
+                card.widthAnchor.constraint(equalTo: timeline.widthAnchor).isActive = true
+                timeline.setCustomSpacing(14, after: card)
+                card.animateEntrance(delay: 0)
+            }
+        }
+
+        let history = history
+        let count = history.count
         currentPage = min(currentPage, max(0, (count - 1) / Self.releasesPerPage))
         let start = currentPage * Self.releasesPerPage
         let end = min(start + Self.releasesPerPage, count)
-        let visible = start < end ? Array(releases[start ..< end]) : []
+        let visible = history[start ..< end]
 
-        for view in timeline.arrangedSubviews {
+        for view in timeline.arrangedSubviews where view !== featured {
             timeline.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
         for (offset, release) in visible.enumerated() {
-            let isAvailable =
-                updater.availableUpdateVersion.map {
-                    Self.normalizedVersion($0) == Self.normalizedVersion(release.version)
-                } ?? false
             let node = SettingsReleaseNodeView(
                 release: release,
-                isAvailable: isAvailable,
+                isAvailable: false,
                 isFirst: offset == 0,
                 isLast: offset == visible.count - 1
             )
             timeline.addArrangedSubview(node)
             node.widthAnchor.constraint(equalTo: timeline.widthAnchor).isActive = true
-            let isNew =
-                animatedVersion.map {
-                    Self.normalizedVersion($0) == Self.normalizedVersion(release.version)
-                } ?? false
-            if isNew || animateAll { node.animateEntrance(delay: Double(offset) * 0.045) }
+            if animateAll { node.animateEntrance(delay: Double(offset) * 0.045) }
         }
-        releaseNotesGroup.setRowHidden(visible.isEmpty, at: 2)
+        releaseNotesGroup.setRowHidden(visible.isEmpty && featured == nil, at: 2)
         releaseNotesGroup.setRowHidden(count <= Self.releasesPerPage, at: 3)
         previousPageButton.isEnabled = currentPage > 0
         nextPageButton.isEnabled = currentPage + 1 < pageCount
@@ -420,16 +423,14 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
 
     private func playPendingCompletionWave() {
         guard let version = pendingCompletionWave, view.window?.isVisible == true,
-            let node = timeline.arrangedSubviews.compactMap({ $0 as? SettingsReleaseNodeView }).first(where: {
-                Self.normalizedVersion($0.version) == Self.normalizedVersion(version)
-            })
+            let node = featured, node.version == Self.normalizedVersion(version)
         else { return }
         pendingCompletionWave = nil
         view.layoutSubtreeIfNeeded()
         node.animateDownloadCompletion()
     }
 
-    private static func normalizedVersion(_ version: String) -> String {
+    private nonisolated static func normalizedVersion(_ version: String) -> String {
         version.trimmingCharacters(in: .whitespacesAndNewlines).drop(while: { $0 == "v" || $0 == "V" }).description
     }
 }
@@ -478,6 +479,7 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
 
     private let gutter = NSView()
     private let details = NSStackView()
+    private var notes: [String] = []
     private let isAvailable: Bool
     private let isFirst: Bool
     private let isLast: Bool
@@ -492,22 +494,37 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(String(localized: "Version \(release.version)"))
-        setAccessibilityValue(release.notes.joined(separator: "\n"))
-
-        let title = NSTextField(labelWithString: "v\(release.version)")
-        title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-        title.textColor = isAvailable ? .controlAccentColor : .labelColor
         details.orientation = .vertical
         details.alignment = .leading
         details.spacing = 8
-        details.addArrangedSubview(title)
 
-        if !release.notes.isEmpty {
-            let notes = SettingsReleaseNotesView(notes: release.notes)
-            details.addArrangedSubview(notes)
-            notes.widthAnchor.constraint(equalTo: details.widthAnchor).isActive = true
+        if isAvailable {
+            wantsLayer = true
+            layer?.cornerRadius = SettingsMetrics.groupCornerRadius
+            layer?.cornerCurve = .continuous
+            layer?.masksToBounds = true
+            let header = SettingsReleaseHeader(title: "v\(version)")
+            header.translatesAutoresizingMaskIntoConstraints = false
+            details.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(header)
+            addSubview(details)
+            NSLayoutConstraint.activate([
+                header.topAnchor.constraint(equalTo: topAnchor),
+                header.leadingAnchor.constraint(equalTo: leadingAnchor),
+                header.trailingAnchor.constraint(equalTo: trailingAnchor),
+                details.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+                details.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+                details.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+                details.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            ])
+            updateNotes(release.notes)
+            return
         }
 
+        let title = NSTextField(labelWithString: "v\(release.version)")
+        title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        details.addArrangedSubview(title)
+        updateNotes(release.notes)
         let row = NSStackView(views: [gutter, details])
         row.orientation = .horizontal
         row.alignment = .top
@@ -527,8 +544,22 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func updateNotes(_ notes: [String]) {
+        guard self.notes != notes else { return }
+        self.notes = notes
+        setAccessibilityValue(notes.joined(separator: "\n"))
+        if let previous = details.arrangedSubviews.last as? SettingsReleaseNotesView {
+            details.removeArrangedSubview(previous)
+            previous.removeFromSuperview()
+        }
+        let text = SettingsReleaseNotesView(notes: notes)
+        details.addArrangedSubview(text)
+        text.widthAnchor.constraint(equalTo: details.widthAnchor).isActive = true
+    }
+
     private var dotCenter: NSPoint {
-        gutter.convert(NSPoint(x: gutter.bounds.midX, y: gutter.bounds.maxY - 7), to: self)
+        if isAvailable { return NSPoint(x: details.frame.minX + 4, y: details.frame.maxY - 8) }
+        return gutter.convert(NSPoint(x: gutter.bounds.midX, y: gutter.bounds.maxY - 7), to: self)
     }
 
     func applyScrollMotion(_ motion: ScrollEdgeMotion) {
@@ -543,6 +574,12 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if isAvailable {
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            NSColor.labelColor.withAlphaComponent(dark ? 0.055 : 0.028).setFill()
+            bounds.fill()
+            return
+        }
         let center = dotCenter
         if !isFirst || !isLast {
             NSColor.separatorColor.setStroke()
@@ -552,7 +589,7 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
             line.line(to: NSPoint(x: center.x, y: isFirst ? center.y : bounds.maxY))
             line.stroke()
         }
-        (isAvailable ? NSColor.controlAccentColor : NSColor.secondaryLabelColor).setFill()
+        NSColor.secondaryLabelColor.setFill()
         NSBezierPath(ovalIn: NSRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8)).fill()
     }
 
@@ -564,9 +601,9 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.toValue = 1
-        let move = CABasicAnimation(keyPath: "transform.translation.y")
-        move.fromValue = -8
-        move.toValue = 0
+        let move = CABasicAnimation(keyPath: isAvailable ? "transform.scale" : "transform.translation.x")
+        move.fromValue = isAvailable ? 0.94 : 12
+        move.toValue = isAvailable ? 1 : 0
         animation.animations = [fade, move]
         animation.duration = 0.28
         animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay

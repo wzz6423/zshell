@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-copy-last-output-tests-", dir="/
         str(ROOT / "mac/zshell/TerminalCommandNavigationController.swift"),
         str(ROOT / "mac/zshell/TerminalCommandBookmarks.swift"),
         str(ROOT / "mac/zshell/TerminalCommandBookmarkController.swift"),
+        str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
         str(ROOT / "mac/zshell/TerminalCopyMode.swift"),
         str(ROOT / "mac/zshell/TerminalReadOnlyController.swift"),
         str(command_block),

@@ -212,8 +212,7 @@ private final class TerminalCopyModeView: NSView {
         identifier = .init("terminal-copy-mode")
 
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .noBorder
         editor.minSize = .zero
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)

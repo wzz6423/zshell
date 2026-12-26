@@ -388,7 +388,7 @@ private final class SessionStripOverlayScroller: NSView {
     }
 
     private var trackRect: NSRect {
-        NSRect(x: 4, y: max(0, bounds.maxY - 2), width: max(0, bounds.width - 8), height: 1)
+        NSRect(x: 4, y: max(0, bounds.maxY - ThinScroller.thickness - 1), width: max(0, bounds.width - 8), height: ThinScroller.thickness)
     }
 
     private var thumbRect: NSRect {
@@ -400,9 +400,7 @@ private final class SessionStripOverlayScroller: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard showsThumb || isDragging else { return }
-        let thumb = thumbRect
-        NSColor.labelColor.withAlphaComponent(isDragging ? 0.35 : 0.2).setFill()
-        NSBezierPath(roundedRect: thumb, xRadius: 1, yRadius: 1).fill()
+        ThinScroller.drawThumb(in: thumbRect)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

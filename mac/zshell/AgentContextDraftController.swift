@@ -286,8 +286,7 @@ final class AgentContextDraftController: NSObject, NSWindowDelegate, NSTextViewD
         editor.identifier = .init("draft-editor")
         let scroll = NSScrollView()
         scroll.documentView = editor
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor

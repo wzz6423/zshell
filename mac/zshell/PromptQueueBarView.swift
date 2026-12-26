@@ -196,8 +196,7 @@ final class PromptQueueBarView: NSView {
         listStack.spacing = Metrics.itemSpacing
         listStack.translatesAutoresizingMaskIntoConstraints = false
 
-        listScroll.hasVerticalScroller = true
-        listScroll.autohidesScrollers = true
+        listScroll.useThinScrollers()
         listScroll.drawsBackground = false
         listScroll.borderType = .noBorder
         listScroll.documentView = listStack

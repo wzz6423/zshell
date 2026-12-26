@@ -103,7 +103,7 @@ final class TerminalEnvironmentEditorController: NSWindowController, NSWindowDel
         commandText.isRichText = false
         commandText.allowsUndo = true
         commandScroll.documentView = commandText
-        commandScroll.hasVerticalScroller = true
+        commandScroll.useThinScrollers()
         commandScroll.borderType = .bezelBorder
 
         errorLabel.textColor = .systemRed

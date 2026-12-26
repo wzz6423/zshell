@@ -117,6 +117,12 @@ final class SettingsGeneralPane: SettingsPaneViewController, NSTextFieldDelegate
             })
     }
 
+    func playLanguageTransition() {
+        guard let scroll = view as? NSScrollView, let language = AppLanguage(rawValue: AppLocalization.current.identifier) else { return }
+        view.layoutSubtreeIfNeeded()
+        SettingsLanguageScenery.play(language: language, in: languageGroup, viewport: scroll.contentView)
+    }
+
     override func syncFromSettings() {
         languagePopUp.select(settings.language)
         presencePopUp.select(settings.applicationPresence)

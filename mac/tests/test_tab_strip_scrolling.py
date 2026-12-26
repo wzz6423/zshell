@@ -244,5 +244,6 @@ with tempfile.TemporaryDirectory(prefix="zshell-tab-scroll-tests-") as directory
     helper = Path(directory) / "TabStripRegression.swift"
     helper.write_text("import AppKit\nimport SwiftUI\n" + native_scroll_views + fixture)
     executable = Path(directory) / "tab-strip-tests"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(helper), "-o", str(executable)], check=True)
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
+                    str(helper), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)

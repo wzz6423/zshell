@@ -259,8 +259,7 @@ final class BrowserProfileImportController: NSObject, NSWindowDelegate, NSMenuIt
         previewText.textContainerInset = NSSize(width: 8, height: 8)
         let scroll = NSScrollView()
         scroll.documentView = previewText
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         previewButton.target = self
         previewButton.action = #selector(preview(_:))

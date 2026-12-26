@@ -64,7 +64,7 @@ final class QuickCommandParameterEditorView: NSView, NSTextFieldDelegate, NSText
         choicesView.identifier = NSUserInterfaceItemIdentifier("quick-command-parameter-choices")
         choicesView.setAccessibilityLabel(String(localized: "Choices (one per line)"))
         choicesScroll.documentView = choicesView
-        choicesScroll.hasVerticalScroller = true
+        choicesScroll.useThinScrollers()
         choicesScroll.borderType = .bezelBorder
         choicesScroll.translatesAutoresizingMaskIntoConstraints = false
         choicesScroll.heightAnchor.constraint(equalToConstant: 72).isActive = true

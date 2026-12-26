@@ -173,9 +173,8 @@ final class TerminalNotificationCenterViewController: NSViewController, NSTableV
         table.identifier = NSUserInterfaceItemIdentifier("notification-list")
         let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
-        scroll.autohidesScrollers = true
         detailsLabel.font = .systemFont(ofSize: 12)
         detailsLabel.textColor = .secondaryLabelColor
         detailsLabel.maximumNumberOfLines = 2

@@ -39,6 +39,7 @@
 		FF3FDD75300B6A7400112486 /* zshell */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			explicitFolders = (
+				SettingsArtwork,
 				ShellIntegration,
 			);
 			exceptions = (

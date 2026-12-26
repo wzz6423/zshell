@@ -30,7 +30,7 @@ final class WorkspaceTemplateEditorController: NSObject {
         textView.textContainerInset = NSSize(width: 10, height: 10)
         textView.string = (try? entry.template.encoded()).flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         scroll.documentView = textView
         textView.frame = NSRect(x: 0, y: 0, width: 560, height: 300)

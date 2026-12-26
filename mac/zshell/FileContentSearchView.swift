@@ -121,7 +121,7 @@ final class FileContentSearchPanel: NSView {
 
         // The tree's SwiftUI background shows through the results area.
         let scrollView = self.scrollView
-        scrollView.hasVerticalScroller = true
+        scrollView.useThinScrollers()
         scrollView.drawsBackground = false
         scrollView.documentView = tableView
         scrollView.applyMotion = { [weak self] motion in

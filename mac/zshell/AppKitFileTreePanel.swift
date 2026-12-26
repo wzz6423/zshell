@@ -99,8 +99,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         table.setDraggingSourceOperationMask([.copy], forLocal: false)
         table.setDraggingSourceOperationMask([.copy], forLocal: true)
         scrollView.documentView = table
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
+        scrollView.useThinScrollers()
         scrollView.drawsBackground = false
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.applyMotion = { [weak self] motion in
