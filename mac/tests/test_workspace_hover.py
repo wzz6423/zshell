@@ -53,6 +53,47 @@ final class HoverWindow: NSWindow {
     override var isKeyWindow: Bool { hasKeyStatus }
 }
 
+private enum LocalMonitorSpy {
+    static var activeMonitors = Set<ObjectIdentifier>()
+    private static var isInstalled = false
+
+    static func install() {
+        // Track exact monitor tokens because AppKit dispatches multiple local
+        // monitors in an unordered collection rather than guaranteed LIFO order.
+        guard !isInstalled,
+            let addOriginal = class_getClassMethod(
+                NSEvent.self, #selector(NSEvent.addLocalMonitorForEvents(matching:handler:))),
+            let addReplacement = class_getClassMethod(
+                NSEvent.self, #selector(NSEvent.zshell_spyAddLocalMonitor(matching:handler:))),
+            let removeOriginal = class_getClassMethod(
+                NSEvent.self, #selector(NSEvent.removeMonitor(_:))),
+            let removeReplacement = class_getClassMethod(
+                NSEvent.self, #selector(NSEvent.zshell_spyRemoveMonitor(_:)))
+        else { fatalError("Failed to swizzle NSEvent local monitor methods") }
+        method_exchangeImplementations(addOriginal, addReplacement)
+        method_exchangeImplementations(removeOriginal, removeReplacement)
+        isInstalled = true
+    }
+}
+
+extension NSEvent {
+    @objc fileprivate class func zshell_spyAddLocalMonitor(
+        matching mask: UInt64,
+        handler block: @escaping @convention(block) (NSEvent) -> NSEvent?
+    ) -> Any? {
+        let monitor = zshell_spyAddLocalMonitor(matching: mask, handler: block)
+        if let monitor {
+            LocalMonitorSpy.activeMonitors.insert(ObjectIdentifier(monitor as AnyObject))
+        }
+        return monitor
+    }
+
+    @objc fileprivate class func zshell_spyRemoveMonitor(_ eventMonitor: Any) {
+        LocalMonitorSpy.activeMonitors.remove(ObjectIdentifier(eventMonitor as AnyObject))
+        zshell_spyRemoveMonitor(eventMonitor)
+    }
+}
+
 @main
 struct HoverRegression {
     static func main() {
@@ -161,6 +202,14 @@ struct HoverRegression {
         check(groupSelections == 0, "group selection waits for the double-click interval")
         RunLoop.current.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.05))
         check(groupSelections == 1, "single-clicking a group still toggles it")
+
+        groupSelections = 0
+        groupRow.mouseDown(with: groupMouse(.leftMouseDown, clickCount: 1))
+        groupRow.mouseUp(with: groupMouse(.leftMouseUp, clickCount: 1))
+        groupRow.isHidden = true
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.05))
+        check(groupSelections == 0, "hiding a group cancels pending single-click selection")
+        groupRow.isHidden = false
         groupWindow.close()
 
         #if !LEGACY_HOVER
@@ -390,6 +439,108 @@ struct HoverRegression {
             check(contains(rows[0], location(rows[0], x: 100, y: 17)), "visible tab portion can hover after scrolling")
             window.close()
         }
+
+        let dragWindow = HoverWindow(contentRect: NSRect(x: 120, y: 120, width: 260, height: 80),
+                                     styleMask: [.borderless], backing: .buffered, defer: false)
+        dragWindow.isReleasedWhenClosed = false
+        let dragRoot = FlippedView(frame: NSRect(x: 0, y: 0, width: 260, height: 80))
+        dragWindow.contentView = dragRoot
+        let dragRow = WorkspaceItemView(frame: NSRect(x: 8, y: 8, width: 220, height: 34))
+        dragRoot.addSubview(dragRow)
+        dragRow.apply(title: "Draggable", icon: nil, selected: false, tabStrip: true)
+        dragRow.layoutSubtreeIfNeeded()
+        var dragEvents = 0
+        var dragEnds = 0
+        var dragCancels = 0
+        var dragSelects = 0
+        dragRow.onDrag = { _ in dragEvents += 1 }
+        dragRow.onDragEnded = { _ in dragEnds += 1 }
+        dragRow.onDragCancelled = { dragCancels += 1 }
+        dragRow.onSelect = { dragSelects += 1 }
+        func dragMouse(_ type: NSEvent.EventType, x: CGFloat) -> NSEvent {
+            let location = dragRow.convert(NSPoint(x: x, y: 17), to: nil)
+            return NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                timestamp: 0, windowNumber: dragWindow.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        func startDrag() {
+            dragEvents = 0
+            dragEnds = 0
+            dragCancels = 0
+            dragSelects = 0
+            dragRow.mouseDown(with: dragMouse(.leftMouseDown, x: 20))
+            dragRow.mouseDragged(with: dragMouse(.leftMouseDragged, x: 30))
+        }
+        LocalMonitorSpy.install()
+        func sendEscapeKey() {
+            let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: dragWindow.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53)!
+            NSApp.sendEvent(escape)
+        }
+
+        // Send Escape with only WorkspaceItemView's drag monitor installed so no
+        // competing monitor can intercept it first.
+        startDrag()
+        check(dragEvents == 1 && LocalMonitorSpy.activeMonitors.count == 1,
+              "dragging 10pt starts a workspace item drag and installs one Escape monitor")
+        sendEscapeKey()
+        check(dragCancels == 1 && LocalMonitorSpy.activeMonitors.isEmpty,
+              "active drag monitor intercepts Escape, cancels the drag, and removes itself")
+
+        startDrag()
+        check(dragEvents == 1, "drag starts before resign-key cancellation")
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: dragWindow)
+        check(dragCancels == 1, "resigning key window cancels an active drag once")
+        check(LocalMonitorSpy.activeMonitors.isEmpty, "resigning key window removes the Escape drag monitor")
+        dragRow.mouseUp(with: dragMouse(.leftMouseUp, x: 30))
+        check(dragEnds == 0 && dragSelects == 0,
+              "stray mouseUp after resign-key cancellation does not finish the drag or select the row")
+
+        startDrag()
+        check(dragEvents == 1, "drag starts before detachment cancellation")
+        dragRow.removeFromSuperview()
+        check(dragCancels == 1, "detaching a dragged row cancels the drag once")
+        check(LocalMonitorSpy.activeMonitors.isEmpty, "detaching a dragged row removes the Escape drag monitor")
+        dragRow.mouseUp(with: dragMouse(.leftMouseUp, x: 30))
+        check(dragEnds == 0 && dragSelects == 0,
+              "stray mouseUp after detachment cancellation does not finish the drag or select the row")
+        dragRoot.addSubview(dragRow)
+
+        startDrag()
+        check(dragEvents == 1, "drag starts before hide cancellation")
+        dragRow.isHidden = true
+        check(dragCancels == 1, "hiding a dragged row cancels the drag once")
+        check(LocalMonitorSpy.activeMonitors.isEmpty, "hiding a dragged row removes the Escape drag monitor")
+        dragRow.mouseUp(with: dragMouse(.leftMouseUp, x: 30))
+        check(dragEnds == 0 && dragSelects == 0,
+              "stray mouseUp after hide cancellation does not finish the drag or select the row")
+        dragRow.isHidden = false
+
+        dragCancels = 0
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: dragWindow)
+        check(dragCancels == 0 && LocalMonitorSpy.activeMonitors.isEmpty,
+              "resigning key window while idle does not invoke onDragCancelled")
+        dragRow.mouseDown(with: dragMouse(.leftMouseDown, x: 20))
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: dragWindow)
+        check(dragCancels == 0 && LocalMonitorSpy.activeMonitors.isEmpty,
+              "resigning key window after mouseDown without dragging does not invoke onDragCancelled")
+        dragRow.mouseUp(with: dragMouse(.leftMouseUp, x: 20))
+        dragWindow.close()
+
+        let collapsedButton = WorkspaceChromeButton(symbol: "plus", label: "Collapsed")
+        collapsedButton.frame = .zero
+        check(!collapsedButton.focusRingMaskBounds.isNull && collapsedButton.focusRingMaskBounds == .zero,
+              "zero-sized chrome button returns .zero focus ring bounds")
+        collapsedButton.drawFocusRingMask()
+        collapsedButton.draw(collapsedButton.bounds)
+        collapsedButton.frame = NSRect(origin: .zero, size: NSSize(width: 1, height: 1))
+        check(!collapsedButton.focusRingMaskBounds.isNull && collapsedButton.focusRingMaskBounds == .zero,
+              "1x1 chrome button returns .zero focus ring bounds")
+        collapsedButton.drawFocusRingMask()
+        collapsedButton.draw(collapsedButton.bounds)
+
         print("Workspace hover regression: \(checks - failures) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }

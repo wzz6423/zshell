@@ -360,13 +360,31 @@ private final class SessionStripOverlayScroller: NSView {
 
     func update(position: CGFloat, viewportWidth: CGFloat, contentWidth: CGFloat, visible: Bool) {
         let hasOverflow = contentWidth > viewportWidth + 0.5
+        if !hasOverflow { cancelDraggingIfNeeded() }
         if !isDragging { self.position = min(max(position, 0), 1) }
         proportion = min(max(viewportWidth / max(contentWidth, 1), 0), 1)
-        showsThumb = visible
+        showsThumb = hasOverflow && visible
         // Keep the grab area alive even if hover tracking has not caught up
         // with the mouse-down event; only the painted thumb fades out.
         isHidden = !hasOverflow
         needsDisplay = true
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        cancelDraggingIfNeeded()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { cancelDraggingIfNeeded() }
+    }
+
+    private func cancelDraggingIfNeeded() {
+        guard isDragging else { return }
+        isDragging = false
+        needsDisplay = true
+        onDragEnded?()
     }
 
     private var trackRect: NSRect {
@@ -413,9 +431,7 @@ private final class SessionStripOverlayScroller: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        isDragging = false
-        needsDisplay = true
-        onDragEnded?()
+        cancelDraggingIfNeeded()
     }
 
     private func moveThumb(to x: CGFloat) {
@@ -610,6 +626,7 @@ final class SessionTabsNSView: NSView {
         }
         let current = Set(items)
         for key in rows.keys where !current.contains(key) { rows.removeValue(forKey: key)?.removeFromSuperview() }
+        if let draggedItem, !current.contains(draggedItem) { cancelDrag() }
         if order != items { revealSelection = true }
         order = items
         var width: CGFloat = 0

@@ -99,22 +99,28 @@ class WorkspaceChromeButton: NSButton {
     }
 
     private var highlightBounds: NSRect {
-        bounds.insetBy(dx: Self.highlightInset, dy: Self.highlightInset)
+        guard bounds.width > Self.highlightInset * 2, bounds.height > Self.highlightInset * 2 else {
+            return .zero
+        }
+        return bounds.insetBy(dx: Self.highlightInset, dy: Self.highlightInset)
     }
 
     override var focusRingMaskBounds: NSRect { highlightBounds }
 
     override func drawFocusRingMask() {
+        let highlightRect = highlightBounds
+        guard !highlightRect.isEmpty else { return }
         NSBezierPath(
-            roundedRect: highlightBounds, xRadius: Self.highlightCornerRadius, yRadius: Self.highlightCornerRadius
+            roundedRect: highlightRect, xRadius: Self.highlightCornerRadius, yRadius: Self.highlightCornerRadius
         ).fill()
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if isHovered || isHighlighted {
+        let highlightRect = highlightBounds
+        if (isHovered || isHighlighted), !highlightRect.isEmpty {
             NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.12 : 0.07).setFill()
             NSBezierPath(
-                roundedRect: highlightBounds, xRadius: Self.highlightCornerRadius, yRadius: Self.highlightCornerRadius
+                roundedRect: highlightRect, xRadius: Self.highlightCornerRadius, yRadius: Self.highlightCornerRadius
             ).fill()
         }
         super.draw(dirtyRect)
@@ -804,6 +810,10 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
         pendingGroupSelectionID = nil
     }
 
+    private var hasActiveMouseTracking: Bool {
+        mouseOrigin != nil || hasDragged || dragCancelMonitor != nil
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         keyWindowObservers.forEach(NotificationCenter.default.removeObserver)
@@ -816,6 +826,7 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
                         guard let self else { return }
                         if notification.name == NSWindow.didResignKeyNotification {
                             self.setHovered(false)
+                            if self.hasActiveMouseTracking { self.cancelMouseDrag() }
                         } else {
                             self.synchronizeHoverWithMouse()
                         }
@@ -824,16 +835,36 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
             }
         }
         synchronizeHoverWithMouse()
-        if window == nil { cancelPendingGroupSelection() }
+        if window == nil {
+            if hasActiveMouseTracking {
+                cancelMouseDrag()
+            } else {
+                cancelPendingGroupSelection()
+            }
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        setHovered(false)
+        if hasActiveMouseTracking {
+            cancelMouseDrag()
+        } else {
+            cancelPendingGroupSelection()
+        }
     }
 
     private func cancelMouseDrag() {
+        let wasDragging = hasDragged
         cancelPendingGroupSelection()
         mouseOrigin = nil
         hasDragged = false
         removeDragMonitor()
-        onDragCancelled?()
-        NSCursor.arrow.set()
+        // Only notify callers and reset the cursor when a drag had actually begun.
+        if wasDragging {
+            onDragCancelled?()
+            NSCursor.arrow.set()
+        }
     }
 
     private func removeDragMonitor() {
