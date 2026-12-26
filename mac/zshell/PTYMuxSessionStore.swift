@@ -112,7 +112,13 @@ final class PTYMuxSessionStore: @unchecked Sendable {
                     throw PTYMuxError.message("Could not configure PTY descriptors.")
                 }
             }
-            guard posix_spawn_file_actions_addchdir_np(&actions, workingDirectory) == 0 else {
+            let chdirResult: Int32
+            if #available(macOS 26.0, *) {
+                chdirResult = posix_spawn_file_actions_addchdir(&actions, workingDirectory)
+            } else {
+                chdirResult = posix_spawn_file_actions_addchdir_np(&actions, workingDirectory)
+            }
+            guard chdirResult == 0 else {
                 throw PTYMuxError.message("Could not configure PTY working directory.")
             }
             var attributes: posix_spawnattr_t?
@@ -120,11 +126,24 @@ final class PTYMuxSessionStore: @unchecked Sendable {
                 throw PTYMuxError.message("Could not initialize PTY spawn attributes.")
             }
             defer { posix_spawnattr_destroy(&attributes) }
+            // Reset inherited signal mask and ignored dispositions so shells do
+            // not inherit SIGPIPE = SIG_IGN, SIGHUP = SIG_IGN, or blocked signals
+            // from the daemon/app environment; POSIX sh cannot re-enable a trap
+            // for an inherited ignored signal, and ignored SIGPIPE breaks pipelines.
             guard
                 posix_spawnattr_setflags(
-                    &attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSID)
+                    &attributes,
+                    Int16(
+                        POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSID
+                            | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
                 ) == 0
             else { throw PTYMuxError.message("Could not configure PTY session.") }
+            var signals = sigset_t()
+            guard sigemptyset(&signals) == 0,
+                posix_spawnattr_setsigmask(&attributes, &signals) == 0,
+                sigfillset(&signals) == 0,
+                posix_spawnattr_setsigdefault(&attributes, &signals) == 0
+            else { throw PTYMuxError.message("Could not reset PTY child signals.") }
             var inherited = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("ZSHELL_") }
             inherited.merge(environment, uniquingKeysWith: { _, value in value })
             inherited["TERM"] = inherited["TERM"] ?? "xterm-256color"
