@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-pty-lifecycle-", dir="/tmp") as 
     protocol = (ROOT / "mac/zshell/ZshellAutomationProtocol.swift").read_text()
     identity = (ROOT / "mac/zshell/AgentStatusReporting.swift").read_text()
     support = temporary / "Support.swift"
-    support.write_text(protocol[:protocol.index("struct ZshellAutomationRequest")]
+    support.write_text(protocol[:protocol.index("nonisolated struct ZshellAutomationRequest")]
                        + identity[identity.index("struct ZshellAgentProcessIdentity"):identity.index("struct ZshellAgentReport")]
                        + """
 enum CLIError: Error { case message(String) }
