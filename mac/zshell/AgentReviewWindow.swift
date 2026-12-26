@@ -48,7 +48,7 @@ final class AgentReviewWindowController: NSWindowController, NSWindowDelegate {
 @MainActor
 private final class AgentReviewViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private nonisolated enum Scope: Int, Sendable {
-        case latestTurn
+        case agentTurn
         case uncommitted
         case entireBranch
     }
@@ -66,11 +66,12 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
     private let hunkPicker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let keepButton = NSButton(title: "", target: nil, action: nil)
     private let revertButton = NSButton(title: "", target: nil, action: nil)
+    private let revertTurnButton = NSButton(title: "", target: nil, action: nil)
     private let decisionLabel = NSTextField(labelWithString: "")
     private let preview = NSView()
     private let layoutPicker = NSSegmentedControl(labels: [], trackingMode: .selectOne, target: nil, action: nil)
 
-    private var scope: Scope { Scope(rawValue: scopePicker.indexOfSelectedItem) ?? .latestTurn }
+    private var scope: Scope { Scope(rawValue: scopePicker.indexOfSelectedItem) ?? .agentTurn }
     private var files: [AgentReviewFile] = []
     private var before: AgentWorkspaceSnapshot?
     private var after: AgentWorkspaceSnapshot?
@@ -99,7 +100,7 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        let header = NSStackView(views: [scopePicker, agentPicker, basePicker, NSView(), refreshButton])
+        let header = NSStackView(views: [scopePicker, agentPicker, basePicker, NSView(), revertTurnButton, refreshButton])
         header.orientation = .horizontal
         header.spacing = 8
         for picker in [scopePicker, agentPicker, basePicker] {
@@ -112,6 +113,8 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         basePicker.target = self; basePicker.action = #selector(scopeChanged)
         refreshButton.bezelStyle = .accessoryBarAction
         refreshButton.target = self; refreshButton.action = #selector(refresh)
+        revertTurnButton.controlSize = .small
+        revertTurnButton.target = self; revertTurnButton.action = #selector(revertTurn)
         descriptionLabel.font = .systemFont(ofSize: 11)
         descriptionLabel.textColor = .secondaryLabelColor
         descriptionLabel.maximumNumberOfLines = 3
@@ -189,12 +192,12 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
             guard let self else { return }
             self.updateAgents()
             let current = self.currentTurn()
-            if self.scope == .latestTurn,
+            if self.scope == .agentTurn,
                 current?.id != self.selectedTurn?.id || current?.isActive != self.selectedTurn?.isActive
             {
                 self.loadScope()
             } else {
-                self.selectedTurn = self.scope == .latestTurn ? current : nil
+                self.selectedTurn = self.scope == .agentTurn ? current : nil
                 self.updateActions()
             }
         }.store(in: &subscriptions)
@@ -216,16 +219,17 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         let selectedScope = scopePicker.indexOfSelectedItem
         scopePicker.removeAllItems()
         scopePicker.addItems(withTitles: [
-            String(localized: "Latest Turn"), String(localized: "Uncommitted"), String(localized: "Entire Branch"),
+            String(localized: "Agent Turn"), String(localized: "Uncommitted"), String(localized: "Entire Branch"),
         ])
         scopePicker.selectItem(at: max(0, selectedScope))
         scopePicker.setAccessibilityLabel(String(localized: "Review scope"))
-        agentPicker.setAccessibilityLabel(String(localized: "Agent"))
+        agentPicker.setAccessibilityLabel(String(localized: "Agent Turn"))
         basePicker.setAccessibilityLabel(String(localized: "Base branch"))
         refreshButton.toolTip = String(localized: "Refresh")
         refreshButton.setAccessibilityLabel(String(localized: "Refresh"))
         keepButton.title = String(localized: "Keep Hunk")
         revertButton.title = String(localized: "Revert Hunk")
+        revertTurnButton.title = String(localized: "Revert Turn")
         hunkPicker.setAccessibilityLabel(String(localized: "Change hunk"))
         fileTable.setAccessibilityLabel(String(localized: "Changed files"))
         layoutPicker.segmentCount = 2
@@ -240,9 +244,9 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         let selected = agentPicker.selectedItem?.representedObject as? String
         agentPicker.removeAllItems()
         for turn in store.records(in: repositoryRoot) {
-            let timestamp = turn.startedAt.formatted(date: .omitted, time: .shortened)
-            let item = NSMenuItem(title: "\(turn.alias) · \(timestamp)", action: nil, keyEquivalent: "")
-            item.representedObject = turn.sessionID.uuidString
+            let timestamp = turn.startedAt.formatted(date: .numeric, time: .shortened)
+            let item = NSMenuItem(title: "#\(turn.number) · \(turn.alias) · \(timestamp)", action: nil, keyEquivalent: "")
+            item.representedObject = turn.id.uuidString
             agentPicker.menu?.addItem(item)
         }
         if let selected, let item = agentPicker.itemArray.first(where: { $0.representedObject as? String == selected }) {
@@ -253,7 +257,7 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
 
     private func currentTurn() -> AgentReviewTurn? {
         guard let id = agentPicker.selectedItem?.representedObject as? String else { return nil }
-        return store.records(in: repositoryRoot).first { $0.sessionID.uuidString == id }
+        return store.records(in: repositoryRoot).first { $0.id.uuidString == id }
     }
 
     private func loadBaseReferences() async {
@@ -290,8 +294,8 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         let request = generation
         loadTask?.cancel()
         fileTask?.cancel()
-        selectedTurn = scope == .latestTurn ? currentTurn() : nil
-        agentPicker.isHidden = scope != .latestTurn
+        selectedTurn = scope == .agentTurn ? currentTurn() : nil
+        agentPicker.isHidden = scope != .agentTurn
         basePicker.isHidden = scope != .entireBranch
         files = []; before = nil; after = nil
         fileTable.reloadData()
@@ -308,7 +312,7 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
                 let comparison = try await Task.detached(priority: .userInitiated) {
                     let before: AgentWorkspaceSnapshot
                     let after: AgentWorkspaceSnapshot
-                    if selectedScope == .latestTurn {
+                    if selectedScope == .agentTurn {
                         guard let turn else { throw AgentReviewError.unavailable }
                         if turn.isActive { throw AgentReviewError.git(String(localized: "Agent working")) }
                         if let failure = turn.failure { throw AgentReviewError.git(failure) }
@@ -327,7 +331,7 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
                 self.before = comparison.0; self.after = comparison.1; self.files = comparison.2
                 self.loading = false
                 self.descriptionLabel.stringValue =
-                    selectedScope == .latestTurn
+                    selectedScope == .agentTurn
                     ? String(
                         localized:
                             "This turn includes all workspace edits between its start and finish, regardless of author. Keep only records a review; Revert changes the working tree."
@@ -474,8 +478,9 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         agentPicker.isEnabled = !reverting
         basePicker.isEnabled = !reverting
         layoutPicker.isHidden = diff?.imageComparison != nil
-        keepButton.isHidden = scope != .latestTurn
-        revertButton.isHidden = scope != .latestTurn
+        keepButton.isHidden = scope != .agentTurn
+        revertButton.isHidden = scope != .agentTurn
+        revertTurnButton.isHidden = scope != .agentTurn
         let available =
             !loading && !reverting && selectedFile != nil && selectedHunk != nil
             && selectedTurn?.isActive == false && selectedTurn?.failure == nil
@@ -483,20 +488,24 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         decisionLabel.stringValue = ""
         if let turn = selectedTurn, let file = selectedFile, let hunk = selectedHunk {
             let key = AgentTurnReviewStore.decisionKey(file: file, hunk: hunk)
-            reverted = turn.reverted.contains(key)
+            reverted = turn.revertedTurn || turn.reverted.contains(key)
             decisionLabel.stringValue =
                 reverted
                 ? String(localized: "Reverted")
                 : (turn.kept.contains(key) ? String(localized: "Kept") : String(localized: "Unreviewed"))
         }
         keepButton.isEnabled = available && !reverted
-        revertButton.isEnabled =
-            available && !reverted && !store.hasActiveTurn(in: repositoryRoot)
-            && selectedTurn?.overlapped == false
+        let active = store.hasActiveTurn(in: repositoryRoot)
+        let canRevert = !active && selectedTurn?.overlapped == false && selectedTurn?.revertedTurn == false
+        revertButton.isEnabled = available && !reverted && canRevert
+        revertTurnButton.isEnabled = !loading && !reverting && canRevert && !files.isEmpty && files.allSatisfy(\.supportsHunks)
+        revertTurnButton.title = selectedTurn?.revertedTurn == true ? String(localized: "Reverted") : String(localized: "Revert Turn")
         revertButton.toolTip =
             selectedTurn?.overlapped == true
             ? AgentReviewError.overlapping.localizedDescription
-            : (store.hasActiveTurn(in: repositoryRoot) ? AgentReviewError.active.localizedDescription : nil)
+            : (active ? AgentReviewError.active.localizedDescription : nil)
+        revertTurnButton.toolTip =
+            revertButton.toolTip ?? (files.contains { !$0.supportsHunks } ? AgentReviewError.unsafePath.localizedDescription : nil)
         hunkPicker.isEnabled = !reverting && !(contents?.hunks.isEmpty ?? true)
     }
 
@@ -517,6 +526,30 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
             }
             self?.reverting = false
             self?.updateActions()
+        }
+    }
+
+    @objc private func revertTurn() {
+        guard revertTurnButton.isEnabled, let turn = selectedTurn, let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = "\(String(localized: "Revert Turn")) #\(turn.number) · \(turn.alias)"
+        alert.informativeText = String(
+            localized:
+                "Revert all changes from this turn, including kept hunks? Conflicting edits or changes to staged content will cancel the revert."
+        )
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.addButton(withTitle: String(localized: "Revert Turn")).hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertSecondButtonReturn, self.selectedTurn?.id == turn.id else { return }
+            self.reverting = true
+            self.updateActions()
+            Task {
+                do { try await self.store.revert(turn: turn) } catch {
+                    self.descriptionLabel.stringValue = error.localizedDescription
+                }
+                self.reverting = false
+                self.updateActions()
+            }
         }
     }
 

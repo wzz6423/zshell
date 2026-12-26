@@ -18,6 +18,8 @@ enum TerminalReadOnlyController {
 final class TerminalSession {
     let id: UUID
     var agentStatus: ZshellAgentStatus?
+    var remoteConnection: String?
+    var remotePasteTarget: String?
     var isReadOnly = false
     var hasExited = false
     let surface = Surface()
@@ -79,12 +81,13 @@ final class TerminalManager {
 
 @MainActor
 final class AgentTurnReviewStore {
+    enum StartEvent { case guardedPrompt }
     static let shared = AgentTurnReviewStore()
     var duringBegin: (() -> Void)?
     var started: [UUID] = []
     var aborted: [UUID] = []
 
-    func begin(sessionID: UUID, alias: String, directory: String) async {
+    func begin(sessionID: UUID, alias: String, directory: String, event: StartEvent) async {
         started.append(sessionID)
         await Task.yield()
         duringBegin?()
@@ -169,11 +172,13 @@ struct AgentPromptScopeTests {
 
         func run(
             _ name: String, selector: String = "alias", error: String? = nil,
-            phase: ZshellAgentPhase = .idle, text: String = "follow up",
+            phase: ZshellAgentPhase = .idle, text: String = "follow up", remote: Bool = false, ssh: Bool = false,
             mutate: @escaping (PromptFixture) -> Void = { _ in }
         ) async {
             count += 1
             let fixture = PromptFixture()
+            if remote { fixture.target.remoteConnection = "fixture" }
+            if ssh { fixture.target.remotePasteTarget = "fixture" }
             fixture.target.agentStatus = fixture.status(phase: phase)
             AgentTurnReviewStore.shared.duringBegin = { mutate(fixture) }
             let callerID = selector == "self" ? fixture.target.id : fixture.caller.id
@@ -200,7 +205,8 @@ struct AgentPromptScopeTests {
                 check(snapshot?["terminal_id"] == .string(fixture.target.id.uuidString), "\(label): wrong terminal snapshot")
             }
             check(
-                AgentTurnReviewStore.shared.started == (phase == .working ? [] : [fixture.target.id]), "\(label): wrong review preparation")
+                AgentTurnReviewStore.shared.started == (phase == .working || remote || ssh ? [] : [fixture.target.id]),
+                "\(label): wrong review preparation")
             AgentTurnReviewStore.shared.reset()
         }
 
@@ -297,6 +303,8 @@ struct AgentPromptScopeTests {
             await run("allowed \(phase)", phase: phase)
         }
         await run("multiline", text: "one\r\ntwo\rthree")
+        await run("remote path must not trigger local capture", remote: true)
+        await run("ssh path must not trigger local capture", ssh: true)
         await run("self", selector: "self")
         await run("self moved", selector: "self") { $0.move($0.targetTab, from: $0.project, to: $0.otherProject) }
         await run("self closed", selector: "self", error: "caller_closed") { $0.targetTab.allPanes = [] }
