@@ -202,6 +202,14 @@ struct HoverRegression {
         check(groupSelections == 0, "group selection waits for the double-click interval")
         RunLoop.current.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.05))
         check(groupSelections == 1, "single-clicking a group still toggles it")
+
+        groupSelections = 0
+        groupRow.mouseDown(with: groupMouse(.leftMouseDown, clickCount: 1))
+        groupRow.mouseUp(with: groupMouse(.leftMouseUp, clickCount: 1))
+        groupRow.isHidden = true
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.05))
+        check(groupSelections == 0, "hiding a group cancels pending single-click selection")
+        groupRow.isHidden = false
         groupWindow.close()
 
         #if !LEGACY_HOVER
@@ -444,9 +452,11 @@ struct HoverRegression {
         var dragEvents = 0
         var dragEnds = 0
         var dragCancels = 0
+        var dragSelects = 0
         dragRow.onDrag = { _ in dragEvents += 1 }
         dragRow.onDragEnded = { _ in dragEnds += 1 }
         dragRow.onDragCancelled = { dragCancels += 1 }
+        dragRow.onSelect = { dragSelects += 1 }
         func dragMouse(_ type: NSEvent.EventType, x: CGFloat) -> NSEvent {
             let location = dragRow.convert(NSPoint(x: x, y: 17), to: nil)
             return NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
@@ -457,6 +467,7 @@ struct HoverRegression {
             dragEvents = 0
             dragEnds = 0
             dragCancels = 0
+            dragSelects = 0
             dragRow.mouseDown(with: dragMouse(.leftMouseDown, x: 20))
             dragRow.mouseDragged(with: dragMouse(.leftMouseDragged, x: 30))
         }
@@ -484,7 +495,8 @@ struct HoverRegression {
         check(dragCancels == 1, "resigning key window cancels an active drag once")
         check(LocalMonitorSpy.activeMonitors.isEmpty, "resigning key window removes the Escape drag monitor")
         dragRow.mouseUp(with: dragMouse(.leftMouseUp, x: 30))
-        check(dragEnds == 0, "stray mouseUp after resign-key cancellation does not finish the drag")
+        check(dragEnds == 0 && dragSelects == 0,
+              "stray mouseUp after resign-key cancellation does not finish the drag or select the row")
 
         startDrag()
         check(dragEvents == 1, "drag starts before detachment cancellation")
@@ -492,7 +504,8 @@ struct HoverRegression {
         check(dragCancels == 1, "detaching a dragged row cancels the drag once")
         check(LocalMonitorSpy.activeMonitors.isEmpty, "detaching a dragged row removes the Escape drag monitor")
         dragRow.mouseUp(with: dragMouse(.leftMouseUp, x: 30))
-        check(dragEnds == 0, "stray mouseUp after detachment cancellation does not finish the drag")
+        check(dragEnds == 0 && dragSelects == 0,
+              "stray mouseUp after detachment cancellation does not finish the drag or select the row")
         dragRoot.addSubview(dragRow)
 
         startDrag()
@@ -501,7 +514,8 @@ struct HoverRegression {
         check(dragCancels == 1, "hiding a dragged row cancels the drag once")
         check(LocalMonitorSpy.activeMonitors.isEmpty, "hiding a dragged row removes the Escape drag monitor")
         dragRow.mouseUp(with: dragMouse(.leftMouseUp, x: 30))
-        check(dragEnds == 0, "stray mouseUp after hide cancellation does not finish the drag")
+        check(dragEnds == 0 && dragSelects == 0,
+              "stray mouseUp after hide cancellation does not finish the drag or select the row")
         dragRow.isHidden = false
 
         dragCancels = 0

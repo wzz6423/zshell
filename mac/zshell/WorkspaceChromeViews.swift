@@ -847,7 +847,11 @@ final class WorkspaceItemView: NSView, NSTextFieldDelegate {
     override func viewDidHide() {
         super.viewDidHide()
         setHovered(false)
-        if hasActiveMouseTracking { cancelMouseDrag() }
+        if hasActiveMouseTracking {
+            cancelMouseDrag()
+        } else {
+            cancelPendingGroupSelection()
+        }
     }
 
     private func cancelMouseDrag() {
