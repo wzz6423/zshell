@@ -98,6 +98,9 @@ impl Daemon {
         loop {
             let request = read_frame(&mut stream)?;
             if request.kind == "attach" {
+                // Drop any abandoned upload before entering attach mode so its
+                // staging directory is removed immediately instead of after detach.
+                drop(pending_paste);
                 let result = self.session(&request).and_then(|session| {
                     let client_id = request
                         .client_id
@@ -232,12 +235,17 @@ impl Daemon {
                 upload.batch.prepare_commit()?;
                 // The rename is the only filesystem operation under the session
                 // lock: claim/detach cannot race a successful commit.
-                session.with_active_client(&client_id, |current| {
+                let committed = session.with_active_client(&client_id, |current| {
                     if !Arc::ptr_eq(current, &upload.attachment) {
                         return Err(invalid("The paste attachment was replaced"));
                     }
                     upload.batch.commit()
-                })
+                })?;
+                // Clear completed upload state so subsequent pasteStart frames
+                // on the same connection are accepted and session/attachment
+                // references are released promptly.
+                *pending = None;
+                Ok(committed)
             }
             "pasteAbort" => {
                 *pending = None;

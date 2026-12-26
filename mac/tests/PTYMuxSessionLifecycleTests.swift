@@ -45,8 +45,23 @@ private func wait(_ label: String, until condition: () -> Bool) throws {
             var attributes: posix_spawnattr_t?
             guard posix_spawnattr_init(&attributes) == 0 else { throw PTYMuxWire.errnoError("spawn attributes") }
             defer { posix_spawnattr_destroy(&attributes) }
-            guard posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSID)) == 0 else {
-                throw PTYMuxWire.errnoError("setsid")
+            guard
+                posix_spawnattr_setflags(
+                    &attributes,
+                    Int16(
+                        POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSID
+                            | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
+                ) == 0
+            else {
+                throw PTYMuxWire.errnoError("spawn attributes")
+            }
+            var signals = sigset_t()
+            guard sigemptyset(&signals) == 0,
+                posix_spawnattr_setsigmask(&attributes, &signals) == 0,
+                sigfillset(&signals) == 0,
+                posix_spawnattr_setsigdefault(&attributes, &signals) == 0
+            else {
+                throw PTYMuxWire.errnoError("spawn signals")
             }
             let command = [CommandLine.arguments[0], PTYMuxCommandLine.childArgument, "/bin/sh", "-c", script]
             let argv = command.map { strdup($0) }
@@ -422,6 +437,7 @@ struct PTYMuxSessionLifecycleTests {
         #if PTY_MUX_IDENTITY_TEST
             case "identity": try identity(fixture)
             case "stress": try stress(fixture)
+            case "signals": try signals(fixture)
         #endif
         default: throw TestFailure(description: "Unknown lifecycle test")
         }
@@ -559,6 +575,49 @@ struct PTYMuxSessionLifecycleTests {
             try check(sentinelIdentity.isAlive && sentinel.isRunning, "delayed SIGKILL callbacks preserve an unrelated session")
             sentinel.terminate()
             try wait("sentinel is stopped explicitly") { !sentinel.isRunning }
+        }
+
+        private static func signals(_ fixture: Fixture) throws {
+            let outputFile = fixture.root.appendingPathComponent("signals.out")
+            let session: PTYMuxSession
+            do {
+                var blocked = sigset_t()
+                var previousMask = sigset_t()
+                guard sigemptyset(&blocked) == 0, sigaddset(&blocked, SIGUSR1) == 0 else {
+                    throw PTYMuxWire.errnoError("sigaddset")
+                }
+                let signalError = unsafeBitCast(SIG_ERR as sig_t?, to: Int.self)
+                let previousHup = signal(SIGHUP, SIG_IGN)
+                guard unsafeBitCast(previousHup, to: Int.self) != signalError else {
+                    throw PTYMuxWire.errnoError("signal(SIGHUP)")
+                }
+                defer { _ = signal(SIGHUP, previousHup) }
+                let previousPipe = signal(SIGPIPE, SIG_IGN)
+                guard unsafeBitCast(previousPipe, to: Int.self) != signalError else {
+                    throw PTYMuxWire.errnoError("signal(SIGPIPE)")
+                }
+                defer { _ = signal(SIGPIPE, previousPipe) }
+                guard sigprocmask(SIG_BLOCK, &blocked, &previousMask) == 0 else {
+                    throw PTYMuxWire.errnoError("sigprocmask")
+                }
+                defer { _ = sigprocmask(SIG_SETMASK, &previousMask, nil) }
+                session = try fixture.launch(
+                    """
+                    {
+                        trap 'echo HUP_OK' HUP
+                        kill -HUP $$
+                        (/bin/sh -c 'kill -PIPE $$')
+                        echo "pipe:$?"
+                        trap 'echo USR1_OK' USR1
+                        kill -USR1 $$
+                    } > '\(outputFile.path)'
+                    """)
+            }
+            try wait("signals probe exits") { !session.isRunning }
+            let output = try String(contentsOf: outputFile, encoding: .utf8)
+            try check(output.contains("HUP_OK"), "spawned PTY child resets SIGHUP so trap handlers run")
+            try check(output.contains("pipe:141"), "spawned PTY child resets SIGPIPE to default termination")
+            try check(output.contains("USR1_OK"), "spawned PTY child clears inherited blocked signal mask")
         }
     #endif
 }

@@ -525,6 +525,7 @@ final class SettingsDraggableGlassLensView: NSView {
     private let renderer = SettingsDraggableGlassLensRenderer.shared
     private var snapshotTexture: MTLTexture?
     private(set) var capturedSourceSize: CGSize = .zero
+    private(set) var snapshotCaptureCount = 0
     private var snapshotOriginTopDown: CGPoint = .zero
     private var backdropColor = SIMD3<Float>(repeating: 0.145)
     private var renderScale: CGFloat = 2
@@ -617,6 +618,7 @@ final class SettingsDraggableGlassLensView: NSView {
             colorSpace: colorSpace,
             dark: dark
         )
+        snapshotCaptureCount += 1
         return true
     }
 

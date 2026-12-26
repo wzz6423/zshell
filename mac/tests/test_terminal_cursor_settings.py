@@ -89,7 +89,7 @@ class TerminalCursorSettingsTests(unittest.TestCase):
             settings,
             re.DOTALL,
         ).group()
-        toml = settings[settings.index("enum TOML {"):]
+        toml = settings[settings.index("nonisolated enum TOML {"):]
         fixture = directory / "CursorSettingsFixture.swift"
         fixture.write_text(
             "import Foundation\n" + toml + "\n"
