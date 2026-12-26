@@ -1,12 +1,22 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { staticClient } from 'fumadocs-core/search/client/orama-static'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { FrameworkProvider } from 'fumadocs-core/framework'
+import { searchStatic, type StaticOptions } from 'fumadocs-core/search/client/orama-static'
 import { createSearchAPI } from 'fumadocs-core/search/server'
+import DocsSearchDialog from '../src/components/docs-search'
+import { docsLayoutOptions } from '../src/lib/docs-layout'
 
 const originalFetch = globalThis.fetch
 
 afterEach(() => {
   globalThis.fetch = originalFetch
 })
+
+// Exercise the same cached lookup as useStaticSearch without mounting a browser.
+function staticClient(options: StaticOptions) {
+  return { search: (query: string) => searchStatic(options, query) }
+}
 
 function searchIndex(locale: string) {
   return createSearchAPI('advanced', {
@@ -33,6 +43,19 @@ function mockFetch(handler: (url: string) => Promise<Response>) {
   }) as typeof fetch
   return requested
 }
+
+test('the docs dialog renders without loading an index or duplicating the sidebar language switcher', () => {
+  const requested = mockFetch(async () => searchIndex('en'))
+  const html = renderToStaticMarkup(createElement(FrameworkProvider, {
+    usePathname: () => '/en/docs',
+    useParams: () => ({}),
+    useRouter: () => ({ push() {}, refresh() {} }),
+    children: createElement(DocsSearchDialog, { open: false, onOpenChange() {} }),
+  }))
+  expect(html).not.toContain('role="alert"')
+  expect(requested).toEqual([])
+  expect(docsLayoutOptions('en').slots?.languageSelect).toBe(false)
+})
 
 describe('docs static search index cache', () => {
   for (const failure of ['HTTP 503', 'network error', 'invalid JSON']) {

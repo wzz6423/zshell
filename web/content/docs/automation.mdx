@@ -79,6 +79,8 @@ agent's pane and tab:
 | **Blocked** | It needs input, approval, or another decision from you. |
 | **Done** | It finished in the background and you have not viewed the pane yet. |
 
+Press <kbd>Cmd</kbd>+<kbd>P</kbd> and choose **Agent Sessions** to see agents across all projects in this window. Blocked sessions come first, followed by unseen completions. Search by project or agent name, then click a row or press Return to focus its pane. You can also search for blocked or finished agents directly in the command palette under **Sessions**.
+
 Zshell prefers native lifecycle events from Codex, Claude Code, Pi, OpenCode, and Grok, followed by explicit program reports. Hover the status badge or open **Agents** to see the source, waiting reason, percentage, and child tasks. Codex hooks must first be reviewed and trusted in its `/hooks` menu; Zshell does not bypass that review.
 
 For recognized agent processes without a native report, Zshell can inspect a bounded live screen footer. **Screen inference** is labelled, never reports completion, never sends a notification, and cannot satisfy `zshell +agent wait`. It never grants an approval. Read the pane and verify the actual result before treating work as complete.
