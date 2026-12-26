@@ -38,6 +38,7 @@ struct PaletteCommand: Identifiable {
     /// Text the fuzzy filter matches against; defaults to `title`, widened for
     /// files and sessions to also cover their directories.
     var searchText: String? = nil
+    var attentionPriority = 0
     let action: () -> Void
 
     var appCommand: AppCommand? {
@@ -244,9 +245,9 @@ struct CommandPaletteView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var query = ""
-    @State private var selection = 0
+    @State private var selection: String?
     @State private var projectFiles: [ProjectFileSearchItem] = []
-    @State private var fileResults: [ProjectFileSearchResult] = []
+    @State private var fileResults: (query: String, matches: [ProjectFileSearchResult]) = ("", [])
     @StateObject private var pointerSelectionController = PalettePointerSelectionController()
     @FocusState private var searchFocused: Bool
 
@@ -272,7 +273,7 @@ struct CommandPaletteView: View {
         .onDisappear { manager.restoreFocusAfterCommandPalette() }
         .task(id: fileIndexRoots) {
             projectFiles = []
-            fileResults = []
+            fileResults = ("", [])
             let roots = fileIndexRoots
             guard !roots.isEmpty else { return }
             let files = await ProjectFileSearch.index(roots: roots)
@@ -280,7 +281,10 @@ struct CommandPaletteView: View {
             projectFiles = files
         }
         .task(id: fileSearchID) {
-            fileResults = await ProjectFileSearch.search(query, in: projectFiles)
+            let search = fileSearchID
+            let matches = await ProjectFileSearch.search(search.query, in: search.files)
+            guard !Task.isCancelled, search == fileSearchID else { return }
+            fileResults = (search.query, matches)
         }
     }
 
@@ -445,6 +449,16 @@ struct CommandPaletteView: View {
         ]
 
         items += PaletteCommand.tabReorderingCommands(for: manager)
+        let agentTitle = String(localized: "Agent Sessions")
+        let agentPaletteCommand = PaletteCommand(
+            id: AppCommand.agentPalette.rawValue, verbatimTitle: agentTitle, systemImage: "list.bullet.rectangle",
+            searchText: "\(agentTitle) \(AppCommand.agentPalette.title) Agent Sessions"
+        ) {
+            manager.toggleAgentPalette()
+        }
+        if let agentPaletteCommand = agentPaletteCommand.configured(using: settings) {
+            items.append(agentPaletteCommand)
+        }
         items += PaletteCommand.terminalFontZoomCommands(for: manager)
         items += PaletteCommand.editorLineNavigationCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
@@ -492,9 +506,26 @@ struct CommandPaletteView: View {
     /// The directory shows as a subtitle and the project name folds into the
     /// searchable text, so typing a repo or folder name finds its sessions.
     private var sessionCommands: [PaletteCommand] {
-        manager.projects.flatMap { project in
+        let includeAgents = settings.isCommandEnabled(.agentPalette)
+        return manager.projects.flatMap { project in
             project.sessions.map { session in
                 let directory = sessionDirectory(session)
+                if includeAgents, !session.hasExited, let status = session.agentStatus, status.phase.attentionPriority > 0 {
+                    let sessionID = session.id
+                    let name = status.alias == status.displayName ? status.alias : "\(status.alias) · \(status.displayName)"
+                    let phase = status.phase.paletteDescription
+                    var item = PaletteCommand(
+                        id: "session-\(sessionID)", verbatimTitle: "\(name) · \(project.name)",
+                        systemImage: status.phase == .blocked ? "exclamationmark.circle" : "checkmark.circle",
+                        subtitle: "\(phase) · \(session.title)", section: .session,
+                        searchText: [name, project.name, session.title, directory, phase, status.phase.rawValue]
+                            .compactMap { $0 }.joined(separator: " ")
+                    ) {
+                        manager.revealAgentSession(id: sessionID)
+                    }
+                    item.attentionPriority = status.phase.attentionPriority
+                    return item
+                }
                 let search = [session.title, project.name, directory]
                     .compactMap { $0 }
                     .joined(separator: " ")
@@ -509,7 +540,7 @@ struct CommandPaletteView: View {
                     manager.revealSession(session)
                 }
             }
-        }
+        }.sorted { $0.attentionPriority > $1.attentionPriority }
     }
 
     /// Tilde-abbreviated working directory for a session's subtitle, or nil
@@ -592,6 +623,9 @@ struct CommandPaletteView: View {
             matches.append((command, score, order))
         }
         matches.sort {
+            if $0.command.attentionPriority != $1.command.attentionPriority {
+                return $0.command.attentionPriority > $1.command.attentionPriority
+            }
             if $0.score != $1.score { return $0.score > $1.score }
             return $0.order < $1.order
         }
@@ -599,7 +633,8 @@ struct CommandPaletteView: View {
     }
 
     private var matchingFiles: [PaletteCommand] {
-        fileResults.map { match in
+        guard fileResults.query == query else { return [] }
+        return fileResults.matches.map { match in
             let file = match.file
             let subtitle = [file.projectName, file.parentPath]
                 .compactMap { $0 }
@@ -687,7 +722,7 @@ struct CommandPaletteView: View {
         .shadow(color: .black.opacity(0.3), radius: 28, y: 10)
         .onAppear {
             query = ""
-            selection = 0
+            selection = nil
             pointerSelectionController.reset()
             // Defer to the next runloop tick: assigning focus synchronously
             // inside the appearance pass can be dropped before the field
@@ -697,7 +732,7 @@ struct CommandPaletteView: View {
             }
         }
         .onChange(of: query) {
-            selection = 0
+            selection = filtered.first?.id
             // Filtering can rebuild a row under a stationary cursor and emit
             // mouseEntered even though the user never moved the pointer.
             pointerSelectionController.reset()
@@ -710,6 +745,7 @@ struct CommandPaletteView: View {
     @ViewBuilder
     private func results(colors: CommandPaletteColors) -> some View {
         let items = filtered
+        let selectedIndex = selectedIndex(in: items)
         let pattern = query.trimmingCharacters(in: .whitespaces)
         let highlightQuery = pattern.isEmpty ? nil : Self.fuzzyMatcher.prepare(pattern)
         if items.isEmpty {
@@ -726,7 +762,7 @@ struct CommandPaletteView: View {
                             if index == 0 || items[index - 1].section != command.section {
                                 sectionHeader(command.section, isFirst: index == 0, colors: colors)
                             }
-                            row(command, index: index, highlightQuery: highlightQuery, colors: colors)
+                            row(command, isSelected: index == selectedIndex, highlightQuery: highlightQuery, colors: colors)
                                 .id(command.id)
                         }
                     }
@@ -734,10 +770,8 @@ struct CommandPaletteView: View {
                 }
                 .frame(maxHeight: 322)
                 .fixedSize(horizontal: false, vertical: true)
-                .onChange(of: selection) {
-                    if items.indices.contains(selection) {
-                        proxy.scrollTo(items[selection].id)
-                    }
+                .onChange(of: selectedIndex) {
+                    proxy.scrollTo(items[selectedIndex].id)
                 }
             }
         }
@@ -756,11 +790,10 @@ struct CommandPaletteView: View {
 
     private func row(
         _ command: PaletteCommand,
-        index: Int,
+        isSelected: Bool,
         highlightQuery: FuzzyQuery?,
         colors: CommandPaletteColors
     ) -> some View {
-        let isSelected = index == selection
         return Button {
             run(command)
         } label: {
@@ -809,12 +842,12 @@ struct CommandPaletteView: View {
             PaletteRowPointerView(
                 onEntered: {
                     if pointerSelectionController.acceptsPointerSelection {
-                        selection = index
+                        selection = command.id
                     }
                 },
                 onMoved: {
                     if pointerSelectionController.acceptsPointerSelection {
-                        selection = index
+                        selection = command.id
                     }
                 }
             )
@@ -888,21 +921,27 @@ struct CommandPaletteView: View {
 
     // MARK: - Actions
 
+    private func selectedIndex(in items: [PaletteCommand]) -> Int {
+        items.firstIndex { $0.id == selection } ?? 0
+    }
+
     private func move(_ delta: Int) {
-        let count = filtered.count
+        let items = filtered
+        let count = items.count
         guard count > 0 else { return }
-        selection = (selection + delta + count) % count
+        let current = selectedIndex(in: items)
+        selection = items[(current + delta + count) % count].id
     }
 
     private func runSelected() {
         let items = filtered
-        guard items.indices.contains(selection) else { return }
-        run(items[selection])
+        guard !items.isEmpty else { return }
+        run(items[selectedIndex(in: items)])
     }
 
     private func run(_ command: PaletteCommand) {
         if let appCommand = command.appCommand, !settings.isCommandEnabled(appCommand) { return }
-        dismiss()
+        if command.appCommand != .agentPalette { dismiss() }
         command.action()
     }
 

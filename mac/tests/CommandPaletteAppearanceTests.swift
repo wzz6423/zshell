@@ -183,6 +183,8 @@ final class TerminalManager: ObservableObject {
     func selectPreviousProject() {}
     func close(_ project: Project) {}
     func revealSession(_ session: TerminalSession) {}
+    func revealAgentSession(id: UUID) {}
+    func toggleAgentPalette() {}
     func openFile(_ path: String, inProject: UUID) {}
     func dismissCommandPalette() {}
     func restoreFocusAfterCommandPalette() {}
@@ -228,9 +230,23 @@ struct TerminalSession {
     let currentDirectoryPath: String?
     let foregroundDirectoryPath: String?
     let surface = TerminalSurface()
+    let hasExited = false
+    var agentStatus: AgentStatus? { nil }
+}
+
+struct AgentStatus {
+    enum Phase: String {
+        case blocked
+        var attentionPriority: Int { 1 }
+        var paletteDescription: String { rawValue }
+    }
+    let phase: Phase
+    let alias: String
+    let displayName: String
 }
 
 enum AppCommand: String {
+    case agentPalette = "agent-palette"
     case newSession = "new-session"
     case clearTerminal = "clear-terminal"
     case newProject = "new-project"
