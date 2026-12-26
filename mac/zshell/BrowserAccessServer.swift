@@ -65,30 +65,42 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
     private var localScope: BrowserAccessScope?
     private var remoteScope: BrowserAccessScope?
     private var certificate: BrowserAccessCertificate?
+    private let refreshInterval: DispatchTimeInterval
     private var refreshTimer: DispatchSourceTimer?
     private var refreshing = false
+    private var startGeneration: UInt64 = 0
     private var lastSessions: [BrowserAccessSession] = []
     private var translations: [String: String] = [:]
     private var revision: UInt64 = 0
+    var beforeStartTimer: (@Sendable () async -> Void)?
+    var hasActiveRefreshTimer: Bool { queue.sync { refreshTimer != nil } }
 
     init(
         directory: URL, assets: [String: (Data, String)],
         sessions: @escaping @MainActor @Sendable () -> [BrowserAccessSession],
-        changed: @escaping @Sendable (BrowserAccessServerSnapshot) -> Void
+        changed: @escaping @Sendable (BrowserAccessServerSnapshot) -> Void,
+        refreshInterval: DispatchTimeInterval = .seconds(2)
     ) throws {
         authorization = try BrowserAccessAuthorization(directory: directory)
         self.assets = assets
         self.sessions = sessions
         self.changed = changed
+        self.refreshInterval = refreshInterval
     }
+
+    deinit { refreshTimer?.cancel() }
 
     func start(
         interface: BrowserAccessInterface, port: Int, certificate: BrowserAccessCertificate?,
         translations: [String: String]
     ) async throws {
         await waitForListenerCancellation()
-        queue.sync {
-            running = true; self.certificate = certificate; self.translations = translations
+        let generation = queue.sync {
+            startGeneration &+= 1
+            running = true
+            self.certificate = certificate
+            self.translations = translations
+            return startGeneration
         }
         do {
             let localPorts = BrowserAccessConfiguration.localPorts(for: port)
@@ -99,7 +111,7 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
                     // Rebind after our own TCP connections enter TIME_WAIT;
                     // a second live listener still fails with EADDRINUSE.
                     local.allowLocalEndpointReuse = true
-                    try await start(NWListener(using: local), address: "127.0.0.1", tls: false)
+                    try await start(NWListener(using: local), address: "127.0.0.1", tls: false, generation: generation)
                     break
                 } catch NWError.posix(.EADDRINUSE) where index + 1 < localPorts.count {
                     await waitForListenerCancellation()
@@ -110,23 +122,34 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
                 guard let certificate else { throw BrowserAccessHTTPRequest.invalid }
                 let listener = try NWListener(
                     using: certificate.parameters(interface: interface), on: NWEndpoint.Port(rawValue: UInt16(port))!)
-                try await start(listener, address: interface.address, tls: true)
+                try await start(listener, address: interface.address, tls: true, generation: generation)
             }
-            queue.sync {
+            await beforeStartTimer?()
+            try queue.sync {
+                guard running, startGeneration == generation else { throw CancellationError() }
+                refreshTimer?.cancel()
                 let timer = DispatchSource.makeTimerSource(queue: queue)
-                timer.schedule(deadline: .now(), repeating: .seconds(2))
+                timer.schedule(deadline: .now(), repeating: refreshInterval)
                 timer.setEventHandler { [weak self] in self?.refresh() }
                 refreshTimer = timer
                 timer.resume()
                 publish()
             }
-        } catch { stop(); throw error }
+        } catch {
+            queue.sync {
+                if startGeneration == generation { shutdown() }
+            }
+            throw error
+        }
     }
 
-    private func start(_ listener: NWListener, address: String, tls: Bool) async throws {
+    private func start(_ listener: NWListener, address: String, tls: Bool, generation: UInt64) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             queue.async { [self] in
-                guard running else { continuation.resume(throwing: CancellationError()); return }
+                guard running, startGeneration == generation else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
                 listeners.append(listener)
                 var resumed = false
                 listener.newConnectionHandler = { [weak self] connection in
@@ -139,7 +162,14 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
                     guard let self else { return }
                     switch state {
                     case .ready:
-                        guard !resumed, let port = listener.port?.rawValue, port != 0 else { return }
+                        guard !resumed else { return }
+                        // A stop or newer start can win before .ready runs on queue.
+                        guard running, startGeneration == generation else {
+                            resumed = true
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
+                        guard let port = listener.port?.rawValue, port != 0 else { return }
                         resumed = true
                         let scope = BrowserAccessScope(address: address, port: port, usesTLS: tls)
                         if tls { remoteScope = scope } else { localScope = scope }
@@ -150,7 +180,7 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
                             listeners.removeAll { $0 === listener }
                             cancel(listener)
                             continuation.resume(throwing: error)
-                        } else {
+                        } else if startGeneration == generation {
                             shutdown()
                         }
                     case .cancelled:
@@ -183,6 +213,7 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
     }
 
     private func shutdown() {
+        startGeneration &+= 1
         running = false
         listeners.forEach(cancel)
         listeners.removeAll()
@@ -322,13 +353,22 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
         }
     }
 
-    fileprivate func sendSessions(to connection: BrowserAccessConnection) {
-        guard isAuthorized(connection) else { connection.close(); return }
-        if let payload = try? JSONEncoder().encode(lastSessions),
-            let values = try? JSONSerialization.jsonObject(with: payload)
-        {
+    private func encodedSessions() -> Any? {
+        guard let payload = try? JSONEncoder().encode(lastSessions) else { return nil }
+        return try? JSONSerialization.jsonObject(with: payload)
+    }
+
+    @discardableResult
+    private func writeSessions(_ values: Any?, to connection: BrowserAccessConnection) -> Bool {
+        guard isAuthorized(connection) else { connection.close(); return false }
+        if let values {
             connection.sendJSON(["type": "sessions", "sessions": values])
         }
+        return true
+    }
+
+    fileprivate func sendSessions(to connection: BrowserAccessConnection) {
+        guard writeSessions(encodedSessions(), to: connection) else { return }
         refresh()
     }
 
@@ -349,7 +389,11 @@ nonisolated final class BrowserAccessServer: @unchecked Sendable {
                 guard running else { return }
                 if current != lastSessions {
                     lastSessions = current
-                    for connection in Array(connections.values) where connection.clientID != nil { sendSessions(to: connection) }
+                    let values = encodedSessions()
+                    // Write directly so delivering updates does not re-enter refresh().
+                    for connection in Array(connections.values) where connection.clientID != nil {
+                        writeSessions(values, to: connection)
+                    }
                 }
                 let ids = Set(current.map(\.id))
                 for connection in Array(connections.values) {
