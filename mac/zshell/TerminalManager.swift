@@ -116,6 +116,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// every launch starts with it hidden.
     @Published var isFPSCounterVisible = false
     @Published private(set) var isCommandPaletteVisible = false
+    var isWorkspacePaletteVisible: Bool { isCommandPaletteVisible || agentPalette.isPresented }
 
     /// File-content search for the Files panel, anchored to the selected
     /// project's panel root (see `RightSidebarView.syncModels`). Not
@@ -1546,6 +1547,39 @@ final class TerminalManager: nonisolated ObservableObject {
         }
     }
 
+    @discardableResult
+    func revealAgentSession(id: UUID) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(.agentPalette),
+            let session = projects.lazy.flatMap(\.sessions).first(where: { $0.id == id }),
+            !session.hasExited, session.agentStatus != nil, let window
+        else { return false }
+        revealSession(session)
+        session.markAutomationAgentSeen()
+        window.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.focusAgentSession(session, attemptsRemaining: 8)
+        }
+        return true
+    }
+
+    private func focusAgentSession(_ session: TerminalSession, attemptsRemaining: Int) {
+        guard let window, window.isKeyWindow, !isWorkspacePaletteVisible,
+            case .session(let focused)? = selectedProject?.focusedContent, focused === session
+        else { return }
+        if session.surface.window === window, let container = session.surface.superview as? TerminalContainerView,
+            container.focusOnAppear, !container.isHiddenOrHasHiddenAncestor
+        {
+            window.makeFirstResponder(session.surface)
+            if window.firstResponder === session.surface { return }
+        }
+        guard attemptsRemaining > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.focusAgentSession(session, attemptsRemaining: attemptsRemaining - 1)
+        }
+    }
+
     func toggleAgentPalette() {
         if agentPalette.isPresented {
             agentPalette.dismiss(restoreFocus: true)
@@ -2120,8 +2154,8 @@ final class TerminalManager: nonisolated ObservableObject {
 
         // Let the removal transaction finish before restoring the displaced
         // AppKit responder.
-        DispatchQueue.main.async {
-            guard let window, let responder else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let window, let responder, self?.isWorkspacePaletteVisible == false else { return }
             // A palette command may already have focused a new terminal or
             // editor. Never let restoration race that newer focus and win.
             if let current = window.firstResponder,

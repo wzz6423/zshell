@@ -197,6 +197,7 @@ struct TerminalNotificationRecord {
     var agentPaletteKeyMonitor: Any?
     var forwardedAgentEvents = 0
     var isCommandPaletteVisible = false
+    var isWorkspacePaletteVisible: Bool { isCommandPaletteVisible || agentPalette.isPresented }
     var commandPalettePreviousResponder: NSResponder?
     var hasAgentAttention = true
     var quickLaunches = 0
@@ -231,8 +232,7 @@ __AGENT_MONITOR__
 __AGENT_TOGGLE__
     func dismissCommandPalette() { isCommandPaletteVisible = false }
     static func isStableWorkspaceResponder(_ responder: NSResponder) -> Bool { true }
-    var selectedSession: TerminalSession?
-    func revealSession(_ session: TerminalSession) { selectedSession = session }
+    func revealAgentSession(id: UUID) -> Bool { false }
     func runQuickLaunchEntry(_ entry: QuickLaunchEntry) { quickLaunches += 1 }
     func showConversationHistory(all: Bool = false) {
         AgentConversationHistoryController.shared.show(for: self, filter: all ? .all : .recent)

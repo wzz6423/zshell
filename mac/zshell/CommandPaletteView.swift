@@ -247,7 +247,7 @@ struct CommandPaletteView: View {
     @State private var query = ""
     @State private var selection: String?
     @State private var projectFiles: [ProjectFileSearchItem] = []
-    @State private var fileResults: [ProjectFileSearchResult] = []
+    @State private var fileResults: (query: String, matches: [ProjectFileSearchResult]) = ("", [])
     @StateObject private var pointerSelectionController = PalettePointerSelectionController()
     @FocusState private var searchFocused: Bool
 
@@ -273,7 +273,7 @@ struct CommandPaletteView: View {
         .onDisappear { manager.restoreFocusAfterCommandPalette() }
         .task(id: fileIndexRoots) {
             projectFiles = []
-            fileResults = []
+            fileResults = ("", [])
             let roots = fileIndexRoots
             guard !roots.isEmpty else { return }
             let files = await ProjectFileSearch.index(roots: roots)
@@ -281,7 +281,10 @@ struct CommandPaletteView: View {
             projectFiles = files
         }
         .task(id: fileSearchID) {
-            fileResults = await ProjectFileSearch.search(query, in: projectFiles)
+            let search = fileSearchID
+            let matches = await ProjectFileSearch.search(search.query, in: search.files)
+            guard !Task.isCancelled, search == fileSearchID else { return }
+            fileResults = (search.query, matches)
         }
     }
 
@@ -596,10 +599,8 @@ struct CommandPaletteView: View {
         var buffer = Self.fuzzyMatcher.makeBuffer()
         var items = matching(commands, fuzzyQuery, buffer: &buffer)
         items.append(contentsOf: matchingFiles)
-        let sessions = matching(sessionCommands, fuzzyQuery, buffer: &buffer)
-        let pending = sessions.filter { $0.attentionPriority > 0 }
-        items.append(contentsOf: sessions.filter { $0.attentionPriority == 0 })
-        return pending + items
+        items.append(contentsOf: matching(sessionCommands, fuzzyQuery, buffer: &buffer))
+        return items
     }
 
     /// Rank matches within one section. Concatenating the independently ranked
@@ -632,7 +633,8 @@ struct CommandPaletteView: View {
     }
 
     private var matchingFiles: [PaletteCommand] {
-        fileResults.map { match in
+        guard fileResults.query == query else { return [] }
+        return fileResults.matches.map { match in
             let file = match.file
             let subtitle = [file.projectName, file.parentPath]
                 .compactMap { $0 }
@@ -743,6 +745,7 @@ struct CommandPaletteView: View {
     @ViewBuilder
     private func results(colors: CommandPaletteColors) -> some View {
         let items = filtered
+        let selectedIndex = selectedIndex(in: items)
         let pattern = query.trimmingCharacters(in: .whitespaces)
         let highlightQuery = pattern.isEmpty ? nil : Self.fuzzyMatcher.prepare(pattern)
         if items.isEmpty {
@@ -759,7 +762,7 @@ struct CommandPaletteView: View {
                             if index == 0 || items[index - 1].section != command.section {
                                 sectionHeader(command.section, isFirst: index == 0, colors: colors)
                             }
-                            row(command, index: index, highlightQuery: highlightQuery, colors: colors)
+                            row(command, isSelected: index == selectedIndex, highlightQuery: highlightQuery, colors: colors)
                                 .id(command.id)
                         }
                     }
@@ -767,10 +770,8 @@ struct CommandPaletteView: View {
                 }
                 .frame(maxHeight: 322)
                 .fixedSize(horizontal: false, vertical: true)
-                .onChange(of: selection) {
-                    if let selection {
-                        proxy.scrollTo(selection)
-                    }
+                .onChange(of: selectedIndex) {
+                    proxy.scrollTo(items[selectedIndex].id)
                 }
             }
         }
@@ -789,11 +790,10 @@ struct CommandPaletteView: View {
 
     private func row(
         _ command: PaletteCommand,
-        index: Int,
+        isSelected: Bool,
         highlightQuery: FuzzyQuery?,
         colors: CommandPaletteColors
     ) -> some View {
-        let isSelected = selection.map { command.id == $0 } ?? (index == 0)
         return Button {
             run(command)
         } label: {
@@ -921,18 +921,22 @@ struct CommandPaletteView: View {
 
     // MARK: - Actions
 
+    private func selectedIndex(in items: [PaletteCommand]) -> Int {
+        items.firstIndex { $0.id == selection } ?? 0
+    }
+
     private func move(_ delta: Int) {
         let items = filtered
         let count = items.count
         guard count > 0 else { return }
-        let current = items.firstIndex { $0.id == selection } ?? 0
+        let current = selectedIndex(in: items)
         selection = items[(current + delta + count) % count].id
     }
 
     private func runSelected() {
         let items = filtered
-        guard let command = selection.map({ id in items.first { $0.id == id } }) ?? items.first else { return }
-        run(command)
+        guard !items.isEmpty else { return }
+        run(items[selectedIndex(in: items)])
     }
 
     private func run(_ command: PaletteCommand) {

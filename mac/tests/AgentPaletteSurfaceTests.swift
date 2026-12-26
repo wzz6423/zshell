@@ -4,11 +4,18 @@ import SwiftUI
 
 private final class PaletteApplication: NSApplication {
     weak var fixture: NSWindow?
+    override var isActive: Bool { true }
     override var keyWindow: NSWindow? { fixture }
 }
 
 private final class PaletteWindow: NSWindow {
     override var isKeyWindow: Bool { NSApp.keyWindow === self }
+    private(set) var focusedParkedSession = false
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        if (responder as? NSView)?.superview is TerminalParkingContainerView { focusedParkedSession = true }
+        return super.makeFirstResponder(responder)
+    }
 }
 
 @main
@@ -42,6 +49,7 @@ struct AgentPaletteSurfaceTests {
         settings.preserveTerminalSessions = false
         settings.terminalStartupProgram = "/bin/cat"
         let manager = TerminalManager()
+        precondition(manager.projects.count == 1 && manager.selectedProject?.tabs.count == 1, "Restored a different backend's workspace")
         let window = PaletteWindow(
             contentRect: NSRect(x: -100000, y: -100000, width: 1100, height: 680),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -63,9 +71,9 @@ struct AgentPaletteSurfaceTests {
         let destination = manager.newProject()
         let source = destination.selectedSession!
         for session in [codex, claude, source] { AgentAutomationMonitor.shared.unregister(session) }
-        func report(_ session: TerminalSession, _ phase: ZshellAgentPhase) {
+        func report(_ session: TerminalSession, _ phase: ZshellAgentPhase, alias: String = "TwinWorker") {
             session.updateAutomationAgentStatus(
-                alias: "TwinWorker", kind: session === codex ? .codex : .claude,
+                alias: alias, kind: session === codex ? .codex : .claude,
                 phase: phase, authority: .command, reason: "", processID: nil, unseen: phase == .done)
         }
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
@@ -76,9 +84,13 @@ struct AgentPaletteSurfaceTests {
             manager.toggleCommandPalette()
             settle()
             let fields = views(window.contentView!).compactMap { $0 as? NSTextField }
-            guard let field = fields.first(where: {
-                ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "Search commands, files, and sessions…"
-            }) else { fatalError("Missing command field: \(text), \(manager.isCommandPaletteVisible), \(fields.compactMap(\.placeholderString))") }
+            guard
+                let field = fields.first(where: {
+                    ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "Search commands, files, and sessions…"
+                })
+            else {
+                fatalError("Missing command field: \(text), \(manager.isCommandPaletteVisible), \(fields.compactMap(\.placeholderString))")
+            }
             precondition(window.makeFirstResponder(field))
             let editor = field.currentEditor() as! NSTextView
             editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
@@ -89,7 +101,7 @@ struct AgentPaletteSurfaceTests {
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             settle()
         }
-        report(codex, .blocked)
+        report(codex, .blocked, alias: "Agent Sessions Helper")
         report(claude, .done)
         settle()
         precondition(window.makeFirstResponder(source.surface))
@@ -100,6 +112,8 @@ struct AgentPaletteSurfaceTests {
         let table = views(field.superview!).compactMap { $0 as? NSTableView }.first!
         precondition(!manager.isCommandPaletteVisible && table.numberOfRows == 2 && table.selectedRow == 0)
         precondition(claude.agentStatus?.phase == .done, "Reading the list acknowledged a completion")
+        report(codex, .blocked)
+        settle()
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         editor.insertText("TwinWorker", replacementRange: NSRange(location: 0, length: 0))
         settle()
@@ -113,8 +127,8 @@ struct AgentPaletteSurfaceTests {
         submit(editor)
         precondition(manager.selectedProject === destination, "Jump kept the wrong project: \(manager.selectedProject?.name ?? "nil")")
         precondition(manager.selectedSession === codex, "Duplicate agent names jumped to the wrong session")
-        precondition(window.firstResponder === codex.surface,
-                     "The focused surface lost first responder: responder=\(String(describing: window.firstResponder)), selectedProject=\(manager.selectedProject?.name ?? "nil"), selectedSession=\(manager.selectedSession?.id.uuidString ?? "nil"), expected=\(codex.id.uuidString)")
+        precondition(!window.focusedParkedSession, "Focused a parked surface before it reached its pane")
+        precondition(window.firstResponder === codex.surface, "The transferred terminal did not receive keyboard focus")
         report(codex, .blocked)
         manager.selectedProjectID = second.id
         let direct = query("TwinWorker")
@@ -122,8 +136,10 @@ struct AgentPaletteSurfaceTests {
         report(claude, .blocked)
         settle()
         submit(direct)
-        precondition(manager.selectedSession === codex && !manager.isCommandPaletteVisible,
-                     "Return selected \(manager.selectedSession?.title ?? "nil") \(manager.selectedSession?.id.uuidString ?? "nil"); expected \(codex.id), status \(codex.agentStatus?.phase.rawValue ?? "nil")")
+        precondition(manager.selectedSession === codex && !manager.isCommandPaletteVisible, "Return followed the new row order")
+        precondition(window.firstResponder === codex.surface, "Direct result did not focus the terminal")
+        precondition(!window.focusedParkedSession, "A command restored focus to a parked terminal")
+        precondition(codex.agentStatus?.phase != .done, "A revealed completion remained unseen")
         report(codex, .done)
         manager.toggleAgentPalette()
         settle()
@@ -148,12 +164,52 @@ struct AgentPaletteSurfaceTests {
         precondition(agentField() != nil && manager.selectedSession === codex, "Blank click jumped to a session")
         click(NSPoint(x: 40, y: table.rect(ofRow: 0).midY))
         precondition(agentField() == nil && manager.selectedSession === claude && window.firstResponder === claude.surface)
+        let stale = query("TwinWorker")
+        claude.agentStatus = nil
+        settle()
+        submit(stale)
+        precondition(manager.selectedSession === codex && !manager.isCommandPaletteVisible, "A removed selection blocked Return")
+
+        report(claude, .blocked)
+        precondition(manager.revealAgentSession(id: claude.id))
+        manager.toggleAgentPalette()
+        settle()
+        precondition(agentField()?.currentEditor() === window.firstResponder, "Deferred focus displaced the reopened agent list")
+        manager.toggleAgentPalette()
+        manager.toggleAgentPalette()
+        settle()
+        precondition(agentField()?.currentEditor() === window.firstResponder, "Closing a previous list displaced the reopened list")
+        manager.toggleAgentPalette()
+        let reopenedCommands = query("Agent Sessions")
+        precondition(reopenedCommands === window.firstResponder, "Closing the list displaced command search")
+        submit(reopenedCommands)
+        manager.toggleAgentPalette()
+        settle()
+
         settings.setCommandEnabled(false, for: .agentPalette)
-        _ = query("Agent Sessions")
-        precondition(manager.isCommandPaletteVisible && agentField() == nil,
-                     "Disabled agent command stayed in command results")
+        submit(query("Agent Sessions"))
+        precondition(
+            manager.isCommandPaletteVisible && agentField() == nil,
+            "Disabled agent command stayed in command results")
         manager.dismissCommandPalette()
-        print("PASS \(CommandLine.arguments[1]): agent palette handoff, search, reorder, transfer, stale status, click and Return")
+        settle()
+
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("search")
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["InboxSearchAaaa.txt", "InboxSearchBbbb.txt"] {
+            try! name.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        destination.customDirectory = folder.path
+        let files = query("InboxSearchAaaa")
+        files.insertText("InboxSearchBbbb", replacementRange: NSRange(location: 0, length: files.string.utf16.count))
+        settle()
+        submit(files)
+        precondition(
+            manager.selectedProject === destination && destination.focusedContent?.title == "InboxSearchBbbb.txt",
+            "The second search retained a stale file selection")
+        print(
+            "PASS \(CommandLine.arguments[1]): command priority, handoff, reorder, transfer, focus, stale results, click, Return and file search"
+        )
     }
 
     private static func settle() {

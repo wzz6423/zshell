@@ -28,8 +28,8 @@ with tempfile.TemporaryDirectory(prefix="zshell-agent-palette-", dir="/tmp") as 
     arguments.remove("-O")
     arguments += [ROOT / "mac/tests/AgentPaletteSurfaceTests.swift", ROOT / "mac/tests/QuickTerminalOffscreen.swift", "-o", binary]
     subprocess.run(arguments, cwd=ROOT, check=True, timeout=120)
-    try:
-        for backend in ("libghostty", "alacritty"):
+    for backend in ("libghostty", "alacritty"):
+        try:
             home = temporary / backend
             config = home / ".config/zshell-dev/config.toml"
             config.parent.mkdir(parents=True)
@@ -41,5 +41,5 @@ with tempfile.TemporaryDirectory(prefix="zshell-agent-palette-", dir="/tmp") as 
                                XDG_CONFIG_HOME=str(home / ".config"), TMPDIR=str(home / "tmp"),
                                ZSHELL_PTY_MUX_DIRECTORY=str(home / "mux"), ZSHELL_SSH_AGENT_RESOLVED="1")
             subprocess.run([binary, backend, home], cwd=home, env=environment, check=True, timeout=45)
-    finally:
-        subprocess.run(["defaults", "delete", domain], capture_output=True, check=False)
+        finally:
+            subprocess.run(["defaults", "delete", domain], capture_output=True, check=False)

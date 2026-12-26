@@ -32,6 +32,7 @@ struct TerminalHostView: NSViewRepresentable {
         let terminal = session.surface
         let didFocus = onFocused
         container.terminal = terminal
+        container.canRestoreFocus = { [weak manager] in manager?.isWorkspacePaletteVisible == false }
         container.focusOnAppear = isFocused
         terminal.onBecomeFirstResponder = { [weak session] in
             session?.terminalDidBecomeFocused(); didFocus()
@@ -211,6 +212,7 @@ final class TerminalParkingContainerView: NSView {
 /// this only performs the makeFirstResponder.
 final class TerminalContainerView: NSView {
     weak var terminal: NSView?
+    var canRestoreFocus: (() -> Bool)?
     private var materialBackground: NSVisualEffectView?
     var focusOnAppear = true {
         didSet {
@@ -535,8 +537,13 @@ final class TerminalContainerView: NSView {
                 self.focusOnAppear,
                 NSApp.isActive,
                 window.isKeyWindow,
+                terminal.superview === self,
                 terminal.window === window
             else { return }
+            guard self.canRestoreFocus?() != false else {
+                self.pendingFocusRequest = false
+                return
+            }
             if window.makeFirstResponder(terminal) {
                 self.pendingFocusRequest = false
             }

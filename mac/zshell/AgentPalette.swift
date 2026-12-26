@@ -122,12 +122,14 @@ final class AgentPaletteController: NSObject {
         overlay.removeFromSuperview()
         let window = self.window
         let responder = previousResponder
+        let ownerManager = manager
         self.window = nil
         previousResponder = nil
         manager = nil
 
         guard restoreFocus, let window, let responder else { return }
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak ownerManager] in
+            guard ownerManager?.isWorkspacePaletteVisible == false else { return }
             if let current = window.firstResponder,
                 current !== responder,
                 TerminalManager.isStableWorkspaceResponder(current)
@@ -403,33 +405,6 @@ extension AgentPaletteController: NSTableViewDataSource, NSTableViewDelegate {
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         tableView.reloadData(forRowIndexes: IndexSet(integersIn: 0 ..< filteredEntries.count), columnIndexes: IndexSet(integer: 0))
-    }
-}
-
-extension TerminalManager {
-    @discardableResult
-    func revealAgentSession(id: UUID) -> Bool {
-        guard AppSettings.shared.isCommandEnabled(.agentPalette),
-            let session = projects.lazy.flatMap(\.sessions).first(where: { $0.id == id }),
-            !session.hasExited, session.agentStatus != nil
-        else { return false }
-        revealSession(session)
-        session.markAutomationAgentSeen()
-        presentationWindow?.makeKeyAndOrderFront(nil)
-        func focusSurface(_ attempt: Int = 0) {
-            DispatchQueue.main.async { [weak self, weak session] in
-                guard let self, let session, selectedSession === session, !isCommandPaletteVisible else { return }
-                if let window = session.surface.window {
-                    window.makeFirstResponder(session.surface)
-                } else if attempt < 4 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-                        focusSurface(attempt + 1)
-                    }
-                }
-            }
-        }
-        focusSurface()
-        return true
     }
 }
 
