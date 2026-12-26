@@ -67,6 +67,7 @@ class SettingsCardPicker: NSView {
     private var lastDisplayLinkTimestamp: CFTimeInterval?
     private var displayLink: CADisplayLink?
     private weak var observedWindow: NSWindow?
+    private var isObservingAppResignActive = false
 
     private var lensCenterX = SettingsDraggableGlassSpring(value: 0)
     private var lensCenterY = SettingsDraggableGlassSpring(value: 0)
@@ -138,6 +139,7 @@ class SettingsCardPicker: NSView {
     deinit {
         stopDisplayLink()
         removeWindowObservers()
+        NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
@@ -223,6 +225,7 @@ class SettingsCardPicker: NSView {
             name: NSApplication.didResignActiveNotification,
             object: NSApp
         )
+        isObservingAppResignActive = true
     }
 
     @objc private func handleWindowCancelDrag() {
@@ -906,13 +909,19 @@ class SettingsCardPicker: NSView {
     }
 
     private func removeWindowObservers() {
-        guard let observedWindow else { return }
         let center = NotificationCenter.default
-        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: observedWindow)
-        center.removeObserver(self, name: NSWindow.willCloseNotification, object: observedWindow)
-        center.removeObserver(self, name: NSWindow.willMiniaturizeNotification, object: observedWindow)
-        center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: NSApp)
-        self.observedWindow = nil
+        if let observedWindow {
+            center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: observedWindow)
+            center.removeObserver(self, name: NSWindow.willCloseNotification, object: observedWindow)
+            center.removeObserver(self, name: NSWindow.willMiniaturizeNotification, object: observedWindow)
+            self.observedWindow = nil
+        }
+        // Remove app-level observation independently so a deallocated host window
+        // cannot strand the NSApp observer on NotificationCenter.default.
+        if isObservingAppResignActive {
+            center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: NSApp)
+            isObservingAppResignActive = false
+        }
     }
 }
 

@@ -37,6 +37,43 @@ private final class HoverProbePanel: NSPanel {
     override var mouseLocationOutsideOfEventStream: NSPoint { mockMouseLocation }
 }
 
+extension NotificationCenter {
+    static var trackedPickerID: ObjectIdentifier?
+    static var didResignActiveAddCount = 0
+    static var didResignActiveRemoveCount = 0
+
+    @objc func themeDragProbeAddObserver(
+        _ observer: Any,
+        selector aSelector: Selector,
+        name aName: NSNotification.Name?,
+        object anObject: Any?
+    ) {
+        if let target = Self.trackedPickerID,
+            let picker = observer as? SettingsCardPicker,
+            ObjectIdentifier(picker) == target,
+            aName == NSApplication.didResignActiveNotification
+        {
+            Self.didResignActiveAddCount += 1
+        }
+        themeDragProbeAddObserver(observer, selector: aSelector, name: aName, object: anObject)
+    }
+
+    @objc func themeDragProbeRemoveObserver(
+        _ observer: Any,
+        name aName: NSNotification.Name?,
+        object anObject: Any?
+    ) {
+        if let target = Self.trackedPickerID,
+            let picker = observer as? SettingsCardPicker,
+            ObjectIdentifier(picker) == target,
+            aName == NSApplication.didResignActiveNotification
+        {
+            Self.didResignActiveRemoveCount += 1
+        }
+        themeDragProbeRemoveObserver(observer, name: aName, object: anObject)
+    }
+}
+
 // Minimal stubs matching Theme.swift so the real SettingsThemePicker compiles without GhosttyTheme.
 enum AppTheme: String, CaseIterable, Identifiable {
     case system
@@ -1087,6 +1124,68 @@ struct ThemePickerDragProbe {
 
             panel.contentView = nil
             panel.close()
+        }
+
+        // Regression 6C: NSApplication.didResignActiveNotification is removed even if
+        // the hosting window deallocates while the picker is still retained.
+        if !reduceMotion && !reduceTransparency {
+            let addOrig = class_getInstanceMethod(
+                NotificationCenter.self,
+                #selector(NotificationCenter.addObserver(_:selector:name:object:))
+            )!
+            let addProbe = class_getInstanceMethod(
+                NotificationCenter.self,
+                #selector(NotificationCenter.themeDragProbeAddObserver(_:selector:name:object:))
+            )!
+            let removeOrig = class_getInstanceMethod(
+                NotificationCenter.self,
+                #selector(NotificationCenter.removeObserver(_:name:object:))
+            )!
+            let removeProbe = class_getInstanceMethod(
+                NotificationCenter.self,
+                #selector(NotificationCenter.themeDragProbeRemoveObserver(_:name:object:))
+            )!
+            method_exchangeImplementations(addOrig, addProbe)
+            method_exchangeImplementations(removeOrig, removeProbe)
+            defer {
+                NotificationCenter.trackedPickerID = nil
+                method_exchangeImplementations(addOrig, addProbe)
+                method_exchangeImplementations(removeOrig, removeProbe)
+            }
+
+            NotificationCenter.didResignActiveAddCount = 0
+            NotificationCenter.didResignActiveRemoveCount = 0
+            weak var weakPanel: NSPanel?
+            weak var weakPicker: SettingsThemePicker?
+
+            autoreleasepool {
+                var retainedPicker: SettingsThemePicker? = SettingsThemePicker { _ in }
+                weakPicker = retainedPicker
+                NotificationCenter.trackedPickerID = ObjectIdentifier(retainedPicker!)
+                autoreleasepool {
+                    let panel = makePanel()
+                    weakPanel = panel
+                    panel.contentView = retainedPicker
+                    panel.orderBack(nil)
+                    retainedPicker?.layoutSubtreeIfNeeded()
+                    precondition(NotificationCenter.didResignActiveAddCount == 1,
+                                 "Hosting picker in window must register didResignActive observer")
+                    panel.close()
+                }
+                wait(0.02)
+                precondition(weakPanel == nil, "Host panel must deallocate after closing")
+                precondition(weakPicker != nil, "Picker remains retained after host panel deallocation")
+                // Posting while picker is still retained and windowless must remain harmless.
+                NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+                retainedPicker = nil
+            }
+            wait(0.02)
+            precondition(weakPicker == nil, "Picker must deallocate cleanly after host window release")
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            precondition(
+                NotificationCenter.didResignActiveRemoveCount == NotificationCenter.didResignActiveAddCount,
+                "didResignActive observer must be removed even after host window deallocates (added=\(NotificationCenter.didResignActiveAddCount), removed=\(NotificationCenter.didResignActiveRemoveCount))"
+            )
         }
     }
 
