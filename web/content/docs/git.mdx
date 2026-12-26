@@ -205,12 +205,12 @@ the way.
 
 Click **Review Changes…** in the Git panel to open a native review window:
 
-- **Latest Turn** compares the selected agent's start and finish snapshots. It includes every workspace edit during that interval, regardless of author.
+- **Agent Turn** lists up to 64 completed turns for each agent in the current app session. Select a numbered turn to compare its start and finish snapshots. The comparison includes every workspace edit during that interval, regardless of author.
 - **Uncommitted** compares HEAD with the current working tree, including staged and untracked files.
 - **Entire Branch** compares the merge base with your selected base branch to the current working tree, including commits and uncommitted files.
 
-Select a file, then a hunk. In Latest Turn, **Keep Hunk** marks that hunk reviewed; **Revert Hunk** reverses it in the working tree. Neither action changes the Git index. The view continues to show the original snapshot and each decision.
+Select a file, then a hunk. In **Agent Turn**, **Keep Hunk** marks that hunk reviewed; **Revert Hunk** reverses it in the working tree. **Revert Turn** reverses every change from the selected turn, including kept hunks. It preserves later non-overlapping edits in changed files. It leaves the Git index unchanged. If a later edit is missing, duplicated, or conflicts with the turn, the whole revert is cancelled. If writing any file fails, Zshell restores earlier files. The view continues to show the original snapshot and each decision.
 
-Revert refuses a changed file or HEAD, an unsafe path, an active agent in the repository, or overlapping agent turns. Binary and mode-only changes are read-only. Files over 5 MiB and unsafe paths are listed as unavailable; a snapshot exceeding 2,048 dirty paths, 25 MiB of captured content, or the capture time limit is unavailable.
+Revert refuses a changed file or HEAD, an unsafe path, staged changes to a target file, an active agent in the repository, or overlapping agent turns. Unrelated staged changes do not block revert. Binary and mode-only changes are read-only. Files over 5 MiB and unsafe paths are listed as unavailable; a snapshot exceeding 2,048 dirty paths, 25 MiB of captured content, or the capture time limit is unavailable.
 
-Turn snapshots last for the current app session. A reliable start and completion event is required: Pi, OpenCode, and Grok have native lifecycle integrations; guarded agent prompts capture a start, but still need a completion event. If those events are missing, Latest Turn reports that no completed snapshot is available.
+Turn snapshots last for the current app session. A reliable start and completion event is required: Pi, OpenCode, and Grok have native lifecycle integrations; guarded agent prompts capture a start, but still need a completion event. If those events are missing, Agent Turn reports that no completed snapshot is available. SSH sessions do not create local snapshots.

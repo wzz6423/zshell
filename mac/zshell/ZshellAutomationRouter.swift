@@ -653,7 +653,7 @@ enum ZshellAutomationRouter {
             )
         }
 
-        if status.phase != .working {
+        if status.phase != .working, session.remoteConnection == nil, session.remotePasteTarget == nil {
             await AgentTurnReviewStore.shared.begin(
                 sessionID: session.id, alias: status.alias,
                 directory: session.currentDirectoryPath
@@ -805,7 +805,7 @@ enum ZshellAutomationRouter {
                 "Native lifecycle reports require a live matching provider ancestor in this terminal."
             )
         }
-        guard task == nil else {
+        guard task == nil, session.remoteConnection == nil, session.remotePasteTarget == nil else {
             return success(request, paneSnapshot(caller, caller: caller))
         }
         if interrupted {

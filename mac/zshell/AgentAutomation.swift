@@ -345,7 +345,8 @@ final class AgentAutomationMonitor {
             TerminalManager.automationManagers.contains { manager in
                 manager.projects.contains { project in
                     project.sessions.contains { session in
-                        guard !session.hasExited, let phase = session.agentStatus?.phase,
+                        guard !session.hasExited, session.remoteConnection == nil, session.remotePasteTarget == nil,
+                            let phase = session.agentStatus?.phase,
                             phase == .working || phase == .blocked || phase == .unknown
                         else { return false }
                         let directory = URL(fileURLWithPath: session.currentDirectoryPath)

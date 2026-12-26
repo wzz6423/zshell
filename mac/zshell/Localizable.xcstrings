@@ -112927,109 +112927,430 @@
         }
       }
     },
-    "Latest Turn": {
+    "Agent Turn": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "آخر جولة"
+            "value": "جولة الوكيل"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Letzter Durchlauf"
+            "value": "Agentendurchlauf"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Latest Turn"
+            "value": "Agent Turn"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Último turno"
+            "value": "Turno del agente"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dernier tour"
+            "value": "Tour de l’agent"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Giliran Terakhir"
+            "value": "Giliran Agen"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ultimo turno"
+            "value": "Turno agente"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "直近のターン"
+            "value": "エージェントのターン"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 턴"
+            "value": "에이전트 턴"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Laatste beurt"
+            "value": "Agentbeurt"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Último turno"
+            "value": "Turno do agente"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Последний ход"
+            "value": "Ход агента"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "รอบล่าสุด"
+            "value": "รอบของเอเจนต์"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Son Tur"
+            "value": "Aracı Turu"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lượt gần nhất"
+            "value": "Lượt của tác nhân"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近一轮"
+            "value": "智能体轮次"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近一輪"
+            "value": "智慧體輪次"
+          }
+        }
+      }
+    },
+    "Revert Turn": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التراجع عن الجولة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchlauf rückgängig machen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revert Turn"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revertir turno"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler le tour"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batalkan Giliran"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annulla turno"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターンを元に戻す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "턴 되돌리기"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beurt terugdraaien"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reverter turno"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить ход"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ย้อนกลับรอบ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turu Geri Al"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tác lượt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回退整轮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回復整輪"
+          }
+        }
+      }
+    },
+    "Revert all changes from this turn, including kept hunks? Conflicting edits or changes to staged content will cancel the revert.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد التراجع عن كل تغييرات هذه الجولة، بما فيها المقاطع المحتفظ بها؟ ستُلغي التعارضات أو التغييرات في المحتوى المُجهّز عملية التراجع."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Änderungen dieses Durchlaufs einschließlich beibehaltener Abschnitte rückgängig machen? Bei Konflikten oder Änderungen an vorgemerkten Inhalten wird der Vorgang abgebrochen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revert all changes from this turn, including kept hunks? Conflicting edits or changes to staged content will cancel the revert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Revertir todos los cambios de este turno, incluidos los bloques conservados? Si hay conflictos o cambios en el contenido preparado, se cancelará la operación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler toutes les modifications de ce tour, y compris les blocs conservés ? Tout conflit ou changement du contenu indexé annulera l’opération."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batalkan semua perubahan pada giliran ini, termasuk bagian yang dipertahankan? Konflik atau perubahan pada konten yang disiapkan akan membatalkan tindakan ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annullare tutte le modifiche di questo turno, inclusi i blocchi mantenuti? In caso di conflitti o modifiche al contenuto nell’indice, l’operazione verrà annullata."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持したハンクを含め、このターンのすべての変更を元に戻しますか？競合やステージ済みの内容の変更があると、操作は中止されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "유지한 변경 블록을 포함하여 이 턴의 모든 변경 사항을 되돌리시겠습니까? 충돌이 있거나 스테이징된 내용이 변경되면 되돌리기가 취소됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle wijzigingen van deze beurt terugdraaien, ook de behouden blokken? Bij conflicten of wijzigingen in de klaargezette inhoud wordt de actie geannuleerd."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reverter todas as alterações deste turno, incluindo os blocos mantidos? Conflitos ou mudanças no conteúdo preparado cancelarão a reversão."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить все изменения этого хода, включая сохранённые фрагменты? При конфликтах или изменениях в индексе операция будет отменена."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ย้อนกลับการเปลี่ยนแปลงทั้งหมดในรอบนี้ รวมถึงส่วนที่เก็บไว้หรือไม่ หากมีข้อขัดแย้งหรือเนื้อหาที่จัดเตรียมไว้เปลี่ยนไป การย้อนกลับจะถูกยกเลิก"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korunan parçalar dahil bu turdaki tüm değişiklikler geri alınsın mı? Çakışma olursa veya hazırlanan içerik değişirse işlem iptal edilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tác mọi thay đổi trong lượt này, kể cả các đoạn đã giữ? Xung đột hoặc thay đổi trong nội dung đã đưa vào vùng chờ sẽ hủy thao tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回退这一轮的所有更改，包括标记为保留的更改段？如果有冲突或暂存内容发生变化，将取消回退。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回復這一輪的所有變更，包括標示為保留的變更區塊？如果有衝突或暫存內容發生變化，將取消回復。"
+          }
+        }
+      }
+    },
+    "The turn conflicts with later edits or staged changes. Revert was cancelled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تتعارض الجولة مع تعديلات لاحقة أو تغييرات مُجهّزة. أُلغيت عملية التراجع."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Durchlauf steht im Konflikt mit späteren Bearbeitungen oder vorgemerkten Änderungen. Der Vorgang wurde abgebrochen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The turn conflicts with later edits or staged changes. Revert was cancelled."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El turno entra en conflicto con ediciones posteriores o cambios preparados. Se canceló la reversión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce tour est en conflit avec des modifications ultérieures ou indexées. L’opération a été annulée."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giliran bertentangan dengan suntingan berikutnya atau perubahan yang disiapkan. Tindakan dibatalkan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il turno è in conflitto con modifiche successive o nell’indice. Operazione annullata."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このターンは、その後の編集またはステージ済みの変更と競合しています。操作を中止しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 턴이 이후 편집 또는 스테이징된 변경 사항과 충돌하여 되돌리기를 취소했습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De beurt conflicteert met latere bewerkingen of klaargezette wijzigingen. De actie is geannuleerd."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O turno está em conflito com edições posteriores ou alterações preparadas. A reversão foi cancelada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ход конфликтует с последующими правками или изменениями в индексе. Операция отменена."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รอบนี้ขัดแย้งกับการแก้ไขภายหลังหรือการเปลี่ยนแปลงที่จัดเตรียมไว้ จึงยกเลิกการย้อนกลับ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tur, sonraki düzenlemelerle veya hazırlanan değişikliklerle çakışıyor. Geri alma iptal edildi."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lượt này xung đột với chỉnh sửa sau đó hoặc thay đổi trong vùng chờ. Đã hủy hoàn tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一轮与后续编辑或暂存更改冲突，已取消回退。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這一輪與後續編輯或暫存變更衝突，已取消回復。"
           }
         }
       }

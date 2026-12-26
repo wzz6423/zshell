@@ -13,6 +13,7 @@ nonisolated enum AgentReviewError: Error, LocalizedError {
     case limit
     case unsafePath
     case stale
+    case conflict
     case unavailable
     case active
     case overlapping
@@ -25,6 +26,7 @@ nonisolated enum AgentReviewError: Error, LocalizedError {
         case .limit: String(localized: "Review snapshot exceeded its size or time limit.")
         case .unsafePath: String(localized: "This file cannot be safely reviewed or reverted.")
         case .stale: String(localized: "The file changed after this review snapshot. Revert was cancelled.")
+        case .conflict: String(localized: "The turn conflicts with later edits or staged changes. Revert was cancelled.")
         case .unavailable: String(localized: "No completed turn snapshot is available for this agent.")
         case .active: String(localized: "Wait for all agents in this repository to finish before reverting.")
         case .overlapping: String(localized: "Concurrent agent turns share this snapshot. Revert is unavailable.")
@@ -44,6 +46,7 @@ nonisolated struct AgentWorkspaceSnapshot: Sendable {
     let head: String?
     let branch: String?
     let excluded: Set<String>
+    var staged: [String: String] = [:]
 }
 
 nonisolated struct AgentReviewFile: Identifiable, Sendable {
@@ -95,13 +98,55 @@ nonisolated enum AgentReviewGit {
             in: root, environment: environment, input: input, limit: limit
         )
         guard !result.truncated else { throw AgentReviewError.limit }
-        guard result.status == 0 else { throw AgentReviewError.git(result.stderr) }
+        guard result.status == 0 else { throw AgentReviewError.git("\(args.joined(separator: " ")): \(result.stderr)") }
         return result.stdout
     }
 
     static func string(_ args: [String], in root: String) throws -> String {
         let data = try command(args, in: root)
         return String(decoding: data.last == 10 ? data.dropLast() : data[...], as: UTF8.self)
+    }
+
+    private static func stagedPaths(in root: String, paths: [String]) throws -> [String: String] {
+        guard paths.count <= maxPaths else { throw AgentReviewError.limit }
+        guard !paths.isEmpty else { return [:] }
+        let unmerged = try command(["ls-files", "--unmerged", "-z"], in: root)
+        guard let unmergedText = String(data: unmerged, encoding: .utf8) else { throw AgentReviewError.unsafePath }
+        var staged: [String: String] = [:]
+        for record in unmergedText.split(separator: "\0") {
+            guard let separator = record.firstIndex(of: "\t") else { throw AgentReviewError.unsafePath }
+            staged[String(record[record.index(after: separator)...])] = "000000 000000 000000 000000 U"
+        }
+        let conflicted = Set(staged.keys)
+        let safePaths = paths.filter { !conflicted.contains($0) }
+        guard !safePaths.isEmpty else { return staged }
+        var chunks: [[String]] = []
+        var chunk: [String] = []
+        var chunkBytes = 0
+        for path in safePaths {
+            let pathBytes = path.utf8.count + 1
+            if chunkBytes + pathBytes > (64 << 10), !chunk.isEmpty {
+                chunks.append(chunk)
+                chunk = []
+                chunkBytes = 0
+            }
+            chunk.append(path)
+            chunkBytes += pathBytes
+        }
+        if !chunk.isEmpty { chunks.append(chunk) }
+        for paths in chunks {
+            let raw = try command(
+                ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z", "--"] + paths,
+                in: root
+            )
+            guard let text = String(data: raw, encoding: .utf8) else { throw AgentReviewError.unsafePath }
+            let records = text.split(separator: "\0")
+            guard records.count.isMultiple(of: 2) else { throw AgentReviewError.unsafePath }
+            for index in stride(from: 0, to: records.count, by: 2) {
+                staged[String(records[index + 1])] = String(records[index])
+            }
+        }
+        return staged
     }
 
     static func capture(
@@ -169,7 +214,7 @@ nonisolated enum AgentReviewGit {
         return AgentWorkspaceSnapshot(
             root: canonicalRoot,
             tree: String(decoding: treeData, as: UTF8.self).trimmingCharacters(in: .newlines),
-            head: head, branch: branch, excluded: excluded
+            head: head, branch: branch, excluded: excluded, staged: try stagedPaths(in: canonicalRoot, paths: Array(paths))
         )
     }
 
@@ -353,47 +398,53 @@ nonisolated enum AgentReviewGit {
         let wasDeleted = file.afterBlob == nil && revertedIDs.isEmpty
         let expectedMode = wasDeleted ? nil : (file.afterBlob == nil ? file.beforeMode : file.afterMode)
         let remove = file.beforeBlob == nil && updated.isEmpty
-        try withParent(root: after.root, path: file.path) { parent, name in
-            func verify() throws -> mode_t? {
-                let live = try readFile(parent: parent, name: name)
-                guard live?.data == (wasDeleted ? nil : expected), live?.mode == expectedMode else {
-                    throw AgentReviewError.stale
-                }
-                return live?.permissions
+        let live = try readFile(root: after.root, path: file.path)
+        guard live?.data == (wasDeleted ? nil : expected), live?.mode == expectedMode else { throw AgentReviewError.stale }
+        let change = try Replacement(root: after.root, file: file, live: live, updated: remove ? nil : updated)
+        try apply([change]) {}
+    }
+
+    struct WorktreeFile: Equatable {
+        let data: Data
+        let mode: String
+        let permissions: mode_t
+    }
+
+    private nonisolated final class Replacement {
+        let parent: Int32
+        let name: String
+        let temporary = ".zshell-review-\(UUID().uuidString)"
+        let recovery: AgentReviewError
+        let root: String
+        let path: String
+        let live: WorktreeFile?
+        let replacement: WorktreeFile?
+        var applied = false
+        var ownsTemporary = false
+
+        init(root: String, file: AgentReviewFile, live: WorktreeFile?, updated: Data?) throws {
+            self.root = root
+            path = file.path
+            (parent, name) = try withParent(root: root, path: file.path) { parent, name in
+                let descriptor = fcntl(parent, F_DUPFD_CLOEXEC, 0)
+                guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+                return (descriptor, name)
             }
-            let permissions = try verify()
-            let temporary = ".zshell-review-\(UUID().uuidString)"
-            let parentPath = (file.path as NSString).deletingLastPathComponent
-            let recoveryPath = parentPath.isEmpty ? temporary : parentPath + "/" + temporary
-            let recoveryError = AgentReviewError.concurrent(
-                URL(fileURLWithPath: after.root).appendingPathComponent(recoveryPath).path
-            )
-            if remove {
-                // Move first, then check the displaced file. A final read
-                // followed by unlink alone could delete a concurrent save.
-                guard renameatx_np(parent, name, parent, temporary, UInt32(RENAME_EXCL)) == 0 else {
-                    throw AgentReviewError.stale
-                }
-                let displaced = try? readFile(parent: parent, name: temporary)
-                guard displaced?.data == expected, displaced?.permissions == permissions else {
-                    guard renameatx_np(parent, temporary, parent, name, UInt32(RENAME_EXCL)) == 0 else {
-                        throw recoveryError
-                    }
-                    throw AgentReviewError.stale
-                }
-                guard unlinkat(parent, temporary, 0) == 0 else { throw recoveryError }
-                return
+            recovery = .concurrent(
+                URL(fileURLWithPath: root).appendingPathComponent(file.path)
+                    .deletingLastPathComponent().appendingPathComponent(temporary).path)
+            self.live = live
+            let mode = live?.mode ?? file.beforeMode
+            replacement = updated.map {
+                WorktreeFile(data: $0, mode: mode, permissions: live?.permissions ?? (mode == "100755" ? 0o755 : 0o644))
             }
+            guard let replacement else { return }
             let descriptor = openat(parent, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
             guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-            var removeTemporary = true
-            defer {
-                close(descriptor)
-                if removeTemporary { unlinkat(parent, temporary, 0) }
-            }
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
-            try handle.write(contentsOf: updated)
-            if !wasDeleted {
+            ownsTemporary = true
+            defer { close(descriptor) }
+            try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).write(contentsOf: replacement.data)
+            if live != nil {
                 let original = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
                 guard original >= 0 else { throw AgentReviewError.stale }
                 defer { close(original) }
@@ -401,38 +452,159 @@ nonisolated enum AgentReviewGit {
                     throw POSIXError(.init(rawValue: errno) ?? .EIO)
                 }
             }
-            let mode = file.afterBlob == nil ? file.beforeMode : file.afterMode
-            guard fchmod(descriptor, permissions ?? (mode == "100755" ? 0o755 : 0o644)) == 0,
-                fsync(descriptor) == 0
-            else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-            guard try verify() == permissions else { throw AgentReviewError.stale }
-            let flags = wasDeleted ? UInt32(RENAME_EXCL) : UInt32(RENAME_SWAP)
-            guard renameatx_np(parent, temporary, parent, name, flags) == 0 else {
-                throw AgentReviewError.stale
+            guard fchmod(descriptor, replacement.permissions) == 0, fsync(descriptor) == 0 else {
+                throw POSIXError(.init(rawValue: errno) ?? .EIO)
             }
-            if !wasDeleted {
-                removeTemporary = false
-                let displaced = try? readFile(parent: parent, name: temporary)
-                guard displaced?.data == expected, displaced?.permissions == permissions else {
-                    guard renameatx_np(parent, temporary, parent, name, UInt32(RENAME_SWAP)) == 0 else {
-                        throw recoveryError
-                    }
-                    let replacement = try? readFile(parent: parent, name: temporary)
-                    guard replacement?.data == updated, replacement?.permissions == permissions else {
-                        throw recoveryError
-                    }
-                    removeTemporary = true
-                    throw AgentReviewError.stale
-                }
-                removeTemporary = true
+        }
+
+        deinit {
+            if ownsTemporary { unlinkat(parent, temporary, 0) }
+            close(parent)
+        }
+
+        func install() throws {
+            try verifyParent()
+            guard try readFile(parent: parent, name: name) == live,
+                try readFile(parent: parent, name: temporary) == replacement
+            else { throw AgentReviewError.stale }
+            let result =
+                replacement == nil
+                ? renameatx_np(parent, name, parent, temporary, UInt32(RENAME_EXCL))
+                : renameatx_np(parent, temporary, parent, name, UInt32(live == nil ? RENAME_EXCL : RENAME_SWAP))
+            guard result == 0 else { throw AgentReviewError.stale }
+            ownsTemporary = false
+            applied = true
+            try verify()
+        }
+
+        func verify() throws {
+            try verifyParent()
+            guard try readFile(parent: parent, name: temporary) == live,
+                try readFile(parent: parent, name: name) == replacement
+            else { throw AgentReviewError.stale }
+        }
+
+        func verifyParent() throws {
+            try withParent(root: root, path: path) { current, _ in
+                var expectedStat = stat()
+                var currentStat = stat()
+                guard fstat(parent, &expectedStat) == 0, fstat(current, &currentStat) == 0,
+                    expectedStat.st_dev == currentStat.st_dev, expectedStat.st_ino == currentStat.st_ino
+                else { throw AgentReviewError.stale }
+            }
+        }
+
+        func restore() throws {
+            guard applied else { return }
+            if live == nil {
+                guard renameatx_np(parent, name, parent, temporary, UInt32(RENAME_EXCL)) == 0 else { throw AgentReviewError.stale }
+            } else {
+                let flags = UInt32(replacement == nil ? RENAME_EXCL : RENAME_SWAP)
+                guard renameatx_np(parent, temporary, parent, name, flags) == 0 else { throw recovery }
+            }
+            if let replacement {
+                guard (try? readFile(parent: parent, name: temporary)) == replacement else { throw recovery }
+                ownsTemporary = true
             }
         }
     }
 
-    struct WorktreeFile {
-        let data: Data
-        let mode: String
-        let permissions: mode_t
+    private static func apply(_ changes: [Replacement], validate: () throws -> Void) throws {
+        do {
+            try validate()
+            for change in changes { try change.install() }
+            try validate()
+            for change in changes { try change.verify() }
+        } catch {
+            var failure = error
+            for change in changes.reversed() {
+                do { try change.restore() } catch { failure = error }
+            }
+            throw failure
+        }
+        for change in changes where change.live != nil {
+            _ = unlinkat(change.parent, change.temporary, 0)
+        }
+    }
+
+    private static func uniqueRange(_ block: Data, in data: Data) throws -> Range<Int> {
+        guard !block.isEmpty, let range = data.range(of: block),
+            range.lowerBound == 0 || data[range.lowerBound - 1] == 10,
+            block.last == 10 || range.upperBound == data.endIndex,
+            data.range(of: block, in: (range.lowerBound + 1) ..< data.endIndex) == nil
+        else { throw AgentReviewError.conflict }
+        return range
+    }
+
+    private static func reverseRemaining(
+        _ contents: AgentReviewFileContents, reverted: Set<String>, live: Data
+    ) throws -> Data {
+        guard let before = contents.before, let after = contents.after,
+            !live.contains(0), String(data: live, encoding: .utf8) != nil
+        else { throw AgentReviewError.conflict }
+        let expected = reverted.isEmpty ? after : try revertedContents(contents, revertedIDs: reverted)
+        if live == expected { return before }
+        var result = live
+        var upperBound = live.endIndex
+        for hunk in contents.hunks.reversed() where !reverted.contains(hunk.id) {
+            let block = Data(hunk.after.joined().utf8)
+            _ = try uniqueRange(block, in: expected)
+            let range = try uniqueRange(block, in: live)
+            guard range.upperBound <= upperBound else { throw AgentReviewError.conflict }
+            upperBound = range.lowerBound
+            result.replaceSubrange(range, with: hunk.before.joined().utf8)
+        }
+        return result
+    }
+
+    static func revertTurn(before: AgentWorkspaceSnapshot, after: AgentWorkspaceSnapshot, reverted: Set<String>) throws {
+        let entries = try files(from: before, to: after)
+        guard !entries.isEmpty, entries.count <= maxPaths, before.head == after.head, before.branch == after.branch else {
+            throw AgentReviewError.stale
+        }
+        func validate() throws {
+            let head = try? string(["rev-parse", "--verify", "HEAD"], in: after.root)
+            let branch = try? string(["symbolic-ref", "--quiet", "--short", "HEAD"], in: after.root)
+            guard head == after.head, branch == after.branch else { throw AgentReviewError.stale }
+            let staged = try stagedPaths(in: after.root, paths: entries.map(\.path))
+            for file in entries {
+                if staged[file.path]?.hasSuffix(" U") == true { throw AgentReviewError.conflict }
+                guard before.staged[file.path] == after.staged[file.path], after.staged[file.path] == staged[file.path] else {
+                    throw AgentReviewError.conflict
+                }
+            }
+        }
+        var changes: [Replacement] = []
+        var bytes = 0
+        for file in entries {
+            guard file.supportsHunks, file.beforeMode == file.afterMode || file.beforeBlob == nil || file.afterBlob == nil else {
+                throw AgentReviewError.unsafePath
+            }
+            let data = try contents(for: file, before: before, after: after)
+            guard !data.hunks.isEmpty || (data.before ?? Data()).isEmpty && (data.after ?? Data()).isEmpty else {
+                throw AgentReviewError.unsafePath
+            }
+            let undone = Set(data.hunks.filter { reverted.contains(file.path + "\0" + $0.id) }.map(\.id))
+            if !undone.isEmpty && undone.count == data.hunks.count { continue }
+            let live = try readFile(root: after.root, path: file.path)
+            let updated: Data?
+            if file.afterBlob == nil {
+                guard live == nil else { throw AgentReviewError.conflict }
+                updated = data.before
+            } else {
+                guard let live, live.mode == file.afterMode else { throw AgentReviewError.conflict }
+                if file.beforeBlob == nil {
+                    guard live.data == data.after else { throw AgentReviewError.conflict }
+                    updated = nil
+                } else {
+                    updated = try reverseRemaining(data, reverted: undone, live: live.data)
+                }
+            }
+            bytes += (live?.data.count ?? 0) + (updated?.count ?? 0)
+            guard bytes <= 2 * maxSnapshotBytes else { throw AgentReviewError.limit }
+            changes.append(try Replacement(root: after.root, file: file, live: live, updated: updated))
+        }
+        try apply(changes, validate: validate)
     }
 
     static func readFile(root: String, path: String) throws -> WorktreeFile? {
@@ -481,7 +653,8 @@ nonisolated enum AgentReviewGit {
         root: String, path: String, body: (Int32, String) throws -> T
     ) throws -> T {
         let components = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard !path.hasPrefix("/"), components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+        guard !path.hasPrefix("/"), !path.utf8.contains(0),
+            components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0.lowercased() != ".git" }),
             let name = components.last
         else { throw AgentReviewError.unsafePath }
         var descriptor = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -503,6 +676,7 @@ nonisolated enum AgentReviewGit {
 
 struct AgentReviewTurn: Identifiable, Sendable {
     let id: UUID
+    let number: UInt
     let sessionID: UUID
     let alias: String
     let directory: String
@@ -514,6 +688,7 @@ struct AgentReviewTurn: Identifiable, Sendable {
     var failure: String?
     var kept: Set<String> = []
     var reverted: Set<String> = []
+    var revertedTurn = false
 }
 
 @MainActor
@@ -521,13 +696,15 @@ final class AgentTurnReviewStore: ObservableObject {
     static let shared = AgentTurnReviewStore()
     @Published private(set) var revision: UInt = 0
     private var turns: [UUID: AgentReviewTurn] = [:]
+    private var active: [UUID: UUID] = [:]
+    private var nextNumber: UInt = 1
     private var starts: [UUID: Task<AgentWorkspaceSnapshot, Error>] = [:]
     private var finishes: [UUID: Task<Void, Never>] = [:]
     private var mutations: Set<String> = []
     var activeAgentCheck: ((String) -> Bool)?
 
     func records(in root: String) -> [AgentReviewTurn] {
-        turns.values.filter { belongs($0, to: root) }.sorted { $0.startedAt > $1.startedAt }
+        turns.values.filter { belongs($0, to: root) }.sorted { $0.number > $1.number }
     }
 
     private func belongs(_ turn: AgentReviewTurn, to root: String) -> Bool {
@@ -543,28 +720,29 @@ final class AgentTurnReviewStore: ObservableObject {
 
     func begin(sessionID: UUID, alias: String, directory: String) async {
         let deadline = Date().addingTimeInterval(10)
-        if let finishing = finishes[sessionID] { await finishing.value }
-        if turns[sessionID]?.isActive == true {
-            _ = try? await starts[sessionID]?.value
-            return
-        }
         // A revert owns this short interval. Let it finish before releasing a
         // new agent prompt or native turn-start hook back to the provider.
         let canonicalDirectory = URL(fileURLWithPath: directory).resolvingSymlinksInPath().path
-        while mutations.contains(where: { canonicalDirectory == $0 || canonicalDirectory.hasPrefix($0 + "/") }) {
-            try? await Task.sleep(for: .milliseconds(10))
-            await Task.yield()
+        while true {
+            if let finishing = finishes[sessionID] {
+                await finishing.value
+            } else if active[sessionID] != nil {
+                _ = try? await starts[sessionID]?.value
+                return
+            } else if mutations.contains(where: { canonicalDirectory == $0 || canonicalDirectory.hasPrefix($0 + "/") }) {
+                try? await Task.sleep(for: .milliseconds(10))
+                await Task.yield()
+            } else {
+                break
+            }
         }
         let turn = AgentReviewTurn(
-            id: UUID(), sessionID: sessionID, alias: alias,
+            id: UUID(), number: nextNumber, sessionID: sessionID, alias: alias,
             directory: canonicalDirectory, startedAt: Date()
         )
-        if turns.count >= 64,
-            let oldest = turns.values.filter({ !$0.isActive }).min(by: { $0.startedAt < $1.startedAt })
-        {
-            turns.removeValue(forKey: oldest.sessionID)
-        }
-        turns[sessionID] = turn
+        nextNumber &+= 1
+        turns[turn.id] = turn
+        active[sessionID] = turn.id
         revision &+= 1
         let task = Task.detached(priority: .userInitiated) {
             try AgentReviewGit.capture(in: directory, deadline: deadline)
@@ -572,24 +750,25 @@ final class AgentTurnReviewStore: ObservableObject {
         starts[sessionID] = task
         do {
             let snapshot = try await task.value
-            guard turns[sessionID]?.id == turn.id else { return }
-            turns[sessionID]?.before = snapshot
-            let concurrent = turns.values.filter {
-                $0.sessionID != sessionID && $0.isActive && belongs($0, to: snapshot.root)
-            }
-            if !concurrent.isEmpty {
-                turns[sessionID]?.overlapped = true
-                for other in concurrent { turns[other.sessionID]?.overlapped = true }
-            }
+            guard active[sessionID] == turn.id else { return }
+            recordBaseline(snapshot, for: turn)
         } catch {
-            if turns[sessionID]?.id == turn.id { turns[sessionID]?.failure = error.localizedDescription }
+            if active[sessionID] == turn.id { turns[turn.id]?.failure = error.localizedDescription }
         }
         revision &+= 1
     }
 
+    private func recordBaseline(_ snapshot: AgentWorkspaceSnapshot, for turn: AgentReviewTurn) {
+        turns[turn.id]?.before = snapshot
+        for other in turns.values where other.id != turn.id && other.isActive && belongs(other, to: snapshot.root) {
+            turns[turn.id]?.overlapped = true
+            turns[other.id]?.overlapped = true
+        }
+    }
+
     func finish(sessionID: UUID) async {
         if let finishing = finishes[sessionID] { await finishing.value; return }
-        guard let turn = turns[sessionID], turn.isActive else { return }
+        guard let id = active[sessionID], let turn = turns[id] else { return }
         let task = Task { [weak self] in
             await self?.finishTurn(sessionID: sessionID, turn: turn)
             self?.finishes.removeValue(forKey: sessionID)
@@ -600,32 +779,41 @@ final class AgentTurnReviewStore: ObservableObject {
 
     private func finishTurn(sessionID: UUID, turn: AgentReviewTurn) async {
         if let baseline = try? await starts[sessionID]?.value,
-            turns[sessionID]?.id == turn.id, turns[sessionID]?.before == nil
+            active[sessionID] == turn.id, turns[turn.id]?.before == nil
         {
-            turns[sessionID]?.before = baseline
+            recordBaseline(baseline, for: turn)
         }
-        if let before = turns[sessionID]?.before {
+        guard active[sessionID] == turn.id else { return }
+        if let before = turns[turn.id]?.before {
             do {
                 let after = try await Task.detached(priority: .userInitiated) {
                     try AgentReviewGit.capture(in: before.root)
                 }.value
-                guard turns[sessionID]?.id == turn.id, turns[sessionID]?.isActive == true else { return }
-                turns[sessionID]?.after = after
+                guard active[sessionID] == turn.id else { return }
+                turns[turn.id]?.after = after
             } catch {
-                if turns[sessionID]?.id == turn.id { turns[sessionID]?.failure = error.localizedDescription }
+                if active[sessionID] == turn.id { turns[turn.id]?.failure = error.localizedDescription }
             }
         }
-        guard turns[sessionID]?.id == turn.id, turns[sessionID]?.isActive == true else { return }
-        turns[sessionID]?.isActive = false
-        starts.removeValue(forKey: sessionID)
-        revision &+= 1
+        guard active[sessionID] == turn.id else { return }
+        complete(sessionID: sessionID)
     }
 
     func abort(sessionID: UUID) {
-        guard turns[sessionID]?.isActive == true else { return }
-        turns[sessionID]?.isActive = false
-        turns[sessionID]?.failure = String(localized: "The agent exited before its turn completed.")
+        guard let id = active[sessionID] else { return }
+        turns[id]?.failure = String(localized: "The agent exited before its turn completed.")
+        complete(sessionID: sessionID)
+    }
+
+    private func complete(sessionID: UUID) {
+        guard let id = active.removeValue(forKey: sessionID) else { return }
+        turns[id]?.isActive = false
         starts.removeValue(forKey: sessionID)
+        if turns.count - active.count > 64,
+            let oldest = turns.values.filter({ !$0.isActive }).min(by: { $0.number < $1.number })
+        {
+            turns.removeValue(forKey: oldest.id)
+        }
         revision &+= 1
     }
 
@@ -634,12 +822,28 @@ final class AgentTurnReviewStore: ObservableObject {
     }
 
     func keep(turn: AgentReviewTurn, file: AgentReviewFile, hunk: AgentReviewHunk) throws {
-        guard let current = turns[turn.sessionID], current.id == turn.id, !current.isActive else {
+        guard let current = turns[turn.id], !current.isActive, !current.revertedTurn else {
             throw AgentReviewError.unavailable
         }
         let key = Self.decisionKey(file: file, hunk: hunk)
         guard !current.reverted.contains(key) else { throw AgentReviewError.stale }
-        turns[turn.sessionID]?.kept.insert(key)
+        turns[turn.id]?.kept.insert(key)
+        revision &+= 1
+    }
+
+    func revert(turn: AgentReviewTurn) async throws {
+        guard let current = turns[turn.id], !current.revertedTurn, !current.isActive,
+            current.failure == nil, let before = current.before, let after = current.after
+        else { throw AgentReviewError.unavailable }
+        guard !hasActiveTurn(in: after.root), !mutations.contains(after.root) else { throw AgentReviewError.active }
+        guard !current.overlapped else { throw AgentReviewError.overlapping }
+        mutations.insert(after.root)
+        defer { mutations.remove(after.root) }
+        try await Task.detached(priority: .userInitiated) {
+            try AgentReviewGit.revertTurn(before: before, after: after, reverted: current.reverted)
+        }.value
+        turns[turn.id]?.revertedTurn = true
+        turns[turn.id]?.kept.removeAll()
         revision &+= 1
     }
 
@@ -647,7 +851,7 @@ final class AgentTurnReviewStore: ObservableObject {
         turn: AgentReviewTurn, file: AgentReviewFile,
         contents: AgentReviewFileContents, hunk: AgentReviewHunk
     ) async throws {
-        guard let current = turns[turn.sessionID], current.id == turn.id,
+        guard let current = turns[turn.id], !current.revertedTurn,
             !current.isActive, let before = current.before, let after = current.after
         else {
             throw AgentReviewError.unavailable
@@ -667,8 +871,8 @@ final class AgentTurnReviewStore: ObservableObject {
                 revertedIDs: reverted, before: before, after: after
             )
         }.value
-        turns[turn.sessionID]?.reverted.insert(key)
-        turns[turn.sessionID]?.kept.remove(key)
+        turns[turn.id]?.reverted.insert(key)
+        turns[turn.id]?.kept.remove(key)
         revision &+= 1
     }
 }
