@@ -628,7 +628,7 @@ struct AgentConversationHistoryTests {
                 environment["ZSHELL_AUTOMATION_TOKEN"]!, session.id.uuidString, "agent.lifecycle",
                 String(decoding: try JSONEncoder().encode(params), as: UTF8.self),
             ]
-            let output = try requestProvider(session, values: ["arguments": arguments])
+            let output = try requestProvider(session, values: ["arguments": arguments, "scrub": true])
             guard output["status"] as? Int == 0, let text = output["stdout"] as? String else {
                 throw HistoryTestFailure.failed("Lifecycle fixture failed: \(output)")
             }
@@ -636,6 +636,8 @@ struct AgentConversationHistoryTests {
             try check(response.ok, "authenticated \(child ? "child" : "root") \(name) reaches the review router")
         }
         let store = AgentTurnReviewStore.shared
+        try lifecycle("PostToolUse")
+        try check(store.records(in: root).isEmpty, "a tool notification cannot start a partial turn")
         try lifecycle("UserPromptSubmit")
         guard let started = store.records(in: root).first(where: { $0.sessionID == session.id }) else {
             throw HistoryTestFailure.failed("Root prompt did not start its review")
@@ -662,6 +664,69 @@ struct AgentConversationHistoryTests {
                 && contents.before == Data("before\n".utf8)
                 && contents.after == Data("parent edit after child Stop\n".utf8),
             "root Stop includes edits made after the child finished")
+        try lifecycle("UserPromptSubmit")
+        let laterFile = fileURL.deletingLastPathComponent().appendingPathComponent("later.txt")
+        try Data("later\n".utf8).write(to: laterFile)
+        try lifecycle("Stop")
+        let turns = store.records(in: root)
+        try check(turns.count == 2 && turns[1].id == started.id, "a new prompt preserves the previous turn")
+
+        AgentReviewWindowController.show(repositoryRoot: root)
+        guard let window = NSApp.windows.first(where: { $0.windowController is AgentReviewWindowController }),
+            let content = window.contentView
+        else { throw HistoryTestFailure.failed("Agent review window is missing") }
+        defer { window.close() }
+        let controls = descendants(content)
+        guard
+            let picker = controls.compactMap({ $0 as? NSPopUpButton }).first(where: {
+                $0.itemArray.compactMap { $0.representedObject as? String } == turns.map { $0.id.uuidString }
+            }), let table = controls.compactMap({ $0 as? NSTableView }).first,
+            let revert = controls.compactMap({ $0 as? NSButton }).first(where: { $0.title == String(localized: "Revert Turn") })
+        else { throw HistoryTestFailure.failed("Turn picker, review table or revert button is missing") }
+        func displays(_ name: String) -> Bool {
+            guard table.numberOfRows == 1, let field = table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSTextField else {
+                return false
+            }
+            return field.toolTip == name && revert.isEnabled
+        }
+        try wait("review opens on the latest turn") { picker.indexOfSelectedItem == 0 && displays("later.txt") }
+        picker.selectItem(at: 1)
+        picker.sendAction(picker.action, to: picker.target)
+        try wait("selecting a previous turn shows only that turn") { displays("review.txt") }
+        for response in [NSApplication.ModalResponse.alertFirstButtonReturn, .alertSecondButtonReturn] {
+            revert.performClick(nil)
+            try wait("turn revert requires confirmation") { window.attachedSheet != nil }
+            try check(try Data(contentsOf: fileURL) == contents.after, "cancel and preview leave disk untouched")
+            window.endSheet(window.attachedSheet!, returnCode: response)
+            try wait("turn confirmation dismisses") { window.attachedSheet == nil }
+        }
+        try wait("only the selected turn is marked reverted") {
+            let current = store.records(in: root)
+            return current[1].revertedTurn && !current[0].revertedTurn && !revert.isEnabled
+        }
+        try check(
+            try Data(contentsOf: fileURL) == contents.before && Data(contentsOf: laterFile) == Data("later\n".utf8),
+            "review restores the selected turn and preserves the later file")
+        try lifecycle("UserPromptSubmit")
+        let incomplete = Data("incomplete\n".utf8)
+        try incomplete.write(to: fileURL)
+        try lifecycle("UserPromptSubmit")
+        try Data("next prompt\n".utf8).write(to: fileURL)
+        try lifecycle("Stop")
+        let history = store.records(in: root)
+        try check(
+            history.count == 4 && history[1].failure != nil && history[1].after == nil,
+            "a missing Stop leaves the previous turn unavailable")
+        guard let before = history.first?.before, let after = history.first?.after,
+            let file = try AgentReviewGit.files(from: before, to: after).first(where: { $0.path == "review.txt" })
+        else { throw HistoryTestFailure.failed("Next prompt did not start a new turn") }
+        try check(
+            try AgentReviewGit.contents(for: file, before: before, after: after).before == incomplete,
+            "the next prompt takes its own baseline")
+        try lifecycle("UserPromptSubmit")
+        try lifecycle("StopFailure")
+        let failed = store.records(in: root).first
+        try check(failed?.failure != nil && failed?.after == nil && failed?.isActive == false, "failed turns cannot be reverted")
     }
 
     private static func forks(

@@ -114,5 +114,7 @@ while not (root / f"stop-{terminal}").exists():
             result = subprocess.run([os.environ["ZSHELL_EXECUTABLE"], *request["arguments"]],
                                     env=environment, text=True, capture_output=True, timeout=45)
             response = {"status": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
-        (root / f"response-{terminal}.json").write_text(json.dumps(response))
+        temporary = root / f"response-{terminal}.tmp"
+        temporary.write_text(json.dumps(response))
+        temporary.replace(root / f"response-{terminal}.json")
     time.sleep(0.02)
