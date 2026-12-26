@@ -132,7 +132,7 @@ class GUIAttachment:
 
 def production_fragments(directory):
     protocol = (ROOT / "mac/zshell/ZshellAutomationProtocol.swift").read_text()
-    (directory / "JSON.swift").write_text(protocol[:protocol.index("struct ZshellAutomationRequest:")])
+    (directory / "JSON.swift").write_text(protocol[:protocol.index("nonisolated struct ZshellAutomationRequest:")])
     remote = (ROOT / "mac/zshell/RemoteSSH.swift").read_text()
     runner = remote[remote.index("nonisolated struct BoundedProcessOutput:"):remote.index("nonisolated struct OpenSSHTransport")]
     runner += remote[remote.index("private nonisolated final class BoundedOutputCollector:"):]
@@ -149,7 +149,7 @@ def compile_harness(directory, library):
               str(ROOT / "mac/Vendor/alacritty-bridge/include/zshell_alacritty.h"),
               str(directory / "JSON.swift"), str(directory / "Runner.swift"), str(directory / "Support.swift")]
     sources = ["PTYMuxObserverFrame", "PTYMux", "PTYMuxSession", "PTYMuxSessionStore", "PersistentTerminalState",
-               "PersistentCLIConnection", "ProcessWorkingDirectory", "BrowserAccessProtocol", "BrowserAccessAuthorization",
+               "PersistentCLIConnection", "ProcessWorkingDirectory", "TerminalBashShellIntegration", "BrowserAccessProtocol", "BrowserAccessAuthorization",
                "BrowserAccessCertificate", "BrowserAccessMuxBridge", "BrowserAccessServer"]
     frameworks = ["-framework", "Metal", "-framework", "CoreGraphics", "-framework", "CoreText",
                   "-framework", "AppKit", "-framework", "IOSurface"]

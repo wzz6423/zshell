@@ -1572,3 +1572,131 @@ fn file_paste_upload_commit_and_disconnect_cleanup() {
     assert!(path.exists());
     client.shutdown();
 }
+
+#[test]
+fn file_paste_clears_pending_state_after_commit_abort_and_attach() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    fixture.create(&id, vec!["/bin/sh", "-i"]);
+    let (client, _, client_id) = fixture.attach(&id, 80, 24);
+    let pastes = fixture.root.join("state/pastes");
+
+    let mut upload = paste_transport(&fixture);
+    let commit_file = |stream: &mut Stream, name: &str, bytes: &[u8]| -> (String, PathBuf) {
+        let mut request = fixture.request("pasteStart", &id);
+        request.client_id = Some(client_id.clone());
+        request.paste_files = Some(vec![PasteFile {
+            name: name.into(),
+            size: bytes.len() as u64,
+        }]);
+        let started = paste_exchange(stream, &request);
+        assert!(started.error.is_none(), "{started:?}");
+        let upload_id = started.result.unwrap()["uploadId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        request.kind = "pasteChunk".into();
+        request.upload_id = Some(upload_id.clone());
+        request.file_index = Some(0);
+        request.offset = Some(0);
+        request.data = Some(STANDARD.encode(bytes));
+        let chunk = paste_exchange(stream, &request);
+        assert!(chunk.error.is_none(), "{chunk:?}");
+        request.kind = "pasteCommit".into();
+        let committed = paste_exchange(stream, &request);
+        assert!(committed.error.is_none(), "{committed:?}");
+        let path = PathBuf::from(committed.result.unwrap()["paths"][0].as_str().unwrap());
+        (upload_id, path)
+    };
+
+    // 1. Commit the first upload on this connection.
+    let (_, first_path) = commit_file(&mut upload, "first.bin", &[1, 2, 3]);
+    assert_eq!(fs::read(&first_path).unwrap(), [1, 2, 3]);
+    assert_eq!(
+        fs::metadata(&first_path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    // 2. Immediately start and commit a second upload on the same connection
+    // before any error path can mask stale pending_paste state.
+    let (second_upload_id, second_path) = commit_file(&mut upload, "second.bin", &[4, 5, 6, 7]);
+    assert_eq!(fs::read(&second_path).unwrap(), [4, 5, 6, 7]);
+    assert_eq!(
+        fs::metadata(&second_path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(fs::read(&first_path).unwrap(), [1, 2, 3]);
+
+    // 3. Replaying pasteCommit with the completed uploadId must see no active upload.
+    let mut replay = fixture.request("pasteCommit", &id);
+    replay.client_id = Some(client_id.clone());
+    replay.upload_id = Some(second_upload_id);
+    let replay_error = paste_exchange(&mut upload, &replay).error.unwrap();
+    assert!(
+        replay_error.contains("Start a paste upload first"),
+        "{replay_error}"
+    );
+
+    // 4. Aborting a paste removes pending-<id> and lets a subsequent upload commit.
+    let mut start_abort = fixture.request("pasteStart", &id);
+    start_abort.client_id = Some(client_id.clone());
+    start_abort.paste_files = Some(vec![PasteFile {
+        name: "aborted.bin".into(),
+        size: 2,
+    }]);
+    let started = paste_exchange(&mut upload, &start_abort);
+    assert!(started.error.is_none(), "{started:?}");
+    let aborted_id = started.result.unwrap()["uploadId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let aborted_pending = pastes.join(format!("pending-{aborted_id}"));
+    assert!(aborted_pending.is_dir());
+
+    let mut abort = fixture.request("pasteAbort", &id);
+    abort.client_id = Some(client_id.clone());
+    abort.upload_id = Some(aborted_id);
+    let aborted = paste_exchange(&mut upload, &abort);
+    assert!(aborted.error.is_none(), "{aborted:?}");
+    assert!(!aborted_pending.exists());
+
+    let (_, third_path) = commit_file(&mut upload, "third.bin", &[8, 9]);
+    assert_eq!(fs::read(&third_path).unwrap(), [8, 9]);
+    assert_eq!(
+        fs::metadata(&third_path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    upload.shutdown();
+
+    // 5. Switching a connection from pasteStart to attach clears pending-<id>
+    // before entering attach mode, not after detach.
+    let mut transitioning = paste_transport(&fixture);
+    let mut start_attach = fixture.request("pasteStart", &id);
+    start_attach.client_id = Some(client_id);
+    start_attach.paste_files = Some(vec![PasteFile {
+        name: "abandoned.bin".into(),
+        size: 2,
+    }]);
+    let started = paste_exchange(&mut transitioning, &start_attach);
+    assert!(started.error.is_none(), "{started:?}");
+    let abandoned_id = started.result.unwrap()["uploadId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let abandoned_pending = pastes.join(format!("pending-{abandoned_id}"));
+    assert!(abandoned_pending.is_dir());
+
+    let mut attach = fixture.request("attach", &id);
+    attach.client_id = Some(new_id().unwrap());
+    attach.columns = Some(80);
+    attach.rows = Some(24);
+    write_frame(&mut transitioning, &attach).unwrap();
+    let attached = read_frame(&mut transitioning).unwrap();
+    assert_eq!(attached.kind, "attached", "{attached:?}");
+    collect_until(&mut transitioning, |frame, _| frame.kind == "snapshotEnd");
+    assert!(!abandoned_pending.exists());
+
+    write_frame(&mut transitioning, &Frame::new("detach")).unwrap();
+    transitioning.shutdown();
+    client.shutdown();
+}

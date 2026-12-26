@@ -54,7 +54,7 @@ class BrowserCapabilityTests(unittest.TestCase):
 ''')
             binary = directory / "probe"
             subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(directory / "modules"),
-                            str(directory / "JSON.swift"), str(wire), str(command), str(capability), str(harness),
+                            str(directory / "JSON.swift"), str(directory / "Support.swift"), str(wire), str(command), str(capability), str(harness),
                             "-o", str(binary)], check=True)
             cases = [
                 ("old-live", "unknown_method", True, False, "required", False),

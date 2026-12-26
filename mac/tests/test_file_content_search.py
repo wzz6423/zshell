@@ -74,6 +74,10 @@ import STTextView
             print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
             return
         }
+        if CommandLine.arguments[1] == "--spawn-failure" {
+            try spawnFailure(root: CommandLine.arguments[2])
+            return
+        }
         let model = FileContentSearchModel()
         defer { model.stop() }
         model.sync(root: CommandLine.arguments[1])
@@ -106,6 +110,47 @@ import STTextView
             try await Task.sleep(for: .milliseconds(10))
         }
         precondition(!model.isRunning, "grep cleanup did not complete")
+        print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
+    }
+
+    @MainActor static func spawnFailure(root: String) throws {
+        var capturedGroup: DispatchGroup?
+        weak var weakGroup: DispatchGroup?
+        var running = true
+        var failed = false
+        var matchCount = -1
+        var groupBalanced = false
+
+        autoreleasepool {
+            let model = FileContentSearchModel(
+                grepExecutableURL: URL(fileURLWithPath: "/nonexistent/zshell-missing-grep"),
+                makeReaderGroup: {
+                    let group = DispatchGroup()
+                    capturedGroup = group
+                    weakGroup = group
+                    return group
+                }
+            )
+            model.sync(root: root)
+            model.query = "needle"
+            model.run()
+            running = model.isRunning
+            failed = model.failureMessage != nil
+            matchCount = model.matches.count
+            groupBalanced = capturedGroup?.wait(timeout: .now()) == .success
+        }
+        precondition(capturedGroup != nil, "makeReaderGroup was not called")
+        capturedGroup = nil
+        for _ in 0..<10 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        let result: [String: Any] = [
+            "running": running,
+            "failed": failed,
+            "matchCount": matchCount,
+            "groupBalanced": groupBalanced,
+            "groupReleased": weakGroup == nil,
+        ]
         print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
     }
 
@@ -538,6 +583,18 @@ __attribute__((destructor)) static void report_reads(void) {
             if process.poll() is None:
                 process.kill()
                 process.communicate()
+
+    def test_spawn_failure_balances_reader_group_and_releases_termination_handler(self):
+        completed = self.run_probe(
+            [str(self.helper), "--spawn-failure", str(self.root)],
+            timeout=8,
+        )
+        result = json.loads(completed.stdout)
+        self.assertFalse(result["running"])
+        self.assertTrue(result["failed"])
+        self.assertEqual(result["matchCount"], 0)
+        self.assertTrue(result["groupBalanced"], f"expected balanced group, got {result}")
+        self.assertTrue(result["groupReleased"], f"expected released group, got {result}")
 
     @unittest.skipUnless(BUILT_APP, "Use --built-app or ZSHELL_TEST_DERIVED_DATA for AppKit integration")
     def test_search_result_opens_unicode_line_in_the_production_editor(self):

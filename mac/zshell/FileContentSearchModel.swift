@@ -83,9 +83,16 @@ final class FileContentSearchModel: ObservableObject {
     /// the state of the run that replaced it.
     private var runID = 0
     var resultRevision: Int { runID }
+    private let grepExecutableURL: URL
+    private let makeReaderGroup: () -> DispatchGroup
     private var settingsObservation: AnyCancellable?
 
-    init() {
+    init(
+        grepExecutableURL: URL = URL(fileURLWithPath: "/usr/bin/grep"),
+        makeReaderGroup: @escaping () -> DispatchGroup = { DispatchGroup() }
+    ) {
+        self.grepExecutableURL = grepExecutableURL
+        self.makeReaderGroup = makeReaderGroup
         settingsObservation = AppSettings.shared.$disabledCommands
             .map { $0.contains(.searchFileContents) }.removeDuplicates()
             .sink { [weak self] disabled in
@@ -221,7 +228,7 @@ final class FileContentSearchModel: ObservableObject {
         self.buffer = buffer
 
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/grep")
+        process.executableURL = grepExecutableURL
         // -F keeps the query literal; -I skips binary files, which the
         // editor could not show a hit in anyway. -D skip avoids blocking
         // on FIFOs and reading devices during recursive traversal.
@@ -238,7 +245,7 @@ final class FileContentSearchModel: ObservableObject {
         process.standardOutput = stdout
         let stderr = Pipe()
         process.standardError = stderr
-        let readers = DispatchGroup()
+        let readers = makeReaderGroup()
         readers.enter()
         readers.enter()
         process.terminationHandler = { [weak self] process in
@@ -255,6 +262,12 @@ final class FileContentSearchModel: ObservableObject {
         do {
             try process.run()
         } catch {
+            // Clear the handler before discarding an unlaunched Process so Foundation
+            // does not retain the closure and its captured group, and balance both
+            // reader entries since neither pipe-reader thread starts.
+            process.terminationHandler = nil
+            readers.leave()
+            readers.leave()
             isRunning = false
             self.buffer = nil
             failureMessage = String(localized: "Search failed")

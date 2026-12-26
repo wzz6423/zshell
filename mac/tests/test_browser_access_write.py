@@ -312,7 +312,7 @@ struct BrowserAccessWriteServerHarness {
 
 def compile_network_harness(temporary):
     protocol = (ROOT / "mac/zshell/ZshellAutomationProtocol.swift").read_text()
-    (temporary / "JSON.swift").write_text(protocol[:protocol.index("struct ZshellAutomationRequest:")])
+    (temporary / "JSON.swift").write_text(protocol[:protocol.index("nonisolated struct ZshellAutomationRequest:")])
     mux = (ROOT / "mac/zshell/PTYMux.swift").read_text()
     (temporary / "Mux.swift").write_text(mux[:mux.index("private final class PTYMuxDaemon")])
     (temporary / "NetworkSupport.swift").write_text(NETWORK_SUPPORT)
