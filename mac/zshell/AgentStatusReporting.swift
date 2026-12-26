@@ -50,6 +50,14 @@ struct ZshellAgentProcessIdentity: Equatable, Sendable {
 
     nonisolated var isAlive: Bool { Self(pid: pid) == self }
 
+    nonisolated var foregroundProcessGroup: pid_t? {
+        guard let info = Self.info(pid),
+            info.pbi_start_tvsec == startedSeconds, info.pbi_start_tvusec == startedMicroseconds,
+            info.pbi_flags & UInt32(PROC_FLAG_CONTROLT) != 0, info.e_tpgid > 1
+        else { return nil }
+        return pid_t(exactly: info.e_tpgid)
+    }
+
     static func parent(of pid: pid_t) -> pid_t? {
         info(pid).map { pid_t($0.pbi_ppid) }
     }

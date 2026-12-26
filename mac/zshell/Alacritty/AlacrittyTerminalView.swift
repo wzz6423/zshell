@@ -77,7 +77,8 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         columns: 0, rows: 0, cellWidth: 0, cellHeight: 0
     )
     private var markedText = ""
-    private var isSurfaceVisible = false
+    private(set) var isSurfaceVisible = false
+    private var renderingAsleep = false
     /// Covers Metal while a parked surface is moving back into a real pane.
     /// The cover lives above the drawable so the GPU can acquire and present
     /// the first correctly-sized frame before the terminal becomes visible.
@@ -233,6 +234,9 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             NSApplication.didResignActiveNotification,
             NSWindow.didBecomeKeyNotification,
             NSWindow.didResignKeyNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification,
+            NSWindow.didChangeOcclusionStateNotification,
         ] {
             NotificationCenter.default.addObserver(
                 self,
@@ -316,7 +320,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     private var shouldKeepMetalLayerActive: Bool {
-        isSurfaceVisible && window?.isKeyWindow == true
+        isSurfaceVisible && !renderingAsleep && window?.isKeyWindow == true
     }
 
     private func updateBackingLayerActivity(forceFrame: Bool = false) {
@@ -389,6 +393,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// frame, so a background script can remain visibly live without restoring
     /// the idle drawable pool between output events.
     private func refreshFrozenFrame() {
+        guard !renderingAsleep else { return }
         guard isSurfaceVisible, !(layer is CAMetalLayer) else {
             scheduleRender(force: true)
             return
@@ -469,7 +474,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     private func updateDirectoryPolling() {
         let shouldPoll =
-            reportsLocalWorkingDirectory && !usesOSCWorkingDirectory && isSurfaceVisible && window?.isKeyWindow == true
+            reportsLocalWorkingDirectory && !usesOSCWorkingDirectory && shouldKeepMetalLayerActive
         guard shouldPoll else {
             directoryTimer?.invalidate()
             directoryTimer = nil
@@ -519,11 +524,23 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         zshell_alacritty_free(handle)
     }
 
+    func setRenderingAsleep(_ asleep: Bool) {
+        renderingAsleep = asleep
+        if asleep { cancelFrozenFrame() }
+        if !asleep, isSurfaceVisible, !shouldKeepMetalLayerActive {
+            refreshFrozenFrame()
+        } else {
+            updateBackingLayerActivity()
+        }
+        updateActiveTimers()
+    }
+
     func setSurfaceVisible(_ visible: Bool) {
         if !visible { hintMode.dismiss(restoringFocus: false) }
         // The flag stops wakeups from scheduling frames nothing will
         // composite; parking also drops renderer-owned GPU allocations below.
         let changed = visible != isSurfaceVisible
+        defer { events?.terminalPresentationDidChange() }
         guard changed else {
             if visible { updateFocusReport() }
             return
@@ -725,15 +742,18 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// the CoreText path.
     private func scheduleRender(force: Bool = false) {
         if force { needsUnconditionalRedraw = true }
-        guard !renderScheduled, isSurfaceVisible else { return }
+        guard !renderScheduled, isSurfaceVisible, !renderingAsleep else { return }
         renderScheduled = true
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            guard let self else { return }
-            renderScheduled = false
-            if layer is CAMetalLayer {
-                renderFrame()
-            } else {
-                refreshFrozenFrame()
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.renderScheduled = false
+                guard self.isSurfaceVisible, !self.renderingAsleep else { return }
+                if self.layer is CAMetalLayer {
+                    self.renderFrame()
+                } else {
+                    self.refreshFrozenFrame()
+                }
             }
         }
     }
@@ -1077,7 +1097,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     private func updateCursorTimer() {
         let shouldBlink =
-            cursorBlinking && isSurfaceVisible && hasEffectiveTerminalFocus
+            cursorBlinking && !renderingAsleep && isSurfaceVisible && hasEffectiveTerminalFocus
         guard shouldBlink else {
             cursorTimer?.invalidate()
             cursorTimer = nil
@@ -1238,7 +1258,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
                 inputContext?.invalidateCharacterCoordinates()
             }
             if isSurfaceVisible {
-                scheduleOutputFrame()
+                if !renderingAsleep { scheduleOutputFrame() }
                 reportScroll()
             }
         case ZSHELL_EVENT_TITLE:
@@ -1754,6 +1774,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         }
         super.viewWillMove(toWindow: newWindow)
         DispatchQueue.main.async { [weak self] in
+            self?.events?.terminalPresentationDidChange()
             self?.updateBackingLayerActivity()
             self?.updateActiveTimers()
             self?.updateFocusReport()
@@ -1771,6 +1792,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     @objc private func effectiveFocusChanged(_ notification: Notification) {
+        if let source = notification.object as? NSWindow, source !== window { return }
         if notification.name == NSWindow.didResignKeyNotification,
             let notificationWindow = notification.object as? NSWindow, notificationWindow === window
         {
@@ -1781,6 +1803,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         // flags have settled. Render from the final focus state next turn.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.events?.terminalPresentationDidChange()
             self.updateActiveTimers()
             self.updateFocusReport()
             self.updateBackingLayerActivity()

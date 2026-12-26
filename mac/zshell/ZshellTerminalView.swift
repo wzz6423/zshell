@@ -103,7 +103,8 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     private let progressBar = ZshellTerminalProgressBarView(frame: .zero)
     private var isCapturingHistoryExport = false
     private var capturedHistoryExportPath: String?
-    private var isSurfaceVisible = false
+    private(set) var isSurfaceVisible = false
+    private var renderingAsleep = false
     /// Process metadata keeps local shells in sync until their OSC 7 support
     /// reports a directory, which is required for remote sessions.
     private var directoryTimer: Timer?
@@ -176,7 +177,14 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             events?.terminalDidResignFocus()
         }
         isSurfaceVisible = visible
-        super.setSurfaceVisible(visible)
+        super.setSurfaceVisible(visible && !renderingAsleep)
+        events?.terminalPresentationDidChange()
+        updateDirectoryPolling()
+    }
+
+    func setRenderingAsleep(_ asleep: Bool) {
+        renderingAsleep = asleep
+        if isSurfaceVisible { super.setSurfaceVisible(!asleep) }
         updateDirectoryPolling()
     }
 
@@ -187,7 +195,11 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         windowFocusObservers.removeAll()
         super.viewDidMoveToWindow()
         if let window {
-            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            for name in [
+                NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+                NSWindow.didChangeOcclusionStateNotification,
+            ] {
                 windowFocusObservers.append(
                     NotificationCenter.default.addObserver(
                         forName: name, object: window, queue: .main
@@ -196,6 +208,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
                     })
             }
         }
+        events?.terminalPresentationDidChange()
         updateDirectoryPolling()
     }
 
@@ -205,6 +218,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         {
             events?.terminalDidResignFocus()
         }
+        events?.terminalPresentationDidChange()
         updateDirectoryPolling()
         GlobalTerminalOverlay.shared.scheduleHotkeyRegistrationRefresh()
     }
@@ -213,6 +227,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         let shouldPoll =
             reportsLocalWorkingDirectory && !usesOSCWorkingDirectory
             && isSurfaceVisible
+            && !renderingAsleep
             && window?.isKeyWindow == true
         guard shouldPoll else {
             directoryTimer?.invalidate()

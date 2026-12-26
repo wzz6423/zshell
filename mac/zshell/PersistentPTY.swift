@@ -3,7 +3,8 @@ import Darwin
 import Foundation
 
 /// A renderer-independent handle. Foreground polling stays off the main
-/// thread; callers only read the last kernel-backed daemon observation.
+/// thread. Sleeping panes read the foreground group on demand to keep
+/// automation and queued input independent of the slower daemon poll.
 final class PersistentPTY: @unchecked Sendable {
     let id: UUID
     let shellPID: pid_t
@@ -14,6 +15,8 @@ final class PersistentPTY: @unchecked Sendable {
     private let lock = NSLock()
     private var foreground: pid_t
     private var monitor: DispatchSourceTimer?
+    private var backgroundSleeping = false
+    private let shellIdentity: ZshellAgentProcessIdentity?
 
     private init?(result: ZshellJSONValue, daemonIdentity: ZshellAgentProcessIdentity?) {
         guard let info = result.objectValue,
@@ -23,6 +26,7 @@ final class PersistentPTY: @unchecked Sendable {
         else { return nil }
         self.id = id
         shellPID = pid_t(pid)
+        shellIdentity = ZshellAgentProcessIdentity(pid: pid_t(pid))
         self.daemonIdentity = daemonIdentity
         foreground = pid_t(info["foregroundPid"]?.intValue ?? pid)
         bindingToken = info["bindingToken"]?.stringValue ?? ""
@@ -40,6 +44,7 @@ final class PersistentPTY: @unchecked Sendable {
     var foregroundPID: pid_t? {
         lock.lock()
         defer { lock.unlock() }
+        if backgroundSleeping { return shellIdentity?.foregroundProcessGroup }
         return foreground > 0 ? foreground : nil
     }
 
@@ -104,6 +109,21 @@ final class PersistentPTY: @unchecked Sendable {
         }
         let pid = pid_t(value)
         return pid > 0 ? pid : nil
+    }
+
+    func setBackgroundSleeping(_ asleep: Bool) {
+        let current = shellIdentity?.foregroundProcessGroup
+        // Without a controlling terminal we still need the daemon's tcgetpgrp.
+        let slow = asleep && current != nil
+        lock.withLock {
+            backgroundSleeping = slow
+            if let current { foreground = current }
+        }
+        if slow {
+            monitor?.schedule(deadline: .now() + 5, repeating: .seconds(5), leeway: .seconds(1))
+        } else {
+            monitor?.schedule(deadline: .now(), repeating: .milliseconds(350), leeway: .milliseconds(100))
+        }
     }
 
     func startMonitoring() {

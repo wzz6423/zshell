@@ -405,7 +405,7 @@ final class AgentAutomationMonitor {
         }
 
         for session in refreshBatch {
-            session.refreshTerminalProfile()
+            if !session.isBackgroundSleeping { session.refreshTerminalProfile() }
             session.refreshAgentConversationHistory()
             session.refreshAutomationAgentState(isFocused: session.id == focusedSessionID)
         }

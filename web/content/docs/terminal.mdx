@@ -22,6 +22,12 @@ find, mouse reporting, notifications, and progress reports. A backend change
 applies to new terminals only—existing panes keep the emulator they started
 with.
 
+Both backends put a pane to sleep after five minutes in a hidden tab or project,
+a minimized window, or a fully covered background window. Zshell pauses drawing
+and reduces polling while the shell keeps running and the terminal continues
+to receive output. Show the pane or focus its window to wake it. Visible panes
+keep updating even when another window has focus.
+
 ## Terminal type [#terminal-type]
 
 Zshell configures `xterm-256color` automatically. If a host requires another terminal type, set `terminal.term` in `config.toml` to a terminfo name installed on the machine running the shell. Changes apply to new local and SSH sessions; open and preserved PTYs keep their original `TERM`. Invalid names retain the previous valid value, or use `xterm-256color` at startup.

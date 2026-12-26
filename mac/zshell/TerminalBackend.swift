@@ -209,7 +209,11 @@ protocol TerminalBackendSurface: NSView {
     /// Whether this pane draws. Parked panes stay attached so PTY events keep
     /// draining, but should release renderer memory while nothing composites
     /// them.
+    var isSurfaceVisible: Bool { get }
     func setSurfaceVisible(_ visible: Bool)
+
+    /// An occluded window can sleep while the pane stays mounted and drains its PTY.
+    func setRenderingAsleep(_ asleep: Bool)
 
     /// The last submitted image, without forcing a draw or reading pixels back from the GPU.
     var presentedFrame: Any? { get }
@@ -425,6 +429,7 @@ protocol TerminalBackendEvents: AnyObject {
     /// The child process is gone, or is about to be. `processAlive` is false
     /// when the backend has already reaped it.
     func terminalDidClose(processAlive: Bool)
+    func terminalPresentationDidChange()
     func terminalDidResignFocus()
     func terminalDidCancelAgentInterrupt()
     func terminalReadOnlyDidChange()
@@ -455,6 +460,7 @@ protocol TerminalBackendEvents: AnyObject {
 }
 
 extension TerminalBackendEvents {
+    func terminalPresentationDidChange() {}
     func terminalWillChangeViewport() {}
     func terminalDidReceiveInput() {}
     func terminalDidUpdateCommandRecords(_ records: [TerminalCommandRecord]) {}
