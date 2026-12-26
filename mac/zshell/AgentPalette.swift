@@ -58,7 +58,7 @@ final class AgentPaletteController: NSObject {
     private let overlay = AgentPaletteOverlayView()
     private let panel = AgentPalettePanelView()
     private let searchField = AgentPaletteSearchField()
-    private let tableView = AgentPaletteTableView()
+    private let tableView = NSTableView()
     private let scrollView = NSScrollView()
     private let emptyLabel = NSTextField(labelWithString: "")
 
@@ -174,7 +174,7 @@ final class AgentPaletteController: NSObject {
         tableView.delegate = self
         tableView.dataSource = self
         tableView.target = self
-        tableView.doubleAction = #selector(revealSelection)
+        tableView.action = #selector(revealClickedRow)
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("agent"))
         column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
@@ -197,15 +197,15 @@ final class AgentPaletteController: NSObject {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.refreshScheduled = false
-            self.refresh()
+            self.refresh(preservingSelection: true)
         }
     }
 
-    private func refresh() {
+    private func refresh(preservingSelection: Bool = false) {
         guard let manager else { return }
         entries = manager.projects.flatMap { project in
             project.sessions.compactMap { session -> Entry? in
-                guard let status = session.agentStatus else { return nil }
+                guard !session.hasExited, let status = session.agentStatus else { return nil }
                 return Entry(
                     sessionID: session.id,
                     alias: status.alias,
@@ -226,7 +226,7 @@ final class AgentPaletteController: NSObject {
             }
         }.sorted(by: Self.ranksBefore)
 
-        let selectedID = selectedEntry?.sessionID
+        let selectedID = preservingSelection ? selectedEntry?.sessionID : nil
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
             filteredEntries = entries
@@ -248,6 +248,9 @@ final class AgentPaletteController: NSObject {
                 matches.append(Match(entry: entry, score: score, order: order))
             }
             matches.sort {
+                let left = $0.entry.phase.attentionPriority
+                let right = $1.entry.phase.attentionPriority
+                if left != right { return left > right }
                 if $0.score != $1.score { return $0.score > $1.score }
                 return $0.order < $1.order
             }
@@ -312,19 +315,18 @@ final class AgentPaletteController: NSObject {
         tableView.scrollRowToVisible(tableView.selectedRow)
     }
 
-    @objc private func revealSelection() {
-        guard AppSettings.shared.isCommandEnabled(.agentPalette) else { return }
-        guard let manager, let entry = selectedEntry,
-            let session = manager.projects.lazy.flatMap(\.sessions).first(where: {
-                $0.id == entry.sessionID
-            })
-        else { return }
-        let targetWindow = window
-        dismiss(restoreFocus: false)
-        manager.revealSession(session)
-        session.markAutomationAgentSeen()
-        targetWindow?.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async { session.surface.window?.makeFirstResponder(session.surface) }
+    @objc private func revealClickedRow() {
+        guard tableView.clickedRow >= 0, tableView.clickedRow == tableView.selectedRow else { return }
+        revealSelection()
+    }
+
+    private func revealSelection() {
+        guard let manager, let entry = selectedEntry else { return }
+        if manager.revealAgentSession(id: entry.sessionID) {
+            dismiss(restoreFocus: false)
+        } else {
+            refresh()
+        }
     }
 
     private func handleEscape() {
@@ -404,7 +406,38 @@ extension AgentPaletteController: NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-private extension ZshellAgentPhase {
+extension TerminalManager {
+    @discardableResult
+    func revealAgentSession(id: UUID) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(.agentPalette),
+            let session = projects.lazy.flatMap(\.sessions).first(where: { $0.id == id }),
+            !session.hasExited, session.agentStatus != nil
+        else { return false }
+        revealSession(session)
+        session.markAutomationAgentSeen()
+        presentationWindow?.makeKeyAndOrderFront(nil)
+        func focusSurface(_ attempt: Int = 0) {
+            DispatchQueue.main.async { [weak self, weak session] in
+                guard let self, let session, selectedSession === session, !isCommandPaletteVisible else { return }
+                if let window = session.surface.window {
+                    window.makeFirstResponder(session.surface)
+                } else if attempt < 4 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+                        focusSurface(attempt + 1)
+                    }
+                }
+            }
+        }
+        focusSurface()
+        return true
+    }
+}
+
+extension ZshellAgentPhase {
+    var attentionPriority: Int {
+        self == .blocked || self == .done ? palettePriority : 0
+    }
+
     var palettePriority: Int {
         switch self {
         case .blocked: return 6
@@ -441,16 +474,6 @@ private final class AgentPaletteSearchField: NSSearchField {
         case 53: onEscape?()
         default: super.keyDown(with: event)
         }
-    }
-}
-
-private final class AgentPaletteTableView: NSTableView {
-    override func mouseDown(with event: NSEvent) {
-        let clicked = row(at: convert(event.locationInWindow, from: nil))
-        if clicked >= 0 {
-            selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
-        }
-        super.mouseDown(with: event)
     }
 }
 

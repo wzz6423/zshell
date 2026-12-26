@@ -45,6 +45,7 @@ final class AgentStatusBadgeView: NSView {
 }
 @MainActor final class TerminalSession {
     let id = UUID()
+    var hasExited = false
     var title = "Fixture"
     var agentStatus: AgentStatus? = AgentStatus()
     var foregroundDirectoryPath: String? = "/tmp"
@@ -230,7 +231,8 @@ __AGENT_MONITOR__
 __AGENT_TOGGLE__
     func dismissCommandPalette() { isCommandPaletteVisible = false }
     static func isStableWorkspaceResponder(_ responder: NSResponder) -> Bool { true }
-    func revealSession(_ session: TerminalSession) {}
+    var selectedSession: TerminalSession?
+    func revealSession(_ session: TerminalSession) { selectedSession = session }
     func runQuickLaunchEntry(_ entry: QuickLaunchEntry) { quickLaunches += 1 }
     func showConversationHistory(all: Bool = false) {
         AgentConversationHistoryController.shared.show(for: self, filter: all ? .all : .recent)
