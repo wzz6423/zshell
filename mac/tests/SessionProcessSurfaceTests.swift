@@ -115,6 +115,20 @@ import Darwin
         try check(Order.cpu.ordered(sample).map(\.pid) == [40, 20, 30, 10], "CPU uses fractions and breaks ties by PID")
         try check(Order.memory.ordered(sample).map(\.pid) == [10, 40, 20, 30], "memory uses numeric resident size")
         try check(Order.name.ordered(sample).map(\.pid) == [40, 10, 20, 30], "natural name order breaks ties by PID")
+        let malformedCPU: [SessionInfoModel.ProcessItem] = [
+            .init(pid: 50, name: "nan", executable: "/nan", cpu: .nan, memoryKB: 100),
+            .init(pid: 30, name: "inf", executable: "/inf", cpu: .infinity, memoryKB: 100),
+            .init(pid: 40, name: "neginf", executable: "/neginf", cpu: -.infinity, memoryKB: 100),
+            .init(pid: 20, name: "neg", executable: "/neg", cpu: -5, memoryKB: 100),
+            .init(pid: 10, name: "ok", executable: "/ok", cpu: 2.5, memoryKB: 100),
+        ]
+        try check(
+            Order.cpu.ordered(malformedCPU).map(\.pid) == [10, 20, 30, 40, 50],
+            "CPU sort normalizes non-finite and negative values below positive usage")
+        try check(
+            malformedCPU.map { Order.formattedCPUPercent($0.cpu) } == [0, 0, 0, 0, 2]
+                && Order.formattedCPUPercent(1e30) == Int(Double(Int.max / 2)),
+            "CPU label formatting avoids traps for non-finite and oversized values")
 
         let local = TerminalSession(initialDirectory: home, commandArguments: ["/bin/sh", "-i"])
         mount(local)

@@ -161,15 +161,17 @@ final class SessionInfoModel: nonisolated ObservableObject {
 
     // MARK: - Polling
 
-    private nonisolated static func snapshot(
+    nonisolated static func normalizedCPU(_ value: Double) -> Double {
+        value.isFinite && value > 0 ? value : 0
+    }
+
+    nonisolated static func parseProcesses(
+        from psOutput: String,
         shellPid: pid_t
-    ) -> ([ProcessItem], [PortItem]) {
-        // `comm` is the executable path with no arguments, so the only
-        // free-form field is the last one and column parsing stays safe.
-        let psOut = run("/bin/ps", ["-axo", "pid=,ppid=,stat=,pcpu=,rss=,comm="])
+    ) -> (processes: [ProcessItem], itemsByPid: [pid_t: ProcessItem]) {
         var itemsByPid: [pid_t: ProcessItem] = [:]
         var childPids: [pid_t: [pid_t]] = [:]
-        for line in psOut.split(separator: "\n") {
+        for line in psOutput.split(separator: "\n") {
             let fields = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
             guard fields.count == 6,
                 let pid = pid_t(fields[0]),
@@ -187,7 +189,7 @@ final class SessionInfoModel: nonisolated ObservableObject {
                 pid: pid,
                 name: (executable as NSString).lastPathComponent,
                 executable: executable,
-                cpu: Double(fields[3]) ?? 0,
+                cpu: normalizedCPU(Double(fields[3]) ?? 0),
                 memoryKB: Int(fields[4]) ?? 0
             )
         }
@@ -195,14 +197,32 @@ final class SessionInfoModel: nonisolated ObservableObject {
         // Descendants breadth-first: the commands the user ran come before
         // the workers they spawned.
         var processes: [ProcessItem] = []
+        var visited: Set<pid_t> = [shellPid]
         var queue = childPids[shellPid] ?? []
-        while !queue.isEmpty {
-            let pid = queue.removeFirst()
+        var index = 0
+        while index < queue.count {
+            let pid = queue[index]
+            index += 1
+            // Guard against cyclic ppid links (self-parent or PID reuse back to
+            // an ancestor) so the walk always terminates in linear time.
+            guard visited.insert(pid).inserted else { continue }
             if let item = itemsByPid[pid] {
                 processes.append(item)
             }
-            queue.append(contentsOf: childPids[pid] ?? [])
+            if let children = childPids[pid] {
+                queue.append(contentsOf: children)
+            }
         }
+        return (processes, itemsByPid)
+    }
+
+    private nonisolated static func snapshot(
+        shellPid: pid_t
+    ) -> ([ProcessItem], [PortItem]) {
+        // `comm` is the executable path with no arguments, so the only
+        // free-form field is the last one and column parsing stays safe.
+        let psOut = run("/bin/ps", ["-axo", "pid=,ppid=,stat=,pcpu=,rss=,comm="])
+        let (processes, itemsByPid) = parseProcesses(from: psOut, shellPid: shellPid)
 
         let ports = listeningPorts(
             pids: [shellPid] + processes.map(\.pid),
@@ -253,14 +273,17 @@ final class SessionInfoModel: nonisolated ObservableObject {
         return ports.sorted { $0.port < $1.port }
     }
 
-    private nonisolated static func run(_ executable: String, _ args: [String]) -> String {
+    nonisolated static func run(_ executable: String, _ args: [String]) -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
 
         let stdout = Pipe()
+        // Discard stdin/stderr so verbose `ps`/`lsof` warnings can never fill
+        // an unread stderr pipe buffer and deadlock before `waitUntilExit()`.
+        process.standardInput = FileHandle.nullDevice
         process.standardOutput = stdout
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
