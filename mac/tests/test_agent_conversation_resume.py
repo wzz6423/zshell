@@ -47,7 +47,29 @@ if "SessionWorktree" in snapshot_types:
     worktree = source("SessionWorktreeService.swift")
     worktree_types = worktree[:worktree.index("nonisolated struct SessionWorktreeError:")]
 kind = source("AgentAutomation.swift")
-kind = kind[kind.index("enum ZshellAgentKind:"):kind.index("enum ZshellAgentPhase:")]
+kind_start = kind.find("nonisolated enum ZshellAgentKind:")
+if kind_start == -1:
+    kind_start = kind.index("enum ZshellAgentKind:")
+kind_end = kind.find("nonisolated enum ZshellAgentPhase:", kind_start)
+if kind_end == -1:
+    kind_end = kind.index("enum ZshellAgentPhase:", kind_start)
+kind = kind[kind_start:kind_end]
+recognition_store_stub = ""
+if "AgentRecognitionRulesStore" in kind:
+    # Match built-in recognition without pulling in agents.toml file monitoring
+    # or AgentAutomationMonitor; this fixture runs in an isolated home.
+    recognition_store_stub = r'''
+@MainActor
+enum AgentRecognitionRulesStore {
+    struct Identity { let kind: ZshellAgentKind }
+    @MainActor struct Store {
+        func recognize(processID: pid_t) -> Identity? {
+            ZshellAgentKind.recognize(processID: processID).map(Identity.init)
+        }
+    }
+    static let shared = Store()
+}
+'''
 process_identity = source("AgentStatusReporting.swift")
 process_identity = process_identity[
     process_identity.index("struct ZshellAgentProcessIdentity:"):
@@ -61,6 +83,15 @@ if "PersistentPTY.reconnect" in session:
     startup = session[session.index("        let sessionID ="):
                       session.index("        let backend =", session.index("        let sessionID ="))]
     has_profiles = "TerminalProfile.firstMatch" in startup
+    directory_stub = ""
+    if "TerminalSessionDirectory." in startup:
+        # Preserve synthetic fixture paths (for example /remote-fixture) so
+        # startup priority checks mirror the original validWorkingDirectory stub.
+        directory_stub = r'''
+enum TerminalSessionDirectory {
+    static func validatedOrHome(_ directory: String?) -> String { directory ?? "/" }
+}
+'''
     startup_fixture = r'''
 @MainActor
 struct PersistentPTY {
@@ -72,6 +103,7 @@ struct PersistentPTY {
         return fixture
     }
 }
+__DIRECTORY_STUB__
 @MainActor
 enum ResumeStartupProbe {
     static func configuredStartupCommand() -> [String]? { ["/bin/false"] }
@@ -90,7 +122,7 @@ STARTUP
         return (sessionID, resumeLaunch, directCommand, shellPath, directory, preserve__PROFILE_RESULT_VALUES__)
     }
 }
-'''.replace("STARTUP", startup).replace("__PROFILE_PARAMETERS__", r''',
+'''.replace("STARTUP", startup).replace("__DIRECTORY_STUB__", directory_stub).replace("__PROFILE_PARAMETERS__", r''',
         usesConfiguredInitializationCommand: Bool = true,
         launchSettings: TerminalLaunchSettings = .init(),
         initialTerminalProfile: TerminalProfile? = nil, remotePasteTarget: Bool? = nil
@@ -278,6 +310,7 @@ final class AppSettings {
     var aiEnabled = true
     var resumeAgentConversations = true
     var preserveTerminalSessions = false
+    var browserAccessEnabled = false
 __PROFILE_SETTINGS__
 REFRESH
 }
@@ -473,7 +506,8 @@ with tempfile.TemporaryDirectory(prefix="zshell-agent-resume-") as temporary:
     helper.write_text("import Foundation\nstruct EditorState: Codable {}\n"
                       + worktree_types
                       + "struct SessionSnapshot { struct ProjectSnapshot {\n"
-                      + snapshot_types + "} }\n" + kind + process_identity + fixture)
+                      + snapshot_types + "} }\n" + kind + recognition_store_stub
+                      + process_identity + fixture)
     production = ["AgentConversationIdentity.swift", "AgentConversationBinding.swift",
                   "TerminalAgentConversation.swift", "ProcessWorkingDirectory.swift",
                   "ZshellAgentSessionHooks.swift", "ZshellAgentIntegrations.swift",
@@ -481,6 +515,8 @@ with tempfile.TemporaryDirectory(prefix="zshell-agent-resume-") as temporary:
                   "ZshellAutomationProtocol.swift"]
     if has_lifecycle:
         production.append("ZshellAgentLifecycleHooks.swift")
+    if "PersistentPTY.reconnect" in session and "TerminalBashShellIntegration" in startup:
+        production.append("TerminalBashShellIntegration.swift")
     runner = source("AgentUsage.swift")
     runner = "import Foundation\nimport Darwin\n" + runner[runner.index("nonisolated struct ProcessCommandResult") :]
     runner_path = root / "ProcessRunner.swift"
