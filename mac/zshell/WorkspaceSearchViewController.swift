@@ -59,8 +59,7 @@ final class WorkspaceSearchViewController: NSViewController, NSPopoverDelegate, 
         table.addTableColumn(column)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.drawsBackground = false
         emptyLabel.alignment = .center
         emptyLabel.textColor = .secondaryLabelColor

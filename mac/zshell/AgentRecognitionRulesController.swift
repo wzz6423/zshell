@@ -77,8 +77,7 @@ final class AgentRecognitionRulesController: NSWindowController, NSTableViewData
         table.setAccessibilityLabel(String(localized: "Agent Recognition Rules"))
         let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
 
         let add = SettingsActionButton(title: String(localized: "Add Agent…")) { [weak self] in self?.edit(.newAgentExample, replacing: nil)
@@ -394,7 +393,7 @@ private final class AgentRecognitionRulesEditor: NSWindowController {
         textView.textContainer?.widthTracksTextView = true
         textView.setAccessibilityLabel(String(localized: "Agent TOML"))
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
+        scroll.useThinScrollers()
         scroll.documentView = textView
         scroll.borderType = .bezelBorder
         let cancel = SettingsActionButton(title: String(localized: "Cancel")) { [weak self] in self?.close() }

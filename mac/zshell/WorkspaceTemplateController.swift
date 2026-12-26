@@ -198,7 +198,7 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
         table.delegate = self
         table.allowsEmptySelection = false
         let listScroll = NSScrollView()
-        listScroll.hasVerticalScroller = true
+        listScroll.useThinScrollers()
         listScroll.borderType = .bezelBorder
         listScroll.documentView = table
         details.isEditable = false
@@ -207,7 +207,7 @@ final class WorkspaceTemplateController: NSObject, NSWindowDelegate, NSMenuItemV
         details.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         details.textContainerInset = NSSize(width: 10, height: 10)
         let detailScroll = NSScrollView()
-        detailScroll.hasVerticalScroller = true
+        detailScroll.useThinScrollers()
         detailScroll.borderType = .bezelBorder
         detailScroll.documentView = details
         details.frame = NSRect(x: 0, y: 0, width: 560, height: 300)

@@ -173,7 +173,7 @@ final class QuickCommandInvocationWindowController: NSWindowController, NSTextFi
             parameters.addArrangedSubview(row)
         }
         let parameterScroll = NSScrollView()
-        parameterScroll.hasVerticalScroller = true
+        parameterScroll.useThinScrollers()
         parameterScroll.documentView = parameters
         parameters.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -198,7 +198,7 @@ final class QuickCommandInvocationWindowController: NSWindowController, NSTextFi
         preview.setAccessibilityLabel(String(localized: "Command Preview"))
         let previewScroll = NSScrollView()
         previewScroll.documentView = preview
-        previewScroll.hasVerticalScroller = true
+        previewScroll.useThinScrollers()
         previewScroll.borderType = .bezelBorder
         errorLabel.identifier = NSUserInterfaceItemIdentifier("quick-command-preview-error")
         errorLabel.textColor = .secondaryLabelColor

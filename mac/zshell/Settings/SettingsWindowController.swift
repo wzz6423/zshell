@@ -250,6 +250,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         content.refreshLanguage()
         sidebar.refreshLanguage()
         updateToolbarLanguage()
+        if window?.isVisible == true { (content.visiblePane as? SettingsGeneralPane)?.playLanguageTransition() }
     }
 
     private var restoredCategory: SettingsCategory {

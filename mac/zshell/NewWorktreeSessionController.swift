@@ -122,6 +122,7 @@ final class NewWorktreeSessionController: NSObject, NSComboBoxDelegate {
             alert.messageText = String(localized: "Run Worktree Setup?")
             alert.informativeText = String(localized: "Review the worktree directory, branch, and command before running setup.")
             let scroll = NSTextView.scrollableTextView()
+            scroll.useThinScrollers()
             scroll.frame = NSRect(x: 0, y: 0, width: 480, height: 140)
             scroll.borderType = .bezelBorder
             if let text = scroll.documentView as? NSTextView {

@@ -367,5 +367,6 @@ with tempfile.TemporaryDirectory(prefix="zshell-pane-bounds-tests-") as director
     helper = Path(directory) / "PaneBoundsRegression.swift"
     helper.write_text("import AppKit\nimport SwiftUI\nimport Combine\n" + fixture + pane_view + header + reporter + terminal_container)
     executable = Path(directory) / "pane-bounds-tests"
-    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(helper), "-o", str(executable)], check=True)
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"),
+                    str(helper), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)

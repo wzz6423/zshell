@@ -36,7 +36,7 @@ final class SettingsBrowserPane: SettingsPaneViewController, NSTextViewDelegate 
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
         scroll.contentView.drawsBackground = false
-        scroll.hasVerticalScroller = true
+        scroll.useThinScrollers(style: .legacy)
         scroll.documentView = customLists
         customLists.autoresizingMask = [.width]
         customLists.minSize = NSSize(width: 0, height: 110)

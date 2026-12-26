@@ -82,8 +82,7 @@ final class MarkdownPreviewView: NSView {
         textView.onBecomeFirstResponder = { [weak self] in self?.onFocused?() }
 
         scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
+        scrollView.useThinScrollers()
         scrollView.drawsBackground = true
         // Matches the editor: the window uses a full-size content view, so
         // automatic insets would push the content down by a titlebar height.

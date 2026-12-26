@@ -2160,7 +2160,7 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
     /// the preview area in Ghostty's own confirmation dialog.
     private static func clipboardPreview(_ contents: String) -> NSView {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 120))
-        scroll.hasVerticalScroller = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         let text = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
         text.isEditable = false

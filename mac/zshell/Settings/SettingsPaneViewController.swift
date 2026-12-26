@@ -57,8 +57,7 @@ class SettingsPaneViewController: NSViewController {
         scroll.drawsBackground = false
         scroll.contentView.wantsLayer = true
         scroll.contentView.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers(style: .legacy)
         scroll.scaleItems = { [weak self] in self?.applyScrollMotion($0) }
         return scroll
     }

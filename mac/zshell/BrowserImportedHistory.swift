@@ -107,8 +107,7 @@ final class BrowserImportedHistoryController: NSObject, NSWindowDelegate, NSTabl
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         status.textColor = .secondaryLabelColor
         openButton.target = self

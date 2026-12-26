@@ -60,8 +60,7 @@ final class BrowserWebExtensionManager: NSObject, NSWindowDelegate, NSTableViewD
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         notice.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         notice.textColor = .secondaryLabelColor
@@ -205,7 +204,7 @@ final class BrowserWebExtensionManager: NSObject, NSWindowDelegate, NSTableViewD
         text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         text.string = details.isEmpty ? String(localized: "No website or API permissions requested.") : details.joined(separator: "\n")
         let scroll = NSScrollView(frame: text.frame)
-        scroll.hasVerticalScroller = true
+        scroll.useThinScrollers()
         scroll.documentView = text
         alert.accessoryView = scroll
         alert.addButton(withTitle: installing ? String(localized: "Install") : String(localized: "Allow"))

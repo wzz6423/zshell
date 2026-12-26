@@ -345,8 +345,7 @@ final class SSHProjectController: NSObject {
 
         scrollView.documentView = tableView
         scrollView.drawsBackground = false
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.useThinScrollers()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         listContainer.addSubview(scrollView)
 
@@ -455,7 +454,7 @@ final class SSHProjectController: NSObject {
         privateKeyContentField.isAutomaticQuoteSubstitutionEnabled = false
         privateKeyContentField.isAutomaticDashSubstitutionEnabled = false
         privateKeyContentScrollView.documentView = privateKeyContentField
-        privateKeyContentScrollView.hasVerticalScroller = true
+        privateKeyContentScrollView.useThinScrollers()
         privateKeyContentScrollView.borderType = .noBorder
         privateKeyContentScrollView.drawsBackground = false
         privateKeyContentScrollView.contentView.drawsBackground = false

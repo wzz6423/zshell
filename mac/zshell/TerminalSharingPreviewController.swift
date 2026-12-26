@@ -293,8 +293,7 @@ final class TerminalSharingPreviewController: NSObject, NSWindowDelegate, NSText
         editor.identifier = .init("terminal-sharing-editor")
         let scroll = NSScrollView()
         scroll.documentView = editor
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor

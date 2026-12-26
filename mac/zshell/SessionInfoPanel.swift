@@ -84,9 +84,7 @@ final class SessionInfoPanelView: NSView, NSSearchFieldDelegate {
             DispatchQueue.main.async { [weak self] in self?.renderInformation?() }
         }
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
+        scroll.useThinScrollers(style: .overlay)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scroll)
         for stack in [content, information, hints, hintRows] {

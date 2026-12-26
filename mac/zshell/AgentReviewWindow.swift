@@ -128,8 +128,7 @@ private final class AgentReviewViewController: NSViewController, NSTableViewData
         fileTable.style = .sourceList
         fileTable.delegate = self; fileTable.dataSource = self
         let fileScroll = NSScrollView()
-        fileScroll.hasVerticalScroller = true
-        fileScroll.autohidesScrollers = true
+        fileScroll.useThinScrollers()
         fileScroll.documentView = fileTable
         let split = NSSplitView()
         split.isVertical = true

@@ -1250,9 +1250,7 @@ final class ImagePreviewView: NSView {
         canvas.addSubview(imageView)
 
         scrollView.documentView = canvas
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
-        scrollView.autohidesScrollers = true
+        scrollView.useThinScrollers(horizontal: true)
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.drawsBackground = true
         scrollView.backgroundColor = backgroundColor

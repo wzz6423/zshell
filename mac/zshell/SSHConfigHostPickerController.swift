@@ -118,8 +118,7 @@ final class SSHConfigHostPickerController: NSObject, NSWindowDelegate, NSTableVi
         table.addTableColumn(column)
         let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         statusLabel.textColor = .secondaryLabelColor

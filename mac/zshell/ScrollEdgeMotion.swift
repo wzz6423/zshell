@@ -133,6 +133,51 @@ final class ScrollEdgeMotion {
     }
 }
 
+extension NSScrollView {
+    func useThinScrollers(horizontal: Bool = false, style: NSScroller.Style? = nil) {
+        if let style { scrollerStyle = style }
+        autohidesScrollers = true
+        hasVerticalScroller = true
+        hasHorizontalScroller = horizontal
+        verticalScroller = ThinScroller()
+        if horizontal { horizontalScroller = ThinScroller() }
+        reflectScrolledClipView(contentView)
+    }
+}
+
+final class ThinScroller: NSScroller {
+    static let thickness: CGFloat = 3
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        controlSize = .mini
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    var thinKnobRect: NSRect {
+        var knob = rect(for: .knob)
+        if bounds.height > bounds.width {
+            knob.origin.x = floor((knob.width > 0 ? knob.midX : bounds.midX) - Self.thickness / 2)
+            knob.size.width = Self.thickness
+        } else {
+            knob.origin.y = floor((knob.height > 0 ? knob.midY : bounds.midY) - Self.thickness / 2)
+            knob.size.height = Self.thickness
+        }
+        return knob
+    }
+
+    override func drawKnob() { Self.drawThumb(in: thinKnobRect) }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
+
+    static func drawThumb(in rect: NSRect) {
+        NSColor.secondaryLabelColor.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: thickness / 2, yRadius: thickness / 2).fill()
+    }
+}
+
 final class SidebarListScrollView: NSScrollView {
     private let motion = ScrollEdgeMotion(fadesRows: true)
     private var pending = false

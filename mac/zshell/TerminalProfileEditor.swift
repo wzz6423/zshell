@@ -129,7 +129,7 @@ final class TerminalProfileEditorWindowController: NSWindowController,
         table.setAccessibilityLabel(String(localized: "Terminal Profiles"))
         let list = NSScrollView()
         list.documentView = table
-        list.hasVerticalScroller = true
+        list.useThinScrollers()
         list.borderType = .bezelBorder
         emptyList.stringValue = String(localized: "No terminal profiles yet. Click Add to create one.")
         emptyList.alignment = .center
@@ -174,7 +174,7 @@ final class TerminalProfileEditorWindowController: NSWindowController,
         environment.delegate = self
         let environmentScroll = NSScrollView()
         environmentScroll.documentView = environment
-        environmentScroll.hasVerticalScroller = true
+        environmentScroll.useThinScrollers()
         environmentScroll.borderType = .bezelBorder
         environmentScroll.heightAnchor.constraint(equalToConstant: 76).isActive = true
 
@@ -230,7 +230,7 @@ final class TerminalProfileEditorWindowController: NSWindowController,
         // required constraints, which collapses the form and the whole sheet.
         document.translatesAutoresizingMaskIntoConstraints = false
         formScroll.documentView = document
-        formScroll.hasVerticalScroller = true
+        formScroll.useThinScrollers()
         formScroll.drawsBackground = false
         document.addSubview(form)
         NSLayoutConstraint.activate([

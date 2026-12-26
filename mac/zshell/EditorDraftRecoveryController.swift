@@ -60,8 +60,7 @@ final class EditorDraftRecoveryController: NSObject, NSWindowDelegate, NSTableVi
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         let list = NSScrollView()
-        list.hasVerticalScroller = true
-        list.autohidesScrollers = true
+        list.useThinScrollers()
         list.borderType = .bezelBorder
         list.documentView = table
         preview.isEditable = false
@@ -71,8 +70,7 @@ final class EditorDraftRecoveryController: NSObject, NSWindowDelegate, NSTableVi
         preview.autoresizingMask = .width
         preview.textContainerInset = NSSize(width: 8, height: 8)
         let previewScroll = NSScrollView()
-        previewScroll.hasVerticalScroller = true
-        previewScroll.autohidesScrollers = true
+        previewScroll.useThinScrollers()
         previewScroll.borderType = .bezelBorder
         previewScroll.documentView = preview
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)

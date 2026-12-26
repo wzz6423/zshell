@@ -144,7 +144,7 @@ final class ProjectPullRequestReviewController: NSWindowController, NSWindowDele
         editor.font = .systemFont(ofSize: 12)
         editor.delegate = self
         for (scroll, text) in [(discussionScroll, discussion), (editorScroll, editor)] {
-            scroll.hasVerticalScroller = true
+            scroll.useThinScrollers()
             scroll.borderType = .bezelBorder
             scroll.documentView = text
             text.isHorizontallyResizable = false

@@ -142,8 +142,7 @@ final class WorkspaceLogSearchController: NSObject, NSWindowDelegate {
         table.addTableColumn(column)
         let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor

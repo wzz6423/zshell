@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-agent-command-settings-", dir="/
         "xcrun", "swiftc", "-parse-as-library", "-default-isolation", "MainActor",
         "-module-cache-path", str(temporary / "modules"), "-I", str(temporary), "-L", str(temporary),
         "-lFuzzyMatch", "-Xlinker", "-rpath", "-Xlinker", str(temporary),
+        str(SOURCE / "ScrollEdgeMotion.swift"),
         str(SOURCE / "CommandShortcuts.swift"), str(SOURCE / "AgentPalette.swift"),
         str(SOURCE / "AgentConversationHistoryController.swift"),
         str(SOURCE / "TerminalNotificationCenter.swift"),
