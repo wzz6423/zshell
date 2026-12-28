@@ -139,6 +139,33 @@ pub fn invalid(message: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.to_string())
 }
 
+struct ByteCounter(usize);
+
+impl Write for ByteCounter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub fn json_len<T: Serialize>(value: &T) -> io::Result<usize> {
+    let mut counter = ByteCounter(0);
+    serde_json::to_writer(&mut counter, value).map_err(invalid)?;
+    Ok(counter.0)
+}
+
+pub fn response_result_budget(request: &Frame) -> io::Result<usize> {
+    let overhead = json_len(&Frame::success(request, Value::Null))?.saturating_sub(4);
+    MAX_FRAME
+        .checked_sub(overhead)
+        .filter(|&budget| budget >= 2)
+        .ok_or_else(|| invalid("Remote response exceeds 256 KiB"))
+}
+
 pub fn read_frame(reader: &mut impl Read) -> io::Result<Frame> {
     let mut prefix = [0; 4];
     reader.read_exact(&mut prefix)?;

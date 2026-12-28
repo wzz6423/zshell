@@ -1,12 +1,12 @@
-use crate::agent_history::History;
+use crate::agent_history::{Conversation, History};
 use crate::codex_binding::Bindings;
 use crate::paste::{PasteBatch, PasteStore};
 use crate::protocol::*;
-use crate::session::{Attachment, Session, SessionInfo};
+use crate::session::{compact_session_info, Attachment, Session, SessionInfo};
 use crate::transport::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -329,8 +329,8 @@ impl Daemon {
                 Ok(result) => Frame::success(&request, result),
                 Err(error) => Frame::failure(&request, error),
             };
-            write_frame(&mut stream, &response)?;
-            if request.kind == "shutdown" && response.error.is_none() {
+            let wrote_original = write_response(&mut stream, &request, &response)?;
+            if request.kind == "shutdown" && wrote_original && response.error.is_none() {
                 thread::sleep(Duration::from_millis(600));
                 std::process::exit(0);
             }
@@ -435,8 +435,9 @@ impl Daemon {
                     .map(|session| session.info())
                     .filter(|info| info.project == project)
                     .collect();
+                drop(sessions);
                 infos.sort_by(|first, second| first.started_at.total_cmp(&second.started_at));
-                Ok(json!(infos))
+                fit_session_list(infos, response_result_budget(request)?)
             }
             "agentHistory" => {
                 let project = self.existing_project_path(
@@ -445,7 +446,10 @@ impl Daemon {
                         .as_deref()
                         .ok_or_else(|| invalid("A project directory is required"))?,
                 )?;
-                Ok(json!(self.history.list(&project)))
+                fit_agent_history(
+                    self.history.list(&project),
+                    response_result_budget(request)?,
+                )
             }
             "agentResume" | "agentFork" => {
                 let project = project_path(
@@ -480,7 +484,7 @@ impl Daemon {
                 // A running conversation is reattached even if its provider has
                 // since left PATH; only a new launch needs the executable.
                 if let Some(info) = live(&self.sessions.lock().unwrap())? {
-                    return Ok(json!(info));
+                    return session_info_value(request, info);
                 }
                 let (command, environment) = if fork {
                     record.identity.fork()?
@@ -531,7 +535,7 @@ impl Daemon {
                     Ok(Some(info))
                 })
             }
-            "get" => Ok(json!(self.session(request)?.info())),
+            "get" => session_info_value(request, self.session(request)?.info()),
             "processes" => {
                 let info = self.session(request)?.info();
                 if !info.running {
@@ -583,7 +587,7 @@ impl Daemon {
                 return Err(invalid("Remote server is shutting down"));
             }
             if let Some(info) = existing(&sessions)? {
-                return Ok(json!(info));
+                return session_info_value(request, info);
             }
             let mut starting = self.starting.lock().unwrap();
             if starting.contains_key(&reservation) {
@@ -642,7 +646,7 @@ impl Daemon {
         let snapshot: Vec<_> = sessions.values().cloned().collect();
         drop(sessions);
         self.bindings.reconcile(&snapshot);
-        Ok(json!(info))
+        session_info_value(request, info)
     }
 
     /// An Agent can report SessionStart before its spawning session is listed;
@@ -752,6 +756,145 @@ fn make_room(
         evicted.push((id, session));
     }
     Some(evicted)
+}
+
+fn write_response(stream: &mut Stream, request: &Frame, response: &Frame) -> io::Result<bool> {
+    let bytes = serde_json::to_vec(response).map_err(invalid)?;
+    if bytes.len() <= MAX_FRAME {
+        stream.write_all(&(bytes.len() as u32).to_be_bytes())?;
+        stream.write_all(&bytes)?;
+        stream.flush()?;
+        return Ok(true);
+    }
+    eprintln!(
+        "zshell-server: response frame for '{}' exceeded {MAX_FRAME} bytes ({} bytes)",
+        request.kind,
+        bytes.len()
+    );
+    let mut error = Frame::failure(
+        request,
+        format!("Remote response for '{}' exceeds 256 KiB", request.kind),
+    );
+    if json_len(&error)? > MAX_FRAME {
+        error.request_id = None;
+    }
+    write_frame(stream, &error)?;
+    Ok(false)
+}
+
+fn session_info_value(request: &Frame, info: SessionInfo) -> io::Result<Value> {
+    let budget = response_result_budget(request)?;
+    let info = compact_session_info(info, budget)
+        .ok_or_else(|| invalid("Remote session metadata exceeds 256 KiB"))?;
+    Ok(json!(info))
+}
+
+fn fit_agent_history(conversations: Vec<Conversation>, budget: usize) -> io::Result<Value> {
+    if json_len(&conversations)? <= budget {
+        return Ok(json!(conversations));
+    }
+    let mut order: Vec<usize> = (0..conversations.len()).collect();
+    order.sort_by(|&a, &b| {
+        conversations[b]
+            .updated_at
+            .total_cmp(&conversations[a].updated_at)
+            .then_with(|| a.cmp(&b))
+    });
+    let mut kept = Vec::new();
+    let mut total = 2usize;
+    for index in order {
+        let len = json_len(&conversations[index])?;
+        let added = if kept.is_empty() { len } else { len + 1 };
+        if total + added > budget {
+            break;
+        }
+        total += added;
+        kept.push(index);
+    }
+    if kept.is_empty() && !conversations.is_empty() {
+        return Err(invalid("Agent conversation history exceeds 256 KiB"));
+    }
+    kept.sort_unstable();
+    eprintln!(
+        "zshell-server: agentHistory truncated from {} to {} entries to fit {MAX_FRAME}-byte frame limit",
+        conversations.len(),
+        kept.len()
+    );
+    let result: Vec<_> = kept
+        .into_iter()
+        .map(|index| &conversations[index])
+        .collect();
+    Ok(json!(result))
+}
+
+fn fit_session_list(mut infos: Vec<SessionInfo>, budget: usize) -> io::Result<Value> {
+    if json_len(&infos)? <= budget {
+        return Ok(json!(infos));
+    }
+    // Keep every session visible by progressively dropping heavy optional
+    // fields before resorting to subset truncation; attach fetches full state.
+    for info in &mut infos {
+        info.agent_status.records.clear();
+    }
+    if json_len(&infos)? <= budget {
+        eprintln!(
+            "zshell-server: compacted agentStatus.records for {} sessions in list response",
+            infos.len()
+        );
+        return Ok(json!(infos));
+    }
+    for info in &mut infos {
+        info.agent_status.message.clear();
+        info.conversation = None;
+        info.profile_context = Default::default();
+    }
+    if json_len(&infos)? <= budget {
+        eprintln!(
+            "zshell-server: compacted detail fields for {} sessions in list response",
+            infos.len()
+        );
+        return Ok(json!(infos));
+    }
+    for info in &mut infos {
+        info.command.truncate(1);
+    }
+    if json_len(&infos)? <= budget {
+        return Ok(json!(infos));
+    }
+    for info in &mut infos {
+        info.command.clear();
+    }
+    if json_len(&infos)? <= budget {
+        return Ok(json!(infos));
+    }
+    let mut order: Vec<usize> = (0..infos.len()).collect();
+    order.sort_by(|&a, &b| {
+        (!infos[a].running)
+            .cmp(&(!infos[b].running))
+            .then_with(|| infos[b].started_at.total_cmp(&infos[a].started_at))
+    });
+    let mut kept = Vec::new();
+    let mut total = 2usize;
+    for index in order {
+        let len = json_len(&infos[index])?;
+        let added = if kept.is_empty() { len } else { len + 1 };
+        if total + added > budget {
+            continue;
+        }
+        total += added;
+        kept.push(index);
+    }
+    if kept.is_empty() && !infos.is_empty() {
+        return Err(invalid("Session list exceeds 256 KiB"));
+    }
+    kept.sort_unstable();
+    eprintln!(
+        "zshell-server: list truncated from {} to {} sessions to fit {MAX_FRAME}-byte frame limit",
+        infos.len(),
+        kept.len()
+    );
+    let result: Vec<_> = kept.into_iter().map(|index| &infos[index]).collect();
+    Ok(json!(result))
 }
 
 #[cfg(test)]

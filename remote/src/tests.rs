@@ -1981,3 +1981,297 @@ fn osc_133a_and_reset_skip_reconcile_when_session_is_unbound() {
     session.set_shared_codex_for_test(false);
     assert!(!session.scan_output_osc_for_test(b"\x1bc"));
 }
+
+fn daemon_client(fixture: &Fixture) -> Stream {
+    let (client, server) = UnixStream::pair().unwrap();
+    let daemon = fixture.daemon.clone();
+    thread::spawn(move || {
+        let _ = daemon.handle(Stream::Unix(server));
+    });
+    let mut stream = Stream::Unix(client);
+    stream
+        .deadlines(Duration::from_secs(6), Duration::from_secs(6))
+        .unwrap();
+    client_handshake(&mut stream).unwrap();
+    stream
+}
+
+fn exchange_wire(stream: &mut Stream, mut request: Frame) -> Frame {
+    if request.request_id.is_none() {
+        request.request_id = Some(new_id().unwrap());
+    }
+    write_frame(stream, &request).unwrap();
+    read_frame(stream).unwrap()
+}
+
+fn emit_heavy_osc_7501(fixture: &Fixture, id: &str) {
+    let osc_file = fixture.root.join(format!("osc-{id}.bin"));
+    let heavy = STANDARD.encode("\"".repeat(2048));
+    let mut payload = Vec::new();
+    payload.extend_from_slice(
+        format!("\x1b]7501;state=blocked:id=task00:app=codex:kind=permission:msg={heavy}\x07")
+            .as_bytes(),
+    );
+    for index in 1..63usize {
+        payload.extend_from_slice(
+            format!("\x1b]7501;state=working:id=task{index:02}:app=codex:msg={heavy}\x07")
+                .as_bytes(),
+        );
+    }
+    payload.extend_from_slice(b"\x1b]7501;state=working:id=sentinel:app=codex\x07");
+    fs::write(&osc_file, payload).unwrap();
+    fixture.create(
+        id,
+        vec![
+            "/bin/sh",
+            "-c",
+            &format!("cat '{}'; sleep 30", osc_file.to_string_lossy()),
+        ],
+    );
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let info = fixture.get(id);
+        let ready = info["agentStatus"]["records"]
+            .as_array()
+            .is_some_and(|records| records.iter().any(|record| record["id"] == "sentinel"));
+        if ready {
+            break;
+        }
+        assert!(Instant::now() < deadline, "OSC 7501 records did not apply");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn heavy_osc_7501_records_keep_get_list_attach_and_ping_within_max_frame() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    emit_heavy_osc_7501(&fixture, &id);
+
+    let mut client = daemon_client(&fixture);
+    let get_resp = exchange_wire(&mut client, fixture.request("get", &id));
+    assert!(get_resp.error.is_none(), "{get_resp:?}");
+    let get_info = get_resp.result.unwrap();
+    assert_eq!(get_info["agentStatus"]["phase"], "blocked");
+    assert_eq!(
+        get_info["agentStatus"]["message"].as_str().unwrap().len(),
+        2048
+    );
+    let records_bytes = serde_json::to_vec(&get_info["agentStatus"]["records"]).unwrap();
+    assert!(
+        records_bytes.len() <= 32 * 1024,
+        "records={} bytes",
+        records_bytes.len()
+    );
+
+    let list_resp = exchange_wire(&mut client, fixture.request("list", &id));
+    assert!(list_resp.error.is_none(), "{list_resp:?}");
+    assert_eq!(list_resp.result.unwrap().as_array().unwrap().len(), 1);
+    client.shutdown();
+
+    let (mut stream, _, _) = fixture.attach(&id, 80, 24);
+    write_frame(&mut stream, &Frame::new("ping")).unwrap();
+    collect_until(&mut stream, |frame, _| frame.kind == "pong");
+    write_frame(&mut stream, &Frame::new("detach")).unwrap();
+    stream.shutdown();
+}
+
+#[test]
+fn agent_history_with_200_full_conversations_stays_within_max_frame() {
+    let mut fixture = Fixture::new();
+    fixture.project = fs::canonicalize(&fixture.project).unwrap();
+    let project = fixture.project.to_str().unwrap().to_owned();
+    let state = fixture.root.join("state");
+    let history = agent_history::History::open(&state).unwrap();
+    let mut oldest_id = String::new();
+    let mut newest_id = String::new();
+    let padding = "segment/".repeat(45);
+    for index in 0..200usize {
+        let conversation_id = format!("00000000-0000-4000-8000-{index:012x}");
+        if index == 0 {
+            oldest_id = conversation_id.clone();
+        }
+        newest_id = conversation_id.clone();
+        let mut env = std::collections::BTreeMap::new();
+        for key in [
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME",
+            "OPENCODE_CONFIG_DIR",
+            "OPENCODE_CONFIG",
+            "OPENCODE_TUI_CONFIG",
+        ] {
+            env.insert(key.into(), format!("/opt/profiles/{index}/{padding}{key}"));
+        }
+        history
+            .note(
+                agent_history::Identity {
+                    provider: "opencode".into(),
+                    session_id: format!("ses_{index:016x}"),
+                    working_directory: project.clone(),
+                    config_directory: Some(format!("/opt/config/{index}/{padding}cfg")),
+                    session_file: None,
+                    alias: Some(format!("agent-{index}")),
+                    configuration_environment: Some(env),
+                },
+                &project,
+                &conversation_id,
+            )
+            .unwrap();
+    }
+    let disk_bytes = fs::read(state.join("conversations.json")).unwrap();
+    assert!(
+        disk_bytes.len() > MAX_FRAME && disk_bytes.len() <= 2 * 1024 * 1024,
+        "expected >256 KiB and <=2 MiB on disk, got {}",
+        disk_bytes.len()
+    );
+
+    fixture.daemon = Daemon::new(&state).unwrap();
+    let mut client = daemon_client(&fixture);
+    let mut req = fixture.request("agentHistory", &new_id().unwrap());
+    req.request_id = Some(new_id().unwrap());
+    let resp = exchange_wire(&mut client, req);
+    assert!(resp.error.is_none(), "{resp:?}");
+    let items = resp.result.unwrap();
+    let array = items.as_array().unwrap();
+    assert!(!array.is_empty() && array.len() < 200);
+    assert_eq!(array[0]["remoteSessionID"], newest_id);
+    assert!(array[0]["identity"]["configurationEnvironment"].is_object());
+    // Follow-up request proves the connection was not dropped.
+    let hello = exchange_wire(&mut client, Frame::new("hello"));
+    assert!(hello.error.is_none(), "{hello:?}");
+    client.shutdown();
+
+    // Older records remain preserved on disk for exact lookup/resume.
+    let _ = oldest_id;
+    assert_eq!(
+        history
+            .find(&project, "opencode", "ses_0000000000000000")
+            .unwrap()
+            .remote_session_id,
+        "00000000-0000-4000-8000-000000000000"
+    );
+}
+
+#[test]
+fn list_compacts_heavy_sessions_and_stays_within_max_frame() {
+    let fixture = Fixture::new();
+    let mut ids = Vec::new();
+    for _ in 0..10 {
+        let id = new_id().unwrap();
+        emit_heavy_osc_7501(&fixture, &id);
+        ids.push(id);
+    }
+    let full_bytes = serde_json::to_vec(
+        &fixture
+            .daemon
+            .request(&fixture.request("list", &ids[0]))
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        full_bytes.len() <= MAX_FRAME,
+        "full list frame={} bytes",
+        full_bytes.len()
+    );
+    let mut client = daemon_client(&fixture);
+    let resp = exchange_wire(&mut client, fixture.request("list", &ids[0]));
+    assert!(resp.error.is_none(), "{resp:?}");
+    let items = resp.result.unwrap();
+    let array = items.as_array().unwrap();
+    assert_eq!(array.len(), 10);
+    assert_eq!(array[0]["agentStatus"]["phase"], "blocked");
+    assert_eq!(
+        array[0]["agentStatus"]["records"].as_array().unwrap().len(),
+        0
+    );
+    let hello = exchange_wire(&mut client, Frame::new("hello"));
+    assert!(hello.error.is_none(), "{hello:?}");
+    client.shutdown();
+}
+
+#[test]
+fn oversized_response_returns_error_frame_without_dropping_connection() {
+    let fixture = Fixture::new();
+    let mut client = daemon_client(&fixture);
+    let mut oversized = Frame::new("hello");
+    oversized.request_id = Some("x".repeat(MAX_FRAME - 128));
+    let resp = exchange_wire(&mut client, oversized);
+    assert!(
+        resp.error
+            .as_deref()
+            .is_some_and(|message| message.contains("256 KiB")),
+        "{resp:?}"
+    );
+    let follow_up = exchange_wire(&mut client, Frame::new("hello"));
+    assert!(follow_up.error.is_none(), "{follow_up:?}");
+    client.shutdown();
+}
+
+#[test]
+fn single_session_frames_compact_when_command_and_status_exceed_max_frame() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    let osc_file = fixture.root.join(format!("osc-big-{id}.bin"));
+    let heavy = STANDARD.encode("\"".repeat(2048));
+    let mut payload = Vec::new();
+    payload.extend_from_slice(
+        format!("\x1b]7501;state=blocked:id=task00:app=codex:kind=permission:msg={heavy}\x07")
+            .as_bytes(),
+    );
+    for index in 1..63usize {
+        payload.extend_from_slice(
+            format!("\x1b]7501;state=working:id=task{index:02}:app=codex:msg={heavy}\x07")
+                .as_bytes(),
+        );
+    }
+    payload.extend_from_slice(b"\x1b]7501;state=working:id=sentinel:app=codex\x07");
+    let osc_len = payload.len() as u64;
+    fs::write(&osc_file, payload).unwrap();
+    let arg = "a".repeat(58_000);
+    fixture.create(
+        &id,
+        vec![
+            "/bin/sh",
+            "-c",
+            &format!("cat '{}'; sleep 30", osc_file.to_string_lossy()),
+            "sh",
+            &arg,
+            &arg,
+            &arg,
+            &arg,
+        ],
+    );
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let info = fixture.get(&id);
+        // fixture.get compacts oversized SessionInfo by clearing records, so wait
+        // for all emitted OSC bytes and verify the blocked phase instead.
+        if info["totalOutputBytes"].as_u64().unwrap_or(0) >= osc_len
+            && info["agentStatus"]["phase"] == "blocked"
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "OSC 7501 records did not apply");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut client = daemon_client(&fixture);
+    let get_resp = exchange_wire(&mut client, fixture.request("get", &id));
+    assert!(get_resp.error.is_none(), "{get_resp:?}");
+    let get_info = get_resp.result.unwrap();
+    assert_eq!(get_info["agentStatus"]["phase"], "blocked");
+    assert_eq!(
+        get_info["agentStatus"]["records"].as_array().unwrap().len(),
+        0
+    );
+    let hello = exchange_wire(&mut client, Frame::new("hello"));
+    assert!(hello.error.is_none(), "{hello:?}");
+    client.shutdown();
+
+    let (mut stream, _, _) = fixture.attach(&id, 80, 24);
+    write_frame(&mut stream, &Frame::new("ping")).unwrap();
+    collect_until(&mut stream, |frame, _| frame.kind == "pong");
+    write_frame(&mut stream, &Frame::new("detach")).unwrap();
+    stream.shutdown();
+}

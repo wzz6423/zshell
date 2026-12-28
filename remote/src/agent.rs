@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 const MAX_OSC: usize = 4096;
 const MAX_RECORDS: usize = 64;
+pub const MAX_STATUS_RECORDS_BYTES: usize = 32 * 1024;
 pub const QUERY_REPLY: &[u8] = b"\x1b]7501;?\x1b\\";
 
 #[derive(Default)]
@@ -264,6 +265,10 @@ pub struct Records {
 }
 
 impl Records {
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn native_generation(&self) -> u64 {
         self.native_generation
     }
@@ -355,15 +360,15 @@ impl Records {
                     .unwrap_or_default();
             }
         }
-        let selected = ["blocked", "working", "error", "done", "idle"]
+        let selected_index = ["blocked", "working", "error", "done", "idle"]
             .iter()
-            .find_map(|phase| records.iter().find(|record| record.state == *phase));
+            .find_map(|phase| records.iter().position(|record| record.state == *phase));
         let mut status = Status {
             phase: "idle".into(),
             generation: self.generation,
             ..Status::default()
         };
-        if let Some(record) = selected {
+        if let Some(record) = selected_index.map(|index| &records[index]) {
             status.phase = if record.state == "error" {
                 "blocked"
             } else {
@@ -382,9 +387,68 @@ impl Records {
                 _ => None,
             };
         }
+        bound_records(&mut records, selected_index, MAX_STATUS_RECORDS_BYTES);
         status.records = records;
         status
     }
+}
+
+fn bound_records(records: &mut Vec<Record>, selected_index: Option<usize>, budget: usize) {
+    let mut lengths: Vec<usize> = records
+        .iter()
+        .map(|record| crate::protocol::json_len(record).unwrap_or(0))
+        .collect();
+    let mut total = if records.is_empty() {
+        2
+    } else {
+        1 + lengths.iter().map(|len| len + 1).sum::<usize>()
+    };
+    if total <= budget {
+        return;
+    }
+    // Keep the selected record intact (status.message mirrors it) and trim
+    // secondary messages oldest-first so task rows stay visible when possible.
+    let mut order: Vec<usize> = (0..records.len())
+        .filter(|&index| Some(index) != selected_index)
+        .collect();
+    order.sort_by(|&a, &b| {
+        records[a]
+            .updated_at
+            .cmp(&records[b].updated_at)
+            .then_with(|| records[a].id.cmp(&records[b].id))
+    });
+    for &index in &order {
+        if total <= budget {
+            break;
+        }
+        if records[index].message.is_empty() {
+            continue;
+        }
+        let old_len = crate::protocol::json_len(&records[index].message).unwrap_or(2);
+        records[index].message.clear();
+        let saved = old_len.saturating_sub(2);
+        lengths[index] = lengths[index].saturating_sub(saved);
+        total = total.saturating_sub(saved);
+    }
+    if total <= budget {
+        debug_assert!(crate::protocol::json_len(records).unwrap_or(0) <= budget);
+        return;
+    }
+    let mut drop_flags = vec![false; records.len()];
+    for &index in &order {
+        if total <= budget {
+            break;
+        }
+        drop_flags[index] = true;
+        total = total.saturating_sub(lengths[index] + 1);
+    }
+    let mut index = 0;
+    records.retain(|_| {
+        let keep = !drop_flags[index];
+        index += 1;
+        keep
+    });
+    debug_assert!(crate::protocol::json_len(records).unwrap_or(0) <= budget);
 }
 
 #[derive(Default)]
@@ -721,6 +785,85 @@ mod tests {
         assert_eq!(records.status().records.len(), MAX_RECORDS);
         records.apply(record("state=clear", 100));
         assert_eq!(records.status().phase, "idle");
+    }
+
+    #[test]
+    fn status_records_enforce_serialized_json_budget_and_preserve_selected() {
+        let mut records = Records::default();
+        let heavy_msg = STANDARD.encode("\"".repeat(2048));
+        records.apply(record(
+            &format!("state=blocked:id=task00:app=codex:kind=permission:msg={heavy_msg}"),
+            1,
+        ));
+        for index in 1..MAX_RECORDS {
+            records.apply(record(
+                &format!("state=working:id=task{index:02}:app=codex:msg={heavy_msg}"),
+                (index + 1) as u64,
+            ));
+        }
+        let status = records.status();
+        let records_json = serde_json::to_vec(&status.records).unwrap();
+        assert!(
+            records_json.len() <= 32 * 1024,
+            "status.records exceeded 32 KiB: {} bytes",
+            records_json.len()
+        );
+        assert_eq!(status.phase, "blocked");
+        assert_eq!(status.message.len(), 2048);
+        assert_eq!(status.records.len(), MAX_RECORDS);
+        assert_eq!(
+            status
+                .records
+                .iter()
+                .find(|entry| entry.id == "task00")
+                .unwrap()
+                .message
+                .len(),
+            2048
+        );
+
+        // Even when titles and IDs alone exceed 32 KiB after trimming secondary
+        // messages, oldest non-selected records are evicted while keeping selected.
+        let mut titled = Records::default();
+        let heavy_title = STANDARD.encode("\"".repeat(192));
+        let make_id = |index: usize| {
+            format!(
+                "{index:02}{}/b{}/c{}/d{}",
+                "a".repeat(28),
+                "x".repeat(31),
+                "y".repeat(31),
+                "z".repeat(28)
+            )
+        };
+        titled.apply(record(
+            &format!(
+                "state=blocked:id={}:app=codex:title={heavy_title}:msg={heavy_msg}",
+                make_id(0)
+            ),
+            1,
+        ));
+        for index in 1..MAX_RECORDS {
+            titled.apply(record(
+                &format!(
+                    "state=working:id={}:app=codex:title={heavy_title}:msg={heavy_msg}",
+                    make_id(index)
+                ),
+                (index + 1) as u64,
+            ));
+        }
+        let titled_status = titled.status();
+        let titled_json = serde_json::to_vec(&titled_status.records).unwrap();
+        assert!(
+            titled_json.len() <= 32 * 1024,
+            "titled status.records exceeded 32 KiB: {} bytes",
+            titled_json.len()
+        );
+        assert_eq!(titled_status.phase, "blocked");
+        assert!(titled_status
+            .records
+            .iter()
+            .any(|entry| entry.id == make_id(0)));
+        assert!(titled_status.records.len() < MAX_RECORDS);
     }
 
     #[test]
