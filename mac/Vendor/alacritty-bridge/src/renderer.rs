@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event, EventListener, Notify, OnResize, WindowSize};
@@ -23,7 +23,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, CursorStyle, NamedColor}
 use polling::{Event as PollingEvent, PollMode, Poller};
 
 use crate::graphics_event_loop::{
-    GraphicsEventLoop, GraphicsEventLoopSender, GraphicsMsg, GraphicsNotifier,
+    GraphicsEventLoop, GraphicsEventLoopSender, GraphicsMsg, GraphicsNotifier, PendingReadPty,
 };
 use crate::kitty_graphics::{KittyGraphicsScreen, KittyGraphicsSize, KittyGraphicsStore};
 
@@ -259,6 +259,8 @@ enum OscParseState {
     Start,
     Payload,
     PayloadEscape,
+    Passthrough,
+    PassthroughEscape,
 }
 
 /// Terminal output is untrusted and an unterminated OSC must not grow forever.
@@ -295,19 +297,27 @@ impl OscInterceptor {
                     }
                 }
                 OscParseState::Start => {
-                    self.buffer.push(byte);
-                    self.state = OscParseState::Payload;
+                    if byte == 0x07 {
+                        self.finish(&mut output, &mut events);
+                    } else if byte == 0x1b {
+                        self.state = OscParseState::PayloadEscape;
+                    } else {
+                        self.buffer.push(byte);
+                        self.state = OscParseState::Payload;
+                    }
                 }
                 OscParseState::Payload => {
                     if byte == 0x07 {
                         self.finish(&mut output, &mut events);
                     } else if byte == 0x1b {
                         self.state = OscParseState::PayloadEscape;
-                    } else if self.buffer.len() < MAX_OSC_BYTES {
-                        self.buffer.push(byte);
                     } else {
-                        self.emit_passthrough(&mut output);
-                        self.reset();
+                        self.buffer.push(byte);
+                        // Stream non-intercepted OSC 52 and oversized OSCs directly so large
+                        // payloads are neither buffered unboundedly nor cut with a fake BEL.
+                        if self.buffer == b"52;" || self.buffer.len() >= MAX_OSC_BYTES {
+                            self.begin_passthrough(&mut output);
+                        }
                     }
                 }
                 OscParseState::PayloadEscape => {
@@ -315,16 +325,59 @@ impl OscInterceptor {
                         self.finish(&mut output, &mut events);
                     } else if self.buffer.len() + 2 <= MAX_OSC_BYTES {
                         self.buffer.extend_from_slice(&[0x1b, byte]);
-                        self.state = OscParseState::Payload;
+                        if self.buffer.len() >= MAX_OSC_BYTES {
+                            self.begin_passthrough(&mut output);
+                        } else {
+                            self.state = OscParseState::Payload;
+                        }
                     } else {
-                        self.emit_passthrough(&mut output);
+                        self.begin_passthrough(&mut output);
+                        output.push(0x1b);
+                        if byte == 0x1b {
+                            self.state = OscParseState::PassthroughEscape;
+                        } else if byte == 0x07 {
+                            output.push(byte);
+                            self.reset();
+                        } else {
+                            output.push(byte);
+                        }
+                    }
+                }
+                OscParseState::Passthrough => {
+                    if byte == 0x07 {
+                        output.push(byte);
                         self.reset();
+                    } else if byte == 0x1b {
+                        self.state = OscParseState::PassthroughEscape;
+                    } else {
+                        output.push(byte);
+                    }
+                }
+                OscParseState::PassthroughEscape => {
+                    if byte == b'\\' {
+                        output.extend_from_slice(b"\x1b\\");
+                        self.reset();
+                    } else if byte == 0x1b {
+                        output.push(0x1b);
+                    } else if byte == 0x07 {
+                        output.extend_from_slice(&[0x1b, 0x07]);
+                        self.reset();
+                    } else {
+                        output.extend_from_slice(&[0x1b, byte]);
+                        self.state = OscParseState::Passthrough;
                     }
                 }
             }
         }
 
         (Cow::Owned(output), events)
+    }
+
+    fn begin_passthrough(&mut self, output: &mut Vec<u8>) {
+        output.extend_from_slice(b"\x1b]");
+        output.extend_from_slice(&self.buffer);
+        self.buffer.clear();
+        self.state = OscParseState::Passthrough;
     }
 
     fn finish(&mut self, output: &mut Vec<u8>, events: &mut Vec<OscEvent>) {
@@ -798,6 +851,12 @@ struct OscReader {
     proxy: Proxy,
 }
 
+impl OscReader {
+    fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+}
+
 impl Read for OscReader {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         if output.is_empty() {
@@ -853,10 +912,17 @@ fn drain_bytes(bytes: &mut VecDeque<u8>, output: &mut [u8]) -> usize {
 struct OscPty {
     inner: tty::Pty,
     reader: OscReader,
+    /// Shared with `ZshellTerminal`; cleared in `Drop` before `inner` closes
+    /// the master FD so `tcgetpgrp` cannot race onto a reused descriptor.
+    master_fd: Arc<Mutex<Option<RawFd>>>,
 }
 
 impl OscPty {
-    fn new(inner: tty::Pty, proxy: Proxy) -> io::Result<Self> {
+    fn new(
+        inner: tty::Pty,
+        proxy: Proxy,
+        master_fd: Arc<Mutex<Option<RawFd>>>,
+    ) -> io::Result<Self> {
         let reader = inner.file().try_clone()?;
         Ok(Self {
             inner,
@@ -867,7 +933,17 @@ impl OscPty {
                 pending: VecDeque::new(),
                 proxy,
             },
+            master_fd,
         })
+    }
+}
+
+impl Drop for OscPty {
+    fn drop(&mut self) {
+        *self
+            .master_fd
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 }
 
@@ -909,6 +985,12 @@ impl EventedReadWrite for OscPty {
 impl EventedPty for OscPty {
     fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
         self.inner.next_child_event()
+    }
+}
+
+impl PendingReadPty for OscPty {
+    fn has_pending_read(&self) -> bool {
+        self.reader.has_pending()
     }
 }
 
@@ -989,7 +1071,8 @@ pub struct ZshellTerminal {
     child_pid: i32,
     /// Kept so the host can ask which process group is in the foreground —
     /// that is how Zshell tells a shell at its prompt from a running TUI.
-    master_fd: RawFd,
+    /// Cleared by `OscPty::drop` before the master FD is closed.
+    master_fd: Arc<Mutex<Option<RawFd>>>,
     /// Every match of the active find, in buffer order, and which one is
     /// selected. Collected up front so the host can show a total.
     matches: Vec<(Point, Point)>,
@@ -1004,8 +1087,8 @@ pub struct ZshellTerminal {
     kitty_images: Vec<Arc<[u8]>>,
     last_kitty_damage_revision: u64,
     last_damage_cursor: Option<DamageCursor>,
-    /// Set once the shell has exited, so teardown does not wait on a loop that
-    /// has already stopped.
+    /// Set once the shell has exited, so teardown and foreground queries do not
+    /// treat a stopped loop as active.
     exited: bool,
 }
 
@@ -1115,9 +1198,9 @@ pub unsafe extern "C" fn zshell_alacritty_new(
         Err(_) => return std::ptr::null_mut(),
     };
     let child_pid = pty.child().id() as i32;
-    let master_fd = pty.file().as_raw_fd();
+    let master_fd = Arc::new(Mutex::new(Some(pty.file().as_raw_fd())));
 
-    let pty = match OscPty::new(pty, proxy.clone()) {
+    let pty = match OscPty::new(pty, proxy.clone(), master_fd.clone()) {
         Ok(pty) => pty,
         Err(_) => return std::ptr::null_mut(),
     };
@@ -1185,7 +1268,8 @@ pub unsafe extern "C" fn zshell_alacritty_child_pid(handle: *mut ZshellTerminal)
 }
 
 /// PID of the foreground process group on the PTY — the running job rather
-/// than the shell that launched it. Falls back to the shell's own PID.
+/// than the shell that launched it. Returns 0 after the PTY closes or exits,
+/// and falls back to the shell's own PID if `tcgetpgrp` fails on a live PTY.
 ///
 /// # Safety
 /// `handle` must be a live handle from `zshell_alacritty_new`.
@@ -1195,7 +1279,17 @@ pub unsafe extern "C" fn zshell_alacritty_foreground_pid(handle: *mut ZshellTerm
         return 0;
     }
     let terminal = &*handle;
-    let pgid = libc_tcgetpgrp(terminal.master_fd);
+    if terminal.exited {
+        return 0;
+    }
+    let guard = terminal
+        .master_fd
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(fd) = *guard else {
+        return 0;
+    };
+    let pgid = libc_tcgetpgrp(fd);
     if pgid > 0 {
         pgid
     } else {
@@ -2950,6 +3044,312 @@ mod tests {
 
         assert!(output.is_empty());
         assert!(events.is_empty());
+    }
+
+    #[test]
+    fn osc_interceptor_streams_large_osc52_and_long_oscs_without_truncation() {
+        let payload = vec![b'A'; 100 * 1024];
+        let mut input = Vec::with_capacity(payload.len() + 16);
+        input.extend_from_slice(b"\x1b]52;c;");
+        input.extend_from_slice(&payload);
+        input.extend_from_slice(b"\x07after");
+
+        for split in [input.len(), 1, 3, 4, 5, MAX_OSC_BYTES, MAX_OSC_BYTES + 3] {
+            let mut interceptor = OscInterceptor::default();
+            let (mut output, mut events) = intercept(&mut interceptor, &input[..split]);
+            if split < input.len() {
+                let (tail, tail_events) = intercept(&mut interceptor, &input[split..]);
+                output.extend(tail);
+                events.extend(tail_events);
+            }
+            assert!(events.is_empty(), "split={split}");
+            assert_eq!(output.len(), input.len(), "split={split}");
+            assert_eq!(output, input, "split={split}");
+            let term = parse(&output);
+            let row0: String = (0..5)
+                .map(|col| term.grid()[Line(0)][Column(col)].c)
+                .collect();
+            assert_eq!(row0, "after", "split={split}");
+        }
+
+        // ST-terminated >100 KiB OSC 52 keeps its terminator intact.
+        let mut st_input = Vec::with_capacity(payload.len() + 16);
+        st_input.extend_from_slice(b"\x1b]52;c;");
+        st_input.extend_from_slice(&payload);
+        st_input.extend_from_slice(b"\x1b\\after");
+        let mut interceptor = OscInterceptor::default();
+        let (st_output, st_events) = intercept(&mut interceptor, &st_input);
+        assert!(st_events.is_empty());
+        assert_eq!(st_output, st_input);
+        let term = parse(&st_output);
+        let row0: String = (0..5)
+            .map(|col| term.grid()[Line(0)][Column(col)].c)
+            .collect();
+        assert_eq!(row0, "after");
+
+        // Non-52 OSC exceeding MAX_OSC_BYTES also streams intact without a fake BEL.
+        let mut other_input = Vec::with_capacity(payload.len() + 16);
+        other_input.extend_from_slice(b"\x1b]999;");
+        other_input.extend_from_slice(&payload);
+        other_input.extend_from_slice(b"\x07after");
+        let mut interceptor = OscInterceptor::default();
+        let (other_output, other_events) = intercept(&mut interceptor, &other_input);
+        assert!(other_events.is_empty());
+        assert_eq!(other_output, other_input);
+        let term = parse(&other_output);
+        let row0: String = (0..5)
+            .map(|col| term.grid()[Line(0)][Column(col)].c)
+            .collect();
+        assert_eq!(row0, "after");
+
+        // Non-ST escape right at MAX_OSC_BYTES preserves both ESC and payload byte.
+        let mut esc_edge = Vec::with_capacity(MAX_OSC_BYTES + 16);
+        esc_edge.extend_from_slice(b"\x1b]");
+        esc_edge.extend(std::iter::repeat_n(b'Z', MAX_OSC_BYTES - 1));
+        esc_edge.extend_from_slice(b"\x1bXtail\x07after");
+        let mut interceptor = OscInterceptor::default();
+        let (esc_output, esc_events) = intercept(&mut interceptor, &esc_edge);
+        assert!(esc_events.is_empty());
+        assert_eq!(esc_output, esc_edge);
+    }
+
+    #[test]
+    fn osc_interceptor_handles_empty_osc() {
+        for (input, expected) in [
+            (b"\x1b]\x07hello".as_slice(), b"\x1b]\x07hello".as_slice()),
+            (b"\x1b]\x1b\\hello".as_slice(), b"\x1b]\x07hello".as_slice()),
+        ] {
+            for split in 0..=input.len() {
+                let mut interceptor = OscInterceptor::default();
+                let (mut output, mut events) = intercept(&mut interceptor, &input[..split]);
+                let (tail, tail_events) = intercept(&mut interceptor, &input[split..]);
+                output.extend(tail);
+                events.extend(tail_events);
+                assert!(events.is_empty(), "input={input:?} split={split}");
+                assert_eq!(output, expected, "input={input:?} split={split}");
+                let term = parse(&output);
+                let row0: String = (0..5)
+                    .map(|col| term.grid()[Line(0)][Column(col)].c)
+                    .collect();
+                assert_eq!(row0, "hello", "input={input:?} split={split}");
+            }
+        }
+    }
+
+    #[test]
+    fn foreground_pid_does_not_query_reused_fd_after_pty_exit() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        extern "C" fn on_event(context: *mut c_void, kind: u32, _: *const u8, _: usize) {
+            if kind == ZSHELL_EVENT_EXIT && !context.is_null() {
+                let exited = unsafe { &*(context as *const AtomicBool) };
+                exited.store(true, Ordering::Release);
+            }
+        }
+        extern "C" {
+            fn fcntl(fd: RawFd, cmd: i32, ...) -> i32;
+        }
+        const F_GETFD: i32 = 1;
+
+        let exited = Box::new(AtomicBool::new(false));
+        let shell = std::ffi::CString::new("/usr/bin/true").unwrap();
+        let config = ZshellConfig {
+            shell: shell.as_ptr(),
+            args: std::ptr::null(),
+            args_len: 0,
+            working_directory: std::ptr::null(),
+            env: std::ptr::null(),
+            env_len: 0,
+            columns: 8,
+            rows: 4,
+            cell_width: 8,
+            cell_height: 16,
+            scrollback_lines: 100,
+            cursor_shape: 2,
+            cursor_blinking: true,
+        };
+        let theme = theme();
+        let handle = unsafe {
+            zshell_alacritty_new(
+                &config,
+                &theme,
+                on_event,
+                (&*exited as *const AtomicBool).cast_mut().cast(),
+            )
+        };
+        assert!(!handle.is_null());
+        let old_fd = unsafe {
+            (*handle)
+                .master_fd
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .expect("live terminal should hold master fd")
+        };
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while (!exited.load(Ordering::Acquire)
+            || unsafe {
+                (*handle)
+                    .master_fd
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .is_some()
+            }
+            || unsafe { fcntl(old_fd, F_GETFD) } != -1)
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(exited.load(Ordering::Acquire), "child PTY should exit");
+        assert_eq!(
+            unsafe {
+                *(*handle)
+                    .master_fd
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+            },
+            None,
+            "OscPty::drop should clear master_fd before closing it"
+        );
+
+        let options = tty::Options {
+            shell: Some(tty::Shell::new("/bin/cat".into(), Vec::new())),
+            drain_on_exit: false,
+            ..Default::default()
+        };
+        let window_size = WindowSize {
+            num_lines: 4,
+            num_cols: 8,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut kept = Vec::new();
+        let mut reused_pid = None;
+        for _ in 0..32 {
+            let pty = tty::new(&options, window_size, 0).unwrap();
+            let fd = pty.file().as_raw_fd();
+            let pid = pty.child().id() as i32;
+            kept.push(pty);
+            if fd == old_fd {
+                reused_pid = Some(pid);
+                break;
+            }
+        }
+        let fg = unsafe { zshell_alacritty_foreground_pid(handle) };
+        if let Some(new_pid) = reused_pid {
+            assert_ne!(
+                fg, new_pid,
+                "exited terminal queried reused fd {old_fd} belonging to pid {new_pid}"
+            );
+        }
+        assert_eq!(fg, 0, "exited terminal should not report a foreground pid");
+        unsafe { zshell_alacritty_mark_exited(handle) };
+        assert_eq!(unsafe { zshell_alacritty_foreground_pid(handle) }, 0);
+        drop(kept);
+        unsafe { zshell_alacritty_free(handle) };
+    }
+
+    #[test]
+    fn osc_reader_reports_pending_bytes_until_drained() {
+        use std::io::Write;
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+
+        extern "C" fn on_event(_: *mut c_void, _: u32, _: *const u8, _: usize) {}
+
+        let (read_stream, mut write_stream) = UnixStream::pair().unwrap();
+        let read_file = File::from(OwnedFd::from(read_stream));
+        let shared = Arc::new(FairMutex::new(Shared {
+            theme: theme(),
+            window_size: WindowSize {
+                num_lines: 4,
+                num_cols: 8,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            synchronized_update: false,
+            synchronized_update_ending: false,
+            synchronized_update_deadline: None,
+            pending_clipboard: VecDeque::new(),
+            next_clipboard_id: 1,
+        }));
+        let proxy = Proxy {
+            callback: on_event,
+            context: SwiftContext(std::ptr::null_mut()),
+            sender: Arc::new(OnceLock::new()),
+            shared,
+        };
+        let mut reader = OscReader {
+            inner: read_file,
+            interceptor: OscInterceptor::default(),
+            scanner: StreamScanner::default(),
+            pending: VecDeque::new(),
+            proxy,
+        };
+
+        assert!(!reader.has_pending());
+        write_stream.write_all(b"\x1b]8;;abc").unwrap();
+        let mut buf = [0u8; 8];
+        assert_eq!(reader.read(&mut buf).unwrap(), 0);
+        assert!(!reader.has_pending());
+
+        write_stream.write_all(b"\x07after").unwrap();
+        let mut small = [0u8; 6];
+        let mut collected = Vec::new();
+        let first = reader.read(&mut small).unwrap();
+        assert_eq!(first, 6);
+        collected.extend_from_slice(&small[..first]);
+        assert!(reader.has_pending());
+
+        while reader.has_pending() {
+            let count = reader.read(&mut small).unwrap();
+            assert!(count > 0);
+            collected.extend_from_slice(&small[..count]);
+        }
+        assert!(!reader.has_pending());
+        assert_eq!(collected, b"\x1b]8;;abc\x07after");
+
+        let options = tty::Options {
+            shell: Some(tty::Shell::new("/bin/cat".into(), Vec::new())),
+            drain_on_exit: false,
+            ..Default::default()
+        };
+        let window_size = WindowSize {
+            num_lines: 4,
+            num_cols: 8,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let pty = tty::new(&options, window_size, 0).unwrap();
+        let master_fd = Arc::new(Mutex::new(Some(pty.file().as_raw_fd())));
+        let mut osc_pty = OscPty::new(
+            pty,
+            Proxy {
+                callback: on_event,
+                context: SwiftContext(std::ptr::null_mut()),
+                sender: Arc::new(OnceLock::new()),
+                shared: Arc::new(FairMutex::new(Shared {
+                    theme: theme(),
+                    window_size,
+                    synchronized_update: false,
+                    synchronized_update_ending: false,
+                    synchronized_update_deadline: None,
+                    pending_clipboard: VecDeque::new(),
+                    next_clipboard_id: 1,
+                })),
+            },
+            master_fd.clone(),
+        )
+        .unwrap();
+        assert!(!osc_pty.has_pending_read());
+        osc_pty.reader.pending.extend(b"hi");
+        assert!(osc_pty.has_pending_read());
+        let mut out = [0u8; 4];
+        assert_eq!(osc_pty.reader().read(&mut out).unwrap(), 2);
+        assert_eq!(&out[..2], b"hi");
+        assert!(!osc_pty.has_pending_read());
+        drop(osc_pty);
+        assert_eq!(*master_fd.lock().unwrap(), None);
     }
 
     #[test]

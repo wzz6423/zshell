@@ -30,7 +30,7 @@ use std::{
         Arc,
     },
     thread::JoinHandle,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 const READ_BUFFER_SIZE: usize = 0x10_0000;
@@ -45,7 +45,11 @@ pub(crate) enum GraphicsMsg {
     Resize(WindowSize),
 }
 
-pub(crate) struct GraphicsEventLoop<T: tty::EventedPty, U: EventListener> {
+pub(crate) trait PendingReadPty: tty::EventedPty {
+    fn has_pending_read(&self) -> bool;
+}
+
+pub(crate) struct GraphicsEventLoop<T: PendingReadPty, U: EventListener> {
     poller: Arc<Poller>,
     pty: T,
     receiver: PeekableReceiver<GraphicsMsg>,
@@ -58,7 +62,7 @@ pub(crate) struct GraphicsEventLoop<T: tty::EventedPty, U: EventListener> {
 
 impl<T, U> GraphicsEventLoop<T, U>
 where
-    T: tty::EventedPty + OnResize + Send + 'static,
+    T: PendingReadPty + OnResize + Send + 'static,
     U: EventListener + Send + 'static,
 {
     pub(crate) fn new(
@@ -283,11 +287,18 @@ where
 
                 let mut events = Events::with_capacity(NonZeroUsize::new(1024).unwrap());
                 'event_loop: loop {
-                    let timeout = state
-                        .parser
-                        .sync_timeout()
-                        .sync_timeout()
-                        .map(|timeout| timeout.saturating_duration_since(Instant::now()));
+                    let has_pending_read = self.pty.has_pending_read();
+                    // Poller only observes kernel readability; drain buffered
+                    // reader output immediately without waiting on the FD.
+                    let timeout = if has_pending_read {
+                        Some(Duration::ZERO)
+                    } else {
+                        state
+                            .parser
+                            .sync_timeout()
+                            .sync_timeout()
+                            .map(|timeout| timeout.saturating_duration_since(Instant::now()))
+                    };
                     events.clear();
                     if let Err(error) = self.poller.wait(&mut events, timeout) {
                         match error.kind() {
@@ -299,7 +310,7 @@ where
                         }
                     }
 
-                    if events.is_empty() && self.receiver.peek().is_none() {
+                    if !has_pending_read && events.is_empty() && self.receiver.peek().is_none() {
                         state.parser.stop_sync(&mut *self.terminal.lock());
                         self.event_proxy.send_event(Event::Wakeup);
                         continue;
@@ -308,6 +319,7 @@ where
                         break;
                     }
 
+                    let mut drained_pending_read = false;
                     for event in events.iter() {
                         match event.key {
                             PTY_CHILD_EVENT_TOKEN => {
@@ -326,7 +338,8 @@ where
                                 if event.is_interrupt() {
                                     continue;
                                 }
-                                if event.readable {
+                                if event.readable || has_pending_read {
+                                    drained_pending_read = true;
                                     if let Err(error) = self.pty_read(&mut state, &mut buffer) {
                                         eprintln!("zshell: Alacritty PTY read failed: {error}");
                                         break 'event_loop;
@@ -340,6 +353,13 @@ where
                                 }
                             }
                             _ => {}
+                        }
+                    }
+
+                    if has_pending_read && !drained_pending_read {
+                        if let Err(error) = self.pty_read(&mut state, &mut buffer) {
+                            eprintln!("zshell: Alacritty PTY read failed: {error}");
+                            break 'event_loop;
                         }
                     }
 
@@ -478,5 +498,158 @@ impl<T> PeekableReceiver<T> {
                 result => result.ok(),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::{index::Column, index::Line, term::Config};
+    use std::os::unix::net::UnixStream;
+
+    struct PendingBufferReader {
+        pending: VecDeque<u8>,
+    }
+
+    impl Read for PendingBufferReader {
+        fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+            if self.pending.is_empty() {
+                return Err(io::Error::from(ErrorKind::WouldBlock));
+            }
+            let count = self.pending.len().min(output.len());
+            for byte in &mut output[..count] {
+                *byte = self.pending.pop_front().unwrap();
+            }
+            Ok(count)
+        }
+    }
+
+    struct IdlePendingPty {
+        stream: UnixStream,
+        reader: PendingBufferReader,
+    }
+
+    impl tty::EventedReadWrite for IdlePendingPty {
+        type Reader = PendingBufferReader;
+        type Writer = UnixStream;
+
+        unsafe fn register(
+            &mut self,
+            poller: &Arc<Poller>,
+            mut interest: PollingEvent,
+            mode: PollMode,
+        ) -> io::Result<()> {
+            interest.key = PTY_READ_WRITE_TOKEN;
+            unsafe { poller.add_with_mode(&self.stream, interest, mode) }
+        }
+
+        fn reregister(
+            &mut self,
+            poller: &Arc<Poller>,
+            mut interest: PollingEvent,
+            mode: PollMode,
+        ) -> io::Result<()> {
+            interest.key = PTY_READ_WRITE_TOKEN;
+            poller.modify_with_mode(&self.stream, interest, mode)
+        }
+
+        fn deregister(&mut self, poller: &Arc<Poller>) -> io::Result<()> {
+            poller.delete(&self.stream)
+        }
+
+        fn reader(&mut self) -> &mut Self::Reader {
+            &mut self.reader
+        }
+
+        fn writer(&mut self) -> &mut Self::Writer {
+            &mut self.stream
+        }
+    }
+
+    impl tty::EventedPty for IdlePendingPty {
+        fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
+            None
+        }
+    }
+
+    impl PendingReadPty for IdlePendingPty {
+        fn has_pending_read(&self) -> bool {
+            !self.reader.pending.is_empty()
+        }
+    }
+
+    impl OnResize for IdlePendingPty {
+        fn on_resize(&mut self, _window_size: WindowSize) {}
+    }
+
+    #[derive(Clone)]
+    struct WakeupListener(Sender<()>);
+
+    impl EventListener for WakeupListener {
+        fn send_event(&self, event: Event) {
+            if matches!(event, Event::Wakeup) {
+                let _ = self.0.send(());
+            }
+        }
+    }
+
+    struct TestSize;
+
+    impl Dimensions for TestSize {
+        fn total_lines(&self) -> usize {
+            4
+        }
+
+        fn screen_lines(&self) -> usize {
+            4
+        }
+
+        fn columns(&self) -> usize {
+            8
+        }
+    }
+
+    #[test]
+    fn graphics_event_loop_drains_pending_read_without_kernel_readability() {
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let pty = IdlePendingPty {
+            stream,
+            reader: PendingBufferReader {
+                pending: VecDeque::from(b"ok".to_vec()),
+            },
+        };
+        let (wakeup_tx, wakeup_rx) = mpsc::channel();
+        let listener = WakeupListener(wakeup_tx);
+        let term = Arc::new(FairMutex::new(Term::new(
+            Config::default(),
+            &TestSize,
+            listener.clone(),
+        )));
+        let graphics = Arc::new(FairMutex::new(KittyGraphicsStore::default()));
+        let graphics_size = Arc::new(FairMutex::new(KittyGraphicsSize {
+            columns: 8,
+            rows: 4,
+            cell_width: 8.0,
+            cell_height: 16.0,
+        }));
+        let event_loop =
+            GraphicsEventLoop::new(term.clone(), listener, pty, graphics, graphics_size).unwrap();
+        let sender = event_loop.channel();
+        let handle = event_loop.spawn();
+
+        wakeup_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("pending read should wake and drain without FD readability");
+        let row0: String = {
+            let guard = term.lock();
+            (0..2)
+                .map(|col| guard.grid()[Line(0)][Column(col)].c)
+                .collect()
+        };
+        assert_eq!(row0, "ok");
+
+        let _ = sender.send(GraphicsMsg::Shutdown);
+        handle.join().unwrap();
     }
 }
