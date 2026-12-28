@@ -311,6 +311,7 @@ enum AppCommand: String, CaseIterable {
     case insertFilePathInTerminal = "insert-file-path-in-terminal"
     case openDiff = "open-diff"
     case openCommitDiff = "open-commit-diff"
+    case openStashDiff = "open-stash-diff"
     case openWorktree = "open-worktree"
     case gitRefresh = "git-refresh"
     case gitInitialize = "git-initialize"
@@ -332,7 +333,10 @@ enum AppCommand: String, CaseIterable {
     case gitCreateWorktree = "git-create-worktree"
     case gitRemoveWorktree = "git-remove-worktree"
     case gitStash = "git-stash"
+    case gitStashApply = "git-stash-apply"
     case gitStashPop = "git-stash-pop"
+    case gitStashDrop = "git-stash-drop"
+    case gitCopyStashReference = "git-copy-stash-reference"
     case gitCopyChangedPaths = "git-copy-changed-paths"
     case gitCopyCommitHash = "git-copy-commit-hash"
     case gitCopyCommitMessage = "git-copy-commit-message"
@@ -391,12 +395,13 @@ enum AppCommand: String, CaseIterable {
         case .saveFile, .recoverDrafts, .importFiles, .goToLine, .toggleMarkdownPreview, .toggleDiffWrapLines,
             .newFile, .newFolder, .renameFile, .trashFile, .openFile, .openFileToSide, .openFileInExternalEditor,
             .openFileInDefaultApp, .revealInFinder, .copyPath, .copyRelativePath, .changeTerminalDirectory,
-            .insertFilePathInTerminal, .openDiff, .openCommitDiff, .openWorktree:
+            .insertFilePathInTerminal, .openDiff, .openCommitDiff, .openStashDiff, .openWorktree:
             .files
         case .gitRefresh, .gitInitialize, .gitFetch, .gitPull, .gitPush, .gitSync, .gitCommit, .gitAmend,
             .gitStageFile, .gitUnstageFile, .gitDiscardFile, .gitStageAll, .gitUnstageAll, .gitDiscardAll,
             .gitCreateBranch, .gitSwitchBranch, .gitDeleteBranch, .gitCreateWorktree, .gitRemoveWorktree,
-            .gitStash, .gitStashPop, .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
+            .gitStash, .gitStashApply, .gitStashPop, .gitStashDrop, .gitCopyStashReference,
+            .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
             .gitCopyCommitHash, .gitCopyCommitMessage, .gitOpenPullRequest, .gitOpenPullRequestChecks,
             .gitReviewChanges, .gitMarkReviewed, .gitLoadMoreCommits:
             .git
@@ -555,6 +560,7 @@ enum AppCommand: String, CaseIterable {
         case .insertFilePathInTerminal: String(localized: "Insert Absolute Path in Terminal")
         case .openDiff: String(localized: "Open Changes")
         case .openCommitDiff: String(localized: "Open Commit Diff")
+        case .openStashDiff: String(localized: "Open Stash Diff")
         case .openWorktree: String(localized: "Open Worktree in New Tab")
         case .gitRefresh: String(localized: "Refresh")
         case .gitInitialize: String(localized: "Initialize Repository")
@@ -575,8 +581,11 @@ enum AppCommand: String, CaseIterable {
         case .gitDeleteBranch: String(localized: "Delete Branch")
         case .gitCreateWorktree: String(localized: "Create Worktree")
         case .gitRemoveWorktree: String(localized: "Remove Worktree")
-        case .gitStash: String(localized: "Stash All Changes")
+        case .gitStash: String(localized: "Stash Changes")
+        case .gitStashApply: String(localized: "Apply Stash")
         case .gitStashPop: String(localized: "Pop Stash")
+        case .gitStashDrop: String(localized: "Drop Stash")
+        case .gitCopyStashReference: String(localized: "Copy Stash Reference")
         case .gitCopyChangedPaths: String(localized: "Copy Changed Paths")
         case .gitCopyCommitHash: String(localized: "Copy Commit Hash")
         case .gitCopyCommitMessage: String(localized: "Copy Commit Message")

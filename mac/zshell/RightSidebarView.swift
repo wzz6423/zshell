@@ -107,6 +107,18 @@ struct RightSidebarView: View {
                     origPath: file.originalPath
                 )
             },
+            openStashDiff: { stash, file in
+                manager.openStashDiff(
+                    repoRoot: git.repoRoot,
+                    path: file.path,
+                    stashOID: stash.oid,
+                    stashReference: stash.reference,
+                    parentOID: stash.parentOID,
+                    status: file.status,
+                    untracked: file.isUntracked,
+                    origPath: file.originalPath
+                )
+            },
             openWorktree: { manager.openWorktreeSession(at: $0) }
         )
     }

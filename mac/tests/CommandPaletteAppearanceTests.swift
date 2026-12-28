@@ -202,6 +202,7 @@ enum PaneContent { case session(TerminalSession) }
 extension PaletteCommand {
     static func editorLineNavigationCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func browserElementPickerCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
+    static func gitStashCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
 }
 
 enum TerminalFontZoomController {

@@ -13,6 +13,8 @@ final class GitPanelNSView: NSView {
     private enum OperationTrigger: Equatable {
         case branchMenu, moreMenu, primaryAction, commitMenu, syncButton
         case stageAll, unstageAll, discardAll, initializeRepository, worktree
+        case stashCreate
+        case stash(oid: String, operation: GitStashRowOperation)
         case entry(path: String, operation: EntryOperation)
     }
     private struct FileFingerprint: Equatable {
@@ -55,10 +57,12 @@ final class GitPanelNSView: NSView {
     private let mergeHeader = GitPanelSectionHeaderView()
     private let stagedHeader = GitPanelSectionHeaderView()
     private let changesHeader = GitPanelSectionHeaderView()
+    private let stashesHeader = GitPanelSectionHeaderView()
     private let historyHeader = GitPanelSectionHeaderView()
     private let mergeList = GitPanelChangesView()
     private let stagedList = GitPanelChangesView()
     private let changesList = GitPanelChangesView()
+    private let stashesView = GitStashesNSView()
     private let history = RecentCommitsNSView()
     private var pageItems: [PageItem] = []
     private var boundModel: GitStatusModel?
@@ -73,6 +77,7 @@ final class GitPanelNSView: NSView {
     private var openToSide: ((String) -> Void)?
     private var openDiff: ((GitStatusModel.Entry, Bool) -> Void)?
     private var openCommitDiff: ((GitStatusModel.RecentCommit, GitStatusModel.RecentCommit.FileChange) -> Void)?
+    private var openStashDiff: ((GitStatusModel.StashEntry, GitStatusModel.StashEntry.FileChange) -> Void)?
     private var openWorktree: ((String) -> Void)?
     private var repositoryIdentity: String?
     private var rootPath: String?
@@ -81,6 +86,7 @@ final class GitPanelNSView: NSView {
     private var worktreeBranchSearch = ""
     private var collapsed: Set<String> = []
     private var expandedCommitIDs: Set<String> = []
+    private var expandedStashIDs: Set<String> = []
     private var operationExpanded = false
     private var operationTrigger: OperationTrigger?
     private var activeSheet: NSWindow?
@@ -107,8 +113,8 @@ final class GitPanelNSView: NSView {
         for view in [
             header, tracking, pullRequestContainer, branchSearch, branches, worktrees,
             failure, repositoryOperation, detailFailure, repositoryState, commitBox, reviewSummary,
-            fileFilter, cleanState, mergeHeader, stagedHeader, changesHeader,
-            historyHeader, mergeList, stagedList, changesList, history,
+            fileFilter, cleanState, mergeHeader, stagedHeader, changesHeader, stashesHeader,
+            historyHeader, mergeList, stagedList, changesList, stashesView, history,
         ] {
             document.addSubview(view)
         }
@@ -130,6 +136,38 @@ final class GitPanelNSView: NSView {
         commitBox.onSync = { [weak self] in
             guard let self else { return }
             self.performOperation(.syncButton, command: .gitSync, self.model.syncChanges)
+        }
+        stashesView.onToggleStash = { [weak self] stash in
+            guard let self else { return }
+            if self.expandedStashIDs.contains(stash.id) {
+                self.expandedStashIDs.remove(stash.id)
+            } else {
+                self.expandedStashIDs.insert(stash.id)
+                self.boundModel?.loadStashFiles(for: stash)
+            }
+            self.refresh()
+        }
+        stashesView.onRetryLoadFiles = { [weak self] stash in
+            self?.boundModel?.loadStashFiles(for: stash)
+        }
+        stashesView.onApplyStash = { [weak self] stash in
+            guard let self else { return }
+            self.performOperation(.stash(oid: stash.oid, operation: .apply), command: .gitStashApply) {
+                self.model.stashApply(stash)
+            }
+        }
+        stashesView.onPopStash = { [weak self] stash in
+            guard let self else { return }
+            self.performOperation(.stash(oid: stash.oid, operation: .pop), command: .gitStashPop) {
+                self.model.stashPop(stash)
+            }
+        }
+        stashesView.onDropStash = { [weak self] stash in
+            self?.requestDropStash(stash)
+        }
+        stashesView.onOpenDiff = { [weak self] stash, file in
+            guard let self, !self.isRemote, AppSettings.shared.isCommandEnabled(.openStashDiff) else { return }
+            self.openStashDiff?(stash, file)
         }
         history.onToggleCommit = { [weak self] id in
             guard let self else { return }
@@ -164,10 +202,11 @@ final class GitPanelNSView: NSView {
         .gitRefresh, .gitInitialize, .gitFetch, .gitPull, .gitPush, .gitSync, .gitCommit, .gitAmend,
         .gitStageFile, .gitUnstageFile, .gitDiscardFile, .gitStageAll, .gitUnstageAll, .gitDiscardAll,
         .gitCreateBranch, .gitSwitchBranch, .gitDeleteBranch, .gitCreateWorktree, .gitRemoveWorktree,
-        .gitStash, .gitStashPop, .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
+        .gitStash, .gitStashApply, .gitStashPop, .gitStashDrop, .gitCopyStashReference,
+        .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
         .openDiff, .openFile, .openFileToSide, .openWorktree, .gitMarkReviewed, .gitLoadMoreCommits,
         .copyPath, .copyRelativePath, .revealInFinder, .insertFilePathInTerminal,
-        .openCommitDiff, .gitCopyCommitHash, .gitCopyCommitMessage,
+        .openCommitDiff, .openStashDiff, .gitCopyCommitHash, .gitCopyCommitMessage,
         .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,
     ]
 
@@ -198,11 +237,14 @@ final class GitPanelNSView: NSView {
         }
         guard !isRemote else { return false }
         let readCommands: [AppCommand] = [
-            .openDiff, .openFile, .openFileToSide, .gitMarkReviewed, .copyPath, .copyRelativePath,
+            .openDiff, .openStashDiff, .openFile, .openFileToSide, .gitMarkReviewed, .copyPath, .copyRelativePath,
             .revealInFinder, .insertFilePathInTerminal, .gitCopyRepositoryPath, .gitRevealRepository,
-            .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,
+            .gitCopyStashReference, .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,
         ]
         guard !model.isBusy || readCommands.contains(command) else { return false }
+        if [.openStashDiff, .gitCopyStashReference].contains(command) {
+            return !stashesView.isHidden && stashesView.canPerformCommand(command, isBusy: model.isBusy)
+        }
         let lists = [mergeList, stagedList, changesList]
         let focusedList = lists.first { list in (window?.firstResponder as? NSView).map { $0.isDescendant(of: list) } == true }
         let selected = focusedList?.selectedEntry ?? lists.first(where: { !$0.isHidden && $0.selectedEntry != nil })?.selectedEntry
@@ -227,7 +269,9 @@ final class GitPanelNSView: NSView {
         case .gitRemoveWorktree: return panel.worktrees.selectedWorktree.map { !$0.isCurrent && !$0.isBare } == true
         case .openWorktree: return panel.worktrees.selectedWorktree.map { !$0.isBare } == true
         case .gitStash: return panel.model.totalChangeCount > 0
+        case .gitStashApply: return (panel.stashesView.selectedStash ?? panel.model.stashes.first) != nil
         case .gitStashPop: return panel.model.stashCount > 0
+        case .gitStashDrop: return (panel.stashesView.selectedStash ?? panel.model.stashes.first) != nil
         case .gitLoadMoreCommits: return panel.model.hasMoreRecentCommits
         case .gitCopyChangedPaths: return panel.model.totalChangeCount > 0
         case .gitCopyRepositoryPath, .gitRevealRepository: return !panel.model.repoRoot.isEmpty
@@ -238,6 +282,9 @@ final class GitPanelNSView: NSView {
             .revealInFinder, .insertFilePathInTerminal:
             if command == .copyRelativePath, (window?.firstResponder as? NSView).map({ $0.isDescendant(of: history) }) == true {
                 return history.canPerformCommand(command)
+            }
+            if command == .copyRelativePath, (window?.firstResponder as? NSView).map({ $0.isDescendant(of: stashesView) }) == true {
+                return stashesView.canPerformCommand(command, isBusy: model.isBusy)
             }
             guard let selected, panel.model.isCurrent(selected.0) else { return false }
             if command == .openFile || command == .openFileToSide {
@@ -263,10 +310,18 @@ final class GitPanelNSView: NSView {
     private func performCommand(_ command: AppCommand) -> Bool {
         guard canPerformCommand(command) else { return false }
         if [.openCommitDiff, .gitCopyCommitHash, .gitCopyCommitMessage].contains(command) { return history.performCommand(command) }
+        if [.openStashDiff, .gitCopyStashReference].contains(command) {
+            return stashesView.performCommand(command, isBusy: model.isBusy)
+        }
         if command == .copyRelativePath,
             (window?.firstResponder as? NSView).map({ $0.isDescendant(of: history) }) == true
         {
             return history.performCommand(command)
+        }
+        if command == .copyRelativePath,
+            (window?.firstResponder as? NSView).map({ $0.isDescendant(of: stashesView) }) == true
+        {
+            return stashesView.performCommand(command, isBusy: model.isBusy)
         }
         let lists = [mergeList, stagedList, changesList]
         let focusedList = lists.first { list in
@@ -301,8 +356,19 @@ final class GitPanelNSView: NSView {
         case .openWorktree:
             guard let worktree = worktrees.selectedWorktree else { return false }
             openWorktree?(worktree.path)
-        case .gitStash: performOperation(.moreMenu, command: command) { model.stash(includeUntracked: true) }
-        case .gitStashPop: performOperation(.moreMenu, command: command, model.stashPop)
+        case .gitStash: presentStashDialog()
+        case .gitStashApply:
+            guard let stash = stashesView.selectedStash ?? model.stashes.first else { return false }
+            performOperation(.stash(oid: stash.oid, operation: .apply), command: command) { model.stashApply(stash) }
+        case .gitStashPop:
+            if let stash = stashesView.selectedStash ?? model.stashes.first {
+                performOperation(.stash(oid: stash.oid, operation: .pop), command: command) { model.stashPop(stash) }
+            } else {
+                performOperation(.moreMenu, command: command) { model.stashPop() }
+            }
+        case .gitStashDrop:
+            guard let stash = stashesView.selectedStash ?? model.stashes.first else { return false }
+            requestDropStash(stash)
         case .gitLoadMoreCommits: return model.loadMoreCommits()
         case .gitCopyChangedPaths:
             Self.copyToPasteboard(
@@ -339,6 +405,7 @@ final class GitPanelNSView: NSView {
         openFile: @escaping (String) -> Void, openToSide: @escaping (String) -> Void,
         openDiff: @escaping (GitStatusModel.Entry, Bool) -> Void,
         openCommitDiff: @escaping (GitStatusModel.RecentCommit, GitStatusModel.RecentCommit.FileChange) -> Void,
+        openStashDiff: @escaping (GitStatusModel.StashEntry, GitStatusModel.StashEntry.FileChange) -> Void = { _, _ in },
         openWorktree: @escaping (String) -> Void
     ) {
         if boundModel !== model {
@@ -357,6 +424,7 @@ final class GitPanelNSView: NSView {
         self.openToSide = openToSide
         self.openDiff = openDiff
         self.openCommitDiff = openCommitDiff
+        self.openStashDiff = openStashDiff
         self.openWorktree = openWorktree
         refresh()
     }
@@ -671,6 +739,40 @@ final class GitPanelNSView: NSView {
         configureChangeSection(
             "changes", title: String(localized: "CHANGES"), entries: changed, kind: .unstaged,
             header: changesHeader, list: changesList, actions: changedActions)
+        if !isRemote, filterText.isEmpty, !model.stashes.isEmpty {
+            let stashActions: [GitPanelSectionAction] = [
+                GitPanelSectionAction(
+                    symbol: "plus",
+                    help: String(localized: "Stash Changes"),
+                    loading: operationIsLoading(.stashCreate),
+                    enabled: !model.isBusy && model.totalChangeCount > 0 && AppSettings.shared.isCommandEnabled(.gitStash),
+                    action: { [weak self] in self?.presentStashDialog() }
+                )
+            ]
+            stashesHeader.configure(
+                title: String(localized: "STASHES"), count: model.stashCount,
+                collapsed: collapsed.contains("stashes"), scale: metrics.fontScale, actions: stashActions,
+                toggle: { [weak self] in self?.toggleSection("stashes") })
+            addPageItem(stashesHeader, inset: 6) { [weak stashesHeader] _ in stashesHeader?.requiredHeight ?? 0 }
+            if !collapsed.contains("stashes") {
+                let loadingTarget: (oid: String, operation: GitStashRowOperation)?
+                if model.isBusy, case .stash(let oid, let operation) = operationTrigger {
+                    loadingTarget = (oid, operation)
+                } else {
+                    loadingTarget = nil
+                }
+                stashesView.configure(
+                    stashes: model.stashes,
+                    totalCount: model.stashCount,
+                    expandedStashIDs: expandedStashIDs,
+                    fontScale: metrics.fontScale,
+                    isBusy: model.isBusy,
+                    loadingStashOID: loadingTarget?.oid,
+                    loadingOperation: loadingTarget?.operation
+                )
+                addPageItem(stashesView, inset: 6) { [weak stashesView] _ in stashesView?.requiredHeight ?? 0 }
+            }
+        }
         if filterText.isEmpty, !model.recentCommits.isEmpty {
             historyHeader.configure(
                 title: String(localized: "RECENT COMMITS"), count: model.recentCommits.count,
@@ -777,11 +879,13 @@ final class GitPanelNSView: NSView {
         worktreeBranchSearch = ""
         collapsed.removeAll()
         expandedCommitIDs.removeAll()
+        expandedStashIDs.removeAll()
         operationExpanded = false
         operationTrigger = nil
         dismissSheet()
         scrollView.contentView.scroll(to: .zero)
         for list in [mergeList, stagedList, changesList] { list.resetSelection() }
+        stashesView.resetSelection()
     }
 }
 
@@ -960,10 +1064,9 @@ private extension GitPanelNSView {
             })
         menu.addItem(.separator())
         menu.addItem(
-            menuItem(String(localized: "Stash All Changes"), command: .gitStash, enabled: !model.isBusy && model.totalChangeCount > 0) {
+            menuItem(String(localized: "Stash Changes"), command: .gitStash, enabled: !model.isBusy && model.totalChangeCount > 0) {
                 [weak self] in
-                guard let self else { return };
-                self.performOperation(.moreMenu, command: .gitStash) { self.model.stash(includeUntracked: true) }
+                self?.presentStashDialog()
             })
         menu.addItem(
             menuItem(
@@ -971,7 +1074,12 @@ private extension GitPanelNSView {
                 command: .gitStashPop,
                 enabled: !model.isBusy && model.stashCount > 0
             ) { [weak self] in
-                guard let self else { return }; self.performOperation(.moreMenu, command: .gitStashPop, self.model.stashPop)
+                guard let self else { return }
+                if let latest = self.model.stashes.first {
+                    self.performOperation(.moreMenu, command: .gitStashPop) { self.model.stashPop(latest) }
+                } else {
+                    self.performOperation(.moreMenu, command: .gitStashPop) { self.model.stashPop() }
+                }
             })
         menu.addItem(.separator())
         menu.addItem(
@@ -1050,6 +1158,63 @@ private extension GitPanelNSView {
         presentAlert(alert) { [weak self] response in
             guard response == .alertFirstButtonReturn, self?.boundModel?.isBusy == false else { return }
             action()
+        }
+    }
+
+    func presentStashDialog() {
+        guard !model.isBusy, !isRemote, model.totalChangeCount > 0,
+            AppSettings.shared.isCommandEnabled(.gitStash)
+        else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Stash Changes")
+        alert.informativeText = String(
+            localized: "Save local changes to a new stash. Leave the message blank to use Git’s default summary.")
+        let accessory = GitPanelDocumentView(frame: NSRect(x: 0, y: 0, width: 280, height: 52))
+        let field = NSTextField(string: "")
+        field.placeholderString = String(localized: "Stash message (optional)")
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        let includeUntracked = NSButton(
+            checkboxWithTitle: String(localized: "Include untracked files"),
+            target: nil,
+            action: nil
+        )
+        includeUntracked.state = .on
+        includeUntracked.frame = NSRect(x: 0, y: 32, width: 280, height: 20)
+        accessory.addSubview(field)
+        accessory.addSubview(includeUntracked)
+        alert.accessoryView = accessory
+        let stashButton = alert.addButton(withTitle: String(localized: "Stash Changes"))
+        stashButton.keyEquivalent = "\r"
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        cancel.keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        presentAlert(alert) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let message = field.stringValue
+            let include = includeUntracked.state == .on
+            self.performOperation(.stashCreate, command: .gitStash) {
+                self.model.stash(message: message, includeUntracked: include)
+            }
+        }
+    }
+
+    func requestDropStash(_ entry: GitStatusModel.StashEntry) {
+        guard model.isCurrent(entry), !model.isBusy, !isRemote,
+            AppSettings.shared.isCommandEnabled(.gitStashDrop)
+        else { return }
+        confirm(
+            title: String(localized: "Drop Stash?"),
+            message: String(
+                localized:
+                    "Permanently drop \(entry.reference) (“\(entry.message)”)? This cannot be undone from the Git panel.",
+                comment: "Confirmation before dropping a Git stash. The placeholders are the stash reference and summary message."
+            ),
+            actionTitle: String(localized: "Drop Stash")
+        ) { [weak self] in
+            guard let self else { return }
+            self.performOperation(.stash(oid: entry.oid, operation: .drop), command: .gitStashDrop) {
+                self.model.stashDrop(entry)
+            }
         }
     }
 
@@ -1249,7 +1414,7 @@ private extension GitPanelNSView {
     func shellQuoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 }
 
-private final class GitPanelMenuItem: NSMenuItem {
+final class GitPanelMenuItem: NSMenuItem {
     private let onAction: () -> Void
     private let command: AppCommand?
     init(title: String, command: AppCommand? = nil, enabled: Bool = true, action: @escaping () -> Void) {
@@ -1279,7 +1444,7 @@ private final class GitPanelBranchNameValidator: NSObject, NSTextFieldDelegate {
     }
 }
 
-private final class GitPanelButton: NSButton {
+final class GitPanelButton: NSButton {
     var onAction: (() -> Void)?
     private let spinner = NSProgressIndicator()
     private var showsProgress = false

@@ -151,6 +151,18 @@ zshell +session check --project PROJECT_ID --session SESSION_ID
 zshell +session close --project PROJECT_ID --session SESSION_ID --remove-worktree
 ```
 
+## Stashes [#stashes]
+
+Choose **Stash Changes** from the **⋯** menu, the **Stashes** header, or the command palette to save local changes. Add an optional message or press <kbd>Return</kbd> immediately to use Git’s default summary, and toggle **Include untracked files** (on by default).
+
+When a local repository has stashes, a collapsible **Stashes** section appears above **Recent Commits** showing up to the newest 50 entries:
+
+- Click a stash to expand its changed files, including untracked files captured in `stash^3`.
+- Click any file inside an expanded stash to inspect its read-only diff in the diff viewer.
+- Hover a stash row or open its context menu to **Apply Stash**, **Pop Stash**, **Drop Stash**, or **Copy Stash Reference**.
+
+**Drop Stash** always asks for confirmation naming the stash reference and summary before removing it. Before running apply, pop, or drop on a stash reference, Zshell verifies the reference still points to the same commit OID; if stashes shifted in the meantime, the action stops cleanly and refreshes the list.
+
 ## Remotes
 
 The **⋯** menu holds everything that talks to a remote:
@@ -162,7 +174,7 @@ The **⋯** menu holds everything that talks to a remote:
 | **Push** | Push the current branch |
 | **Publish Branch** | Push a branch that has no upstream yet, picking the remote when there's more than one |
 | **Sync Changes** | Fast-forward pull, then push |
-| **Stash All Changes** | Stash everything, untracked files included |
+| **Stash Changes** | Save local changes to a stash with an optional message and untracked-file toggle |
 | **Pop Stash** | Restore the most recent stash |
 
 Badges beside the branch show how far **↓ behind** and **↑ ahead** of the

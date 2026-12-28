@@ -1044,8 +1044,49 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         selectedTabID = tab.id
     }
 
+    /// Opens one file captured in a Git stash, diffing tracked files against
+    /// `stash^1` and untracked files from `stash^3` against an empty base.
+    func openStashDiff(
+        repoRoot: String,
+        path: String,
+        stashOID: String,
+        stashReference: String,
+        parentOID: String?,
+        status: Character,
+        untracked: Bool,
+        origPath: String?
+    ) {
+        guard AppSettings.shared.isCommandEnabled(.openStashDiff) else { return }
+        if let (tab, pane) = findDiffPane(
+            repoRoot: repoRoot, path: path, staged: false,
+            commitHash: stashOID, untracked: untracked
+        ), case .diff(let diff) = pane.content {
+            diff.origPath = origPath
+            diff.reload()
+            selectedTabID = tab.id
+            tab.focusedPaneID = pane.id
+            return
+        }
+        let context = selectedSession
+        let diff = DiffTab(
+            repoRoot: repoRoot,
+            path: path,
+            staged: false,
+            untracked: untracked,
+            origPath: origPath,
+            commitHash: stashOID,
+            commitParentHash: untracked ? nil : parentOID,
+            commitStatus: status,
+            stashReference: stashReference
+        )
+        let tab = makeTab(content: .diff(diff))
+        tab.contextSession = context
+        insertNextToSelected(tab)
+        selectedTabID = tab.id
+    }
+
     private func findDiffPane(
-        repoRoot: String, path: String, staged: Bool, commitHash: String?
+        repoRoot: String, path: String, staged: Bool, commitHash: String?, untracked: Bool? = nil
     ) -> (tab: PaneTab, pane: Pane)? {
         for tab in tabs {
             if let pane = tab.allPanes.first(where: {
@@ -1054,6 +1095,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
                         && diff.path == path
                         && diff.staged == staged
                         && diff.commitHash == commitHash
+                        && (untracked == nil || diff.untracked == untracked)
                 }
                 return false
             }) {

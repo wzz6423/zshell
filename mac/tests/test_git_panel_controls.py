@@ -132,6 +132,7 @@ final class ProjectPullRequestModel: ObservableObject {
     @Published var hasMoreRecentCommits = false
     @Published var isLoadingMoreCommits = false
     @Published var repositoryOperation: String?
+    @Published var stashes: [StashEntry] = []
     @Published var stashCount = 0
     @Published var isResolvingInitialStatus = false
     @Published var statusError: String?
@@ -147,6 +148,7 @@ final class ProjectPullRequestModel: ObservableObject {
     var repoRoot: String { repositoryIdentity }
     func absolutePath(for entry: Entry) -> String { (repoRoot as NSString).appendingPathComponent(entry.path) }
     func isCurrent(_ entry: Entry) -> Bool { entry.repositoryRoot.isEmpty || entry.repositoryRoot == repoRoot }
+    func isCurrent(_ stash: StashEntry) -> Bool { stash.repositoryRoot.isEmpty || stash.repositoryRoot == repoRoot }
     func refresh() { calls.append("refresh") }
     func loadMoreCommits() -> Bool { loadMoreCount += 1; return true }
     func dismissOperation() { operation = nil }
@@ -171,8 +173,12 @@ final class ProjectPullRequestModel: ObservableObject {
     func createWorktree(at path: String, forBranch branch: String) { calls.append("worktree:" + branch) }
     func removeWorktree(_ tree: Worktree) { calls.append("removeWorktree") }
     func deleteBranch(named branch: String) { calls.append("delete:" + branch) }
-    func stash(includeUntracked: Bool) { calls.append("stash") }
+    func stash(message: String? = nil, includeUntracked: Bool = true) { calls.append("stash") }
     func stashPop() { calls.append("stashPop") }
+    func stashApply(_ entry: StashEntry) { calls.append("stashApply:" + entry.reference) }
+    func stashPop(_ entry: StashEntry) { calls.append("stashPop:" + entry.reference) }
+    func stashDrop(_ entry: StashEntry) { calls.append("stashDrop:" + entry.reference) }
+    func loadStashFiles(for entry: StashEntry) { calls.append("loadStashFiles:" + entry.oid) }
     func initializeRepository() { calls.append("init") }
 }
 '''
@@ -517,7 +523,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-git-panel-controls-") as directo
     probe_file.write_text(source("mac/zshell/AppKitGitPanelView.swift") + probe)
     executable = temporary / "git-panel-controls-tests"
     files = ["ScrollEdgeMotion.swift", "CenteredIconButtonCell.swift", "AppKitWorktreeSectionView.swift", "AppKitGitFilterView.swift",
-             "AppKitGitPullRequestView.swift", "RecentCommitsView.swift", "RowButtonTableView.swift", "SidebarLayoutMetrics.swift"]
+             "AppKitGitPullRequestView.swift", "AppKitGitStashesView.swift", "RecentCommitsView.swift", "RowButtonTableView.swift", "SidebarLayoutMetrics.swift"]
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-default-isolation", "MainActor",
                     "-module-cache-path", str(temporary / "modules"), str(support_file), str(probe_file),
                     *[str(ROOT / "mac/zshell" / file) for file in files], "-o", str(executable)], check=True, cwd=ROOT)

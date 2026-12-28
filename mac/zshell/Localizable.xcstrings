@@ -199584,6 +199584,406 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Vùng chọn trình duyệt" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcı Seçimi" } }
       }
+    },
+    "STASHES": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "贮藏" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "貯藏" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "REMISES" } },
+        "de": { "stringUnit": { "state": "translated", "value": "STASHES" } },
+        "es": { "stringUnit": { "state": "translated", "value": "STASHES" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "STASHES" } },
+        "it": { "stringUnit": { "state": "translated", "value": "STASH" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "STASHES" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "СПИСОК STASH" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "รายการ STASH" } },
+        "id": { "stringUnit": { "state": "translated", "value": "STASHES" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "DANH SÁCH STASH" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "STASH’LER" } }
+      }
+    },
+    "Stash Changes": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "贮藏更改" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "貯藏變更" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更をスタッシュ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 사항 스태시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Remiser les modifications" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Änderungen stashen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Guardar cambios en stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Guardar alterações no stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Salva modifiche nello stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Wijzigingen stashen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Убрать изменения в stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تخزين التغييرات مؤقتًا" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เก็บการเปลี่ยนแปลงใน stash" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Stash Perubahan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Cất thay đổi vào stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklikleri Stash’e Al" } }
+      }
+    },
+    "Apply Stash": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "应用贮藏" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "套用貯藏" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュを適用" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 적용" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Appliquer le stash" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash anwenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Aplicar stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Aplicar stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Applica stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Stash toepassen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Применить stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تطبيق التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "นำ stash มาใช้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Terapkan Stash" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Áp dụng stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash’i Uygula" } }
+      }
+    },
+    "Drop Stash": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "删除贮藏" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "刪除貯藏" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュを削除" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 삭제" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Supprimer le stash" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash verwerfen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Eliminar stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descartar stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Elimina stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Stash verwijderen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Удалить stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "حذف التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ลบ stash" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Hapus Stash" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xóa stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash’i Sil" } }
+      }
+    },
+    "Drop Stash?": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "要删除贮藏吗？" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "要刪除貯藏嗎？" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュを削除しますか？" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시를 삭제할까요?" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Supprimer le stash ?" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash verwerfen?" } },
+        "es": { "stringUnit": { "state": "translated", "value": "¿Eliminar stash?" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descartar stash?" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Eliminare lo stash?" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Stash verwijderen?" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Удалить stash?" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "هل تريد حذف التخزين المؤقت؟" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ลบ stash หรือไม่?" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Hapus Stash?" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xóa stash?" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash Silinsin mi?" } }
+      }
+    },
+    "Copy Stash Reference": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拷贝贮藏引用" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拷貝貯藏參照" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュ参照をコピー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 참조 복사" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Copier la référence du stash" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash-Referenz kopieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Copiar referencia del stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Copiar referência do stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Copia riferimento dello stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Stash-referentie kopiëren" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Скопировать ссылку stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نسخ مرجع التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "คัดลอกข้อมูลอ้างอิง stash" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Salin Referensi Stash" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Sao chép tham chiếu stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash Referansını Kopyala" } }
+      }
+    },
+    "Open Stash Diff": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "打开贮藏差异" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "打開貯藏差異" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュの差分を開く" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 변경 내용 열기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvrir le diff du stash" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash-Diff öffnen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abrir diff del stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Abrir diff do stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Apri diff dello stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Stash-diff openen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открыть diff stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فتح فروقات التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เปิด Diff ของ stash" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Buka Diff Stash" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Mở diff của stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash Farkını Aç" } }
+      }
+    },
+    "Apply %@": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "应用 %@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "套用 %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@ を適用" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 적용" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Appliquer %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "%@ anwenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Aplicar %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Aplicar %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Applica %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "%@ toepassen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Применить %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تطبيق %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "นำ %@ มาใช้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Terapkan %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Áp dụng %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ uygula" } }
+      }
+    },
+    "Pop %@": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "弹出 %@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "彈出 %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@ をポップ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 적용 후 제거" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Appliquer et supprimer %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "%@ anwenden und entfernen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Aplicar y eliminar %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Aplicar e remover %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Applica e rimuovi %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "%@ toepassen en verwijderen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Применить и удалить %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تطبيق %@ وحذفه" } },
+        "th": { "stringUnit": { "state": "translated", "value": "นำ %@ มาใช้แล้วลบ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Terapkan dan hapus %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Áp dụng và xóa %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ uygula ve sil" } }
+      }
+    },
+    "Drop %@": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "删除 %@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "刪除 %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@ を削除" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 삭제" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Supprimer %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "%@ verwerfen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Eliminar %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descartar %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Elimina %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "%@ verwijderen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Удалить %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "حذف %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ลบ %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Hapus %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xóa %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ sil" } }
+      }
+    },
+    "Include untracked files": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "包含未跟踪的文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "包含未追蹤的檔案" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "未追跡ファイルを含める" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "추적되지 않은 파일 포함" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Inclure les fichiers non suivis" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Unversionierte Dateien einschließen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Incluir archivos sin seguimiento" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Incluir arquivos não rastreados" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Includi file non tracciati" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Niet-gevolgde bestanden opnemen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Включая неотслеживаемые файлы" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تضمين الملفات غير المتتبعة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "รวมไฟล์ที่ไม่ได้ติดตาม" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Sertakan file yang tidak dilacak" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bao gồm tệp chưa được theo dõi" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "İzlenmeyen dosyaları dahil et" } }
+      }
+    },
+    "Stash message (optional)": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "贮藏说明（可选）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "貯藏說明（選填）" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュメッセージ（任意）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 메시지(선택 사항)" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Message du stash (facultatif)" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash-Nachricht (optional)" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mensaje del stash (opcional)" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mensagem do stash (opcional)" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Messaggio dello stash (facoltativo)" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Stash-bericht (optioneel)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сообщение stash (необязательно)" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "رسالة التخزين المؤقت (اختيارية)" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ข้อความ stash (ไม่บังคับ)" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pesan stash (opsional)" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Thông điệp stash (tùy chọn)" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash mesajı (isteğe bağlı)" } }
+      }
+    },
+    "Save local changes to a new stash. Leave the message blank to use Git’s default summary.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "将本地更改保存到新的贮藏。消息留空时将使用 Git 默认摘要。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "將本機變更儲存至新的貯藏。訊息留空時將使用 Git 預設摘要。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ローカルの変更を新しいスタッシュに保存します。メッセージを空欄にすると Git の既定の要約が使われます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "로컬 변경 사항을 새 스태시에 저장합니다. 메시지를 비워 두면 Git 기본 요약이 사용됩니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Enregistrez les modifications locales dans un nouveau stash. Laissez le message vide pour utiliser le résumé par défaut de Git." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Lokale Änderungen in einem neuen Stash sichern. Lasse die Nachricht leer, um die Standardzusammenfassung von Git zu verwenden." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Guarda los cambios locales en un nuevo stash. Deja el mensaje vacío para usar el resumen predeterminado de Git." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Salve as alterações locais em um novo stash. Deixe a mensagem em branco para usar o resumo padrão do Git." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Salva le modifiche locali in un nuovo stash. Lascia vuoto il messaggio per usare il riepilogo predefinito di Git." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Sla lokale wijzigingen op in een nieuwe stash. Laat het bericht leeg om de standaardsamenvatting van Git te gebruiken." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сохраните локальные изменения в новый stash. Оставьте сообщение пустым, чтобы использовать описание Git по умолчанию." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "احفظ التغييرات المحلية في تخزين مؤقت جديد. اترك الرسالة فارغة لاستخدام ملخص Git الافتراضي." } },
+        "th": { "stringUnit": { "state": "translated", "value": "บันทึกการเปลี่ยนแปลงในเครื่องไปยัง stash ใหม่ เว้นข้อความว่างไว้เพื่อใช้สรุปเริ่มต้นของ Git" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Simpan perubahan lokal ke stash baru. Kosongkan pesan untuk menggunakan ringkasan default Git." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Lưu các thay đổi cục bộ vào stash mới. Để trống thông điệp để dùng tóm tắt mặc định của Git." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Yerel değişiklikleri yeni bir stash’e kaydedin. Git’in varsayılan özetini kullanmak için mesajı boş bırakın." } }
+      }
+    },
+    "Permanently drop %@ (“%@”)? This cannot be undone from the Git panel.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "要永久删除 %@（“%@”）吗？此操作无法在 Git 面板中撤销。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "要永久刪除 %@（「%@」）嗎？此操作無法在 Git 面板中復原。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@（「%@」）を完全に削除しますか？Git パネルから元に戻すことはできません。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@(“%@”)를 영구적으로 삭제할까요? Git 패널에서 되돌릴 수 없습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Supprimer définitivement %@ (« %@ ») ? Cette action ne peut pas être annulée depuis le panneau Git." } },
+        "de": { "stringUnit": { "state": "translated", "value": "%@ („%@“) dauerhaft verwerfen? Dies kann im Git-Bereich nicht rückgängig gemacht werden." } },
+        "es": { "stringUnit": { "state": "translated", "value": "¿Eliminar permanentemente %@ («%@»)? Esta acción no se puede deshacer desde el panel de Git." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descartar permanentemente %@ (“%@”)? Isso não pode ser desfeito no painel Git." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Eliminare definitivamente %@ («%@»)? L’operazione non può essere annullata dal pannello Git." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "%@ (“%@”) definitief verwijderen? Dit kan niet ongedaan worden gemaakt in het Git-paneel." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Удалить %@ («%@») безвозвратно? Это действие нельзя отменить из панели Git." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "هل تريد حذف %@ («%@») نهائيًا؟ لا يمكن التراجع عن هذا الإجراء من لوحة Git." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ลบ %@ (“%@”) อย่างถาวรหรือไม่? ไม่สามารถเลิกทำจากแผง Git ได้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Hapus permanen %@ (“%@”)? Tindakan ini tidak dapat dibatalkan dari panel Git." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xóa vĩnh viễn %@ (“%@”)? Hành động này không thể hoàn tác từ bảng Git." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ (“%@”) kalıcı olarak silinsin mi? Bu işlem Git panelinden geri alınamaz." } }
+      }
+    },
+    "Loading stash files": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在加载贮藏文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在載入貯藏檔案" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュのファイルを読み込み中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 파일 불러오는 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Chargement des fichiers du stash" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash-Dateien werden geladen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cargando archivos del stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Carregando arquivos do stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Caricamento dei file dello stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Stash-bestanden laden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Загрузка файлов stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ تحميل ملفات التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังโหลดไฟล์ใน stash" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Memuat file stash" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang tải tệp của stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash dosyaları yükleniyor" } }
+      }
+    },
+    "Showing %lld of %lld stashes": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示 %1$lld / %2$lld 个贮藏" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "顯示 %1$lld / %2$lld 個貯藏" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%2$lld 件中 %1$lld 件のスタッシュを表示" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 %2$lld개 중 %1$lld개 표시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Affichage de %lld sur %lld stashs" } },
+        "de": { "stringUnit": { "state": "translated", "value": "%lld von %lld Stashes angezeigt" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mostrando %lld de %lld stashes" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Exibindo %lld de %lld stashes" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Visualizzazione di %lld su %lld stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "%lld van %lld stashes weergegeven" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Показано %lld из %lld записей stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "عرض %lld من %lld من عناصر التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังแสดง %lld จาก %lld stash" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Menampilkan %lld dari %lld stash" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang hiển thị %lld / %lld stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%2$lld stash içinden %1$lld tanesi gösteriliyor" } }
+      }
+    },
+    "Shows files changed in this stash": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示此贮藏中更改的文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "顯示此貯藏中變更的檔案" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このスタッシュで変更されたファイルを表示します" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 스태시에서 변경된 파일을 표시합니다" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Affiche les fichiers modifiés dans ce stash" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zeigt die in diesem Stash geänderten Dateien an" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Muestra los archivos modificados en este stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mostra os arquivos alterados neste stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Mostra i file modificati in questo stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Toont gewijzigde bestanden in deze stash" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Показывает файлы, изменённые в этом stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "يعرض الملفات التي تغيّرت في هذا التخزين المؤقت" } },
+        "th": { "stringUnit": { "state": "translated", "value": "แสดงไฟล์ที่เปลี่ยนแปลงใน stash นี้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Menampilkan file yang berubah di stash ini" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hiển thị các tệp đã thay đổi trong stash này" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu stash’te değişen dosyaları gösterir" } }
+      }
+    },
+    "Stashes changed before this action could run. Review the updated stash list and try again.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此操作执行前贮藏列表已发生变化。请查看更新后的贮藏列表后重试。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "此操作執行前貯藏列表已發生變更。請檢視更新後的貯藏列表後再試一次。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "この操作を実行する前にスタッシュが変更されました。最新のスタッシュ一覧を確認してからもう一度お試しください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 작업을 실행하기 전에 스태시 목록이 변경되었습니다. 업데이트된 스태시 목록을 확인한 후 다시 시도하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les stashs ont changé avant l’exécution de cette action. Consultez la liste mise à jour et réessayez." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Die Stashes haben sich geändert, bevor diese Aktion ausgeführt werden konnte. Prüfe die aktualisierte Stash-Liste und versuche es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Los stashes cambiaron antes de ejecutar esta acción. Revisa la lista actualizada y vuelve a intentarlo." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Os stashes mudaram antes de esta ação ser executada. Revise a lista atualizada e tente novamente." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Gli stash sono cambiati prima dell’esecuzione di questa azione. Controlla l’elenco aggiornato e riprova." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "De stashes zijn gewijzigd voordat deze actie kon worden uitgevoerd. Bekijk de bijgewerkte stash-lijst en probeer het opnieuw." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Список stash изменился до выполнения действия. Проверьте обновлённый список и повторите попытку." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تغيّرت عناصر التخزين المؤقت قبل تنفيذ هذا الإجراء. راجع القائمة المحدّثة وحاول مرة أخرى." } },
+        "th": { "stringUnit": { "state": "translated", "value": "รายการ stash เปลี่ยนแปลงก่อนดำเนินการนี้ได้ โปรดตรวจสอบรายการ stash ล่าสุดแล้วลองอีกครั้ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Daftar stash berubah sebelum tindakan ini dijalankan. Periksa daftar stash terbaru lalu coba lagi." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Danh sách stash đã thay đổi trước khi thao tác này chạy. Hãy xem lại danh sách đã cập nhật rồi thử lại." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu işlem çalışmadan önce stash listesi değişti. Güncel stash listesini kontrol edip tekrar deneyin." } }
+      }
+    },
+    "There are no tracked changes to stash": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "没有可贮藏的已跟踪更改" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "沒有可貯藏的已追蹤變更" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュできる追跡対象の変更はありません" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시할 추적 대상 변경 사항이 없습니다" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aucune modification suivie à remiser" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Keine versionierten Änderungen zum Stashen vorhanden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No hay cambios con seguimiento para guardar en stash" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não há alterações rastreadas para guardar no stash" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Non ci sono modifiche tracciate da salvare nello stash" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Geen gevolgde wijzigingen om te stashen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нет отслеживаемых изменений для сохранения в stash" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لا توجد تغييرات متتبعة لتخزينها مؤقتًا" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไม่มีการเปลี่ยนแปลงที่ติดตามอยู่ให้เก็บใน stash" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak ada perubahan terlacak untuk di-stash" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không có thay đổi được theo dõi nào để cất vào stash" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash’e alınacak izlenen değişiklik yok" } }
+      }
+    },
+    "Unable to read stash files.": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法读取贮藏文件。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法讀取貯藏檔案。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スタッシュのファイルを読み込めませんでした。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "스태시 파일을 읽을 수 없습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Impossible de lire les fichiers du stash." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Stash-Dateien konnten nicht gelesen werden." } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudieron leer los archivos del stash." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não foi possível ler os arquivos do stash." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Impossibile leggere i file dello stash." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Kan stash-bestanden niet lezen." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось прочитать файлы stash." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذرت قراءة ملفات التخزين المؤقت." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไม่สามารถอ่านไฟล์ใน stash ได้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak dapat membaca file stash." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không thể đọc tệp trong stash." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Stash dosyaları okunamadı." } }
+      }
     }
   },
   "version": "1.0"

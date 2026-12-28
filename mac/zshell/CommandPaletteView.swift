@@ -481,6 +481,7 @@ struct CommandPaletteView: View {
         items += PaletteCommand.terminalFontZoomCommands(for: manager)
         items += PaletteCommand.editorLineNavigationCommands(for: manager)
         items += PaletteCommand.browserElementPickerCommands(for: manager)
+        items += PaletteCommand.gitStashCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
         items.append(contentsOf: PaletteCommand.rotatePaneCommands())
         items.append(contentsOf: PaletteCommand.windowAlwaysOnTopCommands(for: manager))
