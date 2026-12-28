@@ -96,6 +96,19 @@ struct TerminalIdentityTests {
             return try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
         }
 
+        func ghosttyTermLines(_ session: TerminalSession) -> [String]? {
+            guard let view = session.surface as? ZshellTerminalView,
+                let rendered = view.ghosttyController?.terminalConfiguration.rendered
+            else { return nil }
+            return rendered.split(separator: "\n").compactMap { line in
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard let equals = trimmed.firstIndex(of: "="),
+                    trimmed[..<equals].trimmingCharacters(in: .whitespaces) == "term"
+                else { return nil }
+                return trimmed
+            }
+        }
+
         defer {
             sessions.forEach { $0.terminate() }
             pump(0.8)
@@ -116,18 +129,43 @@ struct TerminalIdentityTests {
         try check(
             originalIdentity[0] == "xterm-256color" && originalIdentity[1] == "ghostty"
                 && originalIdentity[2] == backend.environmentName, "real PTY reports default TERM and capability/backend identities")
+        if backend == .libghostty {
+            try check(
+                ghosttyTermLines(original) == ["term = xterm-256color"],
+                "Ghostty config sets default TERM once without a trailing override")
+        }
 
         settings.setTerminalTerm("screen-256color")
         original.surface.applyAppearance()
         let unchanged = try readIdentity(original, "unchanged")
         try check(unchanged == originalIdentity, "settings and appearance updates keep the open PTY's TERM and PID")
+        if backend == .libghostty {
+            try check(
+                ghosttyTermLines(original) == ["term = xterm-256color"],
+                "Ghostty config keeps the open session's launch TERM after appearance updates")
+        }
         let configured = makeSession()
         try check(try readIdentity(configured, "configured")[0] == "screen-256color", "new real PTY uses the configured TERM")
+        if backend == .libghostty {
+            try check(
+                ghosttyTermLines(configured) == ["term = screen-256color"],
+                "Ghostty config sets configured TERM without a trailing xterm-256color override")
+        }
         let overridden = makeSession(environment: ["TERM": "vt100"])
         try check(try readIdentity(overridden, "override")[0] == "vt100", "valid per-launch TERM keeps its existing precedence")
+        if backend == .libghostty {
+            try check(
+                ghosttyTermLines(overridden) == ["term = vt100"],
+                "Ghostty config preserves per-launch TERM override without a trailing override")
+        }
         let invalidOverride = makeSession(environment: ["TERM": "xterm\nother"])
         try check(
             try readIdentity(invalidOverride, "invalid-override")[0] == "screen-256color", "invalid per-launch TERM cannot reach the child")
+        if backend == .libghostty {
+            try check(
+                ghosttyTermLines(invalidOverride) == ["term = screen-256color"],
+                "Ghostty config uses configured TERM for invalid override without a trailing override")
+        }
 
         settings.preserveTerminalSessions = true
         let preserved = makeSession()

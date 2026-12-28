@@ -188,7 +188,6 @@ extension ZshellTerminalView {
                 // status belongs to the session, not Ghostty's launch warning.
                 builder.withCustom("abnormal-command-exit-runtime", "0")
             }
-            builder.withCustom("term", "xterm-256color")
             // The launch command is a `/bin/sh -c` shim, so `detect` would
             // miss the final login shell and never emit its OSC 133 prompts.
             // Prompt markers distinguish the editable command line from
