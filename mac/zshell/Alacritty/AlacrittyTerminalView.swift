@@ -52,6 +52,9 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// the same whichever backend drew it.
     private static let padding = CGPoint(x: 10, y: 8)
     private static let scrollbackLines = 10_000
+    /// Keep an unfocused pane's Metal renderer warm while output streams, then
+    /// drop its atlas and row buffers once idle.
+    private static let unfocusedRendererIdleInterval: TimeInterval = 1.5
     /// A prompt longer than this is not what click-to-position is for: one
     /// cursor key per character would cost more than the click saves.
     private static let maxPromptCursorSteps = 4096
@@ -200,6 +203,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     private let metalDevice = AlacrittyTerminalView.sharedDevice
     private var renderScheduled = false
     private var frozenFrameTimer: Timer?
+    private var rendererReleaseTimer: Timer?
     private var lastFrozenFrame: CFTimeInterval = 0
     /// IME callbacks change only transient Metal instances, not emulator rows.
     private var preeditChanged = false
@@ -211,6 +215,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// selection drag, focus — since those move pixels without touching a cell.
     private var needsUnconditionalRedraw = true
     private var metalRenderer: TerminalMetalRenderer?
+    var metalRendererInstanceID: ObjectIdentifier? { metalRenderer.map(ObjectIdentifier.init) }
     private var minimumContrast = AppSettings.shared.terminalMinimumContrast
     private var kittyPlacements: [AlacrittyKittyPlacement] = []
     private var kittyImageData: [AlacrittyKittyImageKey: Data] = [:]
@@ -259,6 +264,8 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     deinit {
         frozenFrameTimer?.invalidate()
+        rendererReleaseTimer?.invalidate()
+        metalRenderer = nil
         directoryTimer?.invalidate()
         cursorTimer?.invalidate()
         selectionAutoscrollTimer?.invalidate()
@@ -326,6 +333,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     private func updateBackingLayerActivity(forceFrame: Bool = false) {
         if shouldKeepMetalLayerActive {
             cancelFrozenFrame()
+            cancelRendererRelease()
             let needsMetalLayer = !(layer is CAMetalLayer)
             guard needsMetalLayer || forceFrame else { return }
             if needsMetalLayer {
@@ -347,7 +355,10 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// Zshell windows, but release the CAMetalLayer drawable pool and renderer.
     /// A CAMetal drawable is IOSurface-backed, and CALayer can display that
     /// same surface directly without copying it through the CPU.
-    private func freezeVisibleFrame(cursorHasFocus: Bool? = nil) {
+    private func freezeVisibleFrame(
+        cursorHasFocus: Bool? = nil,
+        retainRenderer: Bool = false
+    ) {
         guard isSurfaceVisible, layer is CAMetalLayer else { return }
         cancelFrozenFrame()
         lastFrozenFrame = CACurrentMediaTime()
@@ -381,7 +392,11 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         if !renderedInactive, !cursorWasVisible {
             addInactiveCursorOverlay(to: frozenLayer)
         }
-        metalRenderer = nil
+        if retainRenderer, metalRenderer != nil {
+            scheduleRendererRelease()
+        } else {
+            releaseMetalRenderer()
+        }
         replaceBackingLayer(with: frozenLayer)
     }
 
@@ -391,7 +406,8 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     ///
     /// The Metal layer exists only long enough to produce the new retained
     /// frame, so a background script can remain visibly live without restoring
-    /// the idle drawable pool between output events.
+    /// the idle drawable pool between output events. The renderer itself stays
+    /// warm briefly so streaming output avoids rebuilding the glyph atlas.
     private func refreshFrozenFrame() {
         guard !renderingAsleep else { return }
         guard isSurfaceVisible, !(layer is CAMetalLayer) else {
@@ -399,12 +415,40 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             return
         }
         replaceBackingLayer(with: makeBackingLayer())
-        freezeVisibleFrame(cursorHasFocus: false)
+        freezeVisibleFrame(cursorHasFocus: false, retainRenderer: true)
     }
 
     private func cancelFrozenFrame() {
         frozenFrameTimer?.invalidate()
         frozenFrameTimer = nil
+    }
+
+    private func releaseMetalRenderer() {
+        cancelRendererRelease()
+        metalRenderer = nil
+    }
+
+    private func cancelRendererRelease() {
+        rendererReleaseTimer?.invalidate()
+        rendererReleaseTimer = nil
+    }
+
+    private func scheduleRendererRelease() {
+        let deadline = Date().addingTimeInterval(Self.unfocusedRendererIdleInterval)
+        if let timer = rendererReleaseTimer, timer.isValid {
+            timer.fireDate = deadline
+            return
+        }
+        let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.rendererReleaseTimer = nil
+                guard !(self.layer is CAMetalLayer) else { return }
+                self.metalRenderer = nil
+            }
+        }
+        rendererReleaseTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// Rebuilding a frozen frame creates a Metal renderer and waits for the GPU.
@@ -507,6 +551,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     func detach() {
         cancelFrozenFrame()
+        releaseMetalRenderer()
         logContentRevision &+= 1
         hintMode.dismiss(restoringFocus: false)
         foregroundProcessProvider = nil
@@ -526,7 +571,10 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     func setRenderingAsleep(_ asleep: Bool) {
         renderingAsleep = asleep
-        if asleep { cancelFrozenFrame() }
+        if asleep {
+            cancelFrozenFrame()
+            releaseMetalRenderer()
+        }
         if !asleep, isSurfaceVisible, !shouldKeepMetalLayerActive {
             refreshFrozenFrame()
         } else {
@@ -551,6 +599,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             updateBackingLayerActivity(forceFrame: true)
             updateActiveTimers()
             updateFocusReport()
+            reportScroll()
         } else {
             cancelFrozenFrame()
             events?.terminalDidResignFocus()
@@ -560,7 +609,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             updateHoveredURL(nil)
             // Drop the glyph atlas and row/instance buffers while parked,
             // matching Ghostty's occluded-surface GPU memory behavior.
-            metalRenderer = nil
+            releaseMetalRenderer()
             // CAMetalLayer retains its current display drawable even after
             // `device` becomes nil. Replace the layer entirely so Core
             // Animation releases that drawable and its pool. A 1800×1600
@@ -689,6 +738,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             geometry.cellWidth, geometry.cellHeight
         )
         scheduleRender(force: true)
+        reportScroll()
     }
 
     override var isFlipped: Bool { false }
@@ -1521,15 +1571,9 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     func findSelection() {
-        guard let handle, zshell_alacritty_has_selection(handle) else { return }
-        let needed = zshell_alacritty_selection_text(handle, nil, 0)
-        guard needed > 0 else { return }
-        var buffer = [UInt8](repeating: 0, count: needed)
-        let written = buffer.withUnsafeMutableBufferPointer { pointer in
-            zshell_alacritty_selection_text(handle, pointer.baseAddress, needed)
-        }
-        guard written > 0 else { return }
-        let needle = String(decoding: buffer[..<written], as: UTF8.self)
+        guard let handle, zshell_alacritty_has_selection(handle),
+            let needle = selectedText()
+        else { return }
         events?.terminalDidBeginFind(needle: needle)
         beginFind(needle)
     }
@@ -1689,6 +1733,9 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         bytes.withUnsafeBufferPointer { pointer in
             zshell_alacritty_write(handle, pointer.baseAddress, pointer.count)
         }
+        // Rust snaps display_offset to the live prompt on write; keep host
+        // scroll state in sync even while the surface is parked.
+        reportScroll()
         resetCursorBlink()
         return true
     }
@@ -2501,16 +2548,35 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     func readSelectedText(maxBytes: Int) -> String? { selectedText(maxBytes: maxBytes) }
 
+    static func readSelectionText(
+        maxBytes: Int = .max,
+        read: (UnsafeMutablePointer<UInt8>?, Int) -> Int
+    ) -> String? {
+        guard maxBytes > 0 else { return nil }
+        var needed = read(nil, 0)
+        // Concurrent PTY output can change the selected span between the size
+        // query and the copy. Retry with the newly reported length, capped by
+        // maxBytes, and decode only the bytes actually written.
+        for _ in 0 ..< 3 {
+            guard needed > 0, needed <= maxBytes else { return nil }
+            var bytes = [UInt8](repeating: 0, count: needed)
+            let written = bytes.withUnsafeMutableBufferPointer { buffer in
+                read(buffer.baseAddress, buffer.count)
+            }
+            guard written > 0 else { return nil }
+            if written <= bytes.count {
+                return String(decoding: bytes[..<written], as: UTF8.self)
+            }
+            needed = written
+        }
+        return nil
+    }
+
     private func selectedText(maxBytes: Int = .max) -> String? {
         guard let handle else { return nil }
-        let required = zshell_alacritty_selection_text(handle, nil, 0)
-        guard required > 0, required <= maxBytes else { return nil }
-        var bytes = [UInt8](repeating: 0, count: required)
-        let written = bytes.withUnsafeMutableBufferPointer { buffer in
-            zshell_alacritty_selection_text(handle, buffer.baseAddress, buffer.count)
+        return Self.readSelectionText(maxBytes: maxBytes) { buffer, capacity in
+            zshell_alacritty_selection_text(handle, buffer, capacity)
         }
-        guard written == required else { return nil }
-        return String(decoding: bytes, as: UTF8.self)
     }
 
     private func focusForInteraction() {
@@ -2600,18 +2666,9 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     // MARK: - Editing commands
 
     @objc func copy(_ sender: Any?) {
-        guard let handle else { return }
-        let needed = zshell_alacritty_selection_text(handle, nil, 0)
-        guard needed > 0 else { return }
-        var buffer = [UInt8](repeating: 0, count: needed)
-        let written = buffer.withUnsafeMutableBufferPointer { pointer in
-            zshell_alacritty_selection_text(handle, pointer.baseAddress, needed)
-        }
-        guard written > 0 else { return }
+        guard let text = selectedText() else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(
-            String(decoding: buffer[..<written], as: UTF8.self), forType: .string
-        )
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     @objc func paste(_ sender: Any?) {

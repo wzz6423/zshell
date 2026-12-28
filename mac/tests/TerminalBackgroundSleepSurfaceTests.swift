@@ -1,6 +1,8 @@
 import AppKit
 import Darwin
 import IOSurface
+import Metal
+import QuartzCore
 @testable import GhosttyTerminal
 @testable import zshell
 
@@ -72,6 +74,10 @@ struct TerminalBackgroundSleepSurfaceTests {
         for persistent in [false, true] {
             settings.preserveTerminalSessions = persistent
             try exercise(backend, persistent: persistent)
+        }
+        if backend == .alacritty {
+            settings.preserveTerminalSessions = false
+            try exerciseAlacrittyFrontendFixes()
         }
     }
 
@@ -224,5 +230,309 @@ struct TerminalBackgroundSleepSurfaceTests {
         let resumed = observedRefreshes()
         try check(awake >= 2 && asleep == 0 && resumed >= 2, "Unexpected refresh rate: \(awake)/\(asleep)/\(resumed)")
         print("PASS daemon refreshes per 1.25 s: awake=\(awake) asleep=\(asleep) resumed=\(resumed)")
+    }
+
+    private static func exerciseAlacrittyFrontendFixes() throws {
+        try verifySelectionReadRetrySafety()
+        try verifySelectionPaletteAndMetalRender()
+        try verifyUnfocusedStreamingRendererLifecycle()
+        try verifyParkedScrollStateAndResize()
+    }
+
+    private static func verifySelectionReadRetrySafety() throws {
+        func simulate(
+            _ responses: [String],
+            maxBytes: Int = .max
+        ) -> (value: String?, calls: Int) {
+            var index = 0
+            let value = AlacrittyTerminalView.readSelectionText(maxBytes: maxBytes) { buffer, capacity in
+                let bytes = Array(responses[min(index, responses.count - 1)].utf8)
+                index += 1
+                guard let buffer, capacity >= bytes.count else { return bytes.count }
+                bytes.withUnsafeBufferPointer { source in
+                    if let base = source.baseAddress, !bytes.isEmpty {
+                        buffer.update(from: base, count: bytes.count)
+                    }
+                }
+                return bytes.count
+            }
+            return (value, index)
+        }
+
+        let grown = simulate(["hi", "hello 你好🚀"])
+        try check(
+            grown.value == "hello 你好🚀" && grown.calls == 3,
+            "Selection retry must recover from UTF-8 growth: \(grown)")
+        let shrunk = simulate(["hello world", "ok"])
+        try check(
+            shrunk.value == "ok" && shrunk.calls == 2,
+            "Selection shrink must slice to written bytes without trailing NULs: \(shrunk)")
+        let runaway = simulate(["a", "ab", "abc", "abcd", "abcde"])
+        try check(
+            runaway.value == nil && runaway.calls == 4,
+            "Selection growing past 3 retries must return nil cleanly: \(runaway)")
+        let capped = simulate(["hi", "hello world"], maxBytes: 5)
+        try check(
+            capped.value == nil && capped.calls == 2,
+            "Selection growth exceeding maxBytes must return nil: \(capped)")
+        let cleared = simulate(["hello", ""])
+        try check(
+            cleared.value == nil && cleared.calls == 2,
+            "Cleared selection must return nil: \(cleared)")
+        print("PASS alacritty: bounded selection retry handles growth, shrink, UTF-8, cap, and clear")
+    }
+
+    private static func verifySelectionPaletteAndMetalRender() throws {
+        let device = MTLCreateSystemDefaultDevice()!
+        let beforeCompilations = TerminalMetalRenderer.shaderCompilationCount
+        let rendererA = TerminalMetalRenderer(device: device)!
+        let rendererB = TerminalMetalRenderer(device: device)!
+        let afterCompilations = TerminalMetalRenderer.shaderCompilationCount
+        try check(
+            afterCompilations == beforeCompilations || afterCompilations == beforeCompilations + 1,
+            "Shader library compiled more than once for the same device")
+        try check(
+            TerminalMetalRenderer.shaderCompilationCount == afterCompilations,
+            "Creating another renderer recompiled shaders")
+
+        let cache = AlacrittyRenderer.ContrastCache()
+        var samples: [ZshellCell] = []
+        for flags: UInt16 in [
+            0,
+            UInt16(ZSHELL_CELL_SELECTED),
+            UInt16(ZSHELL_CELL_SELECTED | ZSHELL_CELL_INVERSE),
+            UInt16(ZSHELL_CELL_SELECTED | ZSHELL_CELL_DIM),
+            UInt16(ZSHELL_CELL_SELECTED | ZSHELL_CELL_UNDERLINE | ZSHELL_CELL_STRIKEOUT),
+            UInt16(ZSHELL_CELL_INVERSE),
+            UInt16(ZSHELL_CELL_DIM),
+        ] {
+            var cell = ZshellCell()
+            cell.ch = UInt32(UInt8(ascii: "X"))
+            cell.fg = 0x223344
+            cell.bg = 0x101820
+            cell.flags = flags
+            samples.append(cell)
+        }
+        for ratio in [1.0, 3.0, 7.0] {
+            cache.setMinimumRatio(ratio)
+            let palette = cache.selectionPalette()
+            for cell in samples {
+                try check(
+                    cache.foreground(of: cell, default: 0x101820, selection: palette)
+                        == AlacrittyRenderer.foreground(of: cell, default: 0x101820, minimumContrast: ratio),
+                    "Cached selection foreground diverged at ratio \(ratio) flags \(cell.flags)"
+                )
+                try check(
+                    AlacrittyRenderer.background(of: cell, default: 0x101820, selection: palette)
+                        == AlacrittyRenderer.background(of: cell, default: 0x101820),
+                    "Cached selection background diverged at ratio \(ratio) flags \(cell.flags)"
+                )
+            }
+        }
+
+        let layer = CAMetalLayer()
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = false
+        layer.drawableSize = CGSize(width: 1600, height: 960)
+        guard let drawable = layer.nextDrawable() else {
+            throw SleepFailure(description: "Missing Metal drawable for 200x60 render")
+        }
+        let metrics = AlacrittyMetrics(
+            family: "", fallbackFamily: "", size: 13, fontThicken: false,
+            fontThickenStrength: 0, lineHeight: 1, cellWidth: 1
+        )
+        let columns = 200
+        let rows = 60
+        var cells = [ZshellCell](repeating: ZshellCell(), count: columns * rows)
+        for index in cells.indices {
+            cells[index].ch = UInt32(UInt8(ascii: "M"))
+            cells[index].fg = 0x112233
+            cells[index].bg = 0x050607
+            cells[index].flags = UInt16(ZSHELL_CELL_SELECTED)
+            if index % 40 == 0 {
+                cells[index].flags |= UInt16(ZSHELL_CELL_UNDERLINE | ZSHELL_CELL_STRIKEOUT)
+            }
+        }
+        var snapshot = ZshellSnapshot()
+        snapshot.columns = columns
+        snapshot.rows = rows
+        snapshot.background = 0x050607
+        snapshot.cursor_line = -1
+        snapshot.cursor_column = -1
+        let start = CFAbsoluteTimeGetCurrent()
+        let rendered = cells.withUnsafeBufferPointer { buffer in
+            snapshot.cells = buffer.baseAddress
+            return rendererA.render(
+                snapshot: snapshot, markedText: nil, kittyPlacements: [],
+                metrics: metrics, padding: .zero, scale: 1, backgroundOpacity: 1,
+                dirtyRows: nil, in: drawable, viewportSize: CGSize(width: 1600, height: 960),
+                waitUntilCompleted: true
+            )
+        }
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        try check(rendered, "200x60 full-selected Metal render failed")
+        _ = rendererB
+        let expectedBG = AlacrittyRenderer.selectionColors().background
+        var pixel = [UInt8](repeating: 0, count: 4)
+        drawable.texture.getBytes(&pixel, bytesPerRow: 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
+        let bgMatch =
+            abs(Int(pixel[2]) - Int((expectedBG >> 16) & 0xff)) <= 1
+            && abs(Int(pixel[1]) - Int((expectedBG >> 8) & 0xff)) <= 1
+            && abs(Int(pixel[0]) - Int(expectedBG & 0xff)) <= 1
+        try check(bgMatch, "Selected cell pixel \(pixel) did not match theme background \(String(format: "%06x", expectedBG))")
+        print(
+            String(
+                format: "PASS alacritty: cached selection palette + 200x60 render (%.2f ms, compilations=%d)", elapsedMs,
+                TerminalMetalRenderer.shaderCompilationCount))
+    }
+
+    private static func verifyUnfocusedStreamingRendererLifecycle() throws {
+        let script = #"""
+            /bin/stty -echo
+            echo STREAM_READY
+            i=1
+            while [ $i -le 18 ]; do
+                printf 'GROW_%02d_你好🚀_%s\n' "$i" "$(printf 'x%.0s' $(seq 1 "$i"))"
+                sleep 0.045
+                i=$((i+1))
+            done
+            echo STREAM_DONE
+            read -r hold
+            """#
+        let session = TerminalSession(initialDirectory: NSHomeDirectory(), commandArguments: ["/bin/sh", "-c", script])
+        let window = SleepWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            session.terminate()
+            pump(0.3)
+            window.close()
+        }
+        guard let view = session.surface as? AlacrittyTerminalView else {
+            throw SleepFailure(description: "Expected AlacrittyTerminalView")
+        }
+        window.contentView = view
+        window.orderFront(nil)
+        view.setSurfaceVisible(true)
+        try wait("stream ready") { view.readVisibleText(maxLines: 40, maxColumns: 160)?.contains("STREAM_READY") == true }
+
+        let savedPasteboard = NSPasteboard.general.string(forType: .string)
+        defer {
+            if let savedPasteboard {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(savedPasteboard, forType: .string)
+            }
+        }
+        let compilationsBefore = TerminalMetalRenderer.shaderCompilationCount
+        var observedRendererIDs = Set<ObjectIdentifier>()
+        var ticks = 0
+        let deadline = Date().addingTimeInterval(0.95)
+        while Date() < deadline {
+            pump(0.03)
+            if let id = view.metalRendererInstanceID {
+                observedRendererIDs.insert(id)
+                ticks += 1
+            }
+            view.selectAll(nil)
+            view.copy(nil)
+            view.findSelection()
+        }
+        view.endFind()
+        try check(ticks >= 3, "Expected streaming unfocused frames to retain a renderer (ticks=\(ticks))")
+        try check(
+            observedRendererIDs.count == 1,
+            "Unfocused streaming recreated metalRenderer instead of reusing it: \(observedRendererIDs.count)")
+        try check(
+            TerminalMetalRenderer.shaderCompilationCount == compilationsBefore,
+            "Unfocused streaming recompiled Metal shaders")
+
+        // Idle cooldown (~1.5s) releases VRAM cleanly.
+        try wait("idle renderer cooldown") { view.metalRendererInstanceID == nil }
+
+        // Parking and sleep release immediately without waiting for cooldown.
+        view.setBackgroundOpacity(0.98)
+        try check(view.metalRendererInstanceID != nil, "Expected refresh to allocate metalRenderer")
+        view.setSurfaceVisible(false)
+        try check(view.metalRendererInstanceID == nil, "Parking must immediately release metalRenderer")
+        view.setSurfaceVisible(true)
+        view.setBackgroundOpacity(0.99)
+        try check(view.metalRendererInstanceID != nil, "Expected visible refresh to allocate metalRenderer")
+        view.setRenderingAsleep(true)
+        try check(view.metalRendererInstanceID == nil, "Sleep must immediately release metalRenderer")
+        print(
+            "PASS alacritty: unfocused streaming reused renderer (ticks=\(ticks)), concurrent copy/find stayed safe, idle/park/sleep released VRAM"
+        )
+    }
+
+    private static func verifyParkedScrollStateAndResize() throws {
+        let script = #"""
+            /bin/stty -echo
+            echo SCROLL_READY
+            while IFS= read -r cmd; do
+                if [ "$cmd" = flood ]; then
+                    i=1
+                    while [ $i -le 220 ]; do
+                        echo "SCROLL_LINE_$i"
+                        i=$((i+1))
+                    done
+                    echo FLOOD_DONE
+                else
+                    echo "ECHO_$cmd"
+                fi
+            done
+            """#
+        let session = TerminalSession(initialDirectory: NSHomeDirectory(), commandArguments: ["/bin/sh", "-c", script])
+        let window = SleepWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 420),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            session.terminate()
+            pump(0.3)
+            window.close()
+        }
+        guard let view = session.surface as? AlacrittyTerminalView else {
+            throw SleepFailure(description: "Expected AlacrittyTerminalView")
+        }
+        window.contentView = view
+        window.orderFront(nil)
+        view.setSurfaceVisible(true)
+        try wait("scroll ready") { view.readVisibleText(maxLines: 40, maxColumns: 160)?.contains("SCROLL_READY") == true }
+
+        view.setSurfaceVisible(false)
+        try check(session.sendCommand("flood\r"), "Parked flood command failed")
+        try wait("parked flood output") {
+            view.readVisibleText(maxLines: 40, maxColumns: 160)?.contains("FLOOD_DONE") == true
+        }
+        view.setSurfaceVisible(true)
+        guard let afterWake = session.commandScrollPosition else {
+            throw SleepFailure(description: "Missing commandScrollPosition after remount")
+        }
+        try check(
+            afterWake.isScrollable && afterWake.totalRows >= 220,
+            "Stale scroll state after wake: \(afterWake)")
+
+        // Scroll up, park, and send input — Rust snaps to bottom and Swift must report it.
+        view.scroll(toFraction: 0)
+        try check(!session.terminalIsAtLiveBottom, "Expected scrolled-up pane not to be at live bottom")
+        view.setSurfaceVisible(false)
+        try check(view.sendText("ping\r"), "Parked write failed")
+        try check(session.terminalIsAtLiveBottom, "Write on scrolled-up parked pane must report live bottom immediately")
+        try wait("after-park ping") {
+            view.readVisibleText(maxLines: 40, maxColumns: 160)?.contains("ECHO_ping") == true
+        }
+        view.setSurfaceVisible(true)
+
+        let beforeRows = session.commandScrollPosition?.viewportRows ?? 0
+        view.setFrameSize(NSSize(width: 800, height: 220))
+        let afterRows = session.commandScrollPosition?.viewportRows ?? 0
+        try check(
+            afterRows > 0 && afterRows < beforeRows,
+            "Resize did not immediately update viewportRows: \(beforeRows) -> \(afterRows)")
+        print(
+            "PASS alacritty: parked scroll state syncs on wake, write, and resize (total=\(afterWake.totalRows), rows=\(beforeRows)->\(afterRows))"
+        )
     }
 }

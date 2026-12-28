@@ -107,6 +107,95 @@ final class TerminalMetalRenderer {
         let uvOrigin: SIMD2<Float>
     }
 
+    private nonisolated final class DeviceResources: @unchecked Sendable {
+        let queue: MTLCommandQueue
+        let pipeline: MTLRenderPipelineState
+        let sampler: MTLSamplerState
+
+        init(queue: MTLCommandQueue, pipeline: MTLRenderPipelineState, sampler: MTLSamplerState) {
+            self.queue = queue
+            self.pipeline = pipeline
+            self.sampler = sampler
+        }
+    }
+
+    private nonisolated final class DeviceResourceCache: @unchecked Sendable {
+        private let lock = NSLock()
+        // Key by weak pointer identity so entries never collide on reused
+        // device addresses.
+        private let entries = NSMapTable<AnyObject, DeviceResources>(
+            keyOptions: [.weakMemory, .objectPointerPersonality],
+            valueOptions: .strongMemory
+        )
+        private var compilationCount = 0
+
+        func resources(for device: MTLDevice) -> DeviceResources? {
+            lock.lock()
+            if let cached = entries.object(forKey: device) {
+                lock.unlock()
+                return cached
+            }
+            lock.unlock()
+
+            guard let queue = device.makeCommandQueue(),
+                let library = try? device.makeLibrary(
+                    source: TerminalMetalRenderer.shaderSource, options: nil
+                ),
+                let vertexFunction = library.makeFunction(name: "zshell_terminal_vertex"),
+                let fragmentFunction = library.makeFunction(name: "zshell_terminal_fragment")
+            else { return nil }
+
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = vertexFunction
+            descriptor.fragmentFunction = fragmentFunction
+            let attachment = descriptor.colorAttachments[0]!
+            attachment.pixelFormat = .bgra8Unorm
+            // Glyph coverage arrives as alpha, so quads blend rather than replace.
+            attachment.isBlendingEnabled = true
+            attachment.rgbBlendOperation = .add
+            attachment.alphaBlendOperation = .add
+            attachment.sourceRGBBlendFactor = .sourceAlpha
+            // Glyphs remain fully opaque over a potentially translucent terminal
+            // background, so their alpha must replace rather than inherit the
+            // background alpha in the retained IOSurface.
+            attachment.sourceAlphaBlendFactor = .one
+            attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+
+            guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
+            else { return nil }
+
+            let samplerDescriptor = MTLSamplerDescriptor()
+            samplerDescriptor.minFilter = .linear
+            samplerDescriptor.magFilter = .linear
+            samplerDescriptor.sAddressMode = .clampToEdge
+            samplerDescriptor.tAddressMode = .clampToEdge
+            guard let sampler = device.makeSamplerState(descriptor: samplerDescriptor) else {
+                return nil
+            }
+
+            let created = DeviceResources(queue: queue, pipeline: pipeline, sampler: sampler)
+            lock.lock()
+            if let existing = entries.object(forKey: device) {
+                lock.unlock()
+                return existing
+            }
+            entries.setObject(created, forKey: device)
+            compilationCount += 1
+            lock.unlock()
+            return created
+        }
+
+        var compiledCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return compilationCount
+        }
+    }
+
+    private nonisolated static let deviceResourceCache = DeviceResourceCache()
+    static var shaderCompilationCount: Int { deviceResourceCache.compiledCount }
+
     private static let texturesPerDraw = 4
 
     private let device: MTLDevice
@@ -136,47 +225,13 @@ final class TerminalMetalRenderer {
     private var cachedPaddingColor: TerminalPaddingColor = .extend
 
     init?(device: MTLDevice) {
-        guard let queue = device.makeCommandQueue() else { return nil }
+        guard let resources = Self.deviceResourceCache.resources(for: device) else { return nil }
         self.device = device
-        self.queue = queue
+        queue = resources.queue
+        pipeline = resources.pipeline
+        sampler = resources.sampler
         textureLoader = MTKTextureLoader(device: device)
         instanceBuffers = TerminalInstanceBufferPool(device: device)
-
-        guard let library = try? device.makeLibrary(source: Self.shaderSource, options: nil),
-            let vertexFunction = library.makeFunction(name: "zshell_terminal_vertex"),
-            let fragmentFunction = library.makeFunction(name: "zshell_terminal_fragment")
-        else { return nil }
-
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = vertexFunction
-        descriptor.fragmentFunction = fragmentFunction
-        let attachment = descriptor.colorAttachments[0]!
-        attachment.pixelFormat = .bgra8Unorm
-        // Glyph coverage arrives as alpha, so quads blend rather than replace.
-        attachment.isBlendingEnabled = true
-        attachment.rgbBlendOperation = .add
-        attachment.alphaBlendOperation = .add
-        attachment.sourceRGBBlendFactor = .sourceAlpha
-        // Glyphs remain fully opaque over a potentially translucent terminal
-        // background, so their alpha must replace rather than inherit the
-        // background alpha in the retained IOSurface.
-        attachment.sourceAlphaBlendFactor = .one
-        attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-
-        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
-        else { return nil }
-        self.pipeline = pipeline
-
-        let samplerDescriptor = MTLSamplerDescriptor()
-        samplerDescriptor.minFilter = .linear
-        samplerDescriptor.magFilter = .linear
-        samplerDescriptor.sAddressMode = .clampToEdge
-        samplerDescriptor.tAddressMode = .clampToEdge
-        guard let sampler = device.makeSamplerState(descriptor: samplerDescriptor) else {
-            return nil
-        }
-        self.sampler = sampler
     }
 
     // MARK: - Frame
@@ -542,13 +597,15 @@ final class TerminalMetalRenderer {
         } else {
             rowsToBuild = Array(0 ..< rows)
         }
+        var selectionPalette: AlacrittyRenderer.SelectionPalette?
         for row in rowsToBuild {
             rowInstances[row] = buildRow(
                 row: row, cells: cells, columns: columns,
                 snapshot: snapshot, metrics: metrics, padding: padding,
                 atlas: atlas,
                 paddingColor: paddingColor,
-                viewportSize: viewportSize
+                viewportSize: viewportSize,
+                selectionPalette: &selectionPalette
             )
         }
         colorsChanged = false
@@ -570,7 +627,8 @@ final class TerminalMetalRenderer {
             snapshot: snapshot,
             metrics: metrics,
             padding: padding,
-            atlas: atlas
+            atlas: atlas,
+            selectionPalette: &selectionPalette
         )
     }
 
@@ -581,7 +639,8 @@ final class TerminalMetalRenderer {
         snapshot: ZshellSnapshot,
         metrics: AlacrittyMetrics,
         padding: CGPoint,
-        atlas: TerminalGlyphAtlas
+        atlas: TerminalGlyphAtlas,
+        selectionPalette: inout AlacrittyRenderer.SelectionPalette?
     ) {
         guard let markedText,
             let cells = snapshot.cells,
@@ -594,8 +653,22 @@ final class TerminalMetalRenderer {
         let cellWidth = Float(metrics.cellWidth)
         let cellHeight = Float(metrics.cellHeight)
         let anchorCell = cells[markedText.line * snapshot.columns + markedText.column]
+        let anchorSelection: AlacrittyRenderer.SelectionPalette?
+        if anchorCell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0 {
+            if let existing = selectionPalette {
+                anchorSelection = existing
+            } else {
+                let resolved = contrastColors.selectionPalette()
+                selectionPalette = resolved
+                anchorSelection = resolved
+            }
+        } else {
+            anchorSelection = nil
+        }
         let color = Self.color(
-            contrastColors.foreground(of: anchorCell, default: snapshot.background)
+            contrastColors.foreground(
+                of: anchorCell, default: snapshot.background, selection: anchorSelection
+            )
         )
         let top = Float(padding.y) + Float(markedText.line) * cellHeight
         let baseline = top + Float(metrics.baseline)
@@ -649,7 +722,8 @@ final class TerminalMetalRenderer {
         padding: CGPoint,
         atlas: TerminalGlyphAtlas,
         paddingColor: TerminalPaddingColor,
-        viewportSize: CGSize
+        viewportSize: CGSize,
+        selectionPalette: inout AlacrittyRenderer.SelectionPalette?
     ) -> RowInstances {
         var instances: [Instance] = []
         let cellWidth = Float(metrics.cellWidth)
@@ -657,6 +731,22 @@ final class TerminalMetalRenderer {
         let originX = Float(padding.x)
         let originY = Float(padding.y)
         let defaultBackground = snapshot.background
+
+        func currentSelection() -> AlacrittyRenderer.SelectionPalette {
+            if let existing = selectionPalette { return existing }
+            let resolved = contrastColors.selectionPalette()
+            selectionPalette = resolved
+            return resolved
+        }
+
+        func cellBackground(_ cell: ZshellCell) -> UInt32 {
+            let selected = cell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0
+            return AlacrittyRenderer.background(
+                of: cell,
+                default: defaultBackground,
+                selection: selected ? currentSelection() : nil
+            )
+        }
 
         let top = originY + Float(row) * cellHeight
         let extendsSides = paddingColor != .background
@@ -671,14 +761,13 @@ final class TerminalMetalRenderer {
         // Backgrounds first, coalescing equal-coloured runs into one quad.
         while column < columns {
             let cell = cells[row * columns + column]
-            let background = AlacrittyRenderer.background(of: cell, default: defaultBackground)
+            let background = cellBackground(cell)
             let drawsBackground = Self.drawsBackground(cell, resolved: background, default: defaultBackground)
             var span = 1
             while column + span < columns {
                 let next = cells[row * columns + column + span]
                 guard
-                    AlacrittyRenderer.background(of: next, default: defaultBackground)
-                        == background,
+                    cellBackground(next) == background,
                     Self.drawsBackground(next, resolved: background, default: defaultBackground)
                         == drawsBackground
                 else { break }
@@ -718,10 +807,19 @@ final class TerminalMetalRenderer {
 
         func foreground(at column: Int) -> UInt32 {
             let cell = cells[row * columns + column]
+            let selected = cell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0
             if snapshot.cursor_line == row, snapshot.cursor_column == column, snapshot.cursor_shape == 0 {
-                return AlacrittyRenderer.background(of: cell, default: defaultBackground)
+                return AlacrittyRenderer.background(
+                    of: cell,
+                    default: defaultBackground,
+                    selection: selected ? currentSelection() : nil
+                )
             }
-            return contrastColors.foreground(of: cell, default: defaultBackground)
+            return contrastColors.foreground(
+                of: cell,
+                default: defaultBackground,
+                selection: selected ? currentSelection() : nil
+            )
         }
 
         for glyph in textShaper.glyphs(row: row, snapshot: snapshot, metrics: metrics) {
@@ -774,9 +872,11 @@ final class TerminalMetalRenderer {
             }
         }
 
+        let decorationFlags = UInt16(ZSHELL_CELL_UNDERLINE | ZSHELL_CELL_STRIKEOUT)
         for column in 0 ..< columns {
             let cell = cells[row * columns + column]
-            guard cell.flags & UInt16(ZSHELL_CELL_HIDDEN) == 0,
+            guard cell.flags & decorationFlags != 0,
+                cell.flags & UInt16(ZSHELL_CELL_HIDDEN) == 0,
                 cell.flags & UInt16(ZSHELL_CELL_WIDE_SPACER) == 0
             else { continue }
 
@@ -915,7 +1015,7 @@ final class TerminalMetalRenderer {
 
     // MARK: - Shaders
 
-    private static let shaderSource = """
+    private nonisolated static let shaderSource = """
         #include <metal_stdlib>
         using namespace metal;
 
