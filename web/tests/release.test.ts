@@ -2,7 +2,10 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import {
   GITHUB_URL,
   GITEE_URL,
+  createClientReleaseCache,
+  fetchClientRelease,
   fetchLatestRelease,
+  type Release,
 } from '../src/lib/release'
 
 const originalFetch = globalThis.fetch
@@ -136,5 +139,135 @@ describe('fetchLatestRelease', () => {
       async () => new Response('unavailable', { status: 503 }),
     ])
     await expect(fetchLatestRelease()).resolves.toEqual(expectedFallback)
+  })
+})
+
+describe('fetchClientRelease', () => {
+  const validRelease: Release = {
+    version: '1.4.0',
+    minSystem: '15.6',
+    dmg: `${GITHUB_URL}/releases/download/v1.4.0/zshell-v1.4.0-macOS-universal.dmg`,
+    architecturePackages: true,
+  }
+
+  test('returns a validated release payload', async () => {
+    const requested = mockFetch([async () => Response.json(validRelease)])
+    let errors = 0
+
+    await expect(
+      fetchClientRelease('/zshell/api/release', () => {
+        errors += 1
+      }),
+    ).resolves.toEqual(validRelease)
+    expect(requested).toEqual(['/zshell/api/release'])
+    expect(errors).toBe(0)
+  })
+
+  test('rejects non-2xx JSON, invalid schemas, malformed JSON, and network errors', async () => {
+    let errors = 0
+    const onError = () => {
+      errors += 1
+    }
+
+    mockFetch([async () => Response.json(validRelease, { status: 503 })])
+    await expect(
+      fetchClientRelease('/zshell/api/release', onError),
+    ).resolves.toEqual(expectedFallback)
+
+    mockFetch([async () => new Response('not-json', { status: 200 })])
+    await expect(
+      fetchClientRelease('/zshell/api/release', onError),
+    ).resolves.toEqual(expectedFallback)
+
+    const invalidPayloads: unknown[] = [
+      null,
+      'release',
+      {},
+      { ...validRelease, version: '' },
+      { ...validRelease, version: '   ' },
+      { ...validRelease, minSystem: 15.6 },
+      { ...validRelease, dmg: '' },
+      { ...validRelease, architecturePackages: 'true' },
+    ]
+    for (const payload of invalidPayloads) {
+      mockFetch([async () => Response.json(payload)])
+      await expect(
+        fetchClientRelease('/zshell/api/release', onError),
+      ).resolves.toEqual(expectedFallback)
+    }
+
+    mockFetch([
+      async () => {
+        throw new TypeError('offline')
+      },
+    ])
+    await expect(
+      fetchClientRelease('/zshell/api/release', onError),
+    ).resolves.toEqual(expectedFallback)
+
+    expect(errors).toBe(invalidPayloads.length + 3)
+  })
+
+  test('retries after failure and caches a valid release', async () => {
+    const requested = mockFetch([
+      async () => Response.json(validRelease, { status: 503 }),
+      async () => Response.json({ version: 'bad' }),
+      async () => {
+        throw new TypeError('offline')
+      },
+      async () => Response.json(validRelease),
+    ])
+    const load = createClientReleaseCache((onError) =>
+      fetchClientRelease('/zshell/api/release', onError),
+    )
+
+    await expect(load()).resolves.toEqual(expectedFallback)
+    await expect(load()).resolves.toEqual(expectedFallback)
+    await expect(load()).resolves.toEqual(expectedFallback)
+    await expect(load()).resolves.toEqual(validRelease)
+    await expect(load()).resolves.toEqual(validRelease)
+    expect(requested).toEqual([
+      '/zshell/api/release',
+      '/zshell/api/release',
+      '/zshell/api/release',
+      '/zshell/api/release',
+    ])
+  })
+
+  test('shares in-flight loads and prevents a stale onError from evicting a newer request', async () => {
+    const calls: Array<{
+      onError: () => void
+      resolve: (release: Release) => void
+    }> = []
+    const load = createClientReleaseCache(
+      (onError) =>
+        new Promise<Release>((resolve) => {
+          calls.push({ onError, resolve })
+        }),
+    )
+
+    const first = load()
+    const firstDuplicate = load()
+    expect(firstDuplicate).toBe(first)
+    await Promise.resolve()
+    expect(calls).toHaveLength(1)
+
+    // Evict the first entry, then start a second request before the stale error fires again.
+    calls[0].onError()
+    const second = load()
+    await Promise.resolve()
+    expect(calls).toHaveLength(2)
+
+    calls[0].onError()
+    const third = load()
+    expect(third).toBe(second)
+    await Promise.resolve()
+    expect(calls).toHaveLength(2)
+
+    calls[0].resolve(expectedFallback)
+    calls[1].resolve(validRelease)
+    await expect(first).resolves.toEqual(expectedFallback)
+    await expect(second).resolves.toEqual(validRelease)
+    await expect(third).resolves.toEqual(validRelease)
   })
 })

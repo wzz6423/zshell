@@ -4,7 +4,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import mdx from 'fumadocs-mdx/vite'
-import { i18n } from './src/lib/i18n'
+import { i18n } from './src/lib/i18n.ts'
 
 /**
  * Every docs URL, in every language, so the docs prerender as static pages

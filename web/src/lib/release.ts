@@ -92,7 +92,64 @@ export async function fetchLatestRelease(): Promise<Release> {
   return FALLBACK
 }
 
-let cached: Promise<Release> | undefined
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isValidRelease(value: unknown): value is Release {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Record<string, unknown>
+  return (
+    isNonEmptyString(record.version) &&
+    isNonEmptyString(record.minSystem) &&
+    isNonEmptyString(record.dmg) &&
+    typeof record.architecturePackages === 'boolean'
+  )
+}
+
+/**
+ * Reads the prerendered `/api/release` JSON payload in the browser, falling
+ * back cleanly on HTTP errors, network failures, or malformed payloads.
+ */
+export async function fetchClientRelease(
+  url: string = withBase('/api/release'),
+  onError?: () => void,
+): Promise<Release> {
+  try {
+    const res = await fetch(url)
+    if (!res.ok) {
+      onError?.()
+      return FALLBACK
+    }
+    const data: unknown = await res.json()
+    if (isValidRelease(data)) return data
+    onError?.()
+    return FALLBACK
+  } catch {
+    onError?.()
+    return FALLBACK
+  }
+}
+
+export function createClientReleaseCache(
+  load: (onError: () => void) => Promise<Release> = (onError) =>
+    fetchClientRelease(withBase('/api/release'), onError),
+): () => Promise<Release> {
+  let cached: Promise<Release> | undefined
+  return () => {
+    if (!cached) {
+      const pending = Promise.resolve().then(() =>
+        load(() => {
+          if (cached === pending) cached = undefined
+        }),
+      )
+      cached = pending
+    }
+    return cached
+  }
+}
+
+const loadClientRelease = createClientReleaseCache()
 
 /**
  * The release the site was built against: read from the appcast while
@@ -103,12 +160,4 @@ let cached: Promise<Release> | undefined
  */
 export const loadRelease = createIsomorphicFn()
   .server(() => fetchLatestRelease())
-  .client(() => {
-    cached ??= fetch(withBase('/api/release'))
-      .then((res) => res.json() as Promise<Release>)
-      .catch(() => {
-        cached = undefined
-        return FALLBACK
-      })
-    return cached
-  })
+  .client(() => loadClientRelease())

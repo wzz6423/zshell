@@ -5,7 +5,7 @@ import type { HomeCopy, Row } from '@/lib/home-copy'
 import { LanguageSelect } from '@/components/language-select'
 import { BREW_COMMAND, dmgUrl, GITHUB_URL, RELEASE_ARCHITECTURES, type Release } from '@/lib/release'
 import { cn, withBase } from '@/lib/utils'
-import { ModernHero } from '@/components/modern-hero'
+import { BrewCopyButton, ModernHero } from '@/components/modern-hero'
 import { MinimalSection } from '@/components/minimal-components'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { LaunchVideo } from '@/components/launch-video'
@@ -23,7 +23,10 @@ export function HomePage({ lang, release, copy }: { lang: string; release: Relea
       window.scrollTo(0, 0)
       html.style.scrollBehavior = previous
     })
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      cancelAnimationFrame(raf)
+      html.style.scrollBehavior = previous
+    }
   }, [])
 
   return (
@@ -104,15 +107,7 @@ export function DownloadSection({ copy, release }: { copy: HomeCopy; release: Re
               <span className="text-muted-foreground">$</span>
               <code className="text-foreground select-all">{BREW_COMMAND}</code>
             </div>
-            <button
-              onClick={() => {
-                navigator.clipboard.writeText(BREW_COMMAND)
-              }}
-              className="flex items-center justify-center border-l border-border px-4 transition-colors hover:bg-muted"
-              aria-label={copy.copyAria.replace('{command}', BREW_COMMAND)}
-            >
-              <span className="i-mingcute-copy-2-line text-muted-foreground" />
-            </button>
+            <BrewCopyButton copy={copy} />
           </div>
         </div>
         {release.architecturePackages && <div className="mt-4 space-y-2 font-mono text-xs text-muted-foreground">

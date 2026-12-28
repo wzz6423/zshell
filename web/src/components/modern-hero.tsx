@@ -1,6 +1,59 @@
+import { useEffect, useRef, useState } from 'react'
 import { DocsLink } from '@/components/site-links'
 import type { HomeCopy } from '@/lib/home-copy'
 import { BREW_COMMAND, type Release } from '@/lib/release'
+
+export function BrewCopyButton({ copy }: { copy: Pick<HomeCopy, 'copy' | 'copied' | 'copyAria'> }) {
+  const [copied, setCopied] = useState(false)
+  const mountedRef = useRef(true)
+  const resetTimerRef = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (resetTimerRef.current !== undefined) window.clearTimeout(resetTimerRef.current)
+    }
+  }, [])
+
+  const handleCopy = () => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return
+    try {
+      Promise.resolve(navigator.clipboard.writeText(BREW_COMMAND))
+        .then(() => {
+          if (!mountedRef.current) return
+          setCopied(true)
+          if (resetTimerRef.current !== undefined) window.clearTimeout(resetTimerRef.current)
+          resetTimerRef.current = window.setTimeout(() => {
+            if (!mountedRef.current) return
+            setCopied(false)
+            resetTimerRef.current = undefined
+          }, 2000)
+        })
+        .catch(() => {
+          // Clipboard access can be rejected on insecure or restricted origins.
+        })
+    } catch {
+      // Clipboard access can throw synchronously in restricted contexts.
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="flex items-center justify-center border-l border-border px-4 transition-colors hover:bg-muted"
+      aria-label={copied ? copy.copied : copy.copyAria.replace('{command}', BREW_COMMAND)}
+      title={copied ? copy.copied : copy.copy}
+    >
+      <span
+        className={copied ? 'i-mingcute-check-line text-foreground' : 'i-mingcute-copy-2-line text-muted-foreground'}
+        aria-hidden="true"
+      />
+      <span className="sr-only" role="status">{copied ? copy.copied : ''}</span>
+    </button>
+  )
+}
 
 /**
  * 现代化 Hero 区域 - 参考 Google Antigravity
@@ -63,15 +116,7 @@ export function ModernHero({ lang, copy, release }: { lang: string; copy: HomeCo
             <span className="text-muted-foreground">$</span>
             <code className="text-foreground select-all">{BREW_COMMAND}</code>
           </div>
-          <button
-            onClick={() => {
-              navigator.clipboard.writeText(BREW_COMMAND)
-            }}
-            className="flex items-center justify-center border-l border-border px-4 transition-colors hover:bg-muted"
-            aria-label={copy.copyAria.replace('{command}', BREW_COMMAND)}
-          >
-            <span className="i-mingcute-copy-2-line text-muted-foreground" />
-          </button>
+          <BrewCopyButton copy={copy} />
         </div>
       </div>
 
