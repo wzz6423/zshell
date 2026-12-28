@@ -225,11 +225,11 @@ struct RemoteSessionSurfaceTests {
         let cached = RemoteRelayStatus(state: .connected, remotePID: 123, clients: 2)
         let encoded = try JSONEncoder().encode(cached)
         var bounded = encoded
-        bounded.append(Data(repeating: 32, count: 64 * 1024 - bounded.count))
+        bounded.append(Data(repeating: 32, count: RemoteSessionConnection.maximumStatusBytes - bounded.count))
         try bounded.write(to: monitoring.statusURL, options: .atomic)
         try check(
             RemoteSessionConnection.readStatus(from: monitoring.statusURL) == cached,
-            "a valid status at the 64 KiB boundary is accepted")
+            "a valid status at the maximum status boundary is accepted")
         bounded.append(32)
         try bounded.write(to: monitoring.statusURL, options: .atomic)
         try check(

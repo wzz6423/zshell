@@ -196,8 +196,10 @@ final class RemoteSessionConnection: ObservableObject {
         }
     }
 
+    nonisolated static let maximumStatusBytes = PTYMuxConstants.maximumFrameBytes + 64 * 1024
+
     nonisolated static func readStatus(from url: URL) -> RemoteRelayStatus? {
-        let limit = 64 * 1024
+        let limit = maximumStatusBytes
         let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         defer { Darwin.close(descriptor) }
@@ -211,6 +213,54 @@ final class RemoteSessionConnection: ObservableObject {
             !Task.isCancelled
         else { return nil }
         return try? JSONDecoder().decode(RemoteRelayStatus.self, from: bytes)
+    }
+
+    nonisolated static func encodeStatus(_ status: RemoteRelayStatus, maximumBytes: Int = maximumStatusBytes) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        var bytes = try encoder.encode(status)
+        if bytes.count <= maximumBytes { return bytes }
+        var compact = status
+        if let agentStatus = compact.agentStatus, !agentStatus.records.isEmpty {
+            compact.agentStatus = RemoteAgentStatus(
+                phase: agentStatus.phase, app: agentStatus.app, message: agentStatus.message,
+                attention: agentStatus.attention, progress: agentStatus.progress,
+                records: [], generation: agentStatus.generation)
+            bytes = try encoder.encode(compact)
+            if bytes.count <= maximumBytes { return bytes }
+        }
+        compact.sessionCommand = nil
+        compact.profileContext = nil
+        compact.conversation = nil
+        bytes = try encoder.encode(compact)
+        if bytes.count <= maximumBytes { return bytes }
+        compact.agentStatus = nil
+        bytes = try encoder.encode(compact)
+        if bytes.count <= maximumBytes { return bytes }
+        if let message = compact.message {
+            compact.message = utf8Prefix(message, maxBytes: 16 * 1024)
+            bytes = try encoder.encode(compact)
+            if bytes.count <= maximumBytes { return bytes }
+        }
+        throw RemoteHostError.message("Remote relay status exceeds \(maximumBytes) bytes.")
+    }
+
+    nonisolated static func writeStatus(_ status: RemoteRelayStatus, to url: URL) throws {
+        let bytes = try encodeStatus(status)
+        try bytes.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    private nonisolated static func utf8Prefix(_ text: String, maxBytes: Int) -> String {
+        var count = 0
+        var end = text.startIndex
+        for scalar in text.unicodeScalars {
+            let width = scalar.utf8.count
+            if count + width > maxBytes { break }
+            count += width
+            end = text.index(after: end)
+        }
+        return String(text[..<end])
     }
 
     nonisolated static func writePrivate<T: Encodable>(_ value: T, to url: URL) throws {

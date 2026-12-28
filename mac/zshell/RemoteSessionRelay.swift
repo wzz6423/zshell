@@ -5,9 +5,14 @@ nonisolated(unsafe) private var remoteRelayWindowChanged = false
 
 nonisolated enum RemoteSessionRelay {
     static let argument = "+remote-session-relay"
+    static let stdinBufferBytes = 16 * 1024
+    // With unescaped JSON slashes, a 16 KiB raw read encodes to at most 21,889 bytes
+    // (21,848 base64 + 41-byte frame envelope), fitting comfortably under 32 KiB.
+    static let inputBackpressureHeadroomBytes = 32 * 1024
+    static let controlBacklogHeadroomBytes = 8 * 1024
     static var shouldRun: Bool { CommandLine.arguments.dropFirst().first == argument }
 
-    private struct Controls {
+    struct Controls {
         var sequence: UInt64 = 0
         var wakeSequence: UInt64 = 0
         var paused = false
@@ -15,6 +20,10 @@ nonisolated enum RemoteSessionRelay {
         var wake = false
         var claim = false
         var agentSeen = false
+    }
+
+    static func canAcceptStdin(outgoingCount: Int) -> Bool {
+        outgoingCount + inputBackpressureHeadroomBytes < PTYMuxConstants.maximumBacklogBytes
     }
 
     static func run() -> Never {
@@ -149,6 +158,18 @@ nonisolated enum RemoteSessionRelay {
         _ transport: RemoteHostTransport, output: inout Data, status: inout RemoteRelayStatus,
         statusURL: URL, controlURL: URL, controls: inout Controls
     ) throws -> Int32? {
+        try pump(
+            transportInput: transport.input, transportOutput: transport.output,
+            output: &output, status: &status, statusURL: statusURL,
+            controlURL: controlURL, controls: &controls)
+    }
+
+    static func pump(
+        transportInput: Int32, transportOutput: Int32,
+        stdinFD: Int32 = STDIN_FILENO, stdoutFD: Int32 = STDOUT_FILENO,
+        output: inout Data, status: inout RemoteRelayStatus,
+        statusURL: URL, controlURL: URL, controls: inout Controls
+    ) throws -> Int32? {
         var incoming = Data()
         var outgoing = Data()
         var exited: Int32?
@@ -161,7 +182,7 @@ nonisolated enum RemoteSessionRelay {
         var heartbeatsReceived: UInt64 = 0
         var wakeHeartbeat: UInt64?
         var wakeDeadline: SuspendingClock.Instant?
-        var buffer = [UInt8](repeating: 0, count: 16 * 1024)
+        var buffer = [UInt8](repeating: 0, count: stdinBufferBytes)
         while exited == nil || !output.isEmpty {
             readControls(controlURL, into: &controls)
             if controls.paused || controls.reconnect {
@@ -178,7 +199,7 @@ nonisolated enum RemoteSessionRelay {
             }
             if remoteRelayWindowChanged {
                 remoteRelayWindowChanged = false
-                let size = dimensions()
+                let size = dimensions(stdinFD: stdinFD)
                 try enqueue(RemoteFrame(kind: "resize", columns: size.columns, rows: size.rows), into: &outgoing)
             }
             let now = clock.now
@@ -203,18 +224,18 @@ nonisolated enum RemoteSessionRelay {
             }
             var descriptors = [
                 pollfd(
-                    fd: transport.output, events: Int16(exited == nil && output.count < PTYMuxConstants.maximumSnapshotBytes ? POLLIN : 0),
+                    fd: transportOutput, events: Int16(exited == nil && output.count < PTYMuxConstants.maximumSnapshotBytes ? POLLIN : 0),
                     revents: 0),
-                pollfd(fd: transport.input, events: Int16(!outgoing.isEmpty ? POLLOUT : 0), revents: 0),
+                pollfd(fd: transportInput, events: Int16(!outgoing.isEmpty ? POLLOUT : 0), revents: 0),
                 pollfd(
-                    fd: STDIN_FILENO, events: Int16(exited == nil && outgoing.count < PTYMuxConstants.maximumBacklogBytes ? POLLIN : 0),
+                    fd: stdinFD, events: Int16(exited == nil && canAcceptStdin(outgoingCount: outgoing.count) ? POLLIN : 0),
                     revents: 0),
-                pollfd(fd: STDOUT_FILENO, events: Int16(!output.isEmpty ? POLLOUT : 0), revents: 0),
+                pollfd(fd: stdoutFD, events: Int16(!output.isEmpty ? POLLOUT : 0), revents: 0),
             ]
             let ready = Darwin.poll(&descriptors, nfds_t(descriptors.count), 100)
             if ready < 0 { if errno == EINTR { continue }; throw PTYMuxWire.errnoError("poll") }
             if descriptors[0].revents & Int16(POLLIN | POLLHUP) != 0, exited == nil {
-                let count = Darwin.read(transport.output, &buffer, buffer.count)
+                let count = Darwin.read(transportOutput, &buffer, buffer.count)
                 if count > 0 {
                     incoming.append(contentsOf: buffer.prefix(count))
                     lastIncoming = clock.now
@@ -256,7 +277,7 @@ nonisolated enum RemoteSessionRelay {
                 }
             }
             if descriptors[2].revents & Int16(POLLIN | POLLHUP) != 0, exited == nil {
-                let count = Darwin.read(STDIN_FILENO, &buffer, buffer.count)
+                let count = Darwin.read(stdinFD, &buffer, buffer.count)
                 guard count != 0 else { status.state = .detached; return 0 }
                 if count > 0 {
                     // GUI focus and programmatic sends write this command before
@@ -270,8 +291,8 @@ nonisolated enum RemoteSessionRelay {
                     status.state = .detached; return 0
                 }
             }
-            if descriptors[1].revents & Int16(POLLOUT) != 0 { try flush(&outgoing, to: transport.input) }
-            if descriptors[3].revents & Int16(POLLOUT) != 0 { try flush(&output, to: STDOUT_FILENO) }
+            if descriptors[1].revents & Int16(POLLOUT) != 0 { try flush(&outgoing, to: transportInput) }
+            if descriptors[3].revents & Int16(POLLOUT) != 0 { try flush(&output, to: stdoutFD) }
             if descriptors[0].revents & Int16(POLLERR | POLLNVAL) != 0
                 || descriptors[1].revents & Int16(POLLERR | POLLNVAL) != 0
             {
@@ -352,13 +373,13 @@ nonisolated enum RemoteSessionRelay {
             sessionCommand: info.command, profileContext: info.profileContext)
     }
 
-    private static func writeStatus(_ status: RemoteRelayStatus, to url: URL) throws {
-        try RemoteSessionConnection.writePrivate(status, to: url)
+    static func writeStatus(_ status: RemoteRelayStatus, to url: URL) throws {
+        try RemoteSessionConnection.writeStatus(status, to: url)
     }
 
-    private static func dimensions() -> (columns: Int, rows: Int) {
+    private static func dimensions(stdinFD: Int32 = STDIN_FILENO) -> (columns: Int, rows: Int) {
         var size = winsize()
-        _ = ioctl(STDIN_FILENO, TIOCGWINSZ, &size)
+        _ = ioctl(stdinFD, TIOCGWINSZ, &size)
         let columns = min(max(Int(size.ws_col), 1), 512)
         return (columns, min(max(Int(size.ws_row), 1), min(256, 65_536 / columns)))
     }
@@ -368,10 +389,13 @@ nonisolated enum RemoteSessionRelay {
         guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else { throw PTYMuxWire.errnoError("fcntl") }
     }
 
-    private static func enqueue(_ frame: RemoteFrame, into data: inout Data) throws {
-        let bytes = try JSONEncoder().encode(frame)
+    static func enqueue(_ frame: RemoteFrame, into data: inout Data) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let bytes = try encoder.encode(frame)
+        let headroom = frame.kind == "input" ? 0 : controlBacklogHeadroomBytes
         guard bytes.count <= PTYMuxConstants.maximumFrameBytes,
-            data.count + bytes.count + 4 <= PTYMuxConstants.maximumBacklogBytes
+            data.count + bytes.count + 4 <= PTYMuxConstants.maximumBacklogBytes + headroom
         else {
             throw RemoteHostError.message("Remote terminal input exceeds its memory limit.")
         }

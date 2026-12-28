@@ -71,7 +71,13 @@ impl Attachment {
                 if !queued.snapshot {
                     counters.1.fetch_sub(queued.bytes, Ordering::AcqRel);
                 }
-                if result.is_err() {
+                if let Err(error) = &result {
+                    if error.kind() == io::ErrorKind::InvalidInput {
+                        eprintln!(
+                            "zshell-server: attachment frame '{}' exceeded protocol limit: {error}",
+                            queued.frame.kind
+                        );
+                    }
                     counters.2.store(true, Ordering::Release);
                     shutdown.shutdown();
                     break;
@@ -412,9 +418,16 @@ impl Session {
             }
             state.agent_owner = None;
             reaper_session.release_exited_resources(&state);
-            let mut frame = Frame::new("exited");
-            frame.exit_code = Some(code);
-            frame.result = Some(serde_json::to_value(&state.info).unwrap());
+            let frame =
+                session_info_frame("exited", None, Some(code), &state.info).unwrap_or_else(|| {
+                    eprintln!(
+                        "zshell-server: omitted oversized SessionInfo from exited frame for {}",
+                        state.info.session_id
+                    );
+                    let mut frame = Frame::new("exited");
+                    frame.exit_code = Some(code);
+                    frame
+                });
             for client in state.clients.values() {
                 client.attachment.send(frame.clone(), false);
             }
@@ -764,9 +777,12 @@ impl Session {
                 return Err(error);
             }
         };
-        let mut attached = Frame::new("attached");
-        attached.request_id = request.request_id.clone();
-        attached.result = Some(serde_json::to_value(&state.info).unwrap());
+        let Some(attached) =
+            session_info_frame("attached", request.request_id.clone(), None, &state.info)
+        else {
+            self.remove_client(&mut state, &attachment.id);
+            return Err(invalid("Remote session metadata exceeds 256 KiB"));
+        };
         attachment.send(attached, false);
         let mut start = Frame::new("snapshotStart");
         start.sequence = Some(state.info.total_output_bytes);
@@ -902,9 +918,18 @@ impl Session {
             "ping" => {
                 self.refresh_agent_interrupt(&mut state);
                 self.refresh_profile_context(&mut state);
-                let mut pong = Frame::new("pong");
-                pong.result = Some(serde_json::to_value(&state.info).unwrap());
-                attachment.send(pong, false);
+                if let Some(pong) = session_info_frame("pong", None, None, &state.info) {
+                    attachment.send(pong, false);
+                } else {
+                    eprintln!(
+                        "zshell-server: omitted oversized pong frame for {}",
+                        state.info.session_id
+                    );
+                    attachment.send(
+                        Frame::failure(request, "Remote session metadata exceeds 256 KiB"),
+                        false,
+                    );
+                }
             }
             _ => return Err(invalid("Unsupported attached-session request")),
         }
@@ -1017,9 +1042,13 @@ impl Session {
             {
                 let bytes = &buffer[..count];
                 let mut state = self.state.lock().unwrap();
-                let previous = state.info.agent_status.clone();
                 changed_codex_title = self.apply_output_osc(&mut state, bytes);
-                state.info.agent_status = state.records.status();
+                let previous = (state.records.generation() != state.info.agent_status.generation)
+                    .then(|| {
+                        let previous = state.info.agent_status.clone();
+                        state.info.agent_status = state.records.status();
+                        previous
+                    });
                 let detached = state.clients.is_empty();
                 let replies = state.terminal.feed(bytes, detached);
                 self.refresh_agent_interrupt(&mut state);
@@ -1031,8 +1060,10 @@ impl Session {
                 for client in state.clients.values() {
                     client.attachment.send(frame.clone(), false);
                 }
-                if previous != state.info.agent_status {
-                    broadcast_state(&state);
+                if let Some(previous) = previous {
+                    if previous != state.info.agent_status {
+                        broadcast_state(&state);
+                    }
                 }
             }
             if changed_codex_title {
@@ -1149,9 +1180,61 @@ impl Session {
     }
 }
 
+pub fn compact_session_info(mut info: SessionInfo, budget: usize) -> Option<SessionInfo> {
+    if json_len(&info).ok()? <= budget {
+        return Some(info);
+    }
+    info.agent_status.records.clear();
+    if json_len(&info).ok()? <= budget {
+        return Some(info);
+    }
+    info.agent_status.message.clear();
+    info.profile_context = Default::default();
+    if json_len(&info).ok()? <= budget {
+        return Some(info);
+    }
+    info.command.truncate(1);
+    if json_len(&info).ok()? <= budget {
+        return Some(info);
+    }
+    info.command.clear();
+    if json_len(&info).ok()? <= budget {
+        return Some(info);
+    }
+    info.conversation = None;
+    (json_len(&info).ok()? <= budget).then_some(info)
+}
+
+fn session_info_frame(
+    kind: &str,
+    request_id: Option<String>,
+    exit_code: Option<i32>,
+    info: &SessionInfo,
+) -> Option<Frame> {
+    let mut frame = Frame::new(kind);
+    frame.request_id = request_id;
+    frame.exit_code = exit_code;
+    let mut wrapper = frame.clone();
+    wrapper.result = Some(serde_json::Value::Null);
+    let overhead = json_len(&wrapper).ok()?.saturating_sub(4);
+    let budget = MAX_FRAME.checked_sub(overhead)?;
+    let value = if json_len(info).ok()? <= budget {
+        serde_json::to_value(info).ok()?
+    } else {
+        serde_json::to_value(compact_session_info(info.clone(), budget)?).ok()?
+    };
+    frame.result = Some(value);
+    Some(frame)
+}
+
 fn broadcast_state(state: &State) {
-    let mut frame = Frame::new("state");
-    frame.result = Some(serde_json::to_value(&state.info).unwrap());
+    let Some(frame) = session_info_frame("state", None, None, &state.info) else {
+        eprintln!(
+            "zshell-server: omitted oversized state frame for {}",
+            state.info.session_id
+        );
+        return;
+    };
     for client in state.clients.values() {
         client.attachment.send(frame.clone(), false);
     }
