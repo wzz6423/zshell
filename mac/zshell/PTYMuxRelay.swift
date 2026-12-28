@@ -90,13 +90,17 @@ enum PTYMuxRelay {
         let maximum = PTYMuxConstants.maximumBacklogBytes
         var buffer = [UInt8](repeating: 0, count: 16 * 1024)
         while !ended || !output.isEmpty {
+            let socketEvents = Int16(
+                (!ended && output.count < maximum ? POLLIN : 0)
+                    | (!input.isEmpty ? POLLOUT : 0))
+            let stdinEvents = Int16(!ended && input.count < maximum ? POLLIN : 0)
+            // POSIX poll(2) still reports POLLHUP/POLLERR/POLLNVAL when events is 0,
+            // which busy-spins if socket or stdin closes while paused. Pass fd = -1
+            // so poll ignores idle socket/stdin descriptors; keep STDOUT_FILENO
+            // monitored even when output is empty so relay exits on stdout hangup.
             var descriptors = [
-                pollfd(
-                    fd: socket,
-                    events: Int16(
-                        (!ended && output.count < maximum ? POLLIN : 0)
-                            | (!input.isEmpty ? POLLOUT : 0)), revents: 0),
-                pollfd(fd: STDIN_FILENO, events: Int16(!ended && input.count < maximum ? POLLIN : 0), revents: 0),
+                pollfd(fd: socketEvents == 0 ? -1 : socket, events: socketEvents, revents: 0),
+                pollfd(fd: stdinEvents == 0 ? -1 : STDIN_FILENO, events: stdinEvents, revents: 0),
                 pollfd(fd: STDOUT_FILENO, events: Int16(!output.isEmpty ? POLLOUT : 0), revents: 0),
                 pollfd(fd: resizeQueue, events: Int16(POLLIN), revents: 0),
             ]

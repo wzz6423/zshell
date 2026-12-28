@@ -160,6 +160,8 @@ final class PTYMuxSession: @unchecked Sendable {
     private var terminationStarted = false
     private var waitStatus: Int32?
     private var masterClosed = false
+    private var masterDescriptorClosed = false
+    private var activeMasterSources = 0
     private var totalBytes: UInt64 = 0
     private var tail = Data()
     private var input = Data()
@@ -188,13 +190,26 @@ final class PTYMuxSession: @unchecked Sendable {
         self.rows = rows
         io = DispatchQueue(label: "sh.zshell.pty-mux.session.\(id)")
         let source = DispatchSource.makeReadSource(fileDescriptor: master, queue: io)
+        activeMasterSources += 1
         source.setEventHandler { [weak self] in self?.drainOutput() }
+        // Retain self until cancellation finishes so master is closed exactly
+        // once after libdispatch unregisters the source; closeMaster cancels
+        // every active source so no retain cycle can persist.
+        source.setCancelHandler { [self] in finishMasterSource() }
         readSource = source
         source.resume()
         let reap = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: io)
         reap.setEventHandler { [weak self] in self?.reap() }
         reapSource = reap
         reap.resume()
+    }
+
+    deinit {
+        // Guard against leaking master if initialization or future startup paths
+        // ever exit without creating any DispatchSource for the descriptor.
+        if !masterDescriptorClosed {
+            Darwin.close(master)
+        }
     }
 
     var isRunning: Bool { io.sync { !processExited } }
@@ -383,7 +398,9 @@ final class PTYMuxSession: @unchecked Sendable {
             } else if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
                 if writeSource == nil {
                     let source = DispatchSource.makeWriteSource(fileDescriptor: master, queue: io)
+                    activeMasterSources += 1
                     source.setEventHandler { [weak self] in self?.flushInput() }
+                    source.setCancelHandler { [self] in finishMasterSource() }
                     writeSource = source
                     source.resume()
                 }
@@ -421,6 +438,20 @@ final class PTYMuxSession: @unchecked Sendable {
         readSource = nil
         writeSource?.cancel()
         writeSource = nil
+        closeMasterIfReady()
+    }
+
+    private func finishMasterSource() {
+        activeMasterSources -= 1
+        closeMasterIfReady()
+    }
+
+    private func closeMasterIfReady() {
+        // DispatchSource cancellation is asynchronous. Deferring close(master)
+        // until every cancel handler finishes prevents a concurrent openpty or
+        // accept from reusing the descriptor while a source still monitors it.
+        guard masterClosed, !masterDescriptorClosed, activeMasterSources == 0 else { return }
+        masterDescriptorClosed = true
         Darwin.close(master)
     }
 
