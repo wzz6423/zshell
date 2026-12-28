@@ -199,7 +199,8 @@ void zshell_alacritty_free(ZshellTerminal *handle);
 int32_t zshell_alacritty_child_pid(ZshellTerminal *handle);
 
 /// PID of the PTY's foreground process group — the running job rather than the
-/// shell that launched it. Falls back to the shell's own PID.
+/// shell that launched it. Returns 0 after the PTY closes or exits, and falls
+/// back to the shell's own PID if `tcgetpgrp` fails on a live PTY.
 int32_t zshell_alacritty_foreground_pid(ZshellTerminal *handle);
 
 void zshell_alacritty_write(ZshellTerminal *handle, const uint8_t *bytes, size_t len);
