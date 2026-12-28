@@ -85,7 +85,8 @@ def main():
         binary = temporary / "targets"
         subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
                         "-default-isolation", "MainActor", "-warnings-as-errors",
-                        "-module-cache-path", str(temporary / "modules"), str(source), "-o", str(binary)],
+                        "-module-cache-path", str(temporary / "modules"),
+                        str(ROOT / "mac/zshell/ScrollEdgeMotion.swift"), str(source), "-o", str(binary)],
                        check=True, timeout=120)
         environment = dict(os.environ, CFFIXED_USER_HOME=str(temporary), HOME=str(temporary))
         subprocess.run([str(binary), str(repo)], env=environment, check=True, timeout=30)
