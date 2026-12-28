@@ -9,16 +9,147 @@ use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AcceptAction {
+    Retry,
+    Backoff,
+    Fatal,
+}
+
+fn classify_accept_error(error: &io::Error) -> AcceptAction {
+    if matches!(
+        error.kind(),
+        io::ErrorKind::Interrupted
+            | io::ErrorKind::WouldBlock
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::ConnectionReset
+    ) {
+        return AcceptAction::Retry;
+    }
+    if error.kind() == io::ErrorKind::OutOfMemory
+        || matches!(
+            error.raw_os_error(),
+            Some(libc::EMFILE | libc::ENFILE | libc::ENOMEM | libc::ENOBUFS)
+        )
+    {
+        return AcceptAction::Backoff;
+    }
+    AcceptAction::Fatal
+}
+
+fn handle_accept_error(error: &io::Error, backoff: Duration) -> bool {
+    match classify_accept_error(error) {
+        AcceptAction::Retry => true,
+        AcceptAction::Backoff => {
+            thread::sleep(backoff);
+            true
+        }
+        AcceptAction::Fatal => false,
+    }
+}
+
+struct ConcurrencyLimit {
+    max: usize,
+    active: AtomicUsize,
+}
+
+impl ConcurrencyLimit {
+    fn new(max: usize) -> Self {
+        Self {
+            max,
+            active: AtomicUsize::new(0),
+        }
+    }
+
+    fn try_acquire(self: &Arc<Self>) -> Option<Permit> {
+        let mut current = self.active.load(Ordering::Acquire);
+        while current < self.max {
+            match self.active.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Some(Permit {
+                        limit: self.clone(),
+                    });
+                }
+                Err(observed) => current = observed,
+            }
+        }
+        None
+    }
+
+    #[cfg(test)]
+    fn active(&self) -> usize {
+        self.active.load(Ordering::Acquire)
+    }
+}
+
+struct Permit {
+    limit: Arc<ConcurrencyLimit>,
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        self.limit.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn accept_tcp_loop(
+    mut accept: impl FnMut() -> io::Result<(std::net::TcpStream, SocketAddr)>,
+    authorize: impl Fn(SocketAddr) -> io::Result<()> + Send + Sync + 'static,
+    daemon: Arc<Daemon>,
+    pre_auth: Arc<ConcurrencyLimit>,
+    backoff: Duration,
+) {
+    let authorize = Arc::new(authorize);
+    loop {
+        let (stream, peer) = match accept() {
+            Ok(pair) => pair,
+            Err(error) => {
+                if handle_accept_error(&error, backoff) {
+                    continue;
+                }
+                return;
+            }
+        };
+        let Some(conn_permit) = daemon.connections.try_acquire() else {
+            drop(stream);
+            continue;
+        };
+        let Some(auth_permit) = pre_auth.try_acquire() else {
+            drop(conn_permit);
+            drop(stream);
+            continue;
+        };
+        let daemon = daemon.clone();
+        let authorize = authorize.clone();
+        let _ = thread::Builder::new().spawn(move || {
+            let authorized = authorize(peer).is_ok();
+            drop(auth_permit);
+            if !authorized {
+                return;
+            }
+            let _ = daemon.handle_permitted(Stream::Tcp(stream), conn_permit);
+        });
+    }
+}
 
 pub struct Daemon {
     sessions: Arc<Mutex<HashMap<String, Arc<Session>>>>,
     /// Reservation key to the session ID it is spawning.
     starting: Mutex<HashMap<String, String>>,
     shutting_down: AtomicBool,
+    connections: Arc<ConcurrencyLimit>,
     instance_id: String,
     paste_store: PasteStore,
     state_path: std::path::PathBuf,
@@ -39,6 +170,7 @@ impl Daemon {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             starting: Mutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(false),
+            connections: Arc::new(ConcurrencyLimit::new(MAX_CONNECTIONS)),
             instance_id: new_id()?,
             paste_store: PasteStore::new(state)?,
             state_path: state.into(),
@@ -61,37 +193,53 @@ impl Daemon {
                 executable: tailscale,
                 allow,
             });
+            let pre_auth = Arc::new(ConcurrencyLimit::new(MAX_PRE_AUTH_CONNECTIONS));
             for ip in policy.addresses()? {
                 let listener = TcpListener::bind(SocketAddr::new(ip, port))?;
                 let policy = policy.clone();
                 let daemon = daemon.clone();
+                let pre_auth = pre_auth.clone();
                 thread::spawn(move || {
-                    for stream in listener.incoming().flatten() {
-                        let daemon = daemon.clone();
-                        let policy = policy.clone();
-                        thread::spawn(move || {
-                            let Ok(peer) = stream.peer_addr() else {
-                                return;
-                            };
-                            if policy.authorize(peer).is_err() {
-                                return;
-                            }
-                            let _ = daemon.handle(Stream::Tcp(stream));
-                        });
-                    }
+                    accept_tcp_loop(
+                        || listener.accept(),
+                        move |peer| policy.authorize(peer),
+                        daemon,
+                        pre_auth,
+                        ACCEPT_BACKOFF,
+                    );
                 });
             }
         }
         loop {
-            let stream = listener.accept()?;
+            let stream = match listener.accept() {
+                Ok(stream) => stream,
+                Err(error) => {
+                    if handle_accept_error(&error, ACCEPT_BACKOFF) {
+                        continue;
+                    }
+                    return Err(error);
+                }
+            };
+            let Some(conn_permit) = daemon.connections.try_acquire() else {
+                drop(stream);
+                continue;
+            };
             let daemon = daemon.clone();
-            thread::spawn(move || {
-                let _ = daemon.handle(stream);
+            let _ = thread::Builder::new().spawn(move || {
+                let _ = daemon.handle_permitted(stream, conn_permit);
             });
         }
     }
 
-    pub fn handle(&self, mut stream: Stream) -> io::Result<()> {
+    #[cfg(test)]
+    pub fn handle(&self, stream: Stream) -> io::Result<()> {
+        let Some(permit) = self.connections.try_acquire() else {
+            return Ok(());
+        };
+        self.handle_permitted(stream, permit)
+    }
+
+    fn handle_permitted(&self, mut stream: Stream, _permit: Permit) -> io::Result<()> {
         stream.deadlines(Duration::from_secs(10), Duration::from_secs(10))?;
         server_handshake(&mut stream)?;
         let mut pending_paste = None;
@@ -113,8 +261,10 @@ impl Daemon {
                     let attachment = Attachment::new(client_id.to_ascii_lowercase(), &stream)?;
                     if let Err(error) = session.attach(attachment.clone(), &request) {
                         session.detach(&attachment);
+                        // Send the failure frame before disconnect shuts down the socket.
+                        let _ = write_frame(&mut stream, &Frame::failure(&request, error));
                         attachment.disconnect();
-                        return Err(error);
+                        return Ok(());
                     }
                     loop {
                         match read_frame(&mut stream) {
@@ -538,6 +688,11 @@ impl Daemon {
         })
     }
 
+    #[cfg(test)]
+    pub fn session_arc(&self, id: &str) -> Arc<Session> {
+        self.sessions.lock().unwrap()[&id.to_ascii_lowercase()].clone()
+    }
+
     fn session(&self, request: &Frame) -> io::Result<Arc<Session>> {
         let project = self.existing_project_path(
             request
@@ -597,4 +752,136 @@ fn make_room(
         evicted.push((id, session));
     }
     Some(evicted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn classifies_transient_backoff_and_fatal_accept_errors() {
+        for kind in [
+            io::ErrorKind::Interrupted,
+            io::ErrorKind::WouldBlock,
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::ConnectionReset,
+        ] {
+            assert_eq!(
+                classify_accept_error(&io::Error::from(kind)),
+                AcceptAction::Retry
+            );
+        }
+        assert_eq!(
+            classify_accept_error(&io::Error::from(io::ErrorKind::OutOfMemory)),
+            AcceptAction::Backoff
+        );
+        for raw in [libc::EMFILE, libc::ENFILE, libc::ENOMEM, libc::ENOBUFS] {
+            assert_eq!(
+                classify_accept_error(&io::Error::from_raw_os_error(raw)),
+                AcceptAction::Backoff
+            );
+        }
+        assert_eq!(
+            classify_accept_error(&io::Error::from_raw_os_error(libc::EBADF)),
+            AcceptAction::Fatal
+        );
+    }
+
+    #[test]
+    fn tcp_accept_retries_transient_errors_and_caps_pre_auth_concurrency() {
+        let root = std::env::temp_dir().join(format!("zshell-accept-test-{}", new_id().unwrap()));
+        let daemon = Daemon::new(&root.join("state")).unwrap();
+        let pre_auth = Arc::new(ConcurrencyLimit::new(MAX_PRE_AUTH_CONNECTIONS));
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let auth_active = Arc::new(AtomicUsize::new(0));
+        let auth_peak = Arc::new(AtomicUsize::new(0));
+        let auth_calls = Arc::new(AtomicUsize::new(0));
+        let mut step = 0usize;
+        let accept_daemon = daemon.clone();
+        let accept_pre_auth = pre_auth.clone();
+        let active_copy = auth_active.clone();
+        let peak_copy = auth_peak.clone();
+        let calls_copy = auth_calls.clone();
+        let loop_thread = thread::spawn(move || {
+            let mut client_streams = Vec::new();
+            accept_tcp_loop(
+                move || {
+                    step += 1;
+                    match step {
+                        1 => Err(io::Error::from(io::ErrorKind::Interrupted)),
+                        2 => Err(io::Error::from(io::ErrorKind::ConnectionAborted)),
+                        3 => Err(io::Error::from_raw_os_error(libc::EMFILE)),
+                        4..=15 => {
+                            let client = std::net::TcpStream::connect(addr)?;
+                            client_streams.push(client);
+                            server.accept()
+                        }
+                        _ => Err(io::Error::from_raw_os_error(libc::EBADF)),
+                    }
+                },
+                move |_| {
+                    let current = active_copy.fetch_add(1, Ordering::AcqRel) + 1;
+                    peak_copy.fetch_max(current, Ordering::AcqRel);
+                    calls_copy.fetch_add(1, Ordering::AcqRel);
+                    let _ = entered_tx.send(());
+                    let _ = release_rx.lock().unwrap().recv();
+                    active_copy.fetch_sub(1, Ordering::AcqRel);
+                    Err(invalid("rejected"))
+                },
+                accept_daemon,
+                accept_pre_auth,
+                Duration::from_millis(5),
+            );
+        });
+
+        for _ in 0..MAX_PRE_AUTH_CONNECTIONS {
+            entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+        assert!(
+            entered_rx.recv_timeout(Duration::from_millis(150)).is_err(),
+            "more than MAX_PRE_AUTH_CONNECTIONS entered authorize concurrently"
+        );
+        assert_eq!(auth_peak.load(Ordering::Acquire), MAX_PRE_AUTH_CONNECTIONS);
+        assert_eq!(pre_auth.active(), MAX_PRE_AUTH_CONNECTIONS);
+        drop(release_tx);
+        loop_thread.join().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while (pre_auth.active() != 0 || daemon.connections.active() != 0)
+            && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(pre_auth.active(), 0);
+        assert_eq!(daemon.connections.active(), 0);
+        assert!(auth_calls.load(Ordering::Acquire) <= 12);
+        assert!(auth_calls.load(Ordering::Acquire) >= MAX_PRE_AUTH_CONNECTIONS);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn daemon_handle_drops_connections_beyond_global_limit() {
+        let root = std::env::temp_dir().join(format!("zshell-conn-cap-{}", new_id().unwrap()));
+        let daemon = Daemon::new(&root.join("state")).unwrap();
+        let held: Vec<Permit> = (0..MAX_CONNECTIONS)
+            .map(|_| daemon.connections.try_acquire().unwrap())
+            .collect();
+        assert!(daemon.connections.try_acquire().is_none());
+
+        let (client, server) = std::os::unix::net::UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        assert!(daemon.handle(Stream::Unix(server)).is_ok());
+        assert!(client_handshake(&mut Stream::Unix(client)).is_err());
+
+        drop(held);
+        assert_eq!(daemon.connections.active(), 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

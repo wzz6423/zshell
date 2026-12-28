@@ -343,6 +343,58 @@ def run(fixture, require_uid):
     check(wait_until(lambda: not process_alive(child_pid)), "terminate ends the remote background job too")
 
 
+def concurrent_cold_start_probe(binary):
+    for round_index in range(5):
+        with tempfile.TemporaryDirectory(prefix=f"zshell-cold-{round_index}-", dir="/tmp") as temporary:
+            state = Path(temporary) / "state"
+            processes = [
+                subprocess.Popen(
+                    [str(binary), "start", "--state", str(state)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                for _ in range(8)
+            ]
+            daemon_pid = None
+            try:
+                failures = []
+                for process in processes:
+                    _, stderr = process.communicate(timeout=12)
+                    if process.returncode != 0:
+                        failures.append((process.returncode, stderr.strip()))
+                check(not failures, f"cold start round {round_index + 1}: all 8 concurrent starts succeed ({failures})")
+                status = subprocess.run(
+                    [str(binary), "status", "--state", str(state)],
+                    capture_output=True,
+                    text=True,
+                    timeout=12,
+                )
+                check(status.returncode == 0, f"cold start round {round_index + 1}: status succeeds")
+                daemon_pid = json.loads(status.stdout)["daemonPID"]
+                check(daemon_pid > 1 and process_alive(daemon_pid), f"cold start round {round_index + 1}: daemon is alive")
+                ps = subprocess.run(
+                    ["ps", "-eo", "pid=,args="],
+                    capture_output=True,
+                    text=True,
+                    timeout=6,
+                )
+                servers = [
+                    line for line in ps.stdout.splitlines()
+                    if " serve " in line and f"--state {state}" in line
+                ]
+                check(len(servers) == 1, f"cold start round {round_index + 1}: exactly 1 daemon survives ({servers})")
+            finally:
+                subprocess.run(
+                    [str(binary), "stop", "--state", str(state)],
+                    capture_output=True,
+                    text=True,
+                    timeout=12,
+                )
+                if daemon_pid is not None:
+                    wait_until(lambda: not process_alive(daemon_pid), timeout=4)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -354,4 +406,5 @@ if __name__ == "__main__":
             run(fixture, options.require_other_uid)
         finally:
             fixture.close()
+    concurrent_cold_start_probe(options.binary.resolve())
     print(f"Remote CLI: {passed} passed, 0 failed", flush=True)

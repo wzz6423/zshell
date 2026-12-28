@@ -7,6 +7,7 @@ use crate::agent_process;
 use crate::protocol::{invalid, is_uuid};
 use crate::session::Session;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -230,13 +231,38 @@ impl Bindings {
     }
 
     fn prune(entries: &mut Vec<Entry>, sessions: &[Arc<Session>]) {
+        Self::prune_with(
+            entries,
+            sessions,
+            |pid| agent_process::process(pid).map(|process| process.started),
+            |session| session.conversation(),
+        );
+    }
+
+    fn prune_with<S>(
+        entries: &mut Vec<Entry>,
+        sessions: &[S],
+        mut process_started: impl FnMut(i32) -> Option<u64>,
+        mut conversation: impl FnMut(&S) -> Option<Identity>,
+    ) {
+        if entries.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let mut service_cache: HashMap<i32, Option<u64>> = HashMap::new();
+        let active_conversations: Option<HashSet<Identity>> = entries
+            .iter()
+            .any(|entry| now.saturating_duration_since(entry.updated) >= Duration::from_secs(30))
+            .then(|| sessions.iter().filter_map(&mut conversation).collect());
         entries.retain(|entry| {
-            agent_process::process(entry.service.0)
-                .is_some_and(|process| process.started == entry.service.1)
-                && (entry.updated.elapsed() < Duration::from_secs(30)
-                    || sessions.iter().any(|session| {
-                        session.info().conversation.as_ref() == Some(&entry.identity)
-                    }))
+            let started = *service_cache
+                .entry(entry.service.0)
+                .or_insert_with(|| process_started(entry.service.0));
+            started == Some(entry.service.1)
+                && (now.saturating_duration_since(entry.updated) < Duration::from_secs(30)
+                    || active_conversations
+                        .as_ref()
+                        .is_some_and(|conversations| conversations.contains(&entry.identity)))
         });
     }
 }
@@ -392,5 +418,83 @@ mod tests {
         assert!(TitleEvidence::parse(&format!("{title} | {second}")).is_none());
         assert!(TitleEvidence::parse(&format!("\x1b{title}")).is_none());
         assert!(TitleEvidence::parse(&format!("{}...", &first[..20])).is_none());
+    }
+
+    #[test]
+    fn prune_collects_conversations_once_and_caches_service_lookups() {
+        let make_identity = |index: usize| Identity {
+            provider: "codex".into(),
+            session_id: format!("550e8400-e29b-41d4-a716-{index:012}"),
+            working_directory: "/tmp/project".into(),
+            config_directory: None,
+            session_file: None,
+            alias: None,
+            configuration_environment: None,
+        };
+        let stale = Instant::now() - Duration::from_secs(60);
+        let mut entries: Vec<Entry> = (0..20)
+            .map(|index| Entry {
+                identity: make_identity(index),
+                service: (if index < 18 { 4242 } else { 4243 }, 100),
+                updated: stale,
+                records: Records::default(),
+                revision: index as u64,
+                ending: false,
+            })
+            .collect();
+        let sessions: Vec<Option<Identity>> = (0..20)
+            .map(|index| (index == 5).then(|| make_identity(5)))
+            .collect();
+        let mut process_lookups = 0usize;
+        let mut conversation_lookups = 0usize;
+        Bindings::prune_with(
+            &mut entries,
+            &sessions,
+            |pid| {
+                process_lookups += 1;
+                (pid == 4242).then_some(100)
+            },
+            |session| {
+                conversation_lookups += 1;
+                session.clone()
+            },
+        );
+        assert_eq!(process_lookups, 2);
+        assert_eq!(conversation_lookups, 20);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].identity, make_identity(5));
+    }
+
+    #[test]
+    fn prune_skips_conversation_scan_when_no_entries_are_stale() {
+        let mut entries = vec![Entry {
+            identity: Identity {
+                provider: "codex".into(),
+                session_id: "550e8400-e29b-41d4-a716-446655440000".into(),
+                working_directory: "/tmp/project".into(),
+                config_directory: None,
+                session_file: None,
+                alias: None,
+                configuration_environment: None,
+            },
+            service: (4242, 100),
+            updated: Instant::now(),
+            records: Records::default(),
+            revision: 1,
+            ending: false,
+        }];
+        let sessions = [Some(entries[0].identity.clone())];
+        let mut conversation_lookups = 0usize;
+        Bindings::prune_with(
+            &mut entries,
+            &sessions,
+            |_| Some(100),
+            |session| {
+                conversation_lookups += 1;
+                session.clone()
+            },
+        );
+        assert_eq!(conversation_lookups, 0);
+        assert_eq!(entries.len(), 1);
     }
 }
