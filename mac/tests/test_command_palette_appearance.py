@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="zshell-command-palette-") as directory:
     binary = temporary / "command-palette-tests"
     subprocess.run([
         *compiler, "-swift-version", "5", "-default-isolation", "MainActor", terminal, theme, fuzzy, palette,
-        *(APP / name for name in ("Theme.swift", "ProjectFileSearch.swift", "GitProxy.swift", "GitCommandRunner.swift")),
+        *(APP / name for name in ("Theme.swift", "ProjectFileSearch.swift", "GitProxy.swift", "GitCommandRunner.swift", "ScrollEdgeMotion.swift")),
         ROOT / "mac/tests/CommandPaletteAppearanceTests.swift", "-o", binary,
     ], check=True, timeout=120)
     arguments = [binary]

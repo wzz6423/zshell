@@ -142,6 +142,7 @@ final class TerminalManager: ObservableObject {
     var projects: [Project] { [] }
     var visibleSidebarProjects: [Project] { [] }
     var selectedProjectID: UUID?
+    var presentationWindow: NSWindow? { nil }
     func canMoveSelectedTab(by offset: Int) -> Bool { false }
     func moveSelectedTab(by offset: Int) {}
     func newSession() {}
@@ -260,6 +261,7 @@ enum AppCommand: String {
     case switchProject = "switch-project"
     case rotatePanesForward = "rotate-panes-forward"
     case rotatePanesBackward = "rotate-panes-backward"
+    case toggleWindowAlwaysOnTop = "toggle-window-always-on-top"
 
     var title: String { rawValue }
 
@@ -301,6 +303,13 @@ struct TerminalCopyModeController {
 struct SettingsWindowController {
     static let shared = Self()
     func show() {}
+}
+
+struct WindowAlwaysOnTopController {
+    static let shared = Self()
+    func canToggle(_ window: NSWindow) -> Bool { false }
+    func isFloating(_ window: NSWindow) -> Bool { false }
+    func toggle(_ window: NSWindow) {}
 }
 
 struct MaterialFileIconView: View {
