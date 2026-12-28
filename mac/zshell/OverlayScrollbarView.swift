@@ -48,9 +48,12 @@ final class OverlayScrollbarView: NSView {
 
         guard active else {
             fadeTimer?.invalidate()
+            fadeTimer = nil
             shown = false
             hovering = false
+            dragging = false
             alphaValue = 0
+            needsDisplay = true
             return
         }
         if self.position != oldPosition || self.proportion != oldProportion {
@@ -78,23 +81,32 @@ final class OverlayScrollbarView: NSView {
         ThinScroller.drawThumb(in: thumbRect, active: hovering || dragging)
     }
 
+    deinit {
+        fadeTimer?.invalidate()
+    }
+
     // MARK: - Visibility
 
     private func reveal() {
         shown = true
         fadeTimer?.invalidate()
+        fadeTimer = nil
         if alphaValue < 1 {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.1
                 animator().alphaValue = 1
             }
         }
-        scheduleFade()
+        synchronizeHoverWithMouse()
+        if fadeTimer == nil {
+            scheduleFade()
+        }
     }
 
     private func scheduleFade() {
         fadeTimer?.invalidate()
-        guard !hovering, !dragging else { return }
+        fadeTimer = nil
+        guard active, shown, !hovering, !dragging, !isHiddenOrHasHiddenAncestor else { return }
         fadeTimer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: false) { [weak self] _ in
             DispatchQueue.main.async { self?.fadeOut() }
         }
@@ -116,6 +128,46 @@ final class OverlayScrollbarView: NSView {
         return super.hitTest(point)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            fadeTimer?.invalidate()
+            fadeTimer = nil
+            if hovering || dragging {
+                hovering = false
+                dragging = false
+                needsDisplay = true
+            }
+            if shown, active, !isHiddenOrHasHiddenAncestor {
+                scheduleFade()
+            }
+        } else {
+            synchronizeHoverWithMouse()
+            if shown, active, !hovering, !dragging, !isHiddenOrHasHiddenAncestor, fadeTimer == nil {
+                scheduleFade()
+            }
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        fadeTimer?.invalidate()
+        fadeTimer = nil
+        if hovering || dragging {
+            hovering = false
+            dragging = false
+            needsDisplay = true
+        }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        synchronizeHoverWithMouse()
+        if shown, active, !hovering, !dragging, fadeTimer == nil {
+            scheduleFade()
+        }
+    }
+
     // MARK: - Hover
 
     override func updateTrackingAreas() {
@@ -127,12 +179,33 @@ final class OverlayScrollbarView: NSView {
                 options: [.mouseEnteredAndExited, .activeInActiveApp],
                 owner: self
             ))
+        synchronizeHoverWithMouse()
+    }
+
+    private func synchronizeHoverWithMouse() {
+        let isHovered: Bool
+        if let window, NSApp.isActive, !isHiddenOrHasHiddenAncestor, active, shown {
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            isHovered = bounds.intersection(visibleRect).contains(point)
+        } else {
+            isHovered = false
+        }
+        guard hovering != isHovered else { return }
+        hovering = isHovered
+        needsDisplay = true
+        if hovering {
+            fadeTimer?.invalidate()
+            fadeTimer = nil
+        } else if active, shown, !dragging, !isHiddenOrHasHiddenAncestor {
+            scheduleFade()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
         guard active, shown else { return }
         hovering = true
         fadeTimer?.invalidate()
+        fadeTimer = nil
         needsDisplay = true
     }
 
@@ -169,8 +242,11 @@ final class OverlayScrollbarView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         dragging = false
+        synchronizeHoverWithMouse()
         needsDisplay = true
-        scheduleFade()
+        if active, shown {
+            scheduleFade()
+        }
     }
 
     private func moveThumb(toPointerY y: CGFloat) {

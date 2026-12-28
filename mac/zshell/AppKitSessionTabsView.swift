@@ -385,6 +385,8 @@ private final class SessionStripOverlayScroller: NSView {
         if window == nil {
             isHovered = false
             cancelDraggingIfNeeded()
+        } else {
+            synchronizeHoverWithMouse()
         }
     }
 
@@ -394,20 +396,36 @@ private final class SessionStripOverlayScroller: NSView {
             removeTrackingArea(hoverTrackingArea)
         }
         let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            rect: interactiveRect,
+            options: [.mouseEnteredAndExited, .activeInActiveApp],
             owner: self
         )
         addTrackingArea(area)
         hoverTrackingArea = area
+        synchronizeHoverWithMouse()
+    }
+
+    private func synchronizeHoverWithMouse() {
+        let isInside: Bool
+        if let window, NSApp.isActive, !isHiddenOrHasHiddenAncestor {
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            isInside = bounds.intersection(visibleRect).intersection(interactiveRect).contains(point)
+        } else {
+            isInside = false
+        }
+        guard isHovered != isInside else { return }
+        isHovered = isInside
+        needsDisplay = true
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard !isHovered else { return }
         isHovered = true
         needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
+        guard isHovered else { return }
         isHovered = false
         needsDisplay = true
     }
@@ -415,8 +433,21 @@ private final class SessionStripOverlayScroller: NSView {
     private func cancelDraggingIfNeeded() {
         guard isDragging else { return }
         isDragging = false
+        synchronizeHoverWithMouse()
         needsDisplay = true
         onDragEnded?()
+    }
+
+    // Keep hit testing and hover tracking fixed to the bottom scrollbar slot
+    // so hovering never expands upward into the tab pills.
+    private var interactiveRect: NSRect {
+        let minY = max(bounds.minY, bounds.maxY - ThinScroller.activeThickness - 2)
+        return NSRect(
+            x: bounds.minX + 4,
+            y: minY,
+            width: max(0, bounds.width - 8),
+            height: max(0, bounds.maxY - minY)
+        )
     }
 
     private var trackRect: NSRect {
@@ -440,7 +471,7 @@ private final class SessionStripOverlayScroller: NSView {
         let localPoint = convert(point, from: superview)
         guard !isHidden,
             bounds.contains(localPoint),
-            trackRect.insetBy(dx: 0, dy: -4).contains(localPoint)
+            interactiveRect.contains(localPoint)
         else { return nil }
         return self
     }
@@ -463,6 +494,7 @@ private final class SessionStripOverlayScroller: NSView {
 
     override func mouseUp(with event: NSEvent) {
         cancelDraggingIfNeeded()
+        synchronizeHoverWithMouse()
     }
 
     private func moveThumb(to x: CGFloat) {
