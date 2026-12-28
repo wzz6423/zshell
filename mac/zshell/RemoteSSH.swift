@@ -35,15 +35,23 @@ nonisolated struct SSHEndpoint: Codable, Equatable, Sendable {
     let user: String?
     let port: Int?
 
+    private enum CodingKeys: String, CodingKey {
+        case host, user, port
+    }
+
     init(host: String, user: String? = nil, port: Int? = nil) throws {
         let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty else { throw ValidationError.missingHost }
-        guard !host.hasPrefix("-"), !host.contains(where: \Character.isWhitespace) else {
+        guard !host.hasPrefix("-"),
+            !host.contains(where: \Character.isWhitespace),
+            !host.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        else {
             throw ValidationError.invalidHost
         }
         let user = user?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let user, !user.isEmpty,
-            user.contains("@") || user.contains(where: \Character.isWhitespace)
+            user.hasPrefix("-") || user.contains("@") || user.contains(where: \Character.isWhitespace)
+                || user.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
         {
             throw ValidationError.invalidUser
         }
@@ -53,6 +61,15 @@ nonisolated struct SSHEndpoint: Codable, Equatable, Sendable {
         self.host = host
         self.user = user.flatMap { $0.isEmpty ? nil : $0 }
         self.port = port
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            host: container.decode(String.self, forKey: .host),
+            user: container.decodeIfPresent(String.self, forKey: .user),
+            port: container.decodeIfPresent(Int.self, forKey: .port)
+        )
     }
 
     var destination: String {
@@ -69,7 +86,7 @@ nonisolated struct SSHEndpoint: Codable, Equatable, Sendable {
                 "-o", "StrictHostKeyChecking=ask",
                 "-o", "ConnectTimeout=10",
             ]
-        arguments.append(contentsOf: ["-t", destination])
+        arguments.append(contentsOf: ["-t", "--", destination])
         if let remoteDirectory {
             arguments.append(
                 "cd -- \(Self.shellWord(remoteDirectory)) && exec \"${SHELL:-/bin/sh}\" -l"
@@ -90,6 +107,7 @@ nonisolated struct SSHEndpoint: Codable, Equatable, Sendable {
             "-o", "ConnectionAttempts=1",
             "-o", "ConnectTimeout=\(timeoutSeconds)",
             "-T",
+            "--",
             destination,
             command.map(Self.shellWord).joined(separator: " "),
         ]
@@ -112,7 +130,7 @@ nonisolated struct SSHEndpoint: Codable, Equatable, Sendable {
             "-o", "ExitOnForwardFailure=yes",
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=2",
-            "-S", controlPath, "-N", destination,
+            "-S", controlPath, "-N", "--", destination,
         ]
     }
 
@@ -848,7 +866,7 @@ nonisolated final class OpenSSHDynamicForward: @unchecked Sendable {
                 }
                 if FileManager.default.fileExists(atPath: controlPath) {
                     let check = try BoundedProcessRunner.run(
-                        executableURL: executableURL, arguments: controlArguments + ["-O", "check", endpoint.destination],
+                        executableURL: executableURL, arguments: controlArguments + ["-O", "check", "--", endpoint.destination],
                         timeout: 1, outputLimit: 4096, environment: environment
                     )
                     if !check.timedOut, check.terminationStatus == 0 { break }
@@ -863,7 +881,7 @@ nonisolated final class OpenSSHDynamicForward: @unchecked Sendable {
                 let candidate = try Self.availableLoopbackPort()
                 let forward = try BoundedProcessRunner.run(
                     executableURL: executableURL,
-                    arguments: controlArguments + ["-O", "forward", "-D", "127.0.0.1:\(candidate)", endpoint.destination],
+                    arguments: controlArguments + ["-O", "forward", "-D", "127.0.0.1:\(candidate)", "--", endpoint.destination],
                     timeout: 2, outputLimit: 4096, environment: environment
                 )
                 if !forward.timedOut, forward.terminationStatus == 0 {

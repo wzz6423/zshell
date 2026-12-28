@@ -40,6 +40,57 @@ struct BrowserRemoteRoutingTests {
         else {
             throw failure("Routing lost the requested loopback address")
         }
+        let equivalentLoopbackCases: [(String, String)] = [
+            ("http://[::ffff:127.0.0.1]:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://[::ffff:7f00:1]:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://[0:0:0:0:0:ffff:127.0.0.1]:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://[::ffff:0.0.0.0]:3000/a", "http://zshell-remote.localhost:3000/a"),
+            ("http://[::ffff:0:0]:3000/a", "http://zshell-remote.localhost:3000/a"),
+            ("http://[0:0:0:0:0:0:0:1]:3000/a", "http://ipv6-1.zshell-remote.localhost:3000/a"),
+            ("http://[0::1]:3000/a", "http://ipv6-1.zshell-remote.localhost:3000/a"),
+            ("http://[0:0:0:0:0:0:0:0]:3000/a", "http://zshell-remote.localhost:3000/a"),
+            ("http://[::1%25lo0]:3000/a", "http://ipv6-1.zshell-remote.localhost:3000/a"),
+            ("http://2130706433:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://0x7f000001:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://0x7f.0.0.1:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://0177.1:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://0177.0.0.1:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://017700000001:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://0:3000/a", "http://zshell-remote.localhost:3000/a"),
+            ("http://0x0:3000/a", "http://zshell-remote.localhost:3000/a"),
+            ("http://127.1:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://127.0.1:3000/a", "http://127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://x@127.0.0.1:3000/a", "http://x@127-0-0-1.zshell-remote.localhost:3000/a"),
+            ("http://x@[::1]:3000/a", "http://x@ipv6-1.zshell-remote.localhost:3000/a"),
+            ("http://x@localhost.:3000/a", "http://x@zshell-remote.localhost:3000/a"),
+            ("http://user:pass@2130706433:3000/a", "http://user:pass@127-0-0-1.zshell-remote.localhost:3000/a"),
+        ]
+        for (raw, expected) in equivalentLoopbackCases {
+            guard let url = URL(string: raw),
+                BrowserRemoteRouting.isDirectLoopback(url),
+                BrowserRemoteRouting.isLoopback(url),
+                BrowserRemoteRouting.routedURL(url).absoluteString == expected
+            else {
+                throw failure("Equivalent loopback URL was not routed cleanly: \(raw) -> \(expected)")
+            }
+        }
+        for nonLoopback in [
+            "http://example.com:3000/a",
+            "http://localhost.example.com:3000/a",
+            "http://0.1.2.3:3000/a",
+            "http://8.8.8.8:3000/a",
+            "http://[::ffff:10.0.0.1]:3000/a",
+            "http://[2001:db8::1]:3000/a",
+            "http://[fe80::1%25en0]:3000/a",
+            "http://zshell-remote.localhost:3000/a",
+        ] {
+            guard let url = URL(string: nonLoopback),
+                !BrowserRemoteRouting.isDirectLoopback(url),
+                BrowserRemoteRouting.routedURL(url) == url
+            else {
+                throw failure("Non-loopback URL was misclassified as direct loopback: \(nonLoopback)")
+            }
+        }
         AppSettings.shared.preserveTerminalSessions = false
         AppSettings.shared.restoreTerminalHistory = false
         AppSettings.shared.terminalBackend = backend == "ghostty" ? .libghostty : .alacritty
@@ -106,6 +157,32 @@ struct BrowserRemoteRoutingTests {
         let faviconDeadline = Date().addingTimeInterval(10)
         while browser.favicon == nil, Date() < faviconDeadline { try await Task.sleep(for: .milliseconds(50)) }
         guard browser.favicon != nil else { throw failure("The redirected remote favicon did not load") }
+        let faviconEquivalentURLs = [
+            "http://[::ffff:127.0.0.1]:\(primaryPort)/favicon-equiv-mapped-v4-\(backend).png",
+            "http://[::ffff:0.0.0.0]:\(primaryPort)/favicon-equiv-mapped-zero-\(backend).png",
+            "http://[0:0:0:0:0:0:0:1]:\(dualPort)/favicon-equiv-expanded-v6-\(backend).png",
+            "http://[0::1]:\(dualPort)/favicon-equiv-zero-v6-\(backend).png",
+            "http://[0:0:0:0:0:0:0:0]:\(primaryPort)/favicon-equiv-unspec-v6-\(backend).png",
+            "http://[::1%25lo0]:\(dualPort)/favicon-equiv-zone-v6-\(backend).png",
+            "http://2130706433:\(primaryPort)/favicon-equiv-dec-v4-\(backend).png",
+            "http://0x7f000001:\(primaryPort)/favicon-equiv-hex-v4-\(backend).png",
+            "http://0x7f.0.0.1:\(primaryPort)/favicon-equiv-hex-dot-v4-\(backend).png",
+            "http://0177.1:\(primaryPort)/favicon-equiv-oct-short-v4-\(backend).png",
+            "http://0177.0.0.1:\(primaryPort)/favicon-equiv-oct-v4-\(backend).png",
+            "http://0:\(primaryPort)/favicon-equiv-zero-\(backend).png",
+            "http://0x0:\(primaryPort)/favicon-equiv-hex-zero-\(backend).png",
+            "http://127.1:\(primaryPort)/favicon-equiv-short-127-\(backend).png",
+            "http://x@127.0.0.1:\(primaryPort)/favicon-equiv-userinfo-v4-\(backend).png",
+            "http://x@[::1]:\(dualPort)/favicon-equiv-userinfo-v6-\(backend).png",
+            "http://x@localhost.:\(primaryPort)/favicon-equiv-userinfo-localhost-\(backend).png",
+        ]
+        for raw in faviconEquivalentURLs {
+            let url = URL(string: raw)!
+            let (_, response) = try await routing.faviconData(for: URLRequest(url: url))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw failure("Equivalent loopback favicon did not route cleanly: \(raw)")
+            }
+        }
         let waited = await request("browser.wait", caller: caller.id, params: ["browser_id": .string(id), "timeout_ms": .number(10_000)])
         guard waited.ok else { throw failure("Automation wait failed: \(String(describing: waited.error))") }
         _ = try await browser.webView.evaluateJavaScript(
@@ -117,6 +194,25 @@ struct BrowserRemoteRoutingTests {
             try await second.webView.evaluateJavaScript("document.cookie.includes('remote_scope=only')") as? Bool == true
         else {
             throw failure("Browsers in one remote project did not share their routing and site data")
+        }
+        // Non-main-frame direct loopback navigations must cancel on normal (non-automation-restricted) tabs too.
+        guard !second.automation.restrictsNavigation else {
+            throw failure("Expected normal browser tab without automation navigation restriction")
+        }
+        for raw in [
+            "http://127.0.0.1:\(primaryPort)/subframe-blocked-\(backend)",
+            "http://x@127.0.0.1:\(primaryPort)/subframe-userinfo-v4-\(backend)",
+            "http://x@[::1]:\(dualPort)/subframe-userinfo-v6-\(backend)",
+            "http://2130706433:\(primaryPort)/subframe-dec-v4-\(backend)",
+        ] {
+            let policy = await navigationPolicy(second, url: URL(string: raw)!)
+            guard policy == .cancel else {
+                throw failure("Non-main-frame direct loopback navigation was allowed: \(raw)")
+            }
+        }
+        let routedSubframe = URL(string: "http://zshell-remote.localhost:\(primaryPort)/subframe-allowed-\(backend)")!
+        guard await navigationPolicy(second, url: routedSubframe) == .allow else {
+            throw failure("Routed non-main-frame alias navigation was unexpectedly blocked")
         }
         let local = localProject.newBrowserTab(
             initialURL: "http://localhost:\(secondaryPort)/page/local", initialFocus: .none, focus: false)
@@ -179,7 +275,7 @@ struct BrowserRemoteRoutingTests {
         guard fresh.remoteRouting?.loopbackRules == nil else { throw failure("Fresh routing already had rules") }
         fresh.navigate(
             to:
-                "data:text/html,<img srcset='http://127.0.0.1:\(primaryPort)/srcset-\(backend) 1x'><img srcset='http://[::]:\(dualPort)/srcset-ipv6-\(backend) 1x'>"
+                "data:text/html,<img srcset='http://127.0.0.1:\(primaryPort)/srcset-\(backend) 1x'><img srcset='http://[::]:\(dualPort)/srcset-ipv6-\(backend) 1x'><img srcset='http://x@127.0.0.1:\(primaryPort)/srcset-userinfo-v4-\(backend) 1x'><img srcset='http://x@[::1]:\(dualPort)/srcset-userinfo-v6-\(backend) 1x'><img srcset='http://x@localhost.:\(primaryPort)/srcset-userinfo-localhost-\(backend) 1x'><img srcset='http://[0:0:0:0:0:0:0:1]:\(dualPort)/srcset-expanded-v6-\(backend) 1x'><img srcset='http://[0::1]:\(dualPort)/srcset-zero-v6-\(backend) 1x'><img srcset='http://[0:0:0:0:0:0:0:0]:\(primaryPort)/srcset-unspec-v6-\(backend) 1x'><img srcset='http://[::ffff:127.0.0.1]:\(primaryPort)/srcset-mapped-v4-\(backend) 1x'><img srcset='http://[::ffff:0.0.0.0]:\(primaryPort)/srcset-mapped-zero-\(backend) 1x'><img srcset='http://2130706433:\(primaryPort)/srcset-dec-v4-\(backend) 1x'><img srcset='http://0x7f000001:\(primaryPort)/srcset-hex-v4-\(backend) 1x'><img srcset='http://0x7f.0.0.1:\(primaryPort)/srcset-hex-dot-v4-\(backend) 1x'><img srcset='http://0177.1:\(primaryPort)/srcset-oct-short-v4-\(backend) 1x'><img srcset='http://0177.0.0.1:\(primaryPort)/srcset-oct-v4-\(backend) 1x'><img srcset='http://0:\(primaryPort)/srcset-zero-\(backend) 1x'><img srcset='http://0x0:\(primaryPort)/srcset-hex-zero-\(backend) 1x'><img srcset='http://127.1:\(primaryPort)/srcset-short-127-\(backend) 1x'>"
         )
         let freshDeadline = Date().addingTimeInterval(5)
         while fresh.webView.url?.scheme != "data" || fresh.navigationIsLoading, Date() < freshDeadline {
@@ -331,6 +427,24 @@ struct BrowserRemoteRoutingTests {
                 token: "fixture-only", terminalID: caller.uuidString, params: params),
             callerTerminalID: caller
         )
+    }
+
+    private final class SubframeNavigationAction: WKNavigationAction {
+        private let actionRequest: URLRequest
+        init(url: URL) {
+            actionRequest = URLRequest(url: url)
+            super.init()
+        }
+        override var request: URLRequest { actionRequest }
+        override var targetFrame: WKFrameInfo? { nil }
+    }
+
+    @MainActor private static func navigationPolicy(_ browser: BrowserTab, url: URL) async -> WKNavigationActionPolicy {
+        await withCheckedContinuation { continuation in
+            browser.webView(browser.webView, decidePolicyFor: SubframeNavigationAction(url: url)) { policy in
+                continuation.resume(returning: policy)
+            }
+        }
     }
 
     private static func failure(_ message: String) -> NSError {
