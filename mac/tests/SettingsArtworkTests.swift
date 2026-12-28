@@ -4,7 +4,51 @@ import ObjectiveC
 @testable import zshell
 
 extension NSWorkspace {
-    @objc func artworkReduceMotion() -> Bool { CommandLine.arguments[1] == "reduced" }
+    static var artworkReduceMotionOverride: Bool?
+    static var artworkIncreaseContrastOverride: Bool?
+    static var originalIncreaseContrastIMP: (@convention(c) (AnyObject, Selector) -> Bool)?
+
+    @objc func artworkReduceMotion() -> Bool {
+        Self.artworkReduceMotionOverride ?? (CommandLine.arguments[1] == "reduced")
+    }
+
+    @objc func artworkIncreaseContrast() -> Bool {
+        if let override = Self.artworkIncreaseContrastOverride { return override }
+        return Self.originalIncreaseContrastIMP?(
+            self, #selector(getter: NSWorkspace.accessibilityDisplayShouldIncreaseContrast)) ?? false
+    }
+}
+
+extension NSApplication {
+    static var artworkIsActiveOverride: Bool?
+    static var originalIsActiveIMP: (@convention(c) (AnyObject, Selector) -> Bool)?
+
+    @objc func artworkIsActive() -> Bool {
+        if let override = Self.artworkIsActiveOverride { return override }
+        return Self.originalIsActiveIMP?(self, #selector(getter: NSApplication.isActive)) ?? false
+    }
+}
+
+extension SettingsReleaseHeader {
+    static var artworkDrawCount = 0
+    static var originalDrawIMP: (@convention(c) (AnyObject, Selector, MTKView) -> Void)?
+
+    @objc func artworkDraw(in view: MTKView) {
+        Self.artworkDrawCount += 1
+        Self.originalDrawIMP?(self, #selector(MTKViewDelegate.draw(in:)), view)
+    }
+}
+
+private final class FlippedDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class ReleaseHeaderTestWindow: NSWindow {
+    var mockKeyWindow = true
+    var mockOcclusionState: NSWindow.OcclusionState = [.visible]
+
+    override var isKeyWindow: Bool { mockKeyWindow }
+    override var occlusionState: NSWindow.OcclusionState { mockOcclusionState }
 }
 
 private nonisolated final class ChangelogFixture: URLProtocol {
@@ -30,6 +74,28 @@ struct SettingsArtworkTests {
         method_exchangeImplementations(
             class_getInstanceMethod(NSWorkspace.self, #selector(getter: NSWorkspace.accessibilityDisplayShouldReduceMotion))!,
             class_getInstanceMethod(NSWorkspace.self, #selector(NSWorkspace.artworkReduceMotion))!)
+        if let method = class_getInstanceMethod(
+            NSWorkspace.self, #selector(getter: NSWorkspace.accessibilityDisplayShouldIncreaseContrast)),
+            let replacement = class_getInstanceMethod(NSWorkspace.self, #selector(NSWorkspace.artworkIncreaseContrast))
+        {
+            NSWorkspace.originalIncreaseContrastIMP = unsafeBitCast(
+                method_getImplementation(method), to: (@convention(c) (AnyObject, Selector) -> Bool).self)
+            method_setImplementation(method, method_getImplementation(replacement))
+        }
+        if let method = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive)),
+            let replacement = class_getInstanceMethod(NSApplication.self, #selector(NSApplication.artworkIsActive))
+        {
+            NSApplication.originalIsActiveIMP = unsafeBitCast(
+                method_getImplementation(method), to: (@convention(c) (AnyObject, Selector) -> Bool).self)
+            method_setImplementation(method, method_getImplementation(replacement))
+        }
+        if let method = class_getInstanceMethod(SettingsReleaseHeader.self, #selector(MTKViewDelegate.draw(in:))),
+            let replacement = class_getInstanceMethod(SettingsReleaseHeader.self, #selector(SettingsReleaseHeader.artworkDraw(in:)))
+        {
+            SettingsReleaseHeader.originalDrawIMP = unsafeBitCast(
+                method_getImplementation(method), to: (@convention(c) (AnyObject, Selector, MTKView) -> Void).self)
+            method_setImplementation(method, method_getImplementation(replacement))
+        }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         _ = URLProtocol.registerClass(ChangelogFixture.self)
         let controller = SettingsWindowController.shared
@@ -105,6 +171,260 @@ struct SettingsArtworkTests {
         updater.cancelUpdate()
         wait(0.15)
         check(all(SettingsReleaseHeader.self).isEmpty, "clear banner when update goes away")
+        runSceneryRegressions(reduced: reduced, wait: wait, check: check)
+        if MTLCreateSystemDefaultDevice() != nil {
+            runReleaseHeaderRegressions(wait: wait, check: check)
+        }
         print("Settings artwork: \(CommandLine.arguments[1]) passed")
+    }
+
+    private static func runSceneryRegressions(
+        reduced: Bool,
+        wait: (TimeInterval) -> Void,
+        check: (@autoclosure () -> Bool, String) -> Void
+    ) {
+        let group = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 100))
+        let viewport = NSView(frame: group.bounds)
+        SettingsLanguageScenery.play(language: .japanese, in: group, viewport: viewport)
+        let scenery = group.subviews.compactMap { $0 as? SettingsLanguageScenery }.first
+        check(scenery != nil, "scenery created for resize test")
+        if let scenery {
+            check(scenery.layer?.mask?.frame == scenery.bounds, "initial scenery mask frame matches bounds")
+            group.frame = NSRect(x: 0, y: 0, width: 540, height: 160)
+            group.layoutSubtreeIfNeeded()
+            scenery.layoutSubtreeIfNeeded()
+            check(scenery.bounds.size == CGSize(width: 540, height: 160), "scenery resizes with group")
+            check(scenery.layer?.mask?.frame == scenery.bounds, "scenery mask frame tracks resized bounds")
+            scenery.removeFromSuperview()
+        }
+
+        if !reduced {
+            weak var weakScenery: SettingsLanguageScenery?
+            autoreleasepool {
+                let detachedGroup = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 100))
+                let detachedViewport = NSView(frame: detachedGroup.bounds)
+                SettingsLanguageScenery.play(language: .japanese, in: detachedGroup, viewport: detachedViewport)
+                weakScenery = detachedGroup.subviews.compactMap { $0 as? SettingsLanguageScenery }.first
+                check(weakScenery != nil, "detached scenery created")
+            }
+            wait(0.1)
+            check(weakScenery == nil, "scenery on window == nil view must deallocate without CADisplayLink retain cycle")
+        }
+    }
+
+    private static func runReleaseHeaderRegressions(
+        wait: (TimeInterval) -> Void,
+        check: (@autoclosure () -> Bool, String) -> Void
+    ) {
+        defer {
+            NSWorkspace.artworkReduceMotionOverride = nil
+            NSWorkspace.artworkIncreaseContrastOverride = nil
+            NSApplication.artworkIsActiveOverride = nil
+        }
+
+        func findCanvas(in view: NSView) -> MTKView? {
+            view.subviews.compactMap { $0 as? MTKView }.first
+        }
+
+        func waitForCanvas(in header: SettingsReleaseHeader) -> MTKView {
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while Date() < deadline {
+                if header.hasRenderer, let canvas = findCanvas(in: header) {
+                    return canvas
+                }
+                wait(0.02)
+            }
+            check(false, "release header renderer timed out")
+            fatalError("unreachable")
+        }
+
+        NSWorkspace.artworkReduceMotionOverride = false
+        NSWorkspace.artworkIncreaseContrastOverride = false
+        NSApplication.artworkIsActiveOverride = true
+
+        // 1. Sibling collapse/expand pulling banner in/out of viewport updates canvas.isPaused without scrolling clip.
+        let window = ReleaseHeaderTestWindow(
+            contentRect: NSRect(x: 40, y: 120, width: 420, height: 200),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 200))
+        scroll.hasVerticalScroller = true
+        let document = FlippedDocumentView(frame: NSRect(x: 0, y: 0, width: 420, height: 732))
+        document.translatesAutoresizingMaskIntoConstraints = false
+        let spacerTop = NSView()
+        spacerTop.translatesAutoresizingMaskIntoConstraints = false
+        let header = SettingsReleaseHeader(title: "v9.9.9")
+        header.translatesAutoresizingMaskIntoConstraints = false
+        let spacerBottom = NSView()
+        spacerBottom.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(spacerTop)
+        document.addSubview(header)
+        document.addSubview(spacerBottom)
+        scroll.documentView = document
+        let spacerTopHeight = spacerTop.heightAnchor.constraint(equalToConstant: 400)
+        NSLayoutConstraint.activate([
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            spacerTop.topAnchor.constraint(equalTo: document.topAnchor),
+            spacerTop.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            spacerTop.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            spacerTopHeight,
+            header.topAnchor.constraint(equalTo: spacerTop.bottomAnchor),
+            header.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            spacerBottom.topAnchor.constraint(equalTo: header.bottomAnchor),
+            spacerBottom.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            spacerBottom.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            spacerBottom.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            spacerBottom.heightAnchor.constraint(equalToConstant: 200),
+        ])
+        window.contentView = scroll
+        window.orderBack(nil)
+        scroll.layoutSubtreeIfNeeded()
+        let canvas = waitForCanvas(in: header)
+        wait(0.1)
+        let clipOriginBefore = scroll.contentView.bounds.origin
+        check(
+            header.visibleRect.intersection(header.bounds).isEmpty && canvas.isPaused,
+            "offscreen banner starts paused (doc=\(document.frame) clip=\(scroll.contentView.bounds) header=\(header.frame) vis=\(header.visibleRect) paused=\(canvas.isPaused))"
+        )
+
+        spacerTopHeight.constant = 0
+        document.layoutSubtreeIfNeeded()
+        scroll.layoutSubtreeIfNeeded()
+        wait(0.1)
+        check(scroll.contentView.bounds.origin == clipOriginBefore, "sibling collapse must not scroll clip")
+        check(
+            !header.visibleRect.intersection(header.bounds).isEmpty && !canvas.isPaused,
+            "sibling collapse pulling banner into viewport resumes canvas (doc=\(document.frame) clip=\(scroll.contentView.bounds) header=\(header.frame) vis=\(header.visibleRect) paused=\(canvas.isPaused))"
+        )
+
+        spacerTopHeight.constant = 400
+        document.layoutSubtreeIfNeeded()
+        scroll.layoutSubtreeIfNeeded()
+        wait(0.1)
+        check(scroll.contentView.bounds.origin == clipOriginBefore, "sibling expand must not scroll clip")
+        check(
+            header.visibleRect.intersection(header.bounds).isEmpty && canvas.isPaused,
+            "sibling expand pushing banner out of viewport pauses canvas (doc=\(document.frame) clip=\(scroll.contentView.bounds) header=\(header.frame) vis=\(header.visibleRect) paused=\(canvas.isPaused))"
+        )
+
+        // Self-heal if an offscreen MTKView invokes draw(in:) directly.
+        canvas.isPaused = false
+        header.draw(in: canvas)
+        check(canvas.isPaused, "draw(in:) on offscreen banner must self-heal and pause canvas")
+
+        spacerTopHeight.constant = 0
+        document.layoutSubtreeIfNeeded()
+        scroll.layoutSubtreeIfNeeded()
+        wait(0.1)
+        check(!canvas.isPaused, "visible active banner animates before Reduce Motion check")
+
+        // 2. Reduce Motion static frame signature caching avoids re-running shader on scroll and avoids double-draw on resize.
+        SettingsReleaseHeader.artworkDrawCount = 0
+        NSWorkspace.artworkReduceMotionOverride = true
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil
+        )
+        let drawsRightAfterPost = SettingsReleaseHeader.artworkDrawCount
+        check(drawsRightAfterPost == 1, "entering Reduce Motion synchronously renders one static frame (got \(drawsRightAfterPost))")
+        wait(0.1)
+        check(canvas.isPaused, "Reduce Motion pauses canvas")
+        // Snapshot after draining any in-flight display tick queued before pausing.
+        let drawsAfterReduce = SettingsReleaseHeader.artworkDrawCount
+
+        for step in 1 ... 20 {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(step)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        wait(0.05)
+        check(
+            SettingsReleaseHeader.artworkDrawCount == drawsAfterReduce,
+            "scrolling 20 steps under Reduce Motion must not redraw (before=\(drawsAfterReduce), after=\(SettingsReleaseHeader.artworkDrawCount))"
+        )
+
+        let nextAppearance: NSAppearance.Name =
+            header.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .aqua : .darkAqua
+        header.appearance = NSAppearance(named: nextAppearance)
+        wait(0.05)
+        check(
+            SettingsReleaseHeader.artworkDrawCount == drawsAfterReduce + 1,
+            "appearance change under Reduce Motion redraws once (got \(SettingsReleaseHeader.artworkDrawCount - drawsAfterReduce))"
+        )
+
+        NSWorkspace.artworkIncreaseContrastOverride = true
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil
+        )
+        wait(0.05)
+        check(
+            SettingsReleaseHeader.artworkDrawCount == drawsAfterReduce + 2,
+            "contrast change under Reduce Motion redraws once (got \(SettingsReleaseHeader.artworkDrawCount - drawsAfterReduce))"
+        )
+
+        window.setContentSize(NSSize(width: 520, height: 200))
+        scroll.layoutSubtreeIfNeeded()
+        wait(0.1)
+        check(
+            SettingsReleaseHeader.artworkDrawCount == drawsAfterReduce + 3,
+            "resize under Reduce Motion redraws once without double-drawing (got \(SettingsReleaseHeader.artworkDrawCount - drawsAfterReduce))"
+        )
+
+        // 3. Key-window / app-active pause and resume, plus initial static frame on an unfocused window.
+        NSWorkspace.artworkReduceMotionOverride = false
+        NSWorkspace.artworkIncreaseContrastOverride = false
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil
+        )
+        wait(0.05)
+        check(!canvas.isPaused, "restoring normal motion resumes active key window")
+
+        window.mockKeyWindow = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        wait(0.05)
+        check(canvas.isPaused, "window resignKey pauses banner canvas")
+
+        window.mockKeyWindow = true
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        wait(0.05)
+        check(!canvas.isPaused, "window becomeKey resumes banner canvas")
+
+        NSApplication.artworkIsActiveOverride = false
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        wait(0.05)
+        check(canvas.isPaused, "app resignActive pauses banner canvas")
+
+        NSApplication.artworkIsActiveOverride = true
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        wait(0.05)
+        check(!canvas.isPaused, "app becomeActive resumes banner canvas")
+
+        window.contentView = nil
+        window.close()
+
+        SettingsReleaseHeader.artworkDrawCount = 0
+        let unfocusedWindow = ReleaseHeaderTestWindow(
+            contentRect: NSRect(x: 40, y: 120, width: 420, height: 200),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        unfocusedWindow.isReleasedWhenClosed = false
+        unfocusedWindow.mockKeyWindow = false
+        let unfocusedHeader = SettingsReleaseHeader(title: "v8.8.8")
+        unfocusedWindow.contentView = unfocusedHeader
+        unfocusedWindow.orderBack(nil)
+        unfocusedHeader.layoutSubtreeIfNeeded()
+        let unfocusedCanvas = waitForCanvas(in: unfocusedHeader)
+        wait(0.1)
+        check(unfocusedCanvas.isPaused, "unfocused banner starts paused")
+        check(SettingsReleaseHeader.artworkDrawCount >= 1, "unfocused banner renders at least one initial static frame")
+        unfocusedWindow.contentView = nil
+        unfocusedWindow.close()
     }
 }
