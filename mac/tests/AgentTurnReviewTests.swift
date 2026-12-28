@@ -146,9 +146,11 @@ struct AgentTurnReviewTests {
         try FileManager.default.removeItem(at: repository.appendingPathComponent("link.txt"))
         try await checkTurnHistory(repository: repository, original: original)
         let firstSession = UUID()
-        await store.begin(sessionID: firstSession, alias: "first", directory: root)
+        let firstID = await store.begin(sessionID: firstSession, alias: "first", directory: root)
+        precondition(firstID != nil && store.isActiveTurn(firstID!, for: firstSession))
         try write("tracked.txt", baselineText.replacingOccurrences(of: "line 20\n", with: "store change\n"))
         await store.finish(sessionID: firstSession)
+        precondition(!store.isActiveTurn(firstID!, for: firstSession))
         var turn = store.records(in: root).first { $0.sessionID == firstSession }!
         precondition(!turn.isActive && turn.before != nil && turn.after != nil)
         let storeFile = try AgentReviewGit.files(from: turn.before!, to: turn.after!).first { $0.path == "tracked.txt" }!
@@ -195,11 +197,16 @@ struct AgentTurnReviewTests {
         let pending = Task { await store.begin(sessionID: secondSession, alias: "second", directory: root) }
         while store.records(in: root).first?.sessionID != secondSession { await Task.yield() }
         store.abort(sessionID: secondSession)
-        await pending.value
+        _ = await pending.value
         await store.finish(sessionID: firstSession)
         precondition(store.records(in: root).first(where: { $0.sessionID == firstSession })?.overlapped == true)
-        await store.begin(sessionID: firstSession, alias: "first", directory: root)
-        store.abort(sessionID: firstSession)
+        let guardedFirst = await store.begin(sessionID: firstSession, alias: "first", directory: root, event: .guardedPrompt)
+        precondition(guardedFirst != nil && store.isActiveTurn(guardedFirst!, for: firstSession))
+        let guardedSecond = await store.begin(sessionID: firstSession, alias: "first", directory: root, event: .guardedPrompt)
+        precondition(guardedSecond != nil && guardedSecond != guardedFirst)
+        store.abort(sessionID: firstSession, turnID: guardedFirst!)
+        precondition(store.isActiveTurn(guardedSecond!, for: firstSession))
+        store.abort(sessionID: firstSession, turnID: guardedSecond!)
         turn = store.records(in: root).first { $0.sessionID == firstSession }!
         precondition(!turn.isActive && turn.failure != nil)
 
@@ -239,9 +246,115 @@ struct AgentTurnReviewTests {
         }
         try expectFailure { _ = try AgentReviewGit.capture(in: unborn.path) }
         precondition(!FileManager.default.fileExists(atPath: unborn.appendingPathComponent(".git/index").path))
+        // Verify EOF newline, bare CR, leading combining mark, and deadline regressions.
+        try checkReviewRegressions(parent: temporary)
         print(
-            "Agent turn review: snapshot/index isolation, temporal scopes, hunk reversal, CRLF/EOF, untracked/deleted/binary/oversize/symlink, stale HEAD/content, Keep, active and concurrent turn guards passed"
+            "Agent turn review: snapshot/index isolation, temporal scopes, hunk reversal, CRLF/EOF, bare CR, combining marks, deadlines, untracked/deleted/binary/oversize/symlink, stale HEAD/content, Keep, active and concurrent turn guards passed"
         )
+    }
+
+    @MainActor
+    static func checkReviewRegressions(parent: URL) throws {
+        let repository = parent.appendingPathComponent("regressions")
+        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: repository) }
+        let root = repository.resolvingSymlinksInPath().path
+        _ = try AgentReviewGit.command(["init", "-q", "-b", "main"], in: root)
+        _ = try AgentReviewGit.command(["config", "user.name", "Review Tests"], in: root)
+        _ = try AgentReviewGit.command(["config", "user.email", "review@example.invalid"], in: root)
+        func write(_ path: String, _ value: String) throws {
+            try Data(value.utf8).write(to: repository.appendingPathComponent(path))
+        }
+        func read(_ path: String) throws -> Data {
+            try Data(contentsOf: repository.appendingPathComponent(path))
+        }
+        func checkContents(_ path: String, _ expected: String) throws {
+            let actual = try read(path)
+            precondition(actual == Data(expected.utf8), path)
+        }
+
+        // Turn 1 adds an EOF newline; Turn 2 appends a line. Reverting Turn 1
+        // must throw conflict instead of fusing Turn 1 and Turn 2 onto one line.
+        try write("eof-newline.txt", "first")
+        let eofBefore = try AgentReviewGit.capture(in: root)
+        try write("eof-newline.txt", "first\n")
+        let eofAfter = try AgentReviewGit.capture(in: root)
+        try write("eof-newline.txt", "first\nsecond\n")
+        do {
+            try AgentReviewGit.revertTurn(before: eofBefore, after: eofAfter, reverted: [])
+            fatalError("Reverting an added EOF newline fused subsequent lines")
+        } catch AgentReviewError.conflict {}
+        try checkContents("eof-newline.txt", "first\nsecond\n")
+
+        // Files ending with bare CR without LF must parse and revert cleanly in
+        // both single-hunk and full-turn modes.
+        try write("bare-cr.txt", "old\r")
+        let crBefore = try AgentReviewGit.capture(in: root)
+        try write("bare-cr.txt", "new\r")
+        let crAfter = try AgentReviewGit.capture(in: root)
+        let crFile = try AgentReviewGit.files(from: crBefore, to: crAfter).first { $0.path == "bare-cr.txt" }!
+        let crContents = try AgentReviewGit.contents(for: crFile, before: crBefore, after: crAfter)
+        precondition(crContents.hunks.count == 1)
+        try AgentReviewGit.revert(
+            file: crFile, contents: crContents, hunk: crContents.hunks[0],
+            revertedIDs: [], before: crBefore, after: crAfter
+        )
+        try checkContents("bare-cr.txt", "old\r")
+        try write("bare-cr.txt", "new\r")
+        try AgentReviewGit.revertTurn(before: crBefore, after: crAfter, reverted: [])
+        try checkContents("bare-cr.txt", "old\r")
+
+        // Lines beginning with a combining mark must not merge with the diff prefix.
+        try write("combining.txt", "\u{0301}before\n")
+        let combBefore = try AgentReviewGit.capture(in: root)
+        try write("combining.txt", "\u{0301}after\n")
+        let combAfter = try AgentReviewGit.capture(in: root)
+        let combFile = try AgentReviewGit.files(from: combBefore, to: combAfter).first { $0.path == "combining.txt" }!
+        let combContents = try AgentReviewGit.contents(for: combFile, before: combBefore, after: combAfter)
+        precondition(combContents.hunks.count == 1)
+        try AgentReviewGit.revert(
+            file: combFile, contents: combContents, hunk: combContents.hunks[0],
+            revertedIDs: [], before: combBefore, after: combAfter
+        )
+        try checkContents("combining.txt", "\u{0301}before\n")
+        try write("combining.txt", "\u{0301}after\n")
+        try AgentReviewGit.revertTurn(before: combBefore, after: combAfter, reverted: [])
+        try checkContents("combining.txt", "\u{0301}before\n")
+
+        // Expired and short deadlines must abort slow Git subprocesses with .limit.
+        do {
+            _ = try AgentReviewGit.capture(in: root, deadline: Date().addingTimeInterval(-1))
+            fatalError("Expired deadline did not throw limit")
+        } catch AgentReviewError.limit {}
+        let slowRepo = parent.appendingPathComponent("slow-deadline")
+        try FileManager.default.createDirectory(at: slowRepo, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: slowRepo) }
+        _ = try AgentReviewGit.command(["init", "-q", "-b", "main"], in: slowRepo.path)
+        _ = try AgentReviewGit.command(["config", "user.name", "Review Tests"], in: slowRepo.path)
+        _ = try AgentReviewGit.command(["config", "user.email", "review@example.invalid"], in: slowRepo.path)
+        try Data("*.slow filter=slow\n".utf8).write(to: slowRepo.appendingPathComponent(".gitattributes"))
+        try Data("one\n".utf8).write(to: slowRepo.appendingPathComponent("a.slow"))
+        _ = try AgentReviewGit.command(["add", ".gitattributes", "a.slow"], in: slowRepo.path)
+        _ = try AgentReviewGit.command(["commit", "-qm", "slow"], in: slowRepo.path)
+        _ = try AgentReviewGit.command(["config", "filter.slow.clean", "sleep 2"], in: slowRepo.path)
+        try Data("two\n".utf8).write(to: slowRepo.appendingPathComponent("a.slow"))
+        let started = Date()
+        do {
+            _ = try AgentReviewGit.capture(in: slowRepo.path, deadline: Date().addingTimeInterval(0.05))
+            fatalError("Slow capture exceeded deadline without throwing limit")
+        } catch AgentReviewError.limit {
+            precondition(Date().timeIntervalSince(started) < 1.2, "Git command did not honor 50ms deadline")
+        }
+        let commandStarted = Date()
+        do {
+            _ = try AgentReviewGit.command(
+                ["-c", "alias.slow=!sleep 2", "slow"], in: slowRepo.path,
+                deadline: Date().addingTimeInterval(0.05)
+            )
+            fatalError("Slow command exceeded deadline without throwing limit")
+        } catch AgentReviewError.limit {
+            precondition(Date().timeIntervalSince(commandStarted) < 1.2, "AgentReviewGit.command did not honor 50ms deadline")
+        }
     }
 
     @MainActor

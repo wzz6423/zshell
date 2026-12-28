@@ -653,15 +653,24 @@ enum ZshellAutomationRouter {
             )
         }
 
-        if status.phase != .working, session.remoteConnection == nil, session.remotePasteTarget == nil {
-            await AgentTurnReviewStore.shared.begin(
+        let startedTurn = status.phase != .working && session.remoteConnection == nil && session.remotePasteTarget == nil
+        let turnID: UUID?
+        if startedTurn {
+            turnID = await AgentTurnReviewStore.shared.begin(
                 sessionID: session.id, alias: status.alias,
                 directory: session.currentDirectoryPath, event: .guardedPrompt
             )
+        } else {
+            turnID = nil
+        }
+        func abortStartedTurn() {
+            if let turnID {
+                AgentTurnReviewStore.shared.abort(sessionID: session.id, turnID: turnID)
+            }
         }
         // Snapshot capture can suspend while panes move or another agent takes this terminal.
         guard let currentCaller = context(forSession: callerSession.id), currentCaller.session === callerSession else {
-            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            abortStartedTurn()
             return failure(request, "caller_closed", "The terminal that owned this capability is no longer open.")
         }
         guard let currentTarget = targetAgent(request, caller: currentCaller),
@@ -671,20 +680,30 @@ enum ZshellAutomationRouter {
             currentStatus.processID == status.processID, currentStatus.recognitionID == status.recognitionID,
             session.surface.foregroundPid == foregroundPID
         else {
-            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            abortStartedTurn()
             return failure(request, "agent_not_found", "No matching agent exists in this project.")
         }
         guard [.created, .working, .idle, .done].contains(currentStatus.phase) else {
-            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            abortStartedTurn()
             return failure(request, "agent_not_ready", "The agent is no longer ready for a guarded prompt.")
         }
         guard !session.isReadOnly, session.surface.inputGeneration == inputGeneration else {
-            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            abortStartedTurn()
             return readOnlyFailure(request)
         }
         guard !session.hasExited, session.isAutomationAgentRunning(kind: status.kind) else {
-            AgentTurnReviewStore.shared.abort(sessionID: session.id)
+            if let turnID {
+                AgentTurnReviewStore.shared.abort(sessionID: session.id, turnID: turnID)
+            } else if !startedTurn, session.remoteConnection == nil, session.remotePasteTarget == nil {
+                AgentTurnReviewStore.shared.abort(sessionID: session.id)
+            }
             return failure(request, "agent_not_running", "The agent exited before the prompt was submitted.")
+        }
+        if startedTurn {
+            // Ensure a superseded prompt never sends input after a concurrent call starts a newer turn.
+            guard let turnID, AgentTurnReviewStore.shared.isActiveTurn(turnID, for: session.id) else {
+                return failure(request, "agent_not_ready", "Another prompt superseded this review snapshot.")
+            }
         }
         let normalized =
             prompt
@@ -692,7 +711,7 @@ enum ZshellAutomationRouter {
             .replacingOccurrences(of: "\r", with: "\n")
         let input = normalized.contains("\n") ? "\u{1b}[200~" + normalized + "\u{1b}[201~" : normalized
         guard session.sendCommand(input), session.sendEnter() else {
-            if status.phase != .working { AgentTurnReviewStore.shared.abort(sessionID: session.id) }
+            abortStartedTurn()
             return inputFailure(request, session: session)
         }
         session.markAutomationAgentPrompted()

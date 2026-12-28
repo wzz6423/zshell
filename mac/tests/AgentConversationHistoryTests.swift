@@ -183,7 +183,25 @@ struct AgentConversationHistoryTests {
         try PersistentCLIConnection.writePrivate(mixed, to: url)
         try check(AgentConversationHistoryStore(url: url).records.count == 1, "malformed entries and duplicates are skipped independently")
         try PersistentCLIConnection.writePrivate(Data("{\"version\":2,\"records\":[]}".utf8), to: url)
-        try check(AgentConversationHistoryStore(url: url).persistenceError != nil, "unknown persistence version is rejected")
+        let futureVersion = Data("{\"version\":2,\"records\":[]}".utf8)
+        let futureStore = AgentConversationHistoryStore(url: url)
+        try check(futureStore.persistenceError != nil, "unknown persistence version is rejected")
+        let ignoredID = futureStore.note(
+            identity(), projectID: project, projectName: "Future", title: "Do not overwrite",
+            terminalID: UUID(), at: date.addingTimeInterval(1_000))
+        futureStore.flush()
+        try check(
+            futureStore.persistenceError != nil && (try Data(contentsOf: url)) == futureVersion,
+            "unknown persistence version survives note and flush without overwriting disk")
+        try rejects("unknown persistence version refuses archive overwrite") {
+            try futureStore.setArchived(true, id: ignoredID)
+        }
+        try rejects("unknown persistence version refuses delete overwrite") {
+            try futureStore.delete(id: ignoredID)
+        }
+        try check(
+            (try Data(contentsOf: url)) == futureVersion,
+            "unknown persistence version survives rejected mutations")
         try PersistentCLIConnection.writePrivate(Data(repeating: 65, count: 8 * 1024 * 1024 + 1), to: url)
         try check(AgentConversationHistoryStore(url: url).persistenceError != nil, "oversized history is rejected before decoding")
         try PersistentCLIConnection.writePrivate(mixed, to: url)
@@ -1082,6 +1100,46 @@ struct AgentConversationHistoryTests {
             "quick-terminal descendants cannot acquire external history by clearing their environment")
         session.terminate()
         pump(0.15)
+        try checkActiveAgentMatchesOverlayAndForegroundDirectory()
+    }
+
+    private static func checkActiveAgentMatchesOverlayAndForegroundDirectory() throws {
+        let shellDirectory = fixtureRoot.appendingPathComponent("overlay-shell-\(UUID().uuidString)", isDirectory: true)
+        let foregroundDirectory = fixtureRoot.appendingPathComponent("overlay-foreground-\(UUID().uuidString)", isDirectory: true)
+        let unrelatedDirectory = fixtureRoot.appendingPathComponent("overlay-unrelated-\(UUID().uuidString)", isDirectory: true)
+        for directory in [shellDirectory, foregroundDirectory, unrelatedDirectory] {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let marker = fixtureRoot.appendingPathComponent("overlay-ready-\(UUID().uuidString)")
+        let session = TerminalSession(initialDirectory: shellDirectory.path, allowsPersistence: false)
+        attach(session)
+        defer { session.terminate(); pump(0.15) }
+        try wait("overlay-style local shell starts") { session.shellPid != nil && session.surface.foregroundPid == session.shellPid }
+        try check(
+            managers.allSatisfy { !$0.projects.contains(where: { $0.sessions.contains(where: { $0 === session }) }) },
+            "active agent check fixture is outside every project")
+        let script =
+            "import os, time; os.chdir(\(String(reflecting: foregroundDirectory.path))); open(\(String(reflecting: marker.path)), 'w').close(); time.sleep(60)"
+        session.surface.sendText("/usr/bin/python3 -c \(TerminalSession.shellQuote(script))\r")
+        try wait("foreground process enters separate directory") {
+            fileManager.fileExists(atPath: marker.path)
+                && session.foregroundDirectoryPath.map {
+                    URL(fileURLWithPath: $0).resolvingSymlinksInPath().path
+                        == foregroundDirectory.resolvingSymlinksInPath().path
+                } == true
+        }
+        session.updateAutomationAgentStatus(
+            alias: "overlay-worker", kind: .program, phase: .working, authority: .report,
+            reason: "Running", processID: session.surface.foregroundPid, unseen: false)
+        try check(
+            AgentTurnReviewStore.shared.activeAgentCheck?(foregroundDirectory.path) == true,
+            "active agent check detects a working non-project session via foregroundDirectoryPath")
+        try check(
+            AgentTurnReviewStore.shared.activeAgentCheck?(shellDirectory.path) == true,
+            "active agent check detects a working non-project session via currentDirectoryPath")
+        try check(
+            AgentTurnReviewStore.shared.activeAgentCheck?(unrelatedDirectory.path) == false,
+            "active agent check ignores unrelated repositories")
     }
 
     private static func persistentTerminal(manager: TerminalManager, project: Project, providerBin: URL) throws {

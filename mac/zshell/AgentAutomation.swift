@@ -342,18 +342,18 @@ final class AgentAutomationMonitor {
 
     func register(_ session: TerminalSession) {
         AgentTurnReviewStore.shared.activeAgentCheck = { root in
-            TerminalManager.automationManagers.contains { manager in
-                manager.projects.contains { project in
-                    project.sessions.contains { session in
-                        guard !session.hasExited, session.remoteConnection == nil, session.remotePasteTarget == nil,
-                            let phase = session.agentStatus?.phase,
-                            phase == .working || phase == .blocked || phase == .unknown
-                        else { return false }
-                        let directory = URL(fileURLWithPath: session.currentDirectoryPath)
-                            .resolvingSymlinksInPath().path
-                        return directory == root || directory.hasPrefix(root + "/")
+            let canonicalRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+            return AgentAutomationMonitor.shared.sessions.allObjects.contains { session in
+                guard !session.hasExited, session.remoteConnection == nil, session.remotePasteTarget == nil,
+                    let phase = session.agentStatus?.phase,
+                    phase == .working || phase == .blocked || phase == .unknown
+                else { return false }
+                return [session.currentDirectoryPath, session.foregroundDirectoryPath]
+                    .compactMap { $0 }
+                    .contains { path in
+                        let directory = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+                        return directory == canonicalRoot || directory.hasPrefix(canonicalRoot + "/")
                     }
-                }
             }
         }
         // Reconnecting a PTY reuses its ID while the detached renderer can

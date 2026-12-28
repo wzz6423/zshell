@@ -91,25 +91,46 @@ nonisolated enum AgentReviewGit {
     static func command(
         _ args: [String], in root: String,
         environment: [String: String] = [:], input: Data? = nil,
-        limit: Int = 10 << 20
+        limit: Int = 10 << 20, deadline: Date? = nil
     ) throws -> Data {
+        let timeout: TimeInterval?
+        if let deadline {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { throw AgentReviewError.limit }
+            timeout = max(0.05, remaining)
+        } else {
+            timeout = nil
+        }
         let result = GitCommandRunner.runData(
             ["-c", "core.fsmonitor=false", "--literal-pathspecs"] + args,
-            in: root, environment: environment, input: input, limit: limit
+            in: root, environment: environment, input: input, limit: limit, timeout: timeout
         )
-        guard !result.truncated else { throw AgentReviewError.limit }
+        guard !result.truncated, result.status != -2 else { throw AgentReviewError.limit }
         guard result.status == 0 else { throw AgentReviewError.git("\(args.joined(separator: " ")): \(result.stderr)") }
         return result.stdout
     }
 
-    static func string(_ args: [String], in root: String) throws -> String {
-        let data = try command(args, in: root)
+    static func string(_ args: [String], in root: String, deadline: Date? = nil) throws -> String {
+        let data = try command(args, in: root, deadline: deadline)
         return String(decoding: data.last == 10 ? data.dropLast() : data[...], as: UTF8.self)
     }
 
-    private static func stagedPaths(in root: String) throws -> [String: String] {
+    private static func optionalString(_ args: [String], in root: String, deadline: Date? = nil) throws -> String? {
+        do {
+            return try string(args, in: root, deadline: deadline)
+        } catch AgentReviewError.limit {
+            throw AgentReviewError.limit
+        } catch {
+            return nil
+        }
+    }
+
+    private static func stagedPaths(in root: String, deadline: Date? = nil) throws -> [String: String] {
         // A staged version can differ from HEAD even when the worktree matches HEAD.
-        let raw = try command(["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z", "--"], in: root)
+        let raw = try command(
+            ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z", "--"],
+            in: root, deadline: deadline
+        )
         guard let text = String(data: raw, encoding: .utf8) else { throw AgentReviewError.unsafePath }
         let records = text.split(separator: "\0")
         guard records.count.isMultiple(of: 2) else { throw AgentReviewError.unsafePath }
@@ -124,30 +145,31 @@ nonisolated enum AgentReviewGit {
     static func capture(
         in directory: String, deadline: Date = Date().addingTimeInterval(10)
     ) throws -> AgentWorkspaceSnapshot {
-        let root = try string(["rev-parse", "--show-toplevel"], in: directory)
+        guard Date() < deadline else { throw AgentReviewError.limit }
+        let root = try string(["rev-parse", "--show-toplevel"], in: directory, deadline: deadline)
         let canonicalRoot = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
-        let head = try? string(["rev-parse", "--verify", "HEAD"], in: canonicalRoot)
-        let branch = try? string(["symbolic-ref", "--quiet", "--short", "HEAD"], in: canonicalRoot)
+        let head = try optionalString(["rev-parse", "--verify", "HEAD"], in: canonicalRoot, deadline: deadline)
+        let branch = try optionalString(["symbolic-ref", "--quiet", "--short", "HEAD"], in: canonicalRoot, deadline: deadline)
         let temporary = FileManager.default.temporaryDirectory
             .appendingPathComponent("zshell-review-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: temporary) }
         let environment = ["GIT_INDEX_FILE": temporary.appendingPathComponent("index").path]
-        _ = try command(["read-tree", head ?? "--empty"], in: canonicalRoot, environment: environment)
+        _ = try command(["read-tree", head ?? "--empty"], in: canonicalRoot, environment: environment, deadline: deadline)
 
         let tracked = try command(
             head == nil
                 ? ["ls-files", "--cached", "-z"]
                 : ["diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", head!, "--"],
-            in: canonicalRoot
+            in: canonicalRoot, deadline: deadline
         )
-        let untracked = try command(["ls-files", "--others", "--exclude-standard", "-z"], in: canonicalRoot)
+        let untracked = try command(["ls-files", "--others", "--exclude-standard", "-z"], in: canonicalRoot, deadline: deadline)
         guard let pathsText = String(data: tracked + untracked, encoding: .utf8) else {
             throw AgentReviewError.unsafePath
         }
         let paths = Set(pathsText.split(separator: "\0").map(String.init))
         guard paths.count <= maxPaths, Date() < deadline else { throw AgentReviewError.limit }
-        let emptyBlob = try string(["hash-object", "--stdin"], in: canonicalRoot)
+        let emptyBlob = try string(["hash-object", "--stdin"], in: canonicalRoot, deadline: deadline)
         var updates = Data()
         var excluded = Set<String>()
         var bytes = 0
@@ -167,7 +189,7 @@ nonisolated enum AgentReviewGit {
                 bytes += content.data.count
                 guard bytes <= maxSnapshotBytes else { throw AgentReviewError.limit }
                 let hash = try command(
-                    ["hash-object", "-w", "--stdin"], in: canonicalRoot, input: content.data
+                    ["hash-object", "-w", "--stdin"], in: canonicalRoot, input: content.data, deadline: deadline
                 )
                 let oid = String(decoding: hash, as: UTF8.self).trimmingCharacters(in: .newlines)
                 updates.append(Data("\(content.mode) \(oid)\t\(path)\0".utf8))
@@ -177,12 +199,12 @@ nonisolated enum AgentReviewGit {
         }
         _ = try command(
             ["update-index", "-z", "--index-info"], in: canonicalRoot,
-            environment: environment, input: updates
+            environment: environment, input: updates, deadline: deadline
         )
-        let treeData = try command(["write-tree"], in: canonicalRoot, environment: environment)
-        let staged = try stagedPaths(in: canonicalRoot)
-        let currentHead = try? string(["rev-parse", "--verify", "HEAD"], in: canonicalRoot)
-        let currentBranch = try? string(["symbolic-ref", "--quiet", "--short", "HEAD"], in: canonicalRoot)
+        let treeData = try command(["write-tree"], in: canonicalRoot, environment: environment, deadline: deadline)
+        let staged = try stagedPaths(in: canonicalRoot, deadline: deadline)
+        let currentHead = try optionalString(["rev-parse", "--verify", "HEAD"], in: canonicalRoot, deadline: deadline)
+        let currentBranch = try optionalString(["symbolic-ref", "--quiet", "--short", "HEAD"], in: canonicalRoot, deadline: deadline)
         guard head == currentHead, branch == currentBranch else { throw AgentReviewError.stale }
         guard Date() < deadline else { throw AgentReviewError.limit }
         return AgentWorkspaceSnapshot(
@@ -294,7 +316,7 @@ nonisolated enum AgentReviewGit {
         var newStart = 0
         var before: [String] = []
         var after: [String] = []
-        var lastPrefix: Character?
+        var lastPrefix: Unicode.Scalar?
         func finish() {
             guard let header else { return }
             let fingerprint = SHA256.hash(data: Data((header + before.joined() + "\0" + after.joined()).utf8))
@@ -317,18 +339,20 @@ nonisolated enum AgentReviewGit {
                 oldStart = number(1)
                 newStart = number(3)
                 before = []; after = []; lastPrefix = nil
-            } else if header != nil, let prefix = line.first {
-                let content = String(line.dropFirst())
+            } else if header != nil, let prefix = line.unicodeScalars.first {
+                // Inspect scalars rather than Character clusters so leading combining
+                // marks do not merge with the diff marker and CRLF does not hide LF.
+                let content = String(line.unicodeScalars.dropFirst())
                 switch prefix {
                 case " ": before.append(content); after.append(content)
                 case "-": before.append(content)
                 case "+": after.append(content)
                 case "\\":
-                    if lastPrefix == " " || lastPrefix == "-", before.last?.hasSuffix("\n") == true {
-                        before[before.count - 1].removeLast()
+                    if lastPrefix == " " || lastPrefix == "-", before.last?.unicodeScalars.last == "\n" {
+                        before[before.count - 1].unicodeScalars.removeLast()
                     }
-                    if lastPrefix == " " || lastPrefix == "+", after.last?.hasSuffix("\n") == true {
-                        after[after.count - 1].removeLast()
+                    if lastPrefix == " " || lastPrefix == "+", after.last?.unicodeScalars.last == "\n" {
+                        after[after.count - 1].unicodeScalars.removeLast()
                     }
                 default: throw AgentReviewError.unsafePath
                 }
@@ -536,9 +560,13 @@ nonisolated enum AgentReviewGit {
             let block = Data(hunk.after.joined().utf8)
             _ = try uniqueRange(block, in: expected)
             let range = try uniqueRange(block, in: live)
-            guard range.upperBound <= upperBound else { throw AgentReviewError.conflict }
+            let replacement = Data(hunk.before.joined().utf8)
+            // Restoring a non-terminated block before later lines would fuse them.
+            guard range.upperBound <= upperBound,
+                replacement.isEmpty || replacement.last == 10 || range.upperBound == live.endIndex
+            else { throw AgentReviewError.conflict }
             upperBound = range.lowerBound
-            result.replaceSubrange(range, with: hunk.before.joined().utf8)
+            result.replaceSubrange(range, with: replacement)
         }
         return result
     }
@@ -694,7 +722,8 @@ final class AgentTurnReviewStore: ObservableObject {
             || (activeAgentCheck?(root) ?? false)
     }
 
-    func begin(sessionID: UUID, alias: String, directory: String, event: StartEvent = .working) async {
+    @discardableResult
+    func begin(sessionID: UUID, alias: String, directory: String, event: StartEvent = .working) async -> UUID? {
         let deadline = Date().addingTimeInterval(10)
         // A revert owns this short interval. Let it finish before releasing a
         // new agent prompt or native turn-start hook back to the provider.
@@ -708,7 +737,7 @@ final class AgentTurnReviewStore: ObservableObject {
                 if event == .working || (event == .nativePrompt && turns[id]?.awaitingNativePrompt == true) {
                     if event == .nativePrompt { turns[id]?.awaitingNativePrompt = false }
                     _ = try? await starts[sessionID]?.value
-                    return
+                    return nil
                 }
                 abort(sessionID: sessionID)
             } else if mutations.contains(where: { canonicalDirectory == $0 || canonicalDirectory.hasPrefix($0 + "/") }) {
@@ -739,12 +768,17 @@ final class AgentTurnReviewStore: ObservableObject {
         starts[sessionID] = task
         do {
             let snapshot = try await task.value
-            guard active[sessionID] == turn.id else { return }
+            guard active[sessionID] == turn.id else { return nil }
             recordBaseline(snapshot, for: turn)
         } catch {
             if active[sessionID] == turn.id { turns[turn.id]?.failure = error.localizedDescription }
         }
         revision &+= 1
+        return active[sessionID] == turn.id ? turn.id : nil
+    }
+
+    func isActiveTurn(_ turnID: UUID, for sessionID: UUID) -> Bool {
+        active[sessionID] == turnID
     }
 
     private func recordBaseline(_ snapshot: AgentWorkspaceSnapshot, for turn: AgentReviewTurn) {
@@ -792,6 +826,11 @@ final class AgentTurnReviewStore: ObservableObject {
         guard let id = active[sessionID] else { return }
         turns[id]?.failure = String(localized: "The agent exited before its turn completed.")
         complete(sessionID: sessionID)
+    }
+
+    func abort(sessionID: UUID, turnID: UUID) {
+        guard active[sessionID] == turnID else { return }
+        abort(sessionID: sessionID)
     }
 
     private func complete(sessionID: UUID) {

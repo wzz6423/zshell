@@ -209,6 +209,7 @@ final class AgentConversationHistoryStore: ObservableObject {
     private let url: URL
     private let persistence: Persistence
     private var persistenceGeneration: UInt64 = 0
+    private var loadFailed = false
 
     init(url: URL? = nil) {
         let url = url ?? AgentConversationHistoryPaths.recordsURL
@@ -229,6 +230,7 @@ final class AgentConversationHistoryStore: ObservableObject {
             }
             records = unique
         } catch {
+            loadFailed = true
             persistenceError = String(describing: error)
             NSLog("zshell: could not load conversation history: \(error)")
         }
@@ -358,6 +360,8 @@ final class AgentConversationHistoryStore: ObservableObject {
     }
 
     private func persistObservedRecords() {
+        // Keep unreadable or newer-schema history files intact on disk.
+        guard !loadFailed else { return }
         persistenceGeneration &+= 1
         let generation = persistenceGeneration
         persistence.enqueue(records) { [weak self] error in
@@ -375,6 +379,9 @@ final class AgentConversationHistoryStore: ObservableObject {
     }
 
     private func save(_ records: [AgentConversationHistoryRecord]) throws {
+        guard !loadFailed else {
+            throw CLIError.message(persistenceError ?? "Could not load conversation history.")
+        }
         persistenceGeneration &+= 1
         do {
             try persistence.save(records)
