@@ -79,6 +79,8 @@ struct TerminalBackgroundSleepSurfaceTests {
             settings.preserveTerminalSessions = false
             try exerciseAlacrittyFrontendFixes()
         }
+        settings.preserveTerminalSessions = false
+        try exerciseContainerReuseAndResponderGuards(backend)
     }
 
     private static func exercise(_ backend: TerminalBackend, persistent: Bool) throws {
@@ -534,5 +536,117 @@ struct TerminalBackgroundSleepSurfaceTests {
         print(
             "PASS alacritty: parked scroll state syncs on wake, write, and resize (total=\(afterWake.totalRows), rows=\(beforeRows)->\(afterRows))"
         )
+    }
+
+    private static func exerciseContainerReuseAndResponderGuards(_ backend: TerminalBackend) throws {
+        let sessionA = TerminalSession(initialDirectory: NSHomeDirectory(), commandArguments: ["/bin/cat"])
+        let sessionB = TerminalSession(initialDirectory: NSHomeDirectory(), commandArguments: ["/bin/cat"])
+        let window = SleepWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let otherWindow = SleepWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        otherWindow.isReleasedWhenClosed = false
+        defer {
+            sessionA.terminate()
+            sessionB.terminate()
+            pump(0.3)
+            window.close()
+            otherWindow.close()
+        }
+
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        window.contentView = root
+        let container = TerminalContainerView(frame: root.bounds)
+        root.addSubview(container)
+
+        let queueBarA = PromptQueueBarView()
+        let queueBarB = PromptQueueBarView()
+        var staleLayoutFired = false
+        queueBarA.onLayoutChange = { staleLayoutFired = true }
+        let scrollbarA = NSView()
+        let scrollbarB = NSView()
+
+        // Mount session A, enable material chrome, then reuse the container for session B.
+        container.mount(sessionA.surface, scrollbar: scrollbarA, queueBar: queueBarA)
+        container.setMaterialActive(true)
+        let material = container.subviews.compactMap { $0 as? NSVisualEffectView }.first
+        let readOnlyButton = container.subviews.first { $0.identifier?.rawValue == "terminal-read-only-unlock" }
+        try check(material != nil && readOnlyButton != nil, "Expected material background and read-only button chrome")
+
+        container.mount(sessionB.surface, scrollbar: scrollbarB, queueBar: queueBarB)
+        try check(sessionA.surface.superview == nil, "Reused container retained prior terminal surface")
+        try check(scrollbarA.superview == nil, "Reused container retained prior scrollbar")
+        try check(queueBarA.superview == nil, "Reused container retained prior queue bar")
+        try check(queueBarA.onLayoutChange == nil, "Reused container kept prior queue bar layout callback")
+        _ = staleLayoutFired
+        try check(
+            container.subviews.contains { $0 === material } && container.subviews.contains { $0 === readOnlyButton },
+            "Reused container dropped permanent chrome")
+        try check(
+            container.subviews.last === readOnlyButton,
+            "Reused container did not keep read-only button above mounted content")
+        try check(
+            container.subviews.first === material,
+            "Reused container did not keep material background below mounted content")
+        try check(
+            container.subviews.contains { $0 === sessionB.surface }
+                && container.subviews.contains { $0 === scrollbarB }
+                && container.subviews.contains { $0 === queueBarB },
+            "Reused container did not mount session B views")
+
+        // Responder guards must allow live visible surfaces and reject parked, hidden, faded, or detached ones.
+        try check(
+            TerminalManager.canRestoreWorkspaceResponder(sessionB.surface, in: window),
+            "Live visible terminal should be restorable")
+
+        container.isHidden = true
+        try check(
+            !TerminalManager.canRestoreWorkspaceResponder(sessionB.surface, in: window),
+            "Terminal under hidden ancestor must not be restorable")
+        container.isHidden = false
+
+        let alphaHost = NSView(frame: root.bounds)
+        alphaHost.alphaValue = 0.005
+        root.addSubview(alphaHost)
+        container.removeFromSuperview()
+        alphaHost.addSubview(container)
+        try check(
+            !TerminalManager.canRestoreWorkspaceResponder(sessionB.surface, in: window),
+            "Terminal under near-zero-alpha ancestor must not be restorable")
+        container.removeFromSuperview()
+        root.addSubview(container)
+        alphaHost.removeFromSuperview()
+
+        sessionB.surface.alphaValue = 0
+        try check(
+            !TerminalManager.canRestoreWorkspaceResponder(sessionB.surface, in: window),
+            "Zero-alpha terminal must not be restorable")
+        sessionB.surface.alphaValue = 1
+
+        try check(
+            !TerminalManager.canRestoreWorkspaceResponder(sessionB.surface, in: otherWindow),
+            "Terminal in another window must not be restorable")
+
+        let parking = TerminalParkingContainerView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+        root.addSubview(parking)
+        parking.mount([sessionA])
+        try check(
+            sessionA.surface.superview === parking && sessionA.surface.window === window && !sessionA.surface.isSurfaceVisible,
+            "Parking container did not keep session A attached and hidden")
+        try check(
+            !TerminalManager.canRestoreWorkspaceResponder(sessionA.surface, in: window),
+            "Parked terminal must not be restorable")
+        parking.alphaValue = 1
+        try check(
+            !TerminalManager.canRestoreWorkspaceResponder(sessionA.surface, in: window),
+            "Parked terminal must not be restorable even if parking alpha is non-zero")
+        parking.unmountAll()
+        try check(
+            !TerminalManager.canRestoreWorkspaceResponder(sessionA.surface, in: window),
+            "Detached terminal must not be restorable")
+        print("PASS \(backend.rawValue): container reuse preserves chrome, parking hides surface, responder guard rejects unsafe views")
     }
 }

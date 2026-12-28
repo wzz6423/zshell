@@ -1408,7 +1408,7 @@ final class TerminalManager: nonisolated ObservableObject {
                 guard let paneID = tab.paneID(forContent: session.id) else { continue }
                 selectedProjectID = project.id
                 project.selectedTabID = tab.id
-                tab.focusedPaneID = paneID
+                tab.focusPane(paneID)
                 return
             }
         }
@@ -2205,8 +2205,29 @@ final class TerminalManager: nonisolated ObservableObject {
             {
                 return
             }
+            guard Self.canRestoreWorkspaceResponder(responder, in: window) else { return }
             window.makeFirstResponder(responder)
         }
+    }
+
+    /// Ensures a saved responder is still attached to `window`, visible, and
+    /// not parked or faded out before palette dismissal restores focus to it.
+    static func canRestoreWorkspaceResponder(_ responder: NSResponder, in window: NSWindow) -> Bool {
+        guard isStableWorkspaceResponder(responder) else { return false }
+        if let view = responder as? NSView {
+            guard view.window === window,
+                !view.isHiddenOrHasHiddenAncestor,
+                view.alphaValue > 0.01
+            else { return false }
+            var current: NSView? = view
+            while let ancestor = current {
+                if ancestor is TerminalParkingContainerView || ancestor.alphaValue <= 0.01 {
+                    return false
+                }
+                current = ancestor.superview
+            }
+        }
+        return true
     }
 
     /// Terminal and editor responders are public host views. WebKit instead

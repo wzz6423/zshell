@@ -77,6 +77,7 @@ struct PaneLayoutView: View {
                     tab: tab,
                     pane: pane,
                     showSplitChrome: true,
+                    isZoomedHost: true,
                     allowsMove: false,
                     isMoveSource: false,
                     dropEdge: nil,
@@ -88,6 +89,7 @@ struct PaneLayoutView: View {
                     onNewFileTab: onNewFileTab,
                     onNewFilePane: onNewFilePane
                 )
+                .id(pane.id)
             } else {
                 grid
             }
@@ -131,6 +133,7 @@ struct PaneLayoutView: View {
                         tab: tab,
                         pane: placement.pane,
                         showSplitChrome: tab.hasMultiplePanes,
+                        isZoomedHost: false,
                         allowsMove: tab.hasMultiplePanes && !placement.pane.content.isDiff,
                         isMoveSource: paneDrag?.sourceID == placement.pane.id,
                         dropEdge: dropEdge(for: placement.pane.id),
@@ -442,6 +445,9 @@ private struct PaneView: View {
     let pane: Pane
     /// Multi-pane chrome remains mounted when its optional active ring is hidden.
     let showSplitChrome: Bool
+    /// Identifies the zoomed `PaneLayoutView` branch so a retiring host
+    /// cannot reclaim its terminal surface mid-transition.
+    let isZoomedHost: Bool
     /// Whether the header can be grabbed — false while zoomed, where there is
     /// no other pane on screen to drop onto.
     let allowsMove: Bool
@@ -553,6 +559,7 @@ private struct PaneView: View {
             TerminalHostView(
                 session: session,
                 manager: manager,
+                isZoomedHost: isZoomedHost,
                 isFocused: isFocused,
                 onFocused: focus,
                 onSplit: splitFromMenu,
