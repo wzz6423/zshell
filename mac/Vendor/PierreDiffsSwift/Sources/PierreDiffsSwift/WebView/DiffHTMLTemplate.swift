@@ -132,33 +132,52 @@ enum DiffHTMLTemplate {
           overflow: auto;
         }
 
-        /* Scrollbar styling for macOS feel */
+        /* Scrollbar styling matching Zshell's unified midpoint overlay scrollers */
         ::-webkit-scrollbar {
-          width: 8px;
-          height: 8px;
+          width: 10px;
+          height: 10px;
         }
 
-        ::-webkit-scrollbar-track {
+        ::-webkit-scrollbar-track,
+        ::-webkit-scrollbar-corner {
           background: transparent;
         }
 
         ::-webkit-scrollbar-thumb {
-          background-color: rgba(128, 128, 128, 0.3);
-          border-radius: 4px;
+          background-color: rgba(0, 0, 0, 0.33);
+          border-radius: 999px;
+          border: 3px solid transparent;
+          background-clip: content-box;
+        }
+
+        ::-webkit-scrollbar-thumb:vertical {
+          border-left-width: 3.5px;
+        }
+
+        ::-webkit-scrollbar-thumb:horizontal {
+          border-top-width: 3.5px;
         }
 
         ::-webkit-scrollbar-thumb:hover {
-          background-color: rgba(128, 128, 128, 0.5);
+          background-color: rgba(0, 0, 0, 0.44);
+        }
+
+        ::-webkit-scrollbar-thumb:vertical:hover {
+          border-left-width: 2px;
+        }
+
+        ::-webkit-scrollbar-thumb:horizontal:hover {
+          border-top-width: 2px;
         }
 
         /* Dark mode adjustments */
         @media (prefers-color-scheme: dark) {
           ::-webkit-scrollbar-thumb {
-            background-color: rgba(255, 255, 255, 0.2);
+            background-color: rgba(255, 255, 255, 0.33);
           }
 
           ::-webkit-scrollbar-thumb:hover {
-            background-color: rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.44);
           }
         }
 

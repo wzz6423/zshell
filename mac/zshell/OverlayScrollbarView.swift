@@ -28,8 +28,8 @@ final class OverlayScrollbarView: NSView {
     private var shown = false
     private var fadeTimer: Timer?
 
-    private let edgeInset: CGFloat = 3
-    private let minThumbLength: CGFloat = 24
+    private let edgeInset: CGFloat = ThinScroller.edgeInset
+    private let minThumbLength: CGFloat = ThinScroller.minThumbLength
 
     override var isFlipped: Bool { true }
 
@@ -68,14 +68,14 @@ final class OverlayScrollbarView: NSView {
     }
 
     private var thumbRect: NSRect {
-        let width = ThinScroller.thickness
+        let width = (hovering || dragging) ? ThinScroller.activeThickness : ThinScroller.restingThickness
         let y = edgeInset + (trackLength - thumbLength) * CGFloat(position)
-        return NSRect(x: floor(bounds.midX - width / 2), y: y, width: width, height: thumbLength)
+        return NSRect(x: bounds.width - width - edgeInset, y: y, width: width, height: thumbLength)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard active else { return }
-        ThinScroller.drawThumb(in: thumbRect)
+        ThinScroller.drawThumb(in: thumbRect, active: hovering || dragging)
     }
 
     // MARK: - Visibility

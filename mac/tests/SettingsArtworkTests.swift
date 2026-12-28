@@ -55,9 +55,13 @@ struct SettingsArtworkTests {
         scroll.useThinScrollers(horizontal: true, style: .legacy)
         scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 700, height: 900))
         scroll.layoutSubtreeIfNeeded()
-        check((scroll.verticalScroller as? ThinScroller)?.thinKnobRect.width == 3, "vertical thumb")
-        check((scroll.horizontalScroller as? ThinScroller)?.thinKnobRect.height == 3, "horizontal thumb")
-        check(scroll.verticalScroller!.frame.width > 3 && scroll.horizontalScroller!.frame.height > 3, "native drag targets")
+        check((scroll.verticalScroller as? ThinScroller)?.thinKnobRect.width == ThinScroller.restingThickness, "vertical thumb")
+        check((scroll.horizontalScroller as? ThinScroller)?.thinKnobRect.height == ThinScroller.restingThickness, "horizontal thumb")
+        check(
+            scroll.verticalScroller!.frame.width > ThinScroller.restingThickness
+                && scroll.horizontalScroller!.frame.height > ThinScroller.restingThickness,
+            "native drag targets"
+        )
 
         controller.show(category: .general)
         wait(0.3)

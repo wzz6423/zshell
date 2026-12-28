@@ -1049,6 +1049,13 @@ private final class PaletteRowPointerNSView: NSView {
         nil
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let scrollView = enclosingScrollView, !(scrollView.verticalScroller is ThinScroller) {
+            scrollView.useThinScrollers(horizontal: scrollView.hasHorizontalScroller, style: .overlay)
+        }
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
