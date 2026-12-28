@@ -200,6 +200,7 @@ private final class AppMenuProbe {
             "Split Left", "Split Up", "Import Browser Data…", "Imported Browser History",
             "Notification History…", "Show Unread Notifications", "Agent Conversation History",
             "Search All Agent Conversations", "Manage Agent Rules…", "Workspace Templates…", "Command History…",
+            "Keep Window on Top",
         ] {
             check(
                 item(title).action != nil && item(title).keyEquivalent.isEmpty
@@ -402,8 +403,19 @@ private final class AppMenuProbe {
                 projects.items.last?.title == secondProject.name && projects.items.last?.state == .on
                     && tabs.items.last?.title == selected.displayTitle && tabs.items.last?.state == .on,
                 "第二窗口没有更新子菜单和选中勾")
+            let keepOnTop = item("Keep Window on Top")
+            check(keepOnTop.menu === NSApp.windowsMenu && keepOnTop.state == .off, "第二窗口默认未置顶")
+            perform("Keep Window on Top")
+            check(
+                second.presentationWindow?.level == .floating && manager.presentationWindow?.level == .normal
+                    && keepOnTop.state == .on,
+                "第二窗口置顶未保持窗口独立性或菜单勾选状态")
             second.presentationWindow?.close()
             AppMenuController.shared.refresh()
+            check(
+                keepOnTop.state == .off && manager.presentationWindow?.level == .normal
+                    && WindowAlwaysOnTopController.shared.trackedWindowCount == 0,
+                "关闭置顶的第二窗口后未清理状态并恢复主窗口菜单勾选")
             check(
                 projects.items.contains { $0.title == "File" && $0.state == .on }
                     && !projects.items.contains { $0.title == secondProject.name }, "关闭第二窗口后子菜单没有回到当前窗口")
@@ -437,6 +449,9 @@ private final class AppMenuProbe {
             check(
                 descendants(menu).filter { $0.identifier?.rawValue == "browser-profile-import" }.first?.title
                     == String(localized: "Import Browser Data…"), "嵌套浏览器导入动作未本地化")
+            check(
+                descendants(menu).filter { $0.identifier?.rawValue == "toggle-window-always-on-top" }.first?.title
+                    == String(localized: "Keep Window on Top"), "窗口置顶动作未本地化")
             check(
                 jump.title == String(localized: "Jump to Latest Unread Notification") && jumpKeyOwners() == [jump],
                 "切换语言未保留通知跳转动作和快捷键")
@@ -651,13 +666,17 @@ private final class AppMenuProbe {
         AppMenuController.shared.refresh()
         let file = AppMenuController.submenu(.file, in: menu)!
         let terminal = AppMenuController.submenu(.terminal, in: menu)!
+        let windows = AppMenuController.submenu(.window, in: menu)!
         file.update()
         terminal.update()
-        guard menu.items.count == 7, NSApp.windowsMenu === AppMenuController.submenu(.window, in: menu),
+        windows.update()
+        guard menu.items.count == 7, NSApp.windowsMenu === windows,
             NSApp.helpMenu === AppMenuController.submenu(.help, in: menu),
             file.items.first(where: { $0.title == "New Window" })?.isEnabled == true,
             file.items.first(where: { $0.title == "New Session" })?.isEnabled == false,
-            terminal.items.first(where: { $0.title == "Project Terminal Environment…" })?.isEnabled == false
+            terminal.items.first(where: { $0.title == "Project Terminal Environment…" })?.isEnabled == false,
+            windows.items.first(where: { $0.identifier?.rawValue == "toggle-window-always-on-top" })?.isEnabled == false,
+            windows.items.first(where: { $0.identifier?.rawValue == "toggle-window-always-on-top" })?.state == .off
         else {
             fail("无工作区窗口时菜单实例、系统菜单或可用状态改变")
         }

@@ -199478,6 +199478,26 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Khởi động lại để hoàn tất cập nhật" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Güncellemeyi tamamlamak için yeniden başlat" } }
       }
+    },
+    "Keep Window on Top": {
+      "localizations": {
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "保持窗口置顶" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "保持視窗置頂" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ウインドウを常に手前に表示" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "창을 항상 위에 표시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Garder la fenêtre au premier plan" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Fenster im Vordergrund halten" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mantener la ventana en primer plano" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Manter janela no topo" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Mantieni la finestra in primo piano" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Venster altijd op voorgrond houden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Держать окно поверх остальных" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إبقاء النافذة في المقدمة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ให้หน้าต่างอยู่ด้านบนเสมอ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Selalu Tampilkan Jendela di Atas" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Luôn hiển thị cửa sổ trên cùng" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pencereyi Her Zaman Üstte Tut" } }
+      }
     }
   },
   "version": "1.0"

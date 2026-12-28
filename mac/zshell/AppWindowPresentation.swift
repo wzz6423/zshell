@@ -32,15 +32,17 @@ enum AppWindowPresentation {
         placement: Placement
     ) {
         animateOpening(child)
+        // Clear `isFloatingPanel` before applying `host.level`: on NSPanel,
+        // setting `isFloatingPanel = false` resets `level` back to `.normal`.
+        if let panel = child as? NSPanel {
+            panel.isFloatingPanel = false
+        }
         if child.parent !== host {
             child.parent?.removeChildWindow(child)
             host.addChildWindow(child, ordered: .above)
         }
 
-        child.level = .normal
-        if let panel = child as? NSPanel {
-            panel.isFloatingPanel = false
-        }
+        child.level = host.level
         var behavior = child.collectionBehavior
         behavior.remove(.canJoinAllSpaces)
         behavior.remove(.canJoinAllApplications)
@@ -48,6 +50,71 @@ enum AppWindowPresentation {
         behavior.remove(.moveToActiveSpace)
         child.collectionBehavior = behavior
         position(child, relativeTo: host, placement: placement)
+    }
+
+    /// Updates `host.level` while keeping attached non-sheet child panels at
+    /// `host.level` and preserving higher-level transient child windows (such as
+    /// menus, popovers, and tooltips) whose level AppKit otherwise overwrites
+    /// when a parent window changes level.
+    static func applyWindowLevel(_ level: NSWindow.Level, to host: NSWindow) {
+        var preservedLevels: [(NSWindow, NSWindow.Level)] = []
+        var scanVisited = Set<ObjectIdentifier>([ObjectIdentifier(host)])
+        collectHigherLevelChildren(of: host, into: &preservedLevels, visited: &scanVisited)
+
+        if host.level != level {
+            host.level = level
+        }
+        syncChildWindowLevels(of: host)
+
+        for (child, originalLevel) in preservedLevels where child.level != originalLevel {
+            child.level = originalLevel
+        }
+    }
+
+    /// Synchronizes attached non-sheet child windows with `host.level` so open
+    /// palettes and panels stay above a floating workspace window and return to
+    /// normal level when the host is unpinned.
+    static func syncChildWindowLevels(of host: NSWindow) {
+        var visited = Set<ObjectIdentifier>([ObjectIdentifier(host)])
+        syncChildWindowLevels(of: host, targetLevel: host.level, visited: &visited)
+    }
+
+    private static func collectHigherLevelChildren(
+        of parent: NSWindow,
+        into preserved: inout [(NSWindow, NSWindow.Level)],
+        visited: inout Set<ObjectIdentifier>
+    ) {
+        for child in parent.childWindows ?? [] {
+            guard visited.insert(ObjectIdentifier(child)).inserted else { continue }
+            guard child.sheetParent == nil else { continue }
+            if child.level.rawValue > NSWindow.Level.floating.rawValue {
+                preserved.append((child, child.level))
+            }
+            collectHigherLevelChildren(of: child, into: &preserved, visited: &visited)
+        }
+    }
+
+    private static func syncChildWindowLevels(
+        of parent: NSWindow,
+        targetLevel: NSWindow.Level,
+        visited: inout Set<ObjectIdentifier>
+    ) {
+        for child in parent.childWindows ?? [] {
+            guard visited.insert(ObjectIdentifier(child)).inserted else { continue }
+            guard child.sheetParent == nil else { continue }
+            // Leave higher-level transient AppKit windows (menus, tooltips, popovers) alone.
+            guard child.level.rawValue <= NSWindow.Level.floating.rawValue else { continue }
+            if let panel = child as? NSPanel, panel.isFloatingPanel {
+                panel.isFloatingPanel = false
+            }
+            if child.level != targetLevel {
+                child.level = targetLevel
+            }
+            if child.isVisible, parent.windowNumber > 0 {
+                child.order(.above, relativeTo: parent.windowNumber)
+            }
+            syncChildWindowLevels(of: child, targetLevel: targetLevel, visited: &visited)
+        }
     }
 
     static func animateOpening(_ window: NSWindow) {
@@ -83,6 +150,7 @@ enum AppWindowPresentation {
     static func hideChild(_ child: NSWindow) {
         child.parent?.removeChildWindow(child)
         child.orderOut(nil)
+        child.level = .normal
     }
 
     /// A singleton sheet can outlive the window that first presented it. End

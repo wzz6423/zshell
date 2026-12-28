@@ -21,6 +21,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = self
         WindowScreenConstraint.shared.start()
+        WindowAlwaysOnTopController.shared.start()
         AppMenuController.shared.install()
         KeepAwakeController.shared.start()
         SecureKeyboardEntryController.shared.start()
@@ -212,6 +213,7 @@ final class ZshellApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuIt
         KeepAwakeController.shared.stop()
         SecureKeyboardEntryController.shared.stop()
         WindowScreenConstraint.shared.stop()
+        WindowAlwaysOnTopController.shared.stop()
         ApplicationPresenceController.shared.stop()
         GlobalTerminalOverlay.shared.stop()
     }
