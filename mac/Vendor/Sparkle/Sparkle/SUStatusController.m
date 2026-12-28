@@ -59,7 +59,7 @@ static NSString *const SUStatusControllerTouchBarIdentifier = @"" SPARKLE_BUNDLE
         if (closable) {
             styleMask |= NSWindowStyleMaskClosable;
         }
-
+        
         window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 107) styleMask:styleMask backing:NSBackingStoreBuffered defer:NO];
         window.identifier = @"SUStatus";
         window.title = windowTitle;
@@ -165,11 +165,11 @@ static NSString *const SUStatusControllerTouchBarIdentifier = @"" SPARKLE_BUNDLE
         _actionButton = actionButton;
         _progressBar = progressBar;
         [self setShouldCascadeWindows:NO];
-
+        
         // Finish setting up bindings
         {
             NSRect windowFrame = window.frame;
-
+            
             if (centerPointValue != nil) {
                 NSPoint centerPoint = centerPointValue.pointValue;
                 [window setFrameOrigin:NSMakePoint(centerPoint.x - windowFrame.size.width / 2.0, centerPoint.y - windowFrame.size.height / 2.0)];

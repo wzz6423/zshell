@@ -42,7 +42,7 @@ static NSArray<NSString *> * _Nullable argumentsConformingToTypeOfPath(NSString 
     } mutableCopy];
     
     NSArray <NSString *> *extractAppleArchive = @[@"/usr/bin/aa", @"extract", @"-d"];
-
+    
     [extractCommandDictionary addEntriesFromDictionary:@{
         @".aar" : extractAppleArchive,
         @".yaa" : extractAppleArchive,
@@ -237,9 +237,9 @@ static NSArray<NSString *> * _Nullable argumentsConformingToTypeOfPath(NSString 
             NSError *writeError = nil;
             if (![archiveOutput writeData:data error:&writeError]) {
                 SULog(SULogLevelError, @"Failed to write data to pipe with error %@", writeError);
-
+                
                 NSError *underlyingPOSIXError = writeError.userInfo[NSUnderlyingErrorKey];
-
+                
                 underlyingOutError = underlyingPOSIXError;
                 break;
             }

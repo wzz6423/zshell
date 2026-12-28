@@ -48,7 +48,7 @@ static NSDictionary<NSString *, NSString *> *SUBestMatchingInstallerProgressLoca
     NSString *cancelUpdateTitle = localizedStrings[@"Cancel Update"] ?: @"Cancel Update";
 
     NSString *installingUpdateTitle = localizedStrings[@"Installing update…"] ?: @"Installing update…";
-
+    
     _statusController = [[SUStatusController alloc] initWithHost:host windowTitle:updatingString centerPointValue:nil minimizable:NO closable:NO];
     
     [_statusController setButtonTitle:cancelUpdateTitle target:nil action:nil isDefault:NO accessibilityIdentifier:@"SUStatusCancel"];

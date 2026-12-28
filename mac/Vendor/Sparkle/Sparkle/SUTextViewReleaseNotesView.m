@@ -370,9 +370,9 @@ static NSAttributedString *formatMarkdownAttributedString(NSAttributedString *or
     
     if (_prefersMarkdown) {
         dispatch_queue_attr_t queuePriority = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0);
-
+        
         dispatch_queue_t markdownDispatchQueue = dispatch_queue_create("org.sparkle-project.markdown-loader", queuePriority);
-
+        
         dispatch_async(markdownDispatchQueue, ^{
             NSError *loadMarkdownError = nil;
             NSAttributedString *originalMarkdownAttributedString = [[NSAttributedString alloc] initWithMarkdownString:contents options:nil baseURL:baseURL error:&loadMarkdownError];
@@ -381,19 +381,19 @@ static NSAttributedString *formatMarkdownAttributedString(NSAttributedString *or
                 // Fallback to plain-text
                 
                 NSAttributedString *attributedString = [[NSAttributedString alloc] initWithString:contents attributes:@{ NSFontAttributeName : [NSFont systemFontOfSize:(CGFloat)self->_fontPointSize] }];
-
+                
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [self _loadAttributedString:attributedString completionHandler:completionHandler];
                 });
             } else {
                 NSAttributedString *formattedAttributedString = formatMarkdownAttributedString(originalMarkdownAttributedString, (CGFloat)self->_fontPointSize);
-
+                
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [self _loadAttributedString:formattedAttributedString completionHandler:completionHandler];
                 });
             }
         });
-
+        
         return;
     }
     

@@ -7,7 +7,7 @@ macOS 应用使用本目录内的第三方源码和 XCFramework。普通构建�
 | GhosttyKit | storage.1.3.7 + macOS command records / IME grapheme shaping（上游 `35e1a0160c4f6797e1bb1ef8e7a2b8c6b114ab58`） | `libghostty-spm/GhosttyKit.xcframework` |
 | alacritty_terminal | 0.26.0 + 本地 OSC 7/133 与命令锚点 | `alacritty-bridge/src/alacritty_terminal` |
 | vte | 0.15.0 + 本地 OSC 回调 | `alacritty-bridge/src/vte` |
-| Sparkle | 2.10.1 / `ab7d71291238df6e0492143b120c9b696a35f603` | `Sparkle/Sparkle.xcframework` |
+| Sparkle | 2.11.1 / `7653e0fd5fedeac1951de8059ca891396f8b808c` | `Sparkle/Sparkle.xcframework` |
 | swift-markdown | main / `ea1d88be47afe8a731b3971d7b3fb7a3a6db1a5a` | `swift-markdown` |
 | swift-cmark | gfm / `437611671145d47e6d9679761b8a5987766f4ae5` | `swift-cmark` |
 | PierreDiffsSwift | 1.5.0 / `3713d29360b750d3d6146b187ff3b77b7d498fee` | `PierreDiffsSwift` |
@@ -23,7 +23,7 @@ macOS 应用使用本目录内的第三方源码和 XCFramework。普通构建�
 | CoreTextSwift | 0.2.0 / `833177201d6421e6322296f39fce6ff6ae52618a` | `CoreTextSwift` |
 | TreeSitter TypeScript / TSX | 0.23.2 / `f975a621f4e7f532fe322e13c4f79495e0a7b2e7` | `TreeSitterTSX`、插件中的 TypeScript/TSX targets |
 | tree-sitter-javascript | 0.25.0 / `44c892e0be055ac465d5eeddae6d3e194424e7de` | 插件中的 JavaScript target 和 TypeScript 继承查询 |
-| tree-sitter-swift | 0.7.4-with-generated-files / `82bb3a533e0801fd2bbaa11dc49676e10bf41948` | `Neon/tree-sitter-swift`、`SwiftTreeSitter/tree-sitter-swift`、插件中的 Swift target |
+| tree-sitter-swift | 0.7.6-with-generated-files / `e7b65eeb55258f819729afed53c48e3075c0b21d` | `Neon/tree-sitter-swift`、`SwiftTreeSitter/tree-sitter-swift`、插件中的 Swift target |
 
 ## 兼容约束
 
@@ -40,8 +40,8 @@ macOS 应用使用本目录内的第三方源码和 XCFramework。普通构建�
 
 ## 浏览器终端
 
-`mac/zshell/BrowserAccessWeb/` 随应用打包 xterm 5.5.0、addon-fit 0.10.0 和
-addon-unicode11 0.8.0 的发布文件；浏览器页面不从 CDN 加载脚本。
+`mac/zshell/BrowserAccessWeb/` 随应用打包 xterm 6.0.0、addon-fit 0.11.0 和
+addon-unicode11 0.9.0 的发布文件；浏览器页面不从 CDN 加载脚本。
 三个包的固定 npm integrity、版权和 MIT 许可证保留在
 `mac/zshell/ThirdPartyNotices/Xterm.txt`。升级时从相应固定 npm 包重新取出
 JavaScript/CSS，并同步版本、integrity 与许可证；不要修改压缩后的第三方源码。
@@ -95,6 +95,6 @@ revision 后提交。
 ## Sparkle 发布工具
 
 `Sparkle/bin/` 内的 `generate_appcast`、`sign_update`、`generate_keys`、`BinaryDelta`
-取自同一个 2.10.1 发布包。Sparkle 改为仓库内 binary target 后，Xcode 不再把 SPM
+取自同一个 2.11.1 发布包。Sparkle 改为仓库内 binary target 后，Xcode 不再把 SPM
 artifact 解包到 DerivedData，`scripts/generate-appcast.ts` 原有的 DerivedData 回退路径
 因此失效；`Makefile` 默认导出 `SPARKLE_BIN` 指向这里，让发布脚本继续找到工具。

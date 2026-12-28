@@ -234,7 +234,7 @@ SPU_OBJC_DIRECT
         }
         return nil;
     }
-
+    
     char resolvedPath[PATH_MAX] = {0};
     if (realpath(path, resolvedPath) == NULL) {
         if (error != NULL) {
@@ -242,7 +242,7 @@ SPU_OBJC_DIRECT
         }
         return nil;
     }
-
+    
     return [[NSURL alloc] initFileURLWithFileSystemRepresentation:resolvedPath isDirectory:isDirectory relativeToURL:nil];
 }
 
@@ -281,12 +281,12 @@ static BOOL renameFile(NSURL *originalItemURL, NSURL *newItemURL, unsigned int r
         // RENAME_NOFOLLOW_ANY option requires macOS 13+
         return renameFile(sourceURL, destinationURL, RENAME_NOFOLLOW_ANY, error);
     }
-
+    
     // The old path for renaming the file will involve opening file descriptors to parent directories
     // and using renameat() without following any symlinks
-
+    
     NSURL *sourceParentDirectoryURL = sourceURL.URLByDeletingLastPathComponent;
-
+    
     char sourceParentDirectoryPath[PATH_MAX] = {0};
     if (![sourceParentDirectoryURL getFileSystemRepresentation:sourceParentDirectoryPath maxLength:sizeof(sourceParentDirectoryPath)]) {
         if (error != NULL) {
@@ -294,7 +294,7 @@ static BOOL renameFile(NSURL *originalItemURL, NSURL *newItemURL, unsigned int r
         }
         return NO;
     }
-
+    
     char sourceLastPathComponentPath[PATH_MAX] = {0};
     if (![sourceURL.lastPathComponent getFileSystemRepresentation:sourceLastPathComponentPath maxLength:sizeof(sourceLastPathComponentPath)]) {
         if (error != NULL) {
@@ -302,7 +302,7 @@ static BOOL renameFile(NSURL *originalItemURL, NSURL *newItemURL, unsigned int r
         }
         return NO;
     }
-
+    
     char destinationParentDirectoryPath[PATH_MAX] = {0};
     NSURL *destinationParentDirectoryURL = destinationURL.URLByDeletingLastPathComponent;
     if (![destinationParentDirectoryURL getFileSystemRepresentation:destinationParentDirectoryPath maxLength:sizeof(destinationParentDirectoryPath)]) {
@@ -311,7 +311,7 @@ static BOOL renameFile(NSURL *originalItemURL, NSURL *newItemURL, unsigned int r
         }
         return NO;
     }
-
+    
     char destinationLastPathComponentPath[PATH_MAX] = {0};
     if (![destinationURL.lastPathComponent getFileSystemRepresentation:destinationLastPathComponentPath maxLength:sizeof(destinationLastPathComponentPath)]) {
         if (error != NULL) {
@@ -319,9 +319,9 @@ static BOOL renameFile(NSURL *originalItemURL, NSURL *newItemURL, unsigned int r
         }
         return NO;
     }
-
+    
     // sourceURL and destinationURL is required to have symlinks already resolved so we will use O_NOFOLLOW_ANY to open the parent directories without following symlinks in any of intermediate directories
-
+    
     int sourceParentDirectoryFileDescriptor = open(sourceParentDirectoryPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY);
     if (sourceParentDirectoryFileDescriptor == -1) {
         if (error != nil) {
@@ -329,7 +329,7 @@ static BOOL renameFile(NSURL *originalItemURL, NSURL *newItemURL, unsigned int r
         }
         return NO;
     }
-
+    
     int destinationParentDirectoryFileDescriptor = open(destinationParentDirectoryPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY);
     if (destinationParentDirectoryFileDescriptor == -1) {
         if (error != nil) {
@@ -338,22 +338,22 @@ static BOOL renameFile(NSURL *originalItemURL, NSURL *newItemURL, unsigned int r
         close(sourceParentDirectoryFileDescriptor);
         return NO;
     }
-
+    
     BOOL success = (renameat(sourceParentDirectoryFileDescriptor, sourceLastPathComponentPath, destinationParentDirectoryFileDescriptor, destinationLastPathComponentPath) == 0);
     if (!success) {
         if (error != nil) {
             *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Failed to rename '%@' to '%@'", sourceURL.path, destinationURL.path] }];
         }
     }
-
+    
     if (sourceParentDirectoryFileDescriptor != -1) {
         close(sourceParentDirectoryFileDescriptor);
     }
-
+    
     if (destinationParentDirectoryFileDescriptor != -1) {
         close(destinationParentDirectoryFileDescriptor);
     }
-
+    
     return success;
 }
 

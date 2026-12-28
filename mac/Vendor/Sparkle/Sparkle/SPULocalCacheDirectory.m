@@ -26,7 +26,7 @@ static NSTimeInterval OLD_ITEM_DELETION_INTERVAL = 86400 * 10; // 10 days
         // which can cause other systematic issues
         // https://github.com/sparkle-project/Sparkle/discussions/2881
         NSArray<NSString *> *problematicBundleIdentifierExtensions = @[@".app", @".service", @".xpc", @".appex", @".bundle", @".plugin", @".saver", @".kext"];
-
+        
         // Transforming the bundle identifier into a lowercased variant for suffix comparison
         // rather than case-insensitive comparing the pathExtension (which may return "" for ".app")
         NSString *lowercasedBundleIdentifier = bundleIdentifier.lowercaseString;

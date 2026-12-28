@@ -157,4 +157,4 @@ jobs:
           inputs: .github/workflows
           collect: workflows
           color: false
-          version: 1.29.0
+          version: 1.33.1

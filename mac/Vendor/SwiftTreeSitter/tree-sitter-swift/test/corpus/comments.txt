@@ -31,7 +31,7 @@ Nested Comments
 */
 
 /*
-  This is the same but with different whitespace: /*
+  This is the same but with different whitespace: /* 
 */
 
 func alsoDoesNotExist() { }
