@@ -19,3 +19,5 @@
   (class_declaration)
   (protocol_declaration)
 ] @local.scope
+
+

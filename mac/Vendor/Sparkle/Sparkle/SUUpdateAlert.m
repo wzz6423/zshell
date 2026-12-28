@@ -301,7 +301,7 @@ typedef NS_ENUM(NSInteger, SUReleaseNotesFormat)
         case SUReleaseNotesFormatHTML:
             if ([[NSProcessInfo processInfo] isMacCatalystApp]) {
                 usedReleaseNotesFormat = SUReleaseNotesFormatPlainText;
-
+                
                 SULog(SULogLevelError, @"Error: Showing HTML release notes for Catalyst apps is not supported. The release notes will be interpreted as plain text. Please serve a plain-text (.txt) or markdown (.md) release notes file. If you are using a <description> element then please specify the %@=\"plain-text\" or %@=\"markdown\" attribute in that element.", SUAppcastAttributeFormat, SUAppcastAttributeFormat);
             } else {
                 usedReleaseNotesFormat = preferredReleaseNotesFormat;

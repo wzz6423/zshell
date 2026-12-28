@@ -12,8 +12,8 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
-    "@fontsource-variable/geist": "^5.3.1",
-    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource-variable/geist": "^6.0.1",
+    "@fontsource-variable/geist-mono": "^6.0.1",
     "@fumadocs/language": "^0.2.23",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
@@ -23,9 +23,9 @@
     "@types/three": "^0.188.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "fumadocs-core": "17.0.6",
+    "fumadocs-core": "17.0.7",
     "fumadocs-mdx": "^15.6.6",
-    "fumadocs-ui": "17.0.6",
+    "fumadocs-ui": "17.0.7",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -47,6 +47,6 @@
     "vite": "^8.4.6"
   },
   "patchedDependencies": {
-    "fumadocs-core@17.0.1": "patches/fumadocs-core@17.0.1.patch"
+    "fumadocs-core@17.0.7": "patches/fumadocs-core@17.0.7.patch"
   }
 }

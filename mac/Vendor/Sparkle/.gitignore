@@ -45,7 +45,3 @@ Temporary Items
 # Swift Package Manager
 /.build
 .swiftpm
-
-# Vendored snapshot: Sparkle.xcframework ships in this repo and its Info.plist
-# points at dSYMs, which the repo-root *.dSYM rule would otherwise drop.
-!/Sparkle.xcframework/**

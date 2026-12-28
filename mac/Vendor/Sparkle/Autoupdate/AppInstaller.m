@@ -103,9 +103,10 @@ static const NSTimeInterval SUDisplayProgressTimeDelay = 0.7;
     BOOL _performedStage3Installation;
     
     BOOL _targetTerminated;
+    BOOL _restrictHostBundleToContainingBundle;
 }
 
-- (instancetype)initWithHostBundleIdentifier:(NSString *)hostBundleIdentifier homeDirectory:(NSString *)homeDirectory userName:(NSString *)userName
+- (instancetype)initWithHostBundleIdentifier:(NSString *)hostBundleIdentifier homeDirectory:(NSString *)homeDirectory userName:(NSString *)userName restrictHostBundleToContainingBundle:(BOOL)restrictHostBundleToContainingBundle
 {
     if (!(self = [super init])) {
         return nil;
@@ -114,6 +115,7 @@ static const NSTimeInterval SUDisplayProgressTimeDelay = 0.7;
     _newConnectionLock = OS_UNFAIR_LOCK_INIT;
     
     _hostBundleIdentifier = [hostBundleIdentifier copy];
+    _restrictHostBundleToContainingBundle = restrictHostBundleToContainingBundle;
     
     _homeDirectory = [homeDirectory copy];
     _userName = [userName copy];
@@ -284,9 +286,9 @@ static const NSTimeInterval SUDisplayProgressTimeDelay = 0.7;
                 if (![_updateValidator validateHostHasPublicKeys:&prevalidationError]) {
                     success = NO;
                 } else {
-                    // Falling back on code signing for prevalidation requires SUVerifyUpdateBeforeExtraction
-                    // and that update is a regular app update, and not a delta update
-                    BOOL fallbackOnCodeSigning = (verifyBeforeExtraction && !archiveTypeMustValidateBeforeExtraction && [_installationType isEqualToString:SPUInstallationTypeApplication]);
+                    // Falling back on code signing for prevalidation requires SUVerifyUpdateBeforeExtraction,
+                    // key rotation is allowed, the update is a regular app update, and not a delta update
+                    BOOL fallbackOnCodeSigning = (verifyBeforeExtraction && !archiveTypeMustValidateBeforeExtraction && [_installationType isEqualToString:SPUInstallationTypeApplication] && _host.allowsKeyRotationBeforeExtraction);
                     
                     success = [_updateValidator validateDownloadPathWithFallbackOnCodeSigning:fallbackOnCodeSigning error:&prevalidationError];
                 }
@@ -445,11 +447,36 @@ static const NSTimeInterval SUDisplayProgressTimeDelay = 0.7;
                 return;
             }
             
-            NSBundle *hostBundle = [NSBundle bundleWithPath:installationData.hostBundlePath];
+            NSURL *resolvedHostBundleURL = [[NSURL fileURLWithPath:installationData.hostBundlePath isDirectory:YES] URLByResolvingSymlinksInPath];
+            if (resolvedHostBundleURL == nil) {
+                [self cleanupAndExitWithStatus:EXIT_FAILURE error:[NSError errorWithDomain:SUSparkleErrorDomain code:SPUInstallerError userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Error: Failed to resolve host bundle URL from %@", installationData.hostBundlePath] }]];
+                return;
+            }
+            
+            if (self->_restrictHostBundleToContainingBundle) {
+                // Restrict what bundles are allowed to be updated if requested
+                NSString *installerExecutablePath = NSBundle.mainBundle.executableURL.URLByResolvingSymlinksInPath.path;
+                NSArray<NSString *> *hostBundlePathComponents = resolvedHostBundleURL.pathComponents;
+                NSArray<NSString *> *installerExecutablePathComponents = installerExecutablePath.pathComponents;
+                
+                if (hostBundlePathComponents.count == 0 || hostBundlePathComponents.count >= installerExecutablePathComponents.count || [hostBundlePathComponents containsObject:@".."] || ![[installerExecutablePathComponents subarrayWithRange:NSMakeRange(0, hostBundlePathComponents.count)] isEqualToArray:hostBundlePathComponents]) {
+                    [self cleanupAndExitWithStatus:EXIT_FAILURE error:[NSError errorWithDomain:SUSparkleErrorDomain code:SPUInstallerError userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Error: Refusing to update host bundle %@ because it does not contain %@", resolvedHostBundleURL.path, installerExecutablePath] }]];
+                    return;
+                }
+            }
+            
+            NSBundle *hostBundle = [NSBundle bundleWithURL:resolvedHostBundleURL];
             
             NSString *bundleIdentifier = hostBundle.bundleIdentifier;
             if (bundleIdentifier == nil || ![bundleIdentifier isEqualToString:self->_hostBundleIdentifier]) {
                 [self cleanupAndExitWithStatus:EXIT_FAILURE error:[NSError errorWithDomain:SUSparkleErrorDomain code:SPUInstallerError userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Error: Failed to match host bundle identifiers %@ and %@", self->_hostBundleIdentifier, bundleIdentifier] }]];
+                return;
+            }
+            
+            SUHost *host = [[SUHost alloc] initWithBundle:hostBundle];
+            
+            if (![installationType isEqualToString:SPUInstallationTypeApplication] && !host.allowsPackageUpdates) {
+                [self cleanupAndExitWithStatus:EXIT_FAILURE error:[NSError errorWithDomain:SUSparkleErrorDomain code:SPUInstallerError userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Error: Refusing to install %@ update because %@ is disabled for %@", installationType, SUAllowsPackageUpdatesKey, host.name] }]];
                 return;
             }
             
@@ -487,12 +514,12 @@ static const NSTimeInterval SUDisplayProgressTimeDelay = 0.7;
             NSURL *resolvedDownloadURL = [fileManager resolveSymlinksInURL:downloadURL isDirectory:NO error:&resolveError];
             if (resolvedDownloadURL == nil) {
                 SULogError(resolveError);
-
+                
                 // Try to fallback onto regular downloadURL if resolving fails
                 // Later file operations are performed safely even if the URL doesn't have symlinks resolved.
                 resolvedDownloadURL = downloadURL;
             }
-
+            
             // Validate the download URL before moving it
             {
                 NSArray<NSString *> *downloadURLPathComponents = resolvedDownloadURL.pathComponents;
@@ -567,21 +594,21 @@ static const NSTimeInterval SUDisplayProgressTimeDelay = 0.7;
                 SULogError(resolvedCacheInstallationError);
                 resolvedCacheInstallationURL = cacheInstallationURL;
             }
-
+            
             NSURL *downloadDestinationURL = [resolvedCacheInstallationURL URLByAppendingPathComponent:downloadName isDirectory:NO];
-
+            
             BOOL fallbackToFileCopy;
             NSError *renameError = nil;
             if (![fileManager renameItemAtResolvedSymlinkURL:resolvedDownloadURL toResolvedSymlinkURL:downloadDestinationURL error:&renameError]) {
                 SULog(SULogLevelError, @"Error: failed to rename '%@' to '%@'. Falling back to copy operation.", resolvedDownloadURL.path, downloadDestinationURL.path);
-
+                
                 SULogError(renameError);
-
+                
                 fallbackToFileCopy = YES;
             } else {
                 fallbackToFileCopy = NO;
             }
-
+            
             if (fallbackToFileCopy) {
                 // The client will be responsible for cleaning up the download.
                 // We will not risk removing it here if rename failed. Copying the file is safer.
@@ -630,7 +657,7 @@ static const NSTimeInterval SUDisplayProgressTimeDelay = 0.7;
             self->_updateDirectoryPath = cacheInstallationPath;
             self->_extractionDirectory = extractionDirectory;
             self->_decryptionPassword = installationData.decryptionPassword;
-            self->_host = [[SUHost alloc] initWithBundle:hostBundle];
+            self->_host = host;
             self->_verifierInformation = [[SPUVerifierInformation alloc] initWithExpectedVersion:installationData.expectedVersion expectedContentLength:installationData.expectedContentLength];
             
             [self extractAndInstallUpdate];

@@ -1,3 +1,25 @@
+# 2.11.1
+
+* Fix potential underflow/overflow issues in bsdiff (#2984) (Zorg)
+* Fix not being able to resume update with informationalUpdate information (#2981) (Zorg, hiddensev)
+* Fix potential safety issues in delta patching & signature decoding (#2987) (Zorg)
+* Add archiver tests for the appcast items and fix dateString not being archived (#2986) (Zorg)
+
+# 2.11.0
+
+* Add sparkle:bundleIdentifier element on appcast for signed feeds (#2954) (Zorg)
+* Avoid using host bundle filename for finding bundle to update (#2953) (Zorg)
+* Restrict paths that sandboxed apps are allowed to update (#2966) (Zorg)
+* Check that links are clicked/activated by the user rather than by HTML (#2973) (notzenco
+, Zorg)
+* Log unsigned feed warnings when JavaScript or package based updates are used (#2974) (Zorg)
+* Add option to disable allowing package based updates (SUAllowsPackageUpdates) (#2975) (Zorg)
+* Add option to disable key rotation before extraction (SUAllowsKeyRotationBeforeExtraction)(#2965) (Zorg)
+* Don't try to release quarantine for progress tool (#2967) (Zorg)
+* Activate app if update check is initiated from NSStatusItem (#2950) (Niklas Wenzel)
+* Update Japanese localization (#2948) (1024jp)
+* Update Brazilian Portuguese localization (#2978) (Rafael Bittencourt)
+
 # 2.10.1
 
 * Fix not trimming whitespace/newline characters from <sparkle:releaseNotesLink> (#2944) (Zorg)

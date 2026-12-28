@@ -300,7 +300,7 @@ struct GenerateAppcast: ParsableCommand {
                     MyApp 1.1.md
                     appcast.xml
                     \(oldFilesDirectoryName)/
-            \u{0020}\u{0020}\u{0020}\u{0020}\u{0020}\u{0020}\u{0020}\u{0020}
+                    
             EXAMPLES:
                 \(programNamePath) ./my-app-release-dmg-files/
                 \(programNamePath) -o appcast-name.xml ./my-app-release-dmg-files/
@@ -308,7 +308,7 @@ struct GenerateAppcast: ParsableCommand {
             For more advanced options that can be used for publishing updates, see https://sparkle-project.org/documentation/publishing/ for further documentation.
 
             Extracted archives that are needed are cached in \((cacheDirectory.path as NSString).abbreviatingWithTildeInPath) to avoid re-computation in subsequent runs.
-            \u{0020}\u{0020}\u{0020}\u{0020}\u{0020}\u{0020}\u{0020}\u{0020}
+                    
             Note that \(programName) does not support package-based (.pkg) updates.
             """)
 

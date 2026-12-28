@@ -32,7 +32,8 @@ static BOOL applyBinaryDeltaToFile(NSString *patchFile, NSString *sourceFilePath
 
 BOOL applyBinaryDelta(NSString *source, NSString *finalDestination, NSString *patchFile, BOOL verbose, void (^progressCallback)(double progress), NSError *__autoreleasing *error)
 {
-    SPUDeltaArchiveHeader *header = nil;
+    // Ensure before/after hash data from the header is not freed
+    NS_VALID_UNTIL_END_OF_SCOPE SPUDeltaArchiveHeader *header = nil;
     id<SPUDeltaArchiveProtocol> archive = SPUDeltaArchiveReadPatchAndHeader(patchFile, &header);
     if (archive.error != nil) {
         if (error != NULL) {
@@ -334,7 +335,7 @@ BOOL applyBinaryDelta(NSString *source, NSString *finalDestination, NSString *pa
                     (lstat(destinationFileSystemRepresentation, &destinationFileInfo) == 0 &&
                     !S_ISLNK(destinationFileInfo.st_mode) &&
                     access(destinationFileSystemRepresentation, W_OK) == 0);
-
+                    
             }
             BOOL needsToCopyFilePermissions;
             if (!destinationFileIsWritable) {
@@ -523,7 +524,7 @@ BOOL applyBinaryDelta(NSString *source, NSString *finalDestination, NSString *pa
             close(mdimporterFileDescriptor);
         }
     }
-
+    
     progressCallback(6/7.0);
     
     if (verbose) {
