@@ -54,6 +54,7 @@ final class AgentPaletteController: NSObject {
     private var refreshScheduled = false
     private var entries: [Entry] = []
     private var filteredEntries: [Entry] = []
+    private var lastSelectedRow = -1
 
     private let overlay = AgentPaletteOverlayView()
     private let panel = AgentPalettePanelView()
@@ -110,7 +111,8 @@ final class AgentPaletteController: NSObject {
             Task { @MainActor in self?.scheduleRefresh() }
         }
         searchField.stringValue = ""
-        refresh()
+        rebuildEntries()
+        applyFilter()
         overlay.layoutSubtreeIfNeeded()
         AppWindowPresentation.animateOpening(panel)
         window.makeFirstResponder(searchField)
@@ -136,6 +138,7 @@ final class AgentPaletteController: NSObject {
             {
                 return
             }
+            guard TerminalManager.canRestoreWorkspaceResponder(responder, in: window) else { return }
             window.makeFirstResponder(responder)
         }
     }
@@ -198,11 +201,12 @@ final class AgentPaletteController: NSObject {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.refreshScheduled = false
-            self.refresh(preservingSelection: true)
+            self.rebuildEntries()
+            self.applyFilter(preservingSelection: true)
         }
     }
 
-    private func refresh(preservingSelection: Bool = false) {
+    private func rebuildEntries() {
         guard let manager else { return }
         entries = manager.projects.flatMap { project in
             project.sessions.compactMap { session -> Entry? in
@@ -226,7 +230,9 @@ final class AgentPaletteController: NSObject {
                 )
             }
         }.sorted(by: Self.ranksBefore)
+    }
 
+    private func applyFilter(preservingSelection: Bool = false) {
         let selectedID = preservingSelection ? selectedEntry?.sessionID : nil
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
@@ -259,6 +265,7 @@ final class AgentPaletteController: NSObject {
         }
 
         tableView.reloadData()
+        lastSelectedRow = tableView.selectedRow
         if let selectedID,
             let row = filteredEntries.firstIndex(where: { $0.sessionID == selectedID })
         {
@@ -268,6 +275,7 @@ final class AgentPaletteController: NSObject {
         } else {
             tableView.deselectAll(nil)
         }
+        lastSelectedRow = tableView.selectedRow
         updateEmptyState(query: query)
         scrollSelectionToVisible()
     }
@@ -326,14 +334,15 @@ final class AgentPaletteController: NSObject {
         if manager.revealAgentSession(id: entry.sessionID) {
             dismiss(restoreFocus: false)
         } else {
-            refresh()
+            rebuildEntries()
+            applyFilter()
         }
     }
 
     private func handleEscape() {
         if !searchField.stringValue.isEmpty {
             searchField.stringValue = ""
-            refresh()
+            applyFilter()
         } else {
             dismiss(restoreFocus: true)
         }
@@ -342,7 +351,7 @@ final class AgentPaletteController: NSObject {
 
 extension AgentPaletteController: NSSearchFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
-        refresh()
+        applyFilter()
     }
 
     func control(
@@ -402,8 +411,20 @@ extension AgentPaletteController: NSTableViewDataSource, NSTableViewDelegate {
         return view
     }
 
+    private func updateSelectionAppearance(forRow row: Int, selected: Bool) {
+        guard row >= 0, row < filteredEntries.count,
+            let view = tableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? AgentPaletteRowView
+        else { return }
+        view.isPaletteSelected = selected
+    }
+
     func tableViewSelectionDidChange(_ notification: Notification) {
-        tableView.reloadData(forRowIndexes: IndexSet(integersIn: 0 ..< filteredEntries.count), columnIndexes: IndexSet(integer: 0))
+        let previousRow = lastSelectedRow
+        let currentRow = tableView.selectedRow
+        lastSelectedRow = currentRow
+        guard previousRow != currentRow else { return }
+        updateSelectionAppearance(forRow: previousRow, selected: false)
+        updateSelectionAppearance(forRow: currentRow, selected: true)
     }
 }
 

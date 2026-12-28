@@ -12,6 +12,9 @@ import SwiftUI
 struct TerminalHostView: NSViewRepresentable {
     let session: TerminalSession
     let manager: TerminalManager
+    /// Whether this host belongs to the zoomed branch of `PaneLayoutView`,
+    /// preventing a dying unzoomed/zoomed host from stealing a surface back.
+    var isZoomedHost: Bool = false
     /// Whether this terminal's pane is the focused one in its tab.
     var isFocused: Bool = true
     /// Called when the terminal takes focus itself (e.g. a click), so the
@@ -46,11 +49,27 @@ struct TerminalHostView: NSViewRepresentable {
         return container
     }
 
+    private var shouldMountInHost: Bool {
+        guard session.belongs(to: manager),
+            let tab = manager.selectedProject?.selectedTab
+        else { return false }
+        let tabIsZoomed = tab.isZoomed && tab.hasMultiplePanes && tab.focusedPane != nil
+        guard isZoomedHost == tabIsZoomed else { return false }
+        if tabIsZoomed, let pane = tab.focusedPane {
+            return pane.content.id == session.id
+        }
+        return tab.sessions.contains { $0.id == session.id }
+    }
+
     func updateNSView(_ view: NSView, context: Context) {
         guard session.belongs(to: manager) else {
             (view as? TerminalContainerView)?.releaseTerminal(session.surface)
             return
         }
+        // A SwiftUI branch being torn down during a zoom, tab, or project
+        // switch can still receive an update pass after the parking host or
+        // destination branch has already taken ownership of the surface.
+        guard shouldMountInHost else { return }
         // Mount whenever this container is not already hosting the surface.
         // Testing the weak `container.terminal` reference instead would skip
         // the first update: `makeNSView` primes that reference without adding
@@ -231,13 +250,41 @@ final class TerminalContainerView: NSView {
     private let readOnlyButton = NSButton()
 
     func mount(_ terminal: NSView, scrollbar: NSView, queueBar: NSView? = nil) {
+        // Drop any prior session's terminal, scrollbar, or queue bar when a
+        // container is reused, while preserving permanent chrome.
+        var preserved: Set<ObjectIdentifier> = [ObjectIdentifier(readOnlyButton)]
+        if let materialBackground {
+            preserved.insert(ObjectIdentifier(materialBackground))
+        }
+        var retained: Set<ObjectIdentifier> = [
+            ObjectIdentifier(terminal),
+            ObjectIdentifier(scrollbar),
+        ]
+        if let queueBar { retained.insert(ObjectIdentifier(queueBar)) }
+        for subview in subviews {
+            let id = ObjectIdentifier(subview)
+            guard !preserved.contains(id), !retained.contains(id) else { continue }
+            if let priorBar = subview as? PromptQueueBarView {
+                priorBar.setPaneVisible(false)
+                priorBar.onLayoutChange = nil
+            }
+            subview.removeFromSuperview()
+        }
         NSLayoutConstraint.deactivate(surfaceConstraints)
         surfaceConstraints.removeAll()
         self.terminal = terminal
         terminal.translatesAutoresizingMaskIntoConstraints = false
         scrollbar.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(terminal)
-        addSubview(scrollbar, positioned: .above, relativeTo: terminal)
+        if terminal.superview !== self {
+            if let materialBackground, materialBackground.superview === self {
+                addSubview(terminal, positioned: .above, relativeTo: materialBackground)
+            } else {
+                addSubview(terminal)
+            }
+        }
+        if scrollbar.superview !== self {
+            addSubview(scrollbar, positioned: .above, relativeTo: terminal)
+        }
         // Text padding lives inside the backend. Insetting the surface itself
         // exposes a contrasting background strip beside the header and sidebars.
         if let queueBar {
@@ -247,7 +294,9 @@ final class TerminalContainerView: NSView {
             // bar's zero closed height this chain is identical to pinning the
             // terminal to the container's bottom edge.
             queueBar.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(queueBar, positioned: .above, relativeTo: scrollbar)
+            if queueBar.superview !== self {
+                addSubview(queueBar, positioned: .above, relativeTo: scrollbar)
+            }
             surfaceConstraints = [
                 terminal.leadingAnchor.constraint(equalTo: leadingAnchor),
                 terminal.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -284,6 +333,8 @@ final class TerminalContainerView: NSView {
             readOnlyButton.target = self
             readOnlyButton.action = #selector(unlockTerminal(_:))
             readOnlyButton.cell?.lineBreakMode = .byTruncatingTail
+            addSubview(readOnlyButton, positioned: .above, relativeTo: nil)
+        } else if subviews.last !== readOnlyButton {
             addSubview(readOnlyButton, positioned: .above, relativeTo: nil)
         }
         refreshReadOnlyState()
@@ -388,10 +439,11 @@ final class TerminalContainerView: NSView {
             synchronizePointerPresence()
         }
         guard needsSurfaceActivation,
-            window != nil,
+            let window,
             bounds.width > 0, bounds.height > 0,
             let terminal = terminal as? any TerminalBackendSurface,
-            terminal.window != nil,
+            terminal.superview === self,
+            terminal.window === window,
             terminal.bounds.width > 0, terminal.bounds.height > 0
         else { return }
         needsSurfaceActivation = false

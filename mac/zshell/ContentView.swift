@@ -885,11 +885,23 @@ struct ContentView: View {
     }
 
     /// Sessions in the visible tab are owned by `TerminalHostView`; every
-    /// other session stays window-attached in the invisible parking host.
+    /// other session — including hidden siblings of a zoomed pane — stays
+    /// window-attached in the invisible parking host.
     private var parkedTerminalSessions: [TerminalSession] {
-        let visibleIDs = Set(
-            manager.selectedProject?.selectedTab?.sessions.map(\.id) ?? []
-        )
+        let visibleIDs: Set<UUID>
+        if let tab = manager.selectedProject?.selectedTab {
+            if tab.isZoomed && tab.hasMultiplePanes, let pane = tab.focusedPane {
+                if case .session(let session) = pane.content {
+                    visibleIDs = [session.id]
+                } else {
+                    visibleIDs = []
+                }
+            } else {
+                visibleIDs = Set(tab.sessions.map(\.id))
+            }
+        } else {
+            visibleIDs = []
+        }
         return manager.projects
             .flatMap(\.sessions)
             .filter { !visibleIDs.contains($0.id) }
