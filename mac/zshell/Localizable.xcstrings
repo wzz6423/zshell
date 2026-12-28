@@ -199984,6 +199984,111 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Không thể đọc tệp trong stash." } },
         "tr": { "stringUnit": { "state": "translated", "value": "Stash dosyaları okunamadı." } }
       }
+    },
+    "Dim unfocused splits": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dim unfocused splits" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "调暗未聚焦的分屏" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "調暗未聚焦的分屏" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "非アクティブな分割ペインを暗くする" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "비활성 분할 창 어둡게 표시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Assombrir les volets inactifs" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Inaktive Bereiche abdunkeln" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Atenuar paneles inactivos" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escurecer painéis inativos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Attenua i riquadri inattivi" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Inactieve deelvensters dimmen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Затемнять неактивные панели" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تعتيم الأجزاء غير النشطة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หรี่บานหน้าต่างที่ไม่ได้ใช้งาน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Redupkan panel tidak aktif" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Làm mờ các ô không hoạt động" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Odaklanılmamış bölmeleri karart" } }
+      }
+    },
+    "Dim inactive panes in split layouts while keeping the focused pane at full brightness.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dim inactive panes in split layouts while keeping the focused pane at full brightness." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在分屏布局中调暗非活动窗格，同时保持当前聚焦窗格的完整亮度。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在分屏佈局中調暗非使用中窗格，同時保持目前聚焦窗格的完整亮度。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "分割レイアウトで非アクティブなペインを暗くし、フォーカス中のペインは元の明るさを保ちます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "분할 레이아웃에서 비활성 창을 어둡게 표시하고 포커스된 창은 원래 밝기를 유지합니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Assombrit les volets inactifs dans les dispositions scindées tout en conservant toute la luminosité du volet actif." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Dunkelt inaktive Bereiche in geteilten Layouts ab und hält den fokussierten Bereich bei voller Helligkeit." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Atenúa los paneles inactivos en diseños divididos y mantiene el panel enfocado con brillo completo." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escurece painéis inativos em layouts divididos mantendo o painel em foco com brilho total." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Attenua i riquadri inattivi nei layout divisi mantenendo il riquadro attivo a piena luminosità." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Dimt inactieve deelvensters in gesplitste indelingen terwijl het gefocuste deelvenster op volledige helderheid blijft." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Затемняет неактивные панели в разделённой раскладке, сохраняя полную яркость активной панели." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "يعتّم اللوحات غير النشطة في التخطيطات المقسمة مع إبقاء اللوحة المركّز عليها بكامل سطوعها." } },
+        "th": { "stringUnit": { "state": "translated", "value": "หรี่บานหน้าต่างที่ไม่ได้ใช้งานในเลย์เอาต์แบบแบ่งหน้าจอ โดยคงความสว่างเต็มที่ไว้บนบานหน้าต่างที่โฟกัส" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Meredupkan panel tidak aktif pada tata letak terbagi sambil menjaga panel yang difokuskan tetap terang penuh." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Làm mờ các ô không hoạt động trong bố cục chia đôi trong khi giữ nguyên độ sáng đầy đủ cho ô đang tập trung." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bölünmüş düzenlerde etkin olmayan bölmeleri karartırken odaklanılan bölmeyi tam parlaklıkta tutar." } }
+      }
+    },
+    "Dimming intensity": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dimming intensity" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "调暗强度" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "調暗強度" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "暗くする強さ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "어둡게 표시 강도" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Intensité d’assombrissement" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Abdunkelungsstärke" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Intensidad de atenuación" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Intensidade de escurecimento" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Intensità attenuazione" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Dimintensiteit" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Степень затемнения" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "شدة التعتيم" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ความเข้มของการหรี่แสง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Intensitas peredupan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Cường độ làm mờ" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Karartma yoğunluğu" } }
+      }
+    },
+    "Unfocused split dimming intensity": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Unfocused split dimming intensity" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未聚焦分屏调暗强度" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "未聚焦分屏調暗強度" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "非アクティブ分割ペインの暗くする強さ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "비활성 분할 창 어둡게 표시 강도" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Intensité d’assombrissement des volets inactifs" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Abdunkelungsstärke für inaktive Bereiche" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Intensidad de atenuación de paneles inactivos" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Intensidade de escurecimento dos painéis inativos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Intensità di attenuazione dei riquadri inattivi" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Dimintensiteit van inactieve deelvensters" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Степень затемнения неактивных панелей" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "شدة تعتيم الأجزاء غير النشطة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ความเข้มของการหรี่แสงบานหน้าต่างที่ไม่ได้ใช้งาน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Intensitas peredupan panel tidak aktif" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Cường độ làm mờ các ô không hoạt động" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Odaklanılmamış bölme karartma yoğunluğu" } }
+      }
+    },
+    "Flash Focused Pane": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Flash Focused Pane" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "闪烁高亮当前窗格" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "閃爍高亮目前窗格" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "フォーカス中のペインを点滅強調" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "포커스된 분할 창 깜박여 강조" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Faire clignoter le volet actif" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Fokussierten Bereich aufblitzen lassen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Resaltar con destello el panel enfocado" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Piscar painel em foco" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Evidenzia con un lampo il pannello attivo" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Gefocust deelvenster laten oplichten" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подсветить активную панель" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "وميض اللوحة المركّز عليها" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กะพริบเน้นบานหน้าต่างที่โฟกัส" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Kilaskan Panel yang Difokuskan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nháy sáng ô đang tập trung" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Odaklanılan Bölmeyi Parlat" } }
+      }
     }
   },
   "version": "1.0"

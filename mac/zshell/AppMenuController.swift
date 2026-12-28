@@ -325,6 +325,10 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             tabs, .focusLastActivePane,
             enabled: { TerminalManager.lastActivePaneTarget?.canFocusLastActivePane ?? false }
         ) { TerminalManager.focusLastActivePane() }
+        command(
+            tabs, .flashFocusedPane,
+            enabled: { TerminalManager.canFlashFocusedPane }
+        ) { TerminalManager.flashFocusedPane() }
         let swap = addMenu(to: tabs, title: { String(localized: "Swap Pane") })
         command(
             swap, .swapPaneLeft, title: { String(localized: "Left") },

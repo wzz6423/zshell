@@ -21,7 +21,7 @@ In **Settings → Terminal**, input controls are under **Input**, recording and 
 
 The Settings sidebar groups **Permissions** under **Permissions**, followed by **Recommendations** under **Other**, then **Updates** under **About**.
 
-Dependent controls are hidden while their parent feature is off; saved values are kept. This applies to Quick Terminal controls, agent resume and notifications, font stroke strength, focus-ring opacity, Git proxy address, and browser filter lists and status. Background blur appears only with a translucent background while macOS Reduce Transparency is off.
+Dependent controls are hidden while their parent feature is off; saved values are kept. This applies to Quick Terminal controls, agent resume and notifications, font stroke strength, focus-ring opacity, dimming intensity, Git proxy address, and browser filter lists and status. Background blur appears only with a translucent background while macOS Reduce Transparency is off.
 
 In Settings, search by an option’s name, description, or configuration key, then select a result to reveal its control. <kbd>Cmd</kbd>+<kbd>F</kbd> focuses settings search. <kbd>Cmd</kbd>+<kbd>[</kbd> and <kbd>Cmd</kbd>+<kbd>]</kbd> go back and forward through visited settings categories.
 
@@ -485,6 +485,8 @@ Control it with **Settings → Automation → Resume agent conversations**. This
 | `quick-terminal.shortcut` | `Cmd+I` | Record in Settings | Record the global shortcut in Settings; key codes are saved automatically |
 | `panes.show-focus-ring` | `true` | boolean | Show a focus ring around the active pane |
 | `panes.focus-ring-opacity` | `0.85` | 0.05–1 | Focus-ring opacity |
+| `panes.dim-unfocused-splits` | `false` | boolean | Dim inactive panes in split layouts while keeping the focused pane bright |
+| `panes.unfocused-split-dim-opacity` | `0.25` | 0.05–0.55 | Dimming intensity for unfocused split panes |
 | `git.pull-request-status` | `true` | boolean | Show pull request status in the Git panel |
 
 ## Backup and migration

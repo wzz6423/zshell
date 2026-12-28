@@ -58,6 +58,10 @@ Each tab keeps its own history for the current session. Closed panes and panes
 moved out of the tab are excluded. The command is disabled until another pane
 has been focused, and it leaves pane zoom when switching.
 
+To make the active split stand out, enable **Settings → Appearance → Panes → Dim unfocused splits** (`panes.dim-unfocused-splits = true`). **Dimming intensity** (`panes.unfocused-split-dim-opacity`, 5%–55%, default 25%) appears while dimming is enabled and keeps its saved value when turned off. Single-pane tabs and zoomed panes stay undimmed. Quick Terminal uses the same setting.
+
+Choose **Window → Tabs → Flash Focused Pane** or run **Flash Focused Pane** from the command palette to briefly highlight the focused pane in the current window's split layout. It has no default shortcut, supports Quick Terminal, and switches to a static highlight when macOS **Reduce Motion** is enabled.
+
 ## Zoom and resize
 
 <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Return</kbd> zooms the focused pane to fill

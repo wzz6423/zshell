@@ -226,6 +226,7 @@ final class QuickTerminalWorkspaceView: NSView {
     var closes = 0
     func splitAction(_ edge: PaneDropEdge) { splits.append(edge) }
     func closeAction() { closes += 1 }
+    func flashFocusedPane() { tab.actions.append("flash") }
     func invokeMenuSplit(_ edge: PaneDropEdge, paneID: UUID) { splitFromMenu(edge, paneID: paneID) }
     __QUICK_HANDLER__
 }

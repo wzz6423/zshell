@@ -265,6 +265,7 @@ enum AppCommand: String, CaseIterable {
     case resizePaneDown = "resize-pane-down"
     case togglePaneZoom = "toggle-pane-zoom"
     case equalizePanes = "equalize-panes"
+    case flashFocusedPane = "flash-focused-pane"
     case nextTab = "next-tab"
     case previousTab = "previous-tab"
     case moveTabLeft = "move-tab-left"
@@ -387,9 +388,9 @@ enum AppCommand: String, CaseIterable {
             .toggleInfoPanel, .workspaceTemplates, .saveWorkspaceTemplate, .closeProject, .switchProject:
             .workspace
         case .closePane, .splitRight, .splitLeft, .splitUp, .splitDown, .focusPaneLeft, .focusPaneRight, .focusPaneUp,
-            .focusPaneDown, .focusPreviousPane, .focusNextPane, .focusLastActivePane, .swapPaneLeft, .swapPaneRight,
-            .swapPaneUp, .swapPaneDown, .rotatePanesForward, .rotatePanesBackward, .resizePaneLeft, .resizePaneRight,
-            .resizePaneUp, .resizePaneDown, .togglePaneZoom, .equalizePanes:
+            .focusPaneDown, .focusPreviousPane, .focusNextPane, .focusLastActivePane, .flashFocusedPane, .swapPaneLeft,
+            .swapPaneRight, .swapPaneUp, .swapPaneDown, .rotatePanesForward, .rotatePanesBackward, .resizePaneLeft,
+            .resizePaneRight, .resizePaneUp, .resizePaneDown, .togglePaneZoom, .equalizePanes:
             .panes
         case .nextTab, .previousTab, .moveTabLeft, .moveTabRight, .tabSwitcherForward, .tabSwitcherBackward, .switchTab: .tabs
         case .saveFile, .recoverDrafts, .importFiles, .goToLine, .toggleMarkdownPreview, .toggleDiffWrapLines,
@@ -517,6 +518,7 @@ enum AppCommand: String, CaseIterable {
         case .resizePaneDown: String(localized: "Resize Pane Down")
         case .togglePaneZoom: String(localized: "Toggle Pane Zoom")
         case .equalizePanes: String(localized: "Equalize Panes")
+        case .flashFocusedPane: String(localized: "Flash Focused Pane")
         case .nextTab: String(localized: "Next Tab")
         case .previousTab: String(localized: "Previous Tab")
         case .moveTabLeft: String(localized: "Move Tab Left")

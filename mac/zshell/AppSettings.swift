@@ -168,6 +168,9 @@ final class AppSettings: nonisolated ObservableObject {
     static let defaultQuickTerminalShortcut = QuickTerminalShortcut.defaultValue
     static let defaultPaneFocusRingOpacity: Double = 0.85
     static let paneFocusRingOpacityRange: ClosedRange<Double> = 0.05 ... 1
+    static let defaultDimUnfocusedSplits = false
+    static let defaultUnfocusedSplitDimOpacity: Double = 0.25
+    static let unfocusedSplitDimOpacityRange: ClosedRange<Double> = 0.05 ... 0.55
 
     private let configMonitor = SettingsConfigMonitor(url: AppSettings.configURL)
     private var isApplyingConfig = false
@@ -590,6 +593,23 @@ final class AppSettings: nonisolated ObservableObject {
         didSet { save() }
     }
 
+    /// Dim inactive panes in split layouts so the active pane stands out
+    /// without altering any terminal backend's Metal render path.
+    @Published var dimUnfocusedSplits: Bool {
+        didSet { save() }
+    }
+
+    @Published var unfocusedSplitDimOpacity: Double {
+        didSet {
+            let value = Self.validUnfocusedSplitDimOpacity(unfocusedSplitDimOpacity)
+            if unfocusedSplitDimOpacity != value {
+                unfocusedSplitDimOpacity = value
+                return
+            }
+            save()
+        }
+    }
+
     /// Link Zshell's shared coordination skill plus the native lifecycle
     /// integrations whose provider APIs provide semantic turn events. Other
     /// agents retain process recognition without inferred progress state.
@@ -864,6 +884,11 @@ final class AppSettings: nonisolated ObservableObject {
             Self.paneFocusRingOpacityRange.contains(
                 paneFocusRingOpacity
             ) ? paneFocusRingOpacity : Self.defaultPaneFocusRingOpacity
+        dimUnfocusedSplits =
+            toml["panes.dim-unfocused-splits"]?.bool ?? Self.defaultDimUnfocusedSplits
+        unfocusedSplitDimOpacity = Self.validUnfocusedSplitDimOpacity(
+            toml["panes.unfocused-split-dim-opacity"]?.double
+        )
         aiEnabled = toml["ai.enabled"]?.bool ?? true
         resumeAgentConversations = toml["ai.resume-conversations"]?.bool ?? true
         customAgentRecognitionRules = toml["ai.custom-recognition-rules"]?.bool ?? true
@@ -917,6 +942,19 @@ final class AppSettings: nonisolated ObservableObject {
     static func paneFocusRingOpacityMatchesDefault(_ value: Double) -> Bool {
         Int((value * 100).rounded())
             == Int((defaultPaneFocusRingOpacity * 100).rounded())
+    }
+
+    static func validUnfocusedSplitDimOpacity(_ value: Double?) -> Double {
+        guard let value, value.isFinite, unfocusedSplitDimOpacityRange.contains(value) else {
+            return defaultUnfocusedSplitDimOpacity
+        }
+        return value
+    }
+
+    static func unfocusedSplitDimOpacityMatchesDefault(_ value: Double) -> Bool {
+        value.isFinite
+            && Int((value * 100).rounded())
+                == Int((defaultUnfocusedSplitDimOpacity * 100).rounded())
     }
 
     private static func notifyFinishChoice(_ seconds: Double) -> Int {
@@ -1056,6 +1094,8 @@ final class AppSettings: nonisolated ObservableObject {
             && disabledCommands.isEmpty
             && showPaneFocusRing
             && Self.paneFocusRingOpacityMatchesDefault(paneFocusRingOpacity)
+            && dimUnfocusedSplits == Self.defaultDimUnfocusedSplits
+            && Self.unfocusedSplitDimOpacityMatchesDefault(unfocusedSplitDimOpacity)
             && aiEnabled
             && resumeAgentConversations
             && customAgentRecognitionRules
@@ -1139,6 +1179,8 @@ final class AppSettings: nonisolated ObservableObject {
         disabledCommands = []
         showPaneFocusRing = true
         paneFocusRingOpacity = Self.defaultPaneFocusRingOpacity
+        dimUnfocusedSplits = Self.defaultDimUnfocusedSplits
+        unfocusedSplitDimOpacity = Self.defaultUnfocusedSplitDimOpacity
         GlobalTerminalOverlay.shared.reloadHotkey()
         if !aiEnabled {
             do {
@@ -1625,6 +1667,10 @@ final class AppSettings: nonisolated ObservableObject {
             \.paneFocusRingOpacity,
             Self.paneFocusRingOpacityRange.contains(focusOpacity)
                 ? focusOpacity : Self.defaultPaneFocusRingOpacity)
+        assign(\.dimUnfocusedSplits, toml["panes.dim-unfocused-splits"]?.bool ?? Self.defaultDimUnfocusedSplits)
+        assign(
+            \.unfocusedSplitDimOpacity,
+            Self.validUnfocusedSplitDimOpacity(toml["panes.unfocused-split-dim-opacity"]?.double))
         let enabled = toml["ai.enabled"]?.bool ?? defaultAIEnabled
         if enabled != aiEnabled {
             do {
@@ -1906,6 +1952,12 @@ final class AppSettings: nonisolated ObservableObject {
         }
         if !Self.paneFocusRingOpacityMatchesDefault(paneFocusRingOpacity) {
             lines.append("panes.focus-ring-opacity = \(TOML.number(paneFocusRingOpacity))")
+        }
+        if dimUnfocusedSplits != Self.defaultDimUnfocusedSplits {
+            lines.append("panes.dim-unfocused-splits = true")
+        }
+        if !Self.unfocusedSplitDimOpacityMatchesDefault(unfocusedSplitDimOpacity) {
+            lines.append("panes.unfocused-split-dim-opacity = \(TOML.number(unfocusedSplitDimOpacity))")
         }
         if !aiEnabled {
             lines.append("ai.enabled = false")
