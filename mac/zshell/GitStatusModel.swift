@@ -139,6 +139,60 @@ final class GitStatusModel: nonisolated ObservableObject {
         var id: String { path }
     }
 
+    nonisolated struct StashEntry: Identifiable, Equatable, Sendable {
+        nonisolated struct FileChange: Identifiable, Equatable, Sendable {
+            let status: Character
+            let path: String
+            let originalPath: String?
+            let isUntracked: Bool
+
+            var id: String {
+                "\(isUntracked ? "u" : "t")\u{0}\(status)\u{0}\(originalPath ?? "")\u{0}\(path)"
+            }
+            var fileName: String { (path as NSString).lastPathComponent }
+            var directory: String {
+                let dir = (path as NSString).deletingLastPathComponent
+                return dir.isEmpty ? "" : dir
+            }
+        }
+
+        nonisolated struct LoadedFiles: Equatable, Sendable {
+            let files: [FileChange]
+            let omittedFileCount: Int
+            let hasUntrackedFiles: Bool
+        }
+
+        nonisolated struct LoadError: Error, Sendable {
+            let message: String
+        }
+
+        var id: String { oid }
+        let index: Int
+        let reference: String
+        let oid: String
+        let parentOID: String?
+        let untrackedParentOID: String?
+        let branch: String?
+        let message: String
+        let date: Date
+        var files: [FileChange] = []
+        /// File records past the retained cap. Zero when every path is kept.
+        var omittedFileCount = 0
+        var hasUntrackedFiles = false
+        var isLoadingFiles = false
+        var filesLoaded = false
+        var filesError: String?
+        /// Canonical repo that produced this snapshot. Mutations reject stale
+        /// stashes after the active terminal moves to another repository.
+        var repositoryRoot = ""
+
+        var shortOID: String { String(oid.prefix(7)) }
+
+        var relativeDate: String {
+            date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
+        }
+    }
+
     nonisolated struct Operation: Identifiable, Equatable, Sendable {
         enum State: Equatable, Sendable {
             case running
@@ -198,7 +252,10 @@ final class GitStatusModel: nonisolated ObservableObject {
     @Published private(set) var hasMoreRecentCommits = false
     @Published private(set) var isLoadingMoreCommits = false
     @Published private(set) var repositoryOperation: String?
+    @Published private(set) var stashes: [StashEntry] = []
     @Published private(set) var stashCount = 0
+    private var cachedStashFilesByOID: [String: StashEntry.LoadedFiles] = [:]
+    private var loadingStashOIDs: Set<String> = []
     @Published private(set) var isRefreshing = false
     /// True once a status load has completed for the current `rootPath`. The
     /// UI keeps showing resolved content during later event-driven refreshes
@@ -233,6 +290,7 @@ final class GitStatusModel: nonisolated ObservableObject {
     private var statusRequestID: UInt = 0
     private var statusTask: Task<StatusLoadResult, Never>?
     private var statusWatchdog: Task<Void, Never>?
+    private var stashFileTasks: [String: Task<Void, Never>] = [:]
     /// Coalesces an event that arrives while another refresh or mutation is
     /// running. Without polling, dropping that event could leave the snapshot
     /// stale indefinitely.
@@ -241,13 +299,20 @@ final class GitStatusModel: nonisolated ObservableObject {
     /// One expanded commit must not allocate an AppKit row for every path.
     /// Later records are still read so the next commit header stays aligned.
     private nonisolated static let maximumRetainedCommitFiles = 200
+    /// Bound parsed stash entries while keeping `stashCount` exact from reflogs.
+    private nonisolated static let maximumStashEntries = 50
+    private nonisolated static let maximumRetainedStashFiles = 200
     private var recentCommitLimit = recentCommitPageSize
     private var recentCommitLimitByRoot: [String: Int] = [:]
     /// Keeps a mutation globally exclusive even if the terminal changes cwd
     /// while its Git process is still running.
     private var runningOperationID: UUID?
 
-    deinit { statusTask?.cancel(); statusWatchdog?.cancel() }
+    deinit {
+        statusTask?.cancel()
+        statusWatchdog?.cancel()
+        stashFileTasks.values.forEach { $0.cancel() }
+    }
 
     var totalChangeCount: Int {
         mergeEntries.count + stagedEntries.count + changedEntries.count
@@ -271,6 +336,10 @@ final class GitStatusModel: nonisolated ObservableObject {
 
     func isCurrent(_ entry: Entry) -> Bool {
         entry.repositoryRoot.isEmpty || entry.repositoryRoot == repoRoot
+    }
+
+    func isCurrent(_ stash: StashEntry) -> Bool {
+        stash.repositoryRoot.isEmpty || stash.repositoryRoot == repoRoot
     }
 
     /// Returns a Git decoration only when `absolutePath` belongs to the
@@ -853,22 +922,159 @@ final class GitStatusModel: nonisolated ObservableObject {
         )
     }
 
-    func stash(includeUntracked: Bool = true) {
+    func stash(
+        message: String? = nil,
+        includeUntracked: Bool = true,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) {
         guard totalChangeCount > 0 else {
-            failImmediately(String(localized: "There are no changes to stash"))
+            failImmediately(String(localized: "There are no changes to stash"), completion: completion)
             return
         }
+        if !includeUntracked,
+            mergeEntries.isEmpty,
+            stagedEntries.isEmpty,
+            changedEntries.allSatisfy({ $0.staged == "?" })
+        {
+            failImmediately(String(localized: "There are no tracked changes to stash"), completion: completion)
+            return
+        }
+        let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var args = ["stash", "push"]
         if includeUntracked { args.append("--include-untracked") }
-        perform(label: String(localized: "Stash changes"), commands: [args])
+        if !trimmed.isEmpty { args += ["-m", trimmed] }
+        perform(label: String(localized: "Stash changes"), commands: [args], completion: completion)
     }
 
-    func stashPop() {
-        guard stashCount > 0 else {
-            failImmediately(String(localized: "There are no stashes to pop"))
+    func stashPop(completion: (@MainActor (Bool) -> Void)? = nil) {
+        if let latest = stashes.first {
+            stashPop(latest, completion: completion)
             return
         }
-        perform(label: String(localized: "Pop stash"), commands: [["stash", "pop"]])
+        guard stashCount > 0 else {
+            failImmediately(String(localized: "There are no stashes to pop"), completion: completion)
+            return
+        }
+        perform(label: String(localized: "Pop stash"), commands: [["stash", "pop"]], completion: completion)
+    }
+
+    func stashApply(
+        _ entry: StashEntry,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        guard validate(entry) else {
+            completion?(false)
+            return
+        }
+        perform(
+            label: String(localized: "Apply \(entry.reference)"),
+            commands: [["stash", "apply", entry.reference]],
+            expectedStash: (entry.reference, entry.oid),
+            completion: completion
+        )
+    }
+
+    func stashPop(
+        _ entry: StashEntry,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        guard validate(entry) else {
+            completion?(false)
+            return
+        }
+        perform(
+            label: String(localized: "Pop \(entry.reference)"),
+            commands: [["stash", "pop", entry.reference]],
+            expectedStash: (entry.reference, entry.oid),
+            completion: completion
+        )
+    }
+
+    func stashDrop(
+        _ entry: StashEntry,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        guard validate(entry) else {
+            completion?(false)
+            return
+        }
+        perform(
+            label: String(localized: "Drop \(entry.reference)"),
+            commands: [["stash", "drop", entry.reference]],
+            requiresStableHead: false,
+            expectedStash: (entry.reference, entry.oid),
+            completion: completion
+        )
+    }
+
+    func loadStashFiles(for entry: StashEntry) {
+        guard remoteEndpoint == nil, isRepo, isCurrent(entry), !entry.oid.isEmpty else { return }
+        if let cached = cachedStashFilesByOID[entry.oid] {
+            applyLoadedStashFiles(cached, forOID: entry.oid)
+            return
+        }
+        guard !loadingStashOIDs.contains(entry.oid) else { return }
+
+        let oid = entry.oid
+        let parentOID = entry.parentOID
+        let untrackedParentOID = entry.untrackedParentOID
+        let root = repoRoot
+        let generation = contextGeneration
+        guard !root.isEmpty else { return }
+
+        loadingStashOIDs.insert(oid)
+        updateStashes(withOID: oid) { stash in
+            stash.isLoadingFiles = true
+            stash.filesError = nil
+        }
+
+        let task = Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                Self.loadStashFilesPayload(
+                    oid: oid,
+                    parentOID: parentOID,
+                    untrackedParentOID: untrackedParentOID,
+                    in: root
+                )
+            }.value
+            guard let self else { return }
+            self.loadingStashOIDs.remove(oid)
+            self.stashFileTasks.removeValue(forKey: oid)
+            guard self.contextGeneration == generation, self.repoRoot == root else { return }
+            switch outcome {
+            case .success(let loaded):
+                self.cachedStashFilesByOID[oid] = loaded
+                self.applyLoadedStashFiles(loaded, forOID: oid)
+            case .failure(let error):
+                self.updateStashes(withOID: oid) { stash in
+                    stash.isLoadingFiles = false
+                    stash.filesLoaded = false
+                    stash.filesError = error.message
+                }
+            }
+        }
+        stashFileTasks[oid] = task
+    }
+
+    private func applyLoadedStashFiles(_ loaded: StashEntry.LoadedFiles, forOID oid: String) {
+        updateStashes(withOID: oid) { stash in
+            stash.files = loaded.files
+            stash.omittedFileCount = loaded.omittedFileCount
+            stash.hasUntrackedFiles = loaded.hasUntrackedFiles
+            stash.isLoadingFiles = false
+            stash.filesLoaded = true
+            stash.filesError = nil
+        }
+    }
+
+    private func updateStashes(withOID oid: String, mutate: (inout StashEntry) -> Void) {
+        var updated = stashes
+        var changed = false
+        for index in updated.indices where updated[index].oid == oid {
+            mutate(&updated[index])
+            changed = true
+        }
+        if changed { stashes = updated }
     }
 
     func initializeRepository(completion: (@MainActor (Bool) -> Void)? = nil) {
@@ -898,12 +1104,25 @@ final class GitStatusModel: nonisolated ObservableObject {
         return true
     }
 
+    private func validate(_ stash: StashEntry) -> Bool {
+        guard isCurrent(stash) else {
+            failImmediately(String(localized: "Repository changed; refresh and try the Git action again"))
+            return false
+        }
+        guard !stash.reference.isEmpty, !stash.reference.hasPrefix("-"), !stash.oid.isEmpty else {
+            failImmediately(String(localized: "Stashes changed before this action could run. Review the updated stash list and try again."))
+            return false
+        }
+        return true
+    }
+
     private func perform(
         label: String,
         commands: [[String]],
         directory: String? = nil,
         requiresStableHead: Bool = true,
         requiresStableUpstream: Bool = false,
+        expectedStash: (reference: String, oid: String)? = nil,
         worktreeOperation: (@Sendable (String) async throws -> String)? = nil,
         completion: (@MainActor (Bool) -> Void)? = nil
     ) {
@@ -981,6 +1200,24 @@ final class GitStatusModel: nonisolated ObservableObject {
                                 : String(
                                     localized:
                                         "Branch or HEAD changed before the Git action could run. Review the current changes and try again.")
+                            return CommandBatchResult(
+                                output: message, failureCode: -1, failureMessage: message
+                            )
+                        }
+                    }
+                    if let expectedStash {
+                        // Reflog indices shift whenever another stash is pushed, popped, or dropped.
+                        // Verify the target ref still resolves to the inspected OID before mutating it.
+                        let resolved = Self.runGit(
+                            ["rev-parse", "--verify", "--quiet", "\(expectedStash.reference)^{commit}"],
+                            in: expectedRepositoryRoot
+                        )
+                        let liveOID = Self.strippingTrailingLineEnding(resolved.stdout)
+                        guard resolved.status == 0, liveOID == expectedStash.oid else {
+                            let message = String(
+                                localized:
+                                    "Stashes changed before this action could run. Review the updated stash list and try again."
+                            )
                             return CommandBatchResult(
                                 output: message, failureCode: -1, failureMessage: message
                             )
@@ -1261,7 +1498,12 @@ final class GitStatusModel: nonisolated ObservableObject {
         hasMoreRecentCommits = false
         isLoadingMoreCommits = false
         repositoryOperation = nil
+        stashes = []
         stashCount = 0
+        cachedStashFilesByOID.removeAll()
+        loadingStashOIDs.removeAll()
+        stashFileTasks.values.forEach { $0.cancel() }
+        stashFileTasks.removeAll()
         invalidateStatusRefresh()
         isBusy = runningOperationID != nil
         operation = failedOperation
@@ -1328,7 +1570,28 @@ final class GitStatusModel: nonisolated ObservableObject {
             hasMoreRecentCommits = result.hasMoreRecentCommits
         }
         if !sameRepository || result.loadedDetails.contains(.operation) { repositoryOperation = result.repositoryOperation }
-        if !sameRepository || result.loadedDetails.contains(.stash) { stashCount = result.stashCount }
+        if !sameRepository {
+            cachedStashFilesByOID.removeAll()
+            loadingStashOIDs.removeAll()
+        }
+        if !sameRepository || result.loadedDetails.contains(.stash) {
+            stashCount = result.stashCount
+            let activeOIDs = Set(result.stashes.map(\.oid))
+            cachedStashFilesByOID = cachedStashFilesByOID.filter { activeOIDs.contains($0.key) }
+            stashes = result.stashes.map { stash in
+                var stash = stash
+                stash.repositoryRoot = result.topLevel
+                if let cached = cachedStashFilesByOID[stash.oid] {
+                    stash.files = cached.files
+                    stash.omittedFileCount = cached.omittedFileCount
+                    stash.hasUntrackedFiles = cached.hasUntrackedFiles
+                    stash.filesLoaded = true
+                } else if loadingStashOIDs.contains(stash.oid) {
+                    stash.isLoadingFiles = true
+                }
+                return stash
+            }
+        }
         detailError = result.detailError
 
         let entries = result.entries.map { entry in
@@ -1401,6 +1664,7 @@ final class GitStatusModel: nonisolated ObservableObject {
         var recentCommits: [RecentCommit] = []
         var hasMoreRecentCommits = false
         var repositoryOperation: String?
+        var stashes: [StashEntry] = []
         var stashCount = 0
         var loadedDetails: Set<Detail> = []
         var detailError: String?
@@ -1417,7 +1681,9 @@ final class GitStatusModel: nonisolated ObservableObject {
                     recentCommits = previous.recentCommits
                     hasMoreRecentCommits = previous.hasMoreRecentCommits
                 case .operation: repositoryOperation = previous.repositoryOperation
-                case .stash: stashCount = previous.stashCount
+                case .stash:
+                    stashes = previous.stashes
+                    stashCount = previous.stashCount
                 }
                 loadedDetails.insert(detail)
             }
@@ -1690,8 +1956,30 @@ final class GitStatusModel: nonisolated ObservableObject {
             ["rev-list", "--walk-reflogs", "--count", "--ignore-missing", "refs/stash"], in: repoRoot
         )
         if stash.status == 0 {
-            result.stashCount = Int(stash.stdout.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-            result.loadedDetails.insert(.stash)
+            let count = Int(stash.stdout.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+            result.stashCount = count
+            if count == 0 {
+                result.stashes = []
+                result.loadedDetails.insert(.stash)
+            } else {
+                // Skip spawning `git stash list` when no stashes exist; when present,
+                // NUL-delimited records with an ASCII unit separator preserve messages
+                // containing pipes, colons, quotes, or control characters.
+                let stashList = statusGit(
+                    [
+                        "stash", "list", "-n", "\(Self.maximumStashEntries)",
+                        "--no-show-signature", "--no-notes", "-z",
+                        "--format=%H%x1f%gd%x1f%ct%x1f%P%x1f%gs",
+                    ],
+                    in: repoRoot
+                )
+                if stashList.status == 0 {
+                    result.stashes = parseStashes(stashList.stdout)
+                    result.loadedDetails.insert(.stash)
+                } else {
+                    recordFailure(stashList)
+                }
+            }
         } else {
             recordFailure(stash)
         }
@@ -2088,6 +2376,195 @@ final class GitStatusModel: nonisolated ObservableObject {
                 ))
         }
         return commits
+    }
+
+    nonisolated static func parseStashes(_ output: String) -> [StashEntry] {
+        // Records are NUL-delimited (`git stash list -z`), or `\x1e`-delimited
+        // if supplied by a fixture without NUL separators.
+        let separator: Unicode.Scalar = output.unicodeScalars.contains("\0") ? "\0" : "\u{1e}"
+        let records = output.unicodeScalars.split(separator: separator, omittingEmptySubsequences: true)
+        var entries: [StashEntry] = []
+        entries.reserveCapacity(records.count)
+        for (position, rawRecord) in records.enumerated() {
+            var record = String(rawRecord)
+            if separator == "\u{1e}", record.hasPrefix("\n") {
+                record.removeFirst()
+            }
+            let fields = record.unicodeScalars.split(separator: "\u{1f}", maxSplits: 4, omittingEmptySubsequences: false)
+            guard fields.count == 5,
+                let timestamp = TimeInterval(String(fields[2]))
+            else { continue }
+            let oid = String(fields[0])
+            guard !oid.isEmpty else { continue }
+            let rawReference = String(fields[1])
+            let index = parseStashIndex(from: rawReference, fallback: position)
+            let reference = rawReference.isEmpty ? "stash@{\(index)}" : rawReference
+            let parents = String(fields[3]).split(separator: " ").map(String.init)
+            let parentOID = parents.first
+            let untrackedParentOID = parents.count >= 3 ? parents[2] : nil
+            let (branch, message) = parseStashSubject(String(fields[4]), fallback: reference)
+            entries.append(
+                StashEntry(
+                    index: index,
+                    reference: reference,
+                    oid: oid,
+                    parentOID: parentOID,
+                    untrackedParentOID: untrackedParentOID,
+                    branch: branch,
+                    message: message,
+                    date: Date(timeIntervalSince1970: timestamp)
+                )
+            )
+        }
+        return entries
+    }
+
+    private nonisolated static func parseStashIndex(from reference: String, fallback: Int) -> Int {
+        guard reference.hasPrefix("stash@{"), reference.hasSuffix("}") else { return fallback }
+        let inner = reference.dropFirst("stash@{".count).dropLast()
+        return Int(inner) ?? fallback
+    }
+
+    private nonisolated static func parseStashSubject(
+        _ raw: String, fallback: String
+    ) -> (branch: String?, message: String) {
+        let trimmed = raw.trimmingCharacters(in: .newlines)
+        guard !trimmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return (nil, fallback)
+        }
+        for (prefix, isWIP) in [("WIP on ", true), ("On ", false)] {
+            guard trimmed.hasPrefix(prefix) else { continue }
+            let remainder = trimmed.dropFirst(prefix.count)
+            guard let separator = remainder.range(of: ": ") else { break }
+            let rawBranch = String(remainder[..<separator.lowerBound])
+            let branch = rawBranch.isEmpty || rawBranch == "(no branch)" ? nil : rawBranch
+            let detail = String(remainder[separator.upperBound...])
+            if detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return (branch, trimmed)
+            }
+            return (branch, isWIP ? "WIP: " + detail : detail)
+        }
+        return (nil, trimmed)
+    }
+
+    nonisolated static func parseStashFiles(
+        trackedOutput: String,
+        untrackedOutput: String?,
+        limit: Int = maximumRetainedStashFiles
+    ) -> StashEntry.LoadedFiles {
+        var files: [StashEntry.FileChange] = []
+        var omittedFileCount = 0
+
+        let trackedChunks = trackedOutput.unicodeScalars.split(separator: "\0", omittingEmptySubsequences: false)
+        var index = 0
+        while index < trackedChunks.count {
+            let token = String(trackedChunks[index])
+            if token.isEmpty {
+                index += 1
+                continue
+            }
+            guard let status = token.first, "ACDMRTUXB".contains(status),
+                token.dropFirst().allSatisfy({ ("0" ... "9").contains($0) })
+            else {
+                break
+            }
+            let pathCount = status == "R" || status == "C" ? 2 : 1
+            guard index + pathCount < trackedChunks.count,
+                !trackedChunks[index + 1].isEmpty,
+                pathCount == 1 || !trackedChunks[index + 2].isEmpty
+            else { break }
+            if files.count < limit {
+                files.append(
+                    StashEntry.FileChange(
+                        status: status,
+                        path: String(trackedChunks[index + pathCount]),
+                        originalPath: pathCount == 2 ? String(trackedChunks[index + 1]) : nil,
+                        isUntracked: false
+                    )
+                )
+            } else {
+                omittedFileCount += 1
+            }
+            index += pathCount + 1
+        }
+
+        var hasUntrackedFiles = false
+        if let untrackedOutput, !untrackedOutput.isEmpty {
+            let untrackedPaths = untrackedOutput.unicodeScalars.split(separator: "\0", omittingEmptySubsequences: true)
+            hasUntrackedFiles = !untrackedPaths.isEmpty
+            for path in untrackedPaths {
+                if files.count < limit {
+                    files.append(
+                        StashEntry.FileChange(
+                            status: "?",
+                            path: String(path),
+                            originalPath: nil,
+                            isUntracked: true
+                        )
+                    )
+                } else {
+                    omittedFileCount += 1
+                }
+            }
+        }
+
+        return StashEntry.LoadedFiles(
+            files: files,
+            omittedFileCount: omittedFileCount,
+            hasUntrackedFiles: hasUntrackedFiles
+        )
+    }
+
+    private nonisolated static func loadStashFilesPayload(
+        oid: String,
+        parentOID: String?,
+        untrackedParentOID: String?,
+        in root: String
+    ) -> Result<StashEntry.LoadedFiles, StashEntry.LoadError> {
+        // Git's empty tree object lets root commits stored as stashes diff cleanly.
+        let base = parentOID ?? "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+        let trackedRun = runGit(
+            ["diff", "--name-status", "-z", "--no-ext-diff", "--no-textconv", base, oid],
+            in: root,
+            timeout: 10
+        )
+        guard trackedRun.status == 0 else {
+            return .failure(
+                StashEntry.LoadError(
+                    message: gitFailureMessage(
+                        trackedRun,
+                        fallback: String(localized: "Unable to read stash files.")
+                    )
+                )
+            )
+        }
+
+        var untrackedOutput: String?
+        if let untrackedParentOID {
+            let untrackedRun = runGit(
+                ["ls-tree", "-r", "-z", "--name-only", untrackedParentOID],
+                in: root,
+                timeout: 10
+            )
+            guard untrackedRun.status == 0 else {
+                return .failure(
+                    StashEntry.LoadError(
+                        message: gitFailureMessage(
+                            untrackedRun,
+                            fallback: String(localized: "Unable to read stash files.")
+                        )
+                    )
+                )
+            }
+            untrackedOutput = untrackedRun.stdout
+        }
+
+        return .success(
+            parseStashFiles(
+                trackedOutput: trackedRun.stdout,
+                untrackedOutput: untrackedOutput
+            )
+        )
     }
 
     nonisolated static func detectRepositoryOperation(gitDirectory: String) -> String? {

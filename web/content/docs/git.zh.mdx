@@ -127,6 +127,20 @@ zshell +session check --project PROJECT_ID --session SESSION_ID
 zshell +session close --project PROJECT_ID --session SESSION_ID --remove-worktree
 ```
 
+<span id="贮藏" data-canonical-heading="stashes" />
+
+## 贮藏 [#stashes]
+
+从 **⋯** 菜单、**贮藏** 标题栏或命令面板中选择 **贮藏更改**，即可保存本地更改。可以填写可选说明，或直接按 <kbd>Return</kbd> 使用 Git 默认摘要，并可切换 **包含未跟踪的文件**（默认勾选）。
+
+本地仓库存在贮藏时，**最近提交** 上方会显示可折叠的 **贮藏** 分区（最多展示最新 50 条）：
+
+- 点击某条贮藏可展开其变更文件，包括保存在 `stash^3` 中的未跟踪文件。
+- 点击展开后的任意文件，可在 Diff 视图中查看只读差异。
+- 将鼠标移到贮藏行上或打开右键菜单，可执行 **应用贮藏**、**弹出贮藏**、**删除贮藏** 或 **拷贝贮藏引用**。
+
+**删除贮藏** 执行前会弹出确认对话框，明确列出贮藏引用与摘要。在执行应用、弹出或删除之前，Zshell 会校验该引用是否仍指向相同的提交 OID；如果期间贮藏列表已变动，操作会安全中止并刷新列表。
+
 <span id="远端" data-canonical-heading="remotes" />
 
 ## 远端 [#remotes]
@@ -140,7 +154,7 @@ zshell +session close --project PROJECT_ID --session SESSION_ID --remove-worktre
 | **Push** | 推送当前分支 |
 | **Publish Branch** | 推送还没有 upstream 的分支；远端不止一个时让你选 |
 | **Sync Changes** | 先 fast-forward 拉取，再推送 |
-| **Stash All Changes** | 把所有改动（含未跟踪文件）存进 stash |
+| **Stash Changes** | 将本地改动存进贮藏，支持可选说明与未跟踪文件开关 |
 | **Pop Stash** | 恢复最近一次 stash |
 
 分支旁边的徽章显示你比 upstream **↓ 落后**和 **↑ 领先**多少。

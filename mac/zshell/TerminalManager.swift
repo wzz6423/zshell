@@ -2069,6 +2069,30 @@ final class TerminalManager: nonisolated ObservableObject {
         )
     }
 
+    /// Opens the selected path as captured in a Git stash.
+    func openStashDiff(
+        repoRoot: String,
+        path: String,
+        stashOID: String,
+        stashReference: String,
+        parentOID: String?,
+        status: Character,
+        untracked: Bool,
+        origPath: String?
+    ) {
+        guard AppSettings.shared.isCommandEnabled(.openStashDiff) else { return }
+        selectedProject?.openStashDiff(
+            repoRoot: repoRoot,
+            path: path,
+            stashOID: stashOID,
+            stashReference: stashReference,
+            parentOID: parentOID,
+            status: status,
+            untracked: untracked,
+            origPath: origPath
+        )
+    }
+
     /// Saves the focused pane if it holds a file or an editable diff.
     func saveSelectedFile() {
         guard AppSettings.shared.isCommandEnabled(.saveFile) else { return }
@@ -2634,5 +2658,27 @@ final class TerminalManager: nonisolated ObservableObject {
             selectedProjectID = projects.first?.id
         }
         return true
+    }
+}
+
+extension PaletteCommand {
+    @MainActor
+    static func gitStashCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        let candidates: [(AppCommand, String)] = [
+            (.gitStash, "tray.and.arrow.down"),
+            (.gitStashApply, "tray.and.arrow.up"),
+            (.gitStashPop, "arrow.uturn.up"),
+            (.gitStashDrop, "trash"),
+        ]
+        return candidates.compactMap { command, symbol in
+            guard manager.canPerformPanelCommand(command) else { return nil }
+            return PaletteCommand(
+                id: command.rawValue,
+                verbatimTitle: command.title,
+                systemImage: symbol
+            ) {
+                manager.performPanelCommand(command)
+            }
+        }
     }
 }

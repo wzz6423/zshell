@@ -49,6 +49,7 @@ class GitStatusParserTests(unittest.TestCase):
             "import CryptoKit\n"
             "struct Worktree: Equatable, Sendable {}\n"
             "struct RecentCommit: Equatable, Sendable {}\n"
+            "struct StashEntry: Equatable, Sendable {}\n"
             + review_types + "\n"
             "struct GitStatusModel {\n"
             + review_fingerprints + entry + result + parser

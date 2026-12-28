@@ -112,6 +112,8 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     /// comparison in the tab strip.
     let commitParentHash: String?
     let commitStatus: Character?
+    /// Reflog label (for example `stash@{0}`) when displaying a stashed file.
+    let stashReference: String?
     let treeComparison: TreeComparison?
     /// Previous path when the change is a rename/copy; the "before" side
     /// reads from here so renames diff old file → new file like VS Code.
@@ -179,6 +181,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         commitHash: String? = nil,
         commitParentHash: String? = nil,
         commitStatus: Character? = nil,
+        stashReference: String? = nil,
         treeComparison: TreeComparison? = nil,
         draftID: UUID = UUID(),
         recoveringDraft: Bool = false
@@ -192,6 +195,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         self.commitHash = commitHash
         self.commitParentHash = commitParentHash
         self.commitStatus = commitStatus
+        self.stashReference = stashReference
         self.treeComparison = treeComparison
         web.fileName = name
         web.fileID = path
@@ -246,6 +250,9 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     isolated deinit { EditorDraftStore.shared.unregister(draftID, owner: id) }
 
     var title: String {
+        if let stashReference {
+            return "\(name) (\(stashReference))"
+        }
         if let commitHash {
             let after = "\(name) (\(commitHash.prefix(7)))"
             guard let commitParentHash else { return after }
@@ -318,8 +325,15 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                     old = Self.gitContent("\(treeComparison.before):\(oldPath)", in: root)
                     new = Self.gitContent("\(treeComparison.after):\(path)", in: root)
                 } else if let commitHash {
-                    old = Self.gitContent("\(commitHash)^:\(oldPath)", in: root)
-                    new = Self.gitContent("\(commitHash):\(path)", in: root)
+                    if untracked {
+                        // Untracked files saved with `git stash push --include-untracked` live in
+                        // the stash commit's third parent (`^3`), which has no base tree.
+                        old = .missing
+                        new = Self.gitContent("\(commitHash)^3:\(path)", in: root)
+                    } else {
+                        old = Self.gitContent("\(commitHash)^:\(oldPath)", in: root)
+                        new = Self.gitContent("\(commitHash):\(path)", in: root)
+                    }
                 } else if staged {
                     old = Self.gitContent("HEAD:\(oldPath)", in: root)
                     // An explicit stage keeps Git from parsing a leading `0:` through `3:` as a stage selector.
@@ -583,7 +597,11 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         if let comparison = treeComparison {
             version = isOld ? comparison.before : comparison.after
         } else if let commitHash {
-            version = isOld ? commitParentHash ?? "\(commitHash)^" : commitHash
+            if untracked {
+                version = isOld ? "empty" : "\(commitHash)^3"
+            } else {
+                version = isOld ? commitParentHash ?? "\(commitHash)^" : commitHash
+            }
         } else if staged {
             version = isOld ? "HEAD" : "index"
         } else {
