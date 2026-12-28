@@ -799,12 +799,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             decisionHandler(.cancel)
             return
         }
-        if remoteRouting != nil, navigationAction.targetFrame?.isMainFrame == true,
-            BrowserRemoteRouting.routedURL(url) != url
-        {
-            reroutedNavigation = true
+        if remoteRouting != nil, BrowserRemoteRouting.isDirectLoopback(url) {
             decisionHandler(.cancel)
-            load(navigationAction.request)
+            let routed = BrowserRemoteRouting.routedURL(url)
+            if navigationAction.targetFrame?.isMainFrame == true, routed != url {
+                reroutedNavigation = true
+                load(navigationAction.request)
+            }
             return
         }
         let handledSchemes = ["http", "https", "file", "about", "data", "blob"]

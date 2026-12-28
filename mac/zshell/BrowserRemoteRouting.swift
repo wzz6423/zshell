@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import Foundation
 import Network
 import WebKit
@@ -81,28 +82,48 @@ final class BrowserRemoteRouting: ObservableObject {
         return components.url ?? url
     }
 
-    nonisolated private static func isDirectLoopback(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[].")) else { return false }
-        return host == "localhost" || host == "::1" || host == "::" || host == "0.0.0.0" || host.hasPrefix("::ffff:7f")
-            || (host.hasPrefix("127.") && IPv4Address(host) != nil)
+    nonisolated static func isDirectLoopback(_ url: URL) -> Bool {
+        directLoopbackTarget(url) != nil
     }
 
     /// The remote address a direct loopback URL asks for. The alias keeps it,
     /// so a service bound only to 127.0.0.2 or ::1 is still the one reached.
     nonisolated private static func directLoopbackTarget(_ url: URL) -> String? {
-        guard isDirectLoopback(url),
-            let host = url.host?.lowercased()
-                .trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
-        else { return nil }
-        if host == "localhost" || host == "::1" { return host }
-        // Wildcard listeners answer on localhost; their bind addresses name no host.
-        if host == "0.0.0.0" || host == "::" { return "localhost" }
-        if let mapped = IPv6Address(host) {
-            let bytes = Array(mapped.rawValue)
-            guard bytes[10] == 0xff, bytes[11] == 0xff else { return nil }
-            return bytes[12...].map(String.init).joined(separator: ".")
+        guard let rawHost = url.host?.lowercased(), !rawHost.isEmpty else { return nil }
+        if rawHost.contains(":") {
+            // Strip optional brackets, trailing dot, and IPv6 zone ID (e.g. %lo0 or %25lo0).
+            let unbracketed = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+            let zoneStripped =
+                unbracketed.split(separator: "%", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)
+                ?? unbracketed
+            guard let address = IPv6Address(zoneStripped) else { return nil }
+            let bytes = Array(address.rawValue)
+            if bytes == Array(IPv6Address.loopback.rawValue) { return "::1" }
+            if bytes.allSatisfy({ $0 == 0 }) { return "localhost" }
+            guard bytes[..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff else { return nil }
+            if bytes[12] == 127 {
+                return bytes[12...].map(String.init).joined(separator: ".")
+            }
+            // Wildcard listeners answer on localhost; their bind addresses name no host.
+            if bytes[12...].allSatisfy({ $0 == 0 }) { return "localhost" }
+            return nil
         }
-        return IPv4Address(host).map { Array($0.rawValue).map(String.init).joined(separator: ".") }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        guard !host.isEmpty, !host.contains(where: \.isWhitespace) else { return nil }
+        if host == "localhost" { return "localhost" }
+        // inet_aton matches the legacy/BSD numeric IPv4 forms CFNetwork accepts,
+        // such as 2130706433, 0x7f000001, 0177.1, 127.1, 0, and 0x0.
+        var address = in_addr()
+        guard host.utf8.allSatisfy({ $0 != 0 }), inet_aton(host, &address) == 1 else { return nil }
+        let value = UInt32(bigEndian: address.s_addr)
+        let first = UInt8((value >> 24) & 0xff)
+        if first == 127 {
+            let bytes = [first, UInt8((value >> 16) & 0xff), UInt8((value >> 8) & 0xff), UInt8(value & 0xff)]
+            return bytes.map(String.init).joined(separator: ".")
+        }
+        // Wildcard listeners answer on localhost; their bind addresses name no host.
+        if value == 0 { return "localhost" }
+        return nil
     }
 
     nonisolated private static func alias(for target: String) -> String {
@@ -151,11 +172,23 @@ final class BrowserRemoteRouting: ObservableObject {
     /// Fail closed for loopback URLs that page scripts or redirects produce
     /// outside the bridge below.
     private static let loopbackRuleSource = #"""
-        [{"trigger":{"url-filter":"^[a-z]+://localhost\\.?[:/]"},"action":{"type":"block"}},
-        {"trigger":{"url-filter":"^[a-z]+://127\\."},"action":{"type":"block"}},
-        {"trigger":{"url-filter":"^[a-z]+://0\\.0\\.0\\.0[:/]"},"action":{"type":"block"}},
-        {"trigger":{"url-filter":"^[a-z]+://\\[::1?\\]"},"action":{"type":"block"}},
-        {"trigger":{"url-filter":"^[a-z]+://\\[::ffff:7f"},"action":{"type":"block"}}]
+        [{"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?localhost\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?127\\."},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0+\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0+\\.0+\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0+\\.0+\\.0+\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0+\\.0+\\.0+\\.0+\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0x0+\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0x0*7f\\."},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0x0*7f[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0+177\\."},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?0+177[0-7][0-7][0-7][0-7][0-7][0-7][0-7][0-7]\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?21[34][0-9][0-9][0-9][0-9][0-9][0-9][0-9]\\.?[:/?#]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?\\[[0:]+1?[\\]%]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?\\[[0:]+ffff:7f[0-9a-f][0-9a-f]:"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?\\[[0:]+ffff:127\\."},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?\\[[0:]+ffff:0+\\.0+\\.0+\\.0+\\.?[\\]%]"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^[a-z]+://([^/?#]*@)?\\[[0:]+ffff:0+:0+[\\]%]"},"action":{"type":"block"}}]
         """#
 
     static let loopbackMessageName = "zshellRemoteLoopback"
@@ -473,7 +506,11 @@ final class BrowserRemoteRouting: ObservableObject {
         try await ensureConnected()
         guard let faviconSession else { throw CancellationError() }
         var request = request
-        request.url = request.url.map(Self.routedURL)
+        if let url = request.url {
+            let routed = Self.routedURL(url)
+            guard !Self.isDirectLoopback(routed) else { throw URLError(.unsupportedURL) }
+            request.url = routed
+        }
         return try await BrowserFaviconDownload.data(for: request, session: faviconSession, delegate: FaviconRedirects())
     }
 
@@ -509,7 +546,14 @@ nonisolated private final class FaviconRedirects: NSObject, URLSessionTaskDelega
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         var request = request
-        request.url = request.url.map(BrowserRemoteRouting.routedURL)
+        if let url = request.url {
+            let routed = BrowserRemoteRouting.routedURL(url)
+            guard !BrowserRemoteRouting.isDirectLoopback(routed) else {
+                completionHandler(nil)
+                return
+            }
+            request.url = routed
+        }
         completionHandler(request)
     }
 

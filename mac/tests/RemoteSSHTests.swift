@@ -17,16 +17,21 @@ struct RemoteSSHTests {
         expect(endpoint.destination == "dev@example.com", "destination")
         let quotedTerminal = try endpoint.terminalArguments(remoteDirectory: "/srv/a'b")
         expect(
-            quotedTerminal.suffix(3)
-                == ["-t", "dev@example.com", "cd -- '/srv/a'\\''b' && exec \"${SHELL:-/bin/sh}\" -l"],
+            quotedTerminal.suffix(4)
+                == ["-t", "--", "dev@example.com", "cd -- '/srv/a'\\''b' && exec \"${SHELL:-/bin/sh}\" -l"],
             "terminal argv quotes the remote directory"
         )
         // A leading tilde must stay unquoted so the remote shell expands it.
         let tildeTerminal = try endpoint.terminalArguments(remoteDirectory: "~/my repo")
         expect(
-            tildeTerminal.suffix(3)
-                == ["-t", "dev@example.com", "cd -- ~/'my repo' && exec \"${SHELL:-/bin/sh}\" -l"],
+            tildeTerminal.suffix(4)
+                == ["-t", "--", "dev@example.com", "cd -- ~/'my repo' && exec \"${SHELL:-/bin/sh}\" -l"],
             "terminal argv expands a tilde remote directory"
+        )
+        let plainTerminal = try endpoint.terminalArguments(remoteDirectory: nil)
+        expect(
+            plainTerminal.suffix(3) == ["-t", "--", "dev@example.com"],
+            "terminal argv separates options from destination"
         )
         let transport = try endpoint.transportArguments(
             connectTimeout: 2.1,
@@ -36,7 +41,12 @@ struct RemoteSSHTests {
         expect(transport.contains("NumberOfPasswordPrompts=0"), "password prompts disabled")
         expect(transport.contains("StrictHostKeyChecking=yes"), "unknown hosts rejected")
         expect(transport.contains("ConnectTimeout=3"), "connect timeout rounded up")
-        expect(transport.suffix(2) == ["dev@example.com", "'printf' '%s' 'a'\\''b'"], "command quoted")
+        expect(transport.suffix(3) == ["--", "dev@example.com", "'printf' '%s' 'a'\\''b'"], "command quoted")
+        let forwarding = try endpoint.forwardingArguments(controlPath: "/tmp/control", connectTimeout: 2)
+        expect(
+            forwarding.suffix(3) == ["-N", "--", "dev@example.com"],
+            "forwarding argv separates options from destination"
+        )
 
         let passwordAuthentication = SSHAuthentication.password
         let passwordArguments = try endpoint.transportArguments(
@@ -141,7 +151,9 @@ struct RemoteSSHTests {
             "listing parse marks directories and hides .git"
         )
 
-        for invalid in ["", "-proxy", "bad host"] {
+        for invalid in [
+            "", "-proxy", "bad host", "example.com\u{0000}", "example\n.com", "example.com\u{001b}", "example.com\u{007f}",
+        ] {
             do {
                 _ = try SSHEndpoint(host: invalid)
                 preconditionFailure("invalid host accepted")
@@ -149,11 +161,30 @@ struct RemoteSSHTests {
                 passed += 1
             }
         }
-        do {
-            _ = try SSHEndpoint(host: "example.com", user: "bad user")
-            preconditionFailure("invalid user accepted")
-        } catch {
-            passed += 1
+        for invalidUser in [
+            "bad user", "bad@user", "-oProxyCommand=id;#", "-root", "dev\u{0000}", "dev\nname", "dev\u{001b}",
+        ] {
+            do {
+                _ = try SSHEndpoint(host: "example.com", user: invalidUser)
+                preconditionFailure("invalid user accepted: \(invalidUser.debugDescription)")
+            } catch {
+                passed += 1
+            }
+        }
+        for invalidJSON in [
+            #"{"host":"-oProxyCommand=id"}"#,
+            #"{"host":"example.com","user":"-oProxyCommand=id;#"}"#,
+            #"{"host":"example\u0007.com"}"#,
+            #"{"host":"example.com","user":"dev\u0000"}"#,
+            #"{"host":"example.com","port":65536}"#,
+            #"{"host":""}"#,
+        ] {
+            do {
+                _ = try JSONDecoder().decode(SSHEndpoint.self, from: Data(invalidJSON.utf8))
+                preconditionFailure("invalid endpoint JSON accepted: \(invalidJSON)")
+            } catch {
+                passed += 1
+            }
         }
         do {
             _ = try SSHEndpoint(host: "example.com", port: 65_536)
@@ -161,6 +192,53 @@ struct RemoteSSHTests {
         } catch {
             passed += 1
         }
+
+        // Verify OpenSSHDynamicForward passes "--" before destination for master, -O check, and -O forward.
+        let fakeSSHDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("zshell-fake-ssh-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeSSHDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fakeSSHDir) }
+        let argvLog = fakeSSHDir.appendingPathComponent("argv.log")
+        let fakeSSH = fakeSSHDir.appendingPathComponent("ssh")
+        let script = """
+            #!/bin/sh
+            printf '%s\\n' "$*" >> "\(argvLog.path)"
+            control=""
+            prev=""
+            for arg in "$@"; do
+              if [ "$prev" = "-S" ]; then control="$arg"; fi
+              prev="$arg"
+            done
+            case " $* " in
+              *" -O check "*) exit 0 ;;
+              *" -O forward "*) exit 0 ;;
+              *" -N "*)
+                : > "$control"
+                exec /bin/sleep 5
+                ;;
+            esac
+            exit 1
+            """
+        try Data(script.utf8).write(to: fakeSSH)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeSSH.path)
+        let forwardTransport = OpenSSHTransport(executableURL: fakeSSH, timeout: 2)
+        let forward = try forwardTransport.startDynamicForwarding(endpoint: endpoint)
+        forward.close()
+        let loggedCalls = try String(contentsOf: argvLog, encoding: .utf8)
+            .split(separator: "\n")
+            .map(String.init)
+        expect(
+            loggedCalls.contains { $0.hasSuffix("-N -- dev@example.com") },
+            "dynamic forward master separates options from destination"
+        )
+        expect(
+            loggedCalls.contains { $0.hasSuffix("-O check -- dev@example.com") },
+            "dynamic forward check separates options from destination"
+        )
+        expect(
+            loggedCalls.contains { $0.contains("-O forward -D 127.0.0.1:") && $0.hasSuffix(" -- dev@example.com") },
+            "dynamic forward bind separates options from destination"
+        )
 
         let roundTrip = try JSONDecoder().decode(
             ProjectLocation.self,

@@ -791,10 +791,30 @@ def main():
                         marker = f"/must-not-reach-local-{backend}"
                         marker_requests = [request for request in fixture.requests[request_offset:] if request[1] == marker]
                         assert len(marker_requests) == 1, marker_requests
-                        blocked = {f"/blocked-fetch-{backend}", f"/socket?blocked={backend}", f"/srcset-{backend}",
-                                   f"/blocked-ipv6-fetch-{backend}", f"/socket?blocked-ipv6={backend}",
-                                   f"/srcset-ipv6-{backend}"}
+                        blocked = {
+                            f"/blocked-fetch-{backend}", f"/socket?blocked={backend}", f"/srcset-{backend}",
+                            f"/blocked-ipv6-fetch-{backend}", f"/socket?blocked-ipv6={backend}",
+                            f"/srcset-ipv6-{backend}",
+                            f"/srcset-userinfo-v4-{backend}", f"/srcset-userinfo-v6-{backend}",
+                            f"/srcset-userinfo-localhost-{backend}", f"/srcset-expanded-v6-{backend}",
+                            f"/srcset-zero-v6-{backend}", f"/srcset-unspec-v6-{backend}",
+                            f"/srcset-mapped-v4-{backend}", f"/srcset-mapped-zero-{backend}",
+                            f"/srcset-dec-v4-{backend}", f"/srcset-hex-v4-{backend}",
+                            f"/srcset-hex-dot-v4-{backend}", f"/srcset-oct-short-v4-{backend}",
+                            f"/srcset-oct-v4-{backend}", f"/srcset-zero-{backend}",
+                            f"/srcset-hex-zero-{backend}", f"/srcset-short-127-{backend}",
+                            f"/subframe-blocked-{backend}", f"/subframe-userinfo-v4-{backend}",
+                            f"/subframe-userinfo-v6-{backend}", f"/subframe-dec-v4-{backend}",
+                        }
                         assert paths.isdisjoint(blocked), paths.intersection(blocked)
+                        equiv_favicons = [
+                            request for request in fixture.requests[request_offset:]
+                            if request[1].startswith("/favicon-equiv-") and f"-{backend}.png" in request[1]
+                        ]
+                        assert len(equiv_favicons) == 17, equiv_favicons
+                        for request in equiv_favicons:
+                            host_header = (request[2] or "").lower().split(":", 1)[0]
+                            assert host_header == "zshell-remote.localhost" or host_header.endswith(".zshell-remote.localhost"), request
         finally:
             fixture.__exit__()
 
