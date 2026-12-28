@@ -37,12 +37,11 @@ nonisolated final class BrowserAccessMuxBridge: @unchecked Sendable {
     enum WriteResult: Sendable { case written, readOnly, failed }
     private let io = DispatchQueue(label: "sh.zshell.browser-access.mux")
     private let input = DispatchQueue(label: "sh.zshell.browser-access.mux.input")
-    private let lock = NSLock()
+    private let condition = NSCondition()
     private var descriptor: Int32 = -1
     private var stopped = false
     private var pendingInputBytes = 0
     private var pendingInputFrames = 0
-    private let acknowledged = DispatchSemaphore(value: 0)
     private var outstanding = 0
     private var lastAcknowledgment = Date()
     let sessionID: UUID
@@ -71,14 +70,15 @@ nonisolated final class BrowserAccessMuxBridge: @unchecked Sendable {
             var socket: Int32 = -1
             var stalled = false
             defer {
-                lock.lock()
+                condition.lock()
                 descriptor = -1
                 stopped = true
                 if socket >= 0 {
                     _ = shutdown(socket, SHUT_RDWR)
                     Darwin.close(socket)
                 }
-                lock.unlock()
+                condition.broadcast()
+                condition.unlock()
                 let wasStalled = stalled
                 queue.async { ended(wasStalled) }
             }
@@ -91,10 +91,10 @@ nonisolated final class BrowserAccessMuxBridge: @unchecked Sendable {
                     $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(socket, $0, address.1) }
                 }
                 guard connected == 0 else { throw PTYMuxWire.errnoError("connect") }
-                lock.lock()
+                condition.lock()
                 let active = !stopped
                 if active { descriptor = socket }
-                lock.unlock()
+                condition.unlock()
                 guard active else { return }
                 let request = PTYMuxRequest(
                     version: PTYMuxConstants.protocolVersion,
@@ -109,14 +109,11 @@ nonisolated final class BrowserAccessMuxBridge: @unchecked Sendable {
                     if let item = try PTYMuxObserverFrame.next(in: buffer) {
                         buffer.removeFirst(item.consumed)
                         if item.kind == .output {
-                            while isActive, !reserve(item.data.count) {
-                                lock.lock()
-                                let timedOut = Date().timeIntervalSince(lastAcknowledgment) > 10
-                                lock.unlock()
-                                if timedOut { stalled = true; close(); return }
-                                _ = acknowledged.wait(timeout: .now() + 0.5)
+                            switch reserveCredit(item.data.count) {
+                            case .reserved: break
+                            case .stalled: stalled = true; close(); return
+                            case .stopped: return
                             }
-                            guard isActive else { return }
                         }
                         queue.async { frame(item.kind, item.data) }
                     } else {
@@ -135,42 +132,53 @@ nonisolated final class BrowserAccessMuxBridge: @unchecked Sendable {
         }
     }
 
+    private enum CreditResult { case reserved, stopped, stalled }
+
     private var isActive: Bool {
-        lock.lock()
-        defer { lock.unlock() }
+        condition.lock()
+        defer { condition.unlock() }
         return !stopped
     }
 
-    private func reserve(_ count: Int) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !stopped, outstanding + count <= BrowserAccessLimits.outputCredit else { return false }
-        if outstanding == 0 { lastAcknowledgment = Date() }
-        outstanding += count
-        return true
+    private func reserveCredit(_ count: Int) -> CreditResult {
+        condition.lock()
+        defer { condition.unlock() }
+        // Sleep on the condition variable instead of counting semaphore permits
+        // so sustained streaming cannot trigger a busy spin once credit fills.
+        while !stopped {
+            if outstanding + count <= BrowserAccessLimits.outputCredit {
+                if outstanding == 0 { lastAcknowledgment = Date() }
+                outstanding += count
+                return .reserved
+            }
+            let elapsed = Date().timeIntervalSince(lastAcknowledgment)
+            if elapsed >= 10 { return .stalled }
+            _ = condition.wait(until: Date().addingTimeInterval(min(0.5, 10 - elapsed)))
+        }
+        return .stopped
     }
 
     @discardableResult func acknowledge(_ count: Int) -> Bool {
-        lock.lock()
-        guard count > 0, count <= outstanding else { lock.unlock(); return false }
+        condition.lock()
+        guard count > 0, count <= outstanding else { condition.unlock(); return false }
         outstanding -= count
         lastAcknowledgment = Date()
-        lock.unlock()
-        acknowledged.signal()
+        condition.broadcast()
+        condition.unlock()
         return true
     }
 
     func write(_ data: Data, completed: @escaping @Sendable (WriteResult) -> Void) -> Bool {
         guard let generation = inputGate.reserve() else { completed(.readOnly); return true }
-        lock.lock()
+        condition.lock()
         guard !stopped, descriptor >= 0, data.count <= BrowserAccessLimits.frameBytes,
             pendingInputBytes + data.count <= BrowserAccessLimits.sendQueueBytes,
             pendingInputFrames < BrowserAccessLimits.sendQueueBytes / BrowserAccessLimits.frameBytes
         else {
-            lock.unlock()
+            condition.unlock()
             return false
         }
-        guard !data.isEmpty else { lock.unlock(); completed(.written); return true }
+        guard !data.isEmpty else { condition.unlock(); completed(.written); return true }
         pendingInputBytes += data.count
         pendingInputFrames += 1
         // A stalled PTY must leave browser ACK, detach and revoke on the
@@ -178,22 +186,22 @@ nonisolated final class BrowserAccessMuxBridge: @unchecked Sendable {
         input.async { [self] in
             let written = writeAll(data, generation: generation)
             if written == false { close() }
-            lock.lock()
+            condition.lock()
             pendingInputBytes -= data.count
             pendingInputFrames -= 1
-            lock.unlock()
+            condition.unlock()
             completed(written.map { $0 ? .written : .failed } ?? .readOnly)
         }
-        lock.unlock()
+        condition.unlock()
         return true
     }
 
     private func writeAll(_ data: Data, generation: UInt64) -> Bool? {
         // The reader owns the original fd. Duplicate it under the same lock
         // used for closing so a pending send cannot hit a reused fd number.
-        lock.lock()
+        condition.lock()
         let fd = !stopped && descriptor >= 0 ? fcntl(descriptor, F_DUPFD_CLOEXEC, 0) : -1
-        lock.unlock()
+        condition.unlock()
         guard fd >= 0 else { return false }
         defer { Darwin.close(fd) }
 
@@ -249,11 +257,11 @@ nonisolated final class BrowserAccessMuxBridge: @unchecked Sendable {
     }
 
     func close() {
-        lock.lock()
+        condition.lock()
         stopped = true
         if descriptor >= 0 { _ = shutdown(descriptor, SHUT_RDWR) }
-        lock.unlock()
-        acknowledged.signal()
+        condition.broadcast()
+        condition.unlock()
     }
 
     deinit { close() }

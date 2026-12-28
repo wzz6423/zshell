@@ -341,6 +341,47 @@ def test_stop_during_start(binary, root):
     print(f"stop during start threw CancellationError and stopped timer (publishes={payload['publishesAfterStop']})")
 
 
+def test_half_close_http_request(url):
+    from urllib.parse import urlparse
+
+    endpoint = urlparse(url)
+    request = (
+        f"GET /api/info HTTP/1.1\r\n"
+        f"Host: {endpoint.netloc}\r\n"
+        f"Connection: close\r\n\r\n"
+    ).encode()
+    # Repeat so TCP coalesces the request payload and FIN into one NWConnection receive callback.
+    for attempt in range(20):
+        with socket.create_connection((endpoint.hostname, endpoint.port), timeout=3) as client:
+            client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            client.settimeout(3)
+            client.sendall(request)
+            client.shutdown(socket.SHUT_WR)
+            chunks = []
+            while True:
+                data = client.recv(4096)
+                if not data:
+                    break
+                chunks.append(data)
+        response = b"".join(chunks)
+        assert response.startswith(b"HTTP/1.1 200 OK\r\n"), (
+            f"half-closed HTTP request failed on attempt {attempt + 1}: {response!r}"
+        )
+        head, separator, body = response.partition(b"\r\n\r\n")
+        assert separator, f"missing header terminator on attempt {attempt + 1}: {response!r}"
+        headers = {
+            line.split(":", 1)[0].strip().lower(): line.split(":", 1)[1].strip()
+            for line in head.decode("iso-8859-1").split("\r\n")[1:]
+            if ":" in line
+        }
+        assert len(body) == int(headers["content-length"]), (
+            f"truncated body on attempt {attempt + 1}: expected {headers['content-length']}, got {len(body)}"
+        )
+        payload = json.loads(body)
+        assert payload["local"] is True, payload
+    print("half-closed HTTP requests returned 200 OK with full JSON response (20/20)")
+
+
 def test_restart_during_stale_start(binary, root):
     state = root / "restart-during-stale-start"
     state.mkdir()
@@ -360,6 +401,7 @@ def test_restart_during_stale_start(binary, root):
             assert response.status == 200
             info = json.load(response)
             assert info["local"] is True
+        test_half_close_http_request(url)
         process.stdin.write("quit\n")
         process.stdin.flush()
         process.wait(timeout=5)

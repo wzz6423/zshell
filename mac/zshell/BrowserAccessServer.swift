@@ -478,11 +478,24 @@ nonisolated final class BrowserAccessConnection: @unchecked Sendable {
         transport.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] data, _, complete, error in
             guard let self else { return }
             isReading = false
-            guard !isClosed, error == nil, !complete, let data, !data.isEmpty,
-                buffer.count + data.count <= BrowserAccessLimits.headerBytes + BrowserAccessLimits.frameBytes + 8
-            else { close(); return }
-            buffer.append(data)
-            process()
+            guard !isClosed, error == nil else { close(); return }
+            if let data, !data.isEmpty {
+                guard buffer.count + data.count <= BrowserAccessLimits.headerBytes + BrowserAccessLimits.frameBytes + 8 else {
+                    close()
+                    return
+                }
+                buffer.append(data)
+                process()
+            } else if !complete {
+                close()
+                return
+            }
+            guard !isClosed else { return }
+            if complete {
+                // Keep a completed HTTP request open until its queued response finishes sending.
+                if !hasRequest || isWebSocket { close() }
+                return
+            }
             if !hasRequest || isWebSocket { read() }
         }
     }
