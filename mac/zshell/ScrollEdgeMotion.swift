@@ -134,47 +134,170 @@ final class ScrollEdgeMotion {
 }
 
 extension NSScrollView {
-    func useThinScrollers(horizontal: Bool = false, style: NSScroller.Style? = nil) {
+    /// Configures this scroll view to use the shared midpoint scrollbar on
+    /// every enabled axis, defaulting to overlay layout so no gutter is reserved.
+    func useThinScrollers(horizontal: Bool = false, style: NSScroller.Style? = .overlay) {
         if let style { scrollerStyle = style }
         autohidesScrollers = true
         hasVerticalScroller = true
         hasHorizontalScroller = horizontal
-        verticalScroller = ThinScroller()
-        if horizontal { horizontalScroller = ThinScroller() }
+        if !(verticalScroller is ThinScroller) {
+            verticalScroller = ThinScroller()
+        }
+        if horizontal, !(horizontalScroller is ThinScroller) {
+            horizontalScroller = ThinScroller()
+        }
         reflectScrolledClipView(contentView)
     }
 }
 
+/// Overlay-compatible `NSScroller` shared across Zshell, tuned to the visual
+/// midpoint between the previous 1pt sidebar thumb (0.28 alpha) and the native
+/// macOS overlay scroller's 6pt resting thumb (~0.50 alpha).
 final class ThinScroller: NSScroller {
-    static let thickness: CGFloat = 3
+    static let restingThickness: CGFloat = 3.5
+    static let thickness: CGFloat = restingThickness
+    static let activeThickness: CGFloat = 5.0
+    static let restingAlpha: CGFloat = 0.39
+    static let activeAlpha: CGFloat = 0.52
+    static let edgeInset: CGFloat = 3
+    static let minThumbLength: CGFloat = 24
     override class var isCompatibleWithOverlayScrollers: Bool { true }
+
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isPointerInside = false
+    private var isDraggingThumb = false
+
+    private var isActive: Bool { isPointerInside || isDraggingThumb }
+
+    static func thumbColor(active: Bool) -> NSColor {
+        NSColor.labelColor.withAlphaComponent(active ? activeAlpha : restingAlpha)
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        controlSize = .mini
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    var thinKnobRect: NSRect {
-        var knob = rect(for: .knob)
-        if bounds.height > bounds.width {
-            knob.origin.x = floor((knob.width > 0 ? knob.midX : bounds.midX) - Self.thickness / 2)
-            knob.size.width = Self.thickness
-        } else {
-            knob.origin.y = floor((knob.height > 0 ? knob.midY : bounds.midY) - Self.thickness / 2)
-            knob.size.height = Self.thickness
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        // Never clear `trackingAreas` wholesale: NSScroller keeps its own
+        // internal tracking areas for overlay fade and rollover behavior.
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
         }
-        return knob
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+        synchronizeHoverWithMouse()
     }
 
-    override func drawKnob() { Self.drawThumb(in: thinKnobRect) }
+    override func mouseEntered(with event: NSEvent) {
+        isPointerInside = true
+        super.mouseEntered(with: event)
+        needsDisplay = true
+    }
 
-    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
+    override func mouseExited(with event: NSEvent) {
+        isPointerInside = false
+        super.mouseExited(with: event)
+        needsDisplay = true
+    }
 
-    static func drawThumb(in rect: NSRect) {
-        NSColor.secondaryLabelColor.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: thickness / 2, yRadius: thickness / 2).fill()
+    override func mouseDown(with event: NSEvent) {
+        isDraggingThumb = true
+        needsDisplay = true
+        // AppKit tracks the drag synchronously until mouse-up.
+        super.mouseDown(with: event)
+        isDraggingThumb = false
+        synchronizeHoverWithMouse()
+        needsDisplay = true
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        isPointerInside = false
+        isDraggingThumb = false
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            isPointerInside = false
+            isDraggingThumb = false
+        } else {
+            synchronizeHoverWithMouse()
+        }
+    }
+
+    private func synchronizeHoverWithMouse() {
+        guard let window, !isHiddenOrHasHiddenAncestor else {
+            if isPointerInside {
+                isPointerInside = false
+                needsDisplay = true
+            }
+            return
+        }
+        let inside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        if isPointerInside != inside {
+            isPointerInside = inside
+            needsDisplay = true
+        }
+    }
+
+    var thinKnobRect: NSRect {
+        let knob = rect(for: .knob)
+        let isHorizontal = bounds.width > bounds.height
+        let targetThickness = isActive ? Self.activeThickness : Self.restingThickness
+        // Clamp to AppKit's knob layer dimension so small/mini controls never clip the pill.
+        let maxThickness = isHorizontal ? knob.height : knob.width
+        let thickness = maxThickness > 0 ? min(targetThickness, maxThickness) : targetThickness
+        if isHorizontal {
+            let y =
+                knob.height > 0
+                ? (isFlipped ? knob.maxY - thickness : knob.minY)
+                : (isFlipped ? bounds.maxY - Self.edgeInset - thickness : Self.edgeInset)
+            return NSRect(x: knob.minX, y: y, width: knob.width, height: thickness)
+        }
+        let x = knob.width > 0 ? knob.maxX - thickness : bounds.maxX - Self.edgeInset - thickness
+        return NSRect(x: x, y: knob.minY, width: thickness, height: knob.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Legacy non-layer drawing calls `draw(_:)` directly; paint only the thumb.
+        drawKnob()
+    }
+
+    override func drawKnob() {
+        guard !rect(for: .knob).isEmpty else { return }
+        Self.drawThumb(in: thinKnobRect, active: isActive)
+    }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
+        // Intentionally empty: keep the floating overlay thumb free of a track background.
+    }
+
+    static func drawThumb(in rect: NSRect, active: Bool = false) {
+        guard !rect.isEmpty else { return }
+        let radius = min(rect.width, rect.height) / 2
+        thumbColor(active: active).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+    }
+
+    static func installInSubtree(of root: NSView) {
+        if let scrollView = root as? NSScrollView,
+            scrollView.hasVerticalScroller || scrollView.hasHorizontalScroller
+        {
+            scrollView.useThinScrollers(horizontal: scrollView.hasHorizontalScroller, style: .overlay)
+        }
+        for subview in root.subviews {
+            installInSubtree(of: subview)
+        }
     }
 }
 

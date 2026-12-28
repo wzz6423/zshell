@@ -19,7 +19,8 @@ source = (subprocess.check_output(["git", "show", f"{args.source_ref}:{SOURCE}"]
 
 
 def section(start, end):
-    return source[source.index(start):source.index(end)]
+    start_index = source.index(start)
+    return source[start_index:source.index(end, start_index)]
 
 
 native_scroll_views = section("private final class SessionStripScrollView:",

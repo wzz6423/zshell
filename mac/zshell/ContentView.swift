@@ -1463,6 +1463,7 @@ private struct BranchPopoverPresenter<PopoverContent: View>: NSViewRepresentable
                 popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                 presentationGeneration &+= 1
                 hostingController.view.layoutSubtreeIfNeeded()
+                ThinScroller.installInSubtree(of: hostingController.view)
                 let fittingSize = hostingController.view.fittingSize
                 if fittingSize.width > 0, fittingSize.height > 0 {
                     popover.contentSize = fittingSize
@@ -1485,6 +1486,7 @@ private struct BranchPopoverPresenter<PopoverContent: View>: NSViewRepresentable
                     self.popover.isShown,
                     self.parent.isPresented
                 else { return }
+                ThinScroller.installInSubtree(of: self.hostingController.view)
                 self.parent.onPresent()
             }
         }

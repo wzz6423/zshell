@@ -355,6 +355,10 @@ private final class SessionStripOverlayScroller: NSView {
     private var proportion: CGFloat = 1
     private var dragOffset: CGFloat = 0
     private var showsThumb = false
+    private var isHovered = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    private var isActive: Bool { isDragging || isHovered }
 
     override var isFlipped: Bool { true }
 
@@ -372,12 +376,40 @@ private final class SessionStripOverlayScroller: NSView {
 
     override func viewDidHide() {
         super.viewDidHide()
+        isHovered = false
         cancelDraggingIfNeeded()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { cancelDraggingIfNeeded() }
+        if window == nil {
+            isHovered = false
+            cancelDraggingIfNeeded()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
     }
 
     private func cancelDraggingIfNeeded() {
@@ -388,7 +420,8 @@ private final class SessionStripOverlayScroller: NSView {
     }
 
     private var trackRect: NSRect {
-        NSRect(x: 4, y: max(0, bounds.maxY - ThinScroller.thickness - 1), width: max(0, bounds.width - 8), height: ThinScroller.thickness)
+        let thickness = isActive ? ThinScroller.activeThickness : ThinScroller.restingThickness
+        return NSRect(x: 4, y: max(0, bounds.maxY - thickness - 1), width: max(0, bounds.width - 8), height: thickness)
     }
 
     private var thumbRect: NSRect {
@@ -400,14 +433,14 @@ private final class SessionStripOverlayScroller: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard showsThumb || isDragging else { return }
-        ThinScroller.drawThumb(in: thumbRect)
+        ThinScroller.drawThumb(in: thumbRect, active: isActive)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let localPoint = convert(point, from: superview)
         guard !isHidden,
             bounds.contains(localPoint),
-            trackRect.insetBy(dx: 0, dy: -5).contains(localPoint)
+            trackRect.insetBy(dx: 0, dy: -4).contains(localPoint)
         else { return nil }
         return self
     }
