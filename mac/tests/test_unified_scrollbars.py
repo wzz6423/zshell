@@ -78,6 +78,29 @@ def check_source_coverage():
 FIXTURE = r'''
 import AppKit
 
+private final class TrackingAreaEvent: NSEvent {
+    private let base: NSEvent
+    private let mockTrackingArea: NSTrackingArea?
+
+    init(wrapping base: NSEvent, trackingArea: NSTrackingArea?) {
+        self.base = base
+        self.mockTrackingArea = trackingArea
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var type: NSEvent.EventType { base.type }
+    override var locationInWindow: NSPoint { base.locationInWindow }
+    override var modifierFlags: NSEvent.ModifierFlags { base.modifierFlags }
+    override var timestamp: TimeInterval { base.timestamp }
+    override var windowNumber: Int { base.windowNumber }
+    override var eventNumber: Int { base.eventNumber }
+    override var trackingNumber: Int { base.trackingNumber }
+    override var userData: UnsafeMutableRawPointer? { base.userData }
+    override var trackingArea: NSTrackingArea? { mockTrackingArea }
+}
+
 @main
 struct UnifiedScrollbarProbe {
     @MainActor
@@ -251,6 +274,87 @@ struct UnifiedScrollbarProbe {
             )
 
             if label == "dark" {
+                // Foreign NSTrackingArea events must not overwrite ThinScroller hover state.
+                sv.flashScrollers()
+                vsc.updateTrackingAreas()
+                let foreignArea = NSTrackingArea(
+                    rect: NSRect(x: 0, y: 0, width: 4, height: 10),
+                    options: [.mouseEnteredAndExited, .activeInActiveApp],
+                    owner: vsc
+                )
+                vsc.addTrackingArea(foreignArea)
+                let hoverArea = vsc.trackingAreas.last {
+                    $0 !== foreignArea
+                        && $0.options.contains(.inVisibleRect)
+                        && $0.options.contains(.activeInActiveApp)
+                        && $0.owner === vsc
+                }
+                check(
+                    hoverArea != nil,
+                    "ThinScroller registers its own hover tracking area (areas=\(vsc.trackingAreas))"
+                )
+
+                vsc.mouseEntered(with: TrackingAreaEvent(wrapping: enter, trackingArea: foreignArea))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                let afterForeignEnter = paintedBounds(in: render(host), bg: bgValue, xs: 180..<200, ys: 140..<190)
+                check(
+                    afterForeignEnter.cols.count == 3 || afterForeignEnter.cols.count == 4,
+                    "foreign tracking area mouseEntered does not activate ThinScroller (got \(afterForeignEnter.cols))"
+                )
+
+                vsc.mouseEntered(with: enter)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                let afterSyntheticEnter = paintedBounds(in: render(host), bg: bgValue, xs: 180..<200, ys: 140..<190)
+                check(
+                    afterSyntheticEnter.cols.count == 5,
+                    "synthetic mouseEntered with nil trackingArea still activates ThinScroller (got \(afterSyntheticEnter.cols))"
+                )
+
+                vsc.mouseExited(with: TrackingAreaEvent(wrapping: exitEvent, trackingArea: foreignArea))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                let afterForeignExit = paintedBounds(in: render(host), bg: bgValue, xs: 180..<200, ys: 140..<190)
+                check(
+                    afterForeignExit.cols.count == 5,
+                    "foreign tracking area mouseExited does not clear ThinScroller hover (got \(afterForeignExit.cols))"
+                )
+
+                if let hoverArea {
+                    vsc.mouseExited(with: TrackingAreaEvent(wrapping: exitEvent, trackingArea: hoverArea))
+                } else {
+                    vsc.mouseExited(with: exitEvent)
+                }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                let afterOwnExit = paintedBounds(in: render(host), bg: bgValue, xs: 180..<200, ys: 140..<190)
+                check(
+                    afterOwnExit.cols.count == 3 || afterOwnExit.cols.count == 4,
+                    "hover tracking area mouseExited clears ThinScroller hover (got \(afterOwnExit.cols))"
+                )
+                vsc.removeTrackingArea(foreignArea)
+
+                // Hidden/faded non-layer scroller skips needsDisplay on hover mutations.
+                host.addSubview(legacyScroll)
+                legacyScroll.layoutSubtreeIfNeeded()
+                let legacyVsc = legacyScroll.verticalScroller as! ThinScroller
+                legacyVsc.isHidden = false
+                legacyVsc.alphaValue = 1
+                legacyVsc.displayIfNeeded()
+                legacyVsc.needsDisplay = false
+                legacyVsc.mouseEntered(with: enter)
+                check(legacyVsc.needsDisplay, "visible ThinScroller marks needsDisplay on mouseEntered")
+                legacyVsc.mouseExited(with: exitEvent)
+                legacyVsc.displayIfNeeded()
+                legacyVsc.alphaValue = 0
+                legacyVsc.displayIfNeeded()
+                legacyVsc.needsDisplay = false
+                legacyVsc.mouseEntered(with: enter)
+                check(!legacyVsc.needsDisplay, "faded-out ThinScroller skips needsDisplay on mouseEntered")
+                legacyVsc.displayIfNeeded()
+                legacyVsc.needsDisplay = false
+                legacyVsc.mouseExited(with: exitEvent)
+                check(!legacyVsc.needsDisplay, "faded-out ThinScroller skips needsDisplay on mouseExited")
+                legacyVsc.alphaValue = 1
+                legacyScroll.removeFromSuperview()
+
                 RunLoop.main.run(until: Date().addingTimeInterval(1.8))
                 let knobOpacity = vsc.layer?.sublayers?.last?.opacity ?? -1
                 check(knobOpacity == 0, "overlay knob layer fades back to opacity 0 (got \(knobOpacity))")
@@ -317,6 +421,123 @@ struct UnifiedScrollbarProbe {
         )!)
         let ovHover = overlayColumns()
         check(ovHover == 5, "OverlayScrollbarView hover width is 5pt (got \(ovHover))")
+
+        // 4b. OverlayScrollbarView lifecycle: detach, hide, frame move, and drag cancellation.
+        func overlayBitmap(of view: OverlayScrollbarView) -> NSBitmapImageRep {
+            let bmp = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 14, pixelsHigh: 100,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            )!
+            let baseCtx = NSGraphicsContext(bitmapImageRep: bmp)!
+            let ctx = NSGraphicsContext(cgContext: baseCtx.cgContext, flipped: true)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            ctx.cgContext.clear(view.bounds)
+            // Align flipped view drawing with top-left bitmap row indices.
+            ctx.cgContext.translateBy(x: 0, y: view.bounds.height)
+            ctx.cgContext.scaleBy(x: 1, y: -1)
+            view.draw(view.bounds)
+            ctx.flushGraphics()
+            NSGraphicsContext.restoreGraphicsState()
+            return bmp
+        }
+        func overlayWidth(of view: OverlayScrollbarView) -> Int {
+            let bmp = overlayBitmap(of: view)
+            return (0..<100).map { y in
+                (0..<14).filter { bmp.colorAt(x: $0, y: y)!.alphaComponent > 0.05 }.count
+            }.max() ?? 0
+        }
+        func overlayCenterY(of view: OverlayScrollbarView) -> CGFloat {
+            let bmp = overlayBitmap(of: view)
+            let rows = (0..<100).filter { y in
+                (0..<14).contains { bmp.colorAt(x: $0, y: y)!.alphaComponent > 0.05 }
+            }
+            guard !rows.isEmpty else { return -1 }
+            return CGFloat(rows.reduce(0, +)) / CGFloat(rows.count)
+        }
+        func ovEnterEvent(_ number: Int) -> NSEvent {
+            NSEvent.enterExitEvent(
+                with: .mouseEntered, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: win.windowNumber, context: nil,
+                eventNumber: number, trackingNumber: 0, userData: nil
+            )!
+        }
+        func ovMouseDown(in view: OverlayScrollbarView, y: CGFloat) -> NSEvent {
+            let location = view.convert(NSPoint(x: 7, y: y), to: nil)
+            return NSEvent.mouseEvent(
+                with: .leftMouseDown, location: location, modifierFlags: [],
+                timestamp: 0, windowNumber: win.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+
+        let lifecycleOverlay = OverlayScrollbarView(frame: NSRect(x: 0, y: 0, width: 14, height: 100))
+        host.addSubview(lifecycleOverlay)
+        lifecycleOverlay.update(position: 0.0, proportion: 0.5, active: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        lifecycleOverlay.mouseEntered(with: ovEnterEvent(20))
+        check(overlayWidth(of: lifecycleOverlay) == 5, "lifecycle overlay enters hover width 5pt")
+        lifecycleOverlay.removeFromSuperview()
+        let widthAfterDetach = overlayWidth(of: lifecycleOverlay)
+        check(
+            widthAfterDetach == 3 || widthAfterDetach == 4,
+            "removeFromSuperview resets OverlayScrollbarView hovering (got \(widthAfterDetach))"
+        )
+        RunLoop.main.run(until: Date().addingTimeInterval(1.9))
+        check(
+            lifecycleOverlay.alphaValue == 0,
+            "removeFromSuperview lets OverlayScrollbarView fade out (got alpha \(lifecycleOverlay.alphaValue))"
+        )
+
+        host.addSubview(lifecycleOverlay)
+        // Change position so update(...) triggers reveal() after fadeOut().
+        lifecycleOverlay.update(position: 0.1, proportion: 0.5, active: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        lifecycleOverlay.mouseEntered(with: ovEnterEvent(21))
+        check(overlayWidth(of: lifecycleOverlay) == 5, "reattached overlay enters hover width 5pt")
+        lifecycleOverlay.frame = NSRect(x: 80, y: 60, width: 14, height: 100)
+        lifecycleOverlay.updateTrackingAreas()
+        let widthAfterMove = overlayWidth(of: lifecycleOverlay)
+        check(
+            widthAfterMove == 3 || widthAfterMove == 4,
+            "frame move + updateTrackingAreas resets OverlayScrollbarView hovering (got \(widthAfterMove))"
+        )
+
+        lifecycleOverlay.frame = NSRect(x: 0, y: 0, width: 14, height: 100)
+        lifecycleOverlay.mouseEntered(with: ovEnterEvent(22))
+        lifecycleOverlay.isHidden = true
+        let widthAfterHide = overlayWidth(of: lifecycleOverlay)
+        check(
+            widthAfterHide == 3 || widthAfterHide == 4,
+            "hiding resets OverlayScrollbarView hovering (got \(widthAfterHide))"
+        )
+        lifecycleOverlay.isHidden = false
+
+        lifecycleOverlay.update(position: 0.0, proportion: 0.5, active: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        lifecycleOverlay.mouseDown(with: ovMouseDown(in: lifecycleOverlay, y: 20))
+        check(overlayCenterY(of: lifecycleOverlay) < 40, "overlay starts drag near top")
+        lifecycleOverlay.update(position: 0.0, proportion: 0.5, active: false)
+        lifecycleOverlay.update(position: 0.7, proportion: 0.5, active: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let centerAfterInactive = overlayCenterY(of: lifecycleOverlay)
+        check(
+            centerAfterInactive > 50,
+            "active: false resets dragging so update(position: 0.7) moves thumb (got centerY \(centerAfterInactive))"
+        )
+
+        lifecycleOverlay.update(position: 0.0, proportion: 0.5, active: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        lifecycleOverlay.mouseDown(with: ovMouseDown(in: lifecycleOverlay, y: 20))
+        lifecycleOverlay.removeFromSuperview()
+        lifecycleOverlay.update(position: 0.7, proportion: 0.5, active: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let centerAfterDetachDrag = overlayCenterY(of: lifecycleOverlay)
+        check(
+            centerAfterDetachDrag > 50,
+            "detach resets dragging so update(position: 0.7) moves thumb (got centerY \(centerAfterDetachDrag))"
+        )
 
         // 5. SessionStripOverlayScroller renders 3.5pt resting / 5.0pt active thumb using ThinScroller metrics.
         let tabScroller = SessionStripOverlayScroller(frame: NSRect(x: 0, y: 0, width: 200, height: 10))

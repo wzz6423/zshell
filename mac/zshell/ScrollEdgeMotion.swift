@@ -198,15 +198,28 @@ final class ThinScroller: NSScroller {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        // Forward NSScroller's internal tracking areas without mutating our hover state.
+        if let trackingArea = event.trackingArea, trackingArea !== hoverTrackingArea {
+            super.mouseEntered(with: event)
+            return
+        }
+        guard !isPointerInside else { return }
         isPointerInside = true
-        super.mouseEntered(with: event)
-        needsDisplay = true
+        if !isHiddenOrHasHiddenAncestor && alphaValue > 0.01 {
+            needsDisplay = true
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
+        if let trackingArea = event.trackingArea, trackingArea !== hoverTrackingArea {
+            super.mouseExited(with: event)
+            return
+        }
+        guard isPointerInside else { return }
         isPointerInside = false
-        super.mouseExited(with: event)
-        needsDisplay = true
+        if !isHiddenOrHasHiddenAncestor && alphaValue > 0.01 {
+            needsDisplay = true
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -236,14 +249,16 @@ final class ThinScroller: NSScroller {
     }
 
     private func synchronizeHoverWithMouse() {
-        guard let window, !isHiddenOrHasHiddenAncestor else {
+        guard let window, NSApp.isActive, !isHiddenOrHasHiddenAncestor else {
             if isPointerInside {
                 isPointerInside = false
                 needsDisplay = true
             }
             return
         }
-        let inside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        let inside = bounds.intersection(visibleRect).contains(
+            convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        )
         if isPointerInside != inside {
             isPointerInside = inside
             needsDisplay = true

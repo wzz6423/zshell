@@ -175,12 +175,66 @@ struct TabStripRegression {
                 }
             }
 
+            func paintedThumbHeight() -> Int {
+                let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 460, pixelsHigh: 10,
+                                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                              isPlanar: false, colorSpaceName: .deviceRGB,
+                                              bytesPerRow: 0, bitsPerPixel: 0)!
+                let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                context.cgContext.clear(header.overlayScroller.bounds)
+                header.overlayScroller.draw(header.overlayScroller.bounds)
+                context.flushGraphics()
+                NSGraphicsContext.restoreGraphicsState()
+                return (0..<460).map { x in
+                    (0..<10).filter { bitmap.colorAt(x: x, y: $0)!.alphaComponent > 0 }.count
+                }.max() ?? 0
+            }
+            func enterExit(_ type: NSEvent.EventType, _ number: Int) -> NSEvent {
+                NSEvent.enterExitEvent(with: type, location: point(100, 30), modifierFlags: [],
+                                       timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                       eventNumber: number, trackingNumber: 0, userData: nil)!
+            }
+
             check(header.superview === root, "header is outside NSHostingView (titled=\(titled))")
             check(header.visibleRect == header.bounds, "hover tracking is limited to the header bounds")
             check(hit(100, 32) === header.overlayScroller, "painted scrollbar receives clicks")
             check(hit(100, 29) === header.overlayScroller, "thin scrollbar has a larger hit area")
             check(hit(100, 17) === header.firstRow, "tab body remains clickable")
             check(hit(180, 17) === header.closeButton, "close button remains clickable")
+
+            header.overlayScroller.updateTrackingAreas()
+            header.overlayScroller.mouseEntered(with: enterExit(.mouseEntered, 30))
+            check(paintedThumbHeight() == 5, "hovered tab scrollbar thickens to 5pt")
+            check(hit(100, 25) === header.firstRow, "hovered tab scrollbar does not steal tab pill click at y=25")
+            check(hit(100, 26) === header.firstRow, "hovered tab scrollbar does not steal tab pill click at y=26")
+            check(hit(100, 30) === header.overlayScroller, "hovered tab scrollbar handles track click at y=30")
+            let scrollerTracking = header.overlayScroller.trackingAreas.last
+            check(
+                scrollerTracking != nil
+                    && !scrollerTracking!.options.contains(.inVisibleRect)
+                    && scrollerTracking!.rect.minY >= header.overlayScroller.bounds.maxY - ThinScroller.activeThickness - 2,
+                "hover tracking area is restricted to the bottom scrollbar slot"
+            )
+            let hoverDrag = hit(100, 30)
+            hoverDrag?.mouseDown(with: mouse(.leftMouseDown, 100, 30))
+            hoverDrag?.mouseDragged(with: mouse(.leftMouseDragged, 100, 100))
+            hoverDrag?.mouseUp(with: mouse(.leftMouseUp, 100, 100))
+            let heightAfterOutsideDrag = paintedThumbHeight()
+            check(
+                heightAfterOutsideDrag == 3 || heightAfterOutsideDrag == 4,
+                "hover clears after drag ends outside track (got \(heightAfterOutsideDrag))"
+            )
+            header.overlayScroller.mouseEntered(with: enterExit(.mouseEntered, 31))
+            header.overlayScroller.updateTrackingAreas()
+            let heightAfterResizeSync = paintedThumbHeight()
+            check(
+                heightAfterResizeSync == 3 || heightAfterResizeSync == 4,
+                "hover clears after tracking areas update outside track (got \(heightAfterResizeSync))"
+            )
+            header.scrollView.contentView.scroll(to: .zero)
+            header.scrollView.reflectScrolledClipView(header.scrollView.contentView)
             check(header.handles(mouse(.mouseMoved, 100, 17)), "visible header owns wheel input")
             check(!placeholder.handles(mouse(.mouseMoved, 100, 17)), "covered header cannot consume wheel input")
             check(!header.handles(mouse(.mouseMoved, 100, 80)), "terminal area is not intercepted")
