@@ -73,10 +73,10 @@ final class FileContentSearchModel: ObservableObject {
     /// without producing matches. Verbatim process output, not localized.
     @Published private(set) var failureMessage: String?
 
-    /// The running grep and its output buffer. Main-actor only: spawn,
-    /// terminate, and flush all happen here; the pipe handlers only feed the
-    /// lock-guarded buffer and request main-actor work.
-    private var process: Process?
+    /// The running grep and its output buffer. Spawn, stop, and flush happen
+    /// on the main actor; `deinit` terminates any surviving child process. The
+    /// pipe handlers only feed the lock-guarded buffer and request work.
+    private nonisolated(unsafe) var process: Process?
     private var buffer: MatchBuffer?
     private var flushScheduled = false
     /// Guard against a replaced search's late termination handler touching
@@ -103,6 +103,12 @@ final class FileContentSearchModel: ObservableObject {
                 self.isRunning = false
                 self.flushScheduled = false
             }
+    }
+
+    deinit {
+        if let process, process.isRunning {
+            process.terminate()
+        }
     }
 
     // MARK: - Visibility
@@ -167,12 +173,22 @@ final class FileContentSearchModel: ObservableObject {
         return true
     }
 
+    /// BSD grep treats newlines in `-e` as separate fixed patterns, so a
+    /// trailing newline becomes an empty pattern matching every line.
+    private static func sanitizedPattern(from query: String) -> String {
+        query.unicodeScalars
+            .split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+            .map { String(String.UnicodeScalarView($0)) }
+            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+    }
+
     /// Runs the current query against the current root. No-op while the
     /// query is empty — an empty pattern would match every line of every
     /// file.
     func run() {
+        let pattern = Self.sanitizedPattern(from: query)
         guard AppSettings.shared.isCommandEnabled(.searchFileContents),
-            !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            !pattern.isEmpty,
             !rootPath.isEmpty
         else { return }
         // A directory can disappear or become a link while the user is typing.
@@ -182,7 +198,7 @@ final class FileContentSearchModel: ObservableObject {
             return
         }
         stopProcess()
-        startProcess(pattern: query, root: searchPath)
+        startProcess(pattern: pattern, root: searchPath)
     }
 
     /// Stops a running search, keeping whatever matches already arrived.
@@ -233,6 +249,10 @@ final class FileContentSearchModel: ObservableObject {
         // editor could not show a hit in anyway. -D skip avoids blocking
         // on FIFOs and reading devices during recursive traversal.
         var arguments = ["-r", "-n", "-I", "-F", "-H", "--null", "-D", "skip"]
+        // BSD grep -r defaults to -p (follows no symlinks, not even root).
+        // -O follows a symlinked project root while leaving subtree links untouched.
+        // Scoped folder searches already validated real directories via O_NOFOLLOW_ANY.
+        if folderPath == nil { arguments.append("-O") }
         if !isCaseSensitive { arguments.append("-i") }
         for directory in Self.excludedDirectories {
             arguments.append("--exclude-dir=\(directory)")
@@ -334,7 +354,8 @@ final class FileContentSearchModel: ObservableObject {
     /// Called from grep's stdout handler; coalesces into ~200 ms main-actor
     /// batches so a fast stream never floods the UI.
     private nonisolated func requestFlush(ofRun runID: Int) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             assumeMainActor {
                 guard runID == self.runID, AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
                 self.scheduleFlush()
@@ -346,7 +367,8 @@ final class FileContentSearchModel: ObservableObject {
         guard !flushScheduled else { return }
         flushScheduled = true
         let runID = self.runID
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.flushInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.flushInterval) { [weak self] in
+            guard let self else { return }
             assumeMainActor {
                 guard runID == self.runID else { return }
                 self.flushPending()
@@ -384,7 +406,8 @@ final class FileContentSearchModel: ObservableObject {
 
     /// Called from grep's stdout handler once the buffer reports the cap.
     private nonisolated func stopAtLimitFromHandler(ofRun runID: Int) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             assumeMainActor {
                 guard runID == self.runID, AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
                 self.finishAtLimit()

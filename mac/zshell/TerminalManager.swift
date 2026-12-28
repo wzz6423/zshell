@@ -2362,6 +2362,7 @@ final class TerminalManager: nonisolated ObservableObject {
         WorkspaceTemplateController.shared.close(ifOwnedBy: self)
         TerminalCommandHistoryController.shared.close(ifOwnedBy: self, restoreFocus: false)
         agentPalette.dismiss(restoreFocus: false)
+        fileContentSearch.deactivate()
         if let agentPaletteKeyMonitor {
             NSEvent.removeMonitor(agentPaletteKeyMonitor)
             self.agentPaletteKeyMonitor = nil
