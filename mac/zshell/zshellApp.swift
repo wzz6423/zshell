@@ -128,6 +128,10 @@ final class ZshellWorkspaceWindowController: NSWindowController, NSWindowDelegat
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        WindowAlwaysOnTopController.shared.handleFullScreenEntryFailed(for: window)
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         manager.windowShouldClose(sender)
     }

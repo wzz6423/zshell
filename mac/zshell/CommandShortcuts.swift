@@ -192,6 +192,7 @@ enum AppCommand: String, CaseIterable {
     case newSessionInWorktree = "new-session-in-worktree"
     case newProject = "new-project"
     case newWindow = "new-window"
+    case toggleWindowAlwaysOnTop = "toggle-window-always-on-top"
     case closePane = "close-pane"
     case commandPalette = "command-palette"
     case toggleLeftSidebar = "toggle-left-sidebar"
@@ -376,7 +377,7 @@ enum AppCommand: String, CaseIterable {
 
     var category: Category {
         switch self {
-        case .newSession, .newSessionInWorktree, .newProject, .newWindow, .newSSHProject, .reopenClosedSession,
+        case .newSession, .newSessionInWorktree, .newProject, .newWindow, .toggleWindowAlwaysOnTop, .newSSHProject, .reopenClosedSession,
             .nextProject, .previousProject, .toggleLeftSidebar, .toggleRightSidebar, .toggleFilesPanel, .toggleGitPanel,
             .toggleInfoPanel, .workspaceTemplates, .saveWorkspaceTemplate, .closeProject, .switchProject:
             .workspace
@@ -436,6 +437,7 @@ enum AppCommand: String, CaseIterable {
         case .newSessionInWorktree: String(localized: "New Session in Worktree…")
         case .newProject: String(localized: "New Project")
         case .newWindow: String(localized: "New Window")
+        case .toggleWindowAlwaysOnTop: String(localized: "Keep Window on Top")
         case .closePane: String(localized: "Close Pane")
         case .commandPalette: String(localized: "Command Palette…")
         case .toggleLeftSidebar: String(localized: "Toggle Left Sidebar")

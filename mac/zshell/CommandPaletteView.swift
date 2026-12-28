@@ -116,6 +116,25 @@ struct PaletteCommand: Identifiable {
         }
     }
 
+    @MainActor static func windowAlwaysOnTopCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        let controller = WindowAlwaysOnTopController.shared
+        guard let window = manager.presentationWindow, controller.canToggle(window) else { return [] }
+        let isFloating = controller.isFloating(window)
+        let title = AppCommand.toggleWindowAlwaysOnTop.title
+        let stateLabel = isFloating ? String(localized: "On") : String(localized: "Off")
+        return [
+            PaletteCommand(
+                id: AppCommand.toggleWindowAlwaysOnTop.rawValue,
+                verbatimTitle: title,
+                systemImage: isFloating ? "pin.fill" : "pin",
+                subtitle: stateLabel,
+                searchText: "\(title) \(stateLabel) Keep Window on Top always on top float pin"
+            ) {
+                WindowAlwaysOnTopController.shared.toggle(window)
+            }
+        ]
+    }
+
     /// Built-in command copy is a localized resource. Runtime content such as
     /// shell-provided session titles uses the explicitly verbatim initializer.
     init(
@@ -463,6 +482,7 @@ struct CommandPaletteView: View {
         items += PaletteCommand.editorLineNavigationCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
         items.append(contentsOf: PaletteCommand.rotatePaneCommands())
+        items.append(contentsOf: PaletteCommand.windowAlwaysOnTopCommands(for: manager))
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {
             items.append(

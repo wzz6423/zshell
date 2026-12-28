@@ -70,11 +70,21 @@ final class TerminalNotificationCenterController: NSObject, NSMenuItemValidation
         guard let window = windowController?.window,
             let controller = window.contentViewController as? TerminalNotificationCenterViewController
         else { return }
-        if let host = TerminalManager.activeWindowManager?.presentationWindow, host !== window {
-            AppWindowPresentation.position(window, relativeTo: host, placement: .centered)
+        if let host = AppWindowPresentation.hostWindow(relativeTo: TerminalManager.activeWindowManager?.presentationWindow),
+            host !== window
+        {
+            AppWindowPresentation.attach(window, to: host, placement: .centered)
+        } else {
+            window.parent?.removeChildWindow(window)
+            if let host = TerminalManager.activeWindowManager?.presentationWindow, host !== window {
+                window.level = host.level
+                AppWindowPresentation.position(window, relativeTo: host, placement: .centered)
+            } else {
+                window.level = .normal
+            }
+            AppWindowPresentation.animateOpening(window)
         }
         controller.select(filter: filter)
-        AppWindowPresentation.animateOpening(window)
         windowController?.showWindow(nil)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(controller.table)
@@ -107,6 +117,9 @@ final class TerminalNotificationCenterController: NSObject, NSMenuItemValidation
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let window = notification.object as? NSWindow {
+            window.parent?.removeChildWindow(window)
+        }
         jumpTask?.cancel()
         jumpTask = nil
     }

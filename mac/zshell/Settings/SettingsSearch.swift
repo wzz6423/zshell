@@ -425,6 +425,11 @@ enum SettingsSearchIndex {
                     .shortcuts, command.title, section: command.category.title,
                     keywords: "terminal.output-triggers.enabled terminal-output-triggers pattern label")
             }
+            if command == .toggleWindowAlwaysOnTop {
+                entry = item(
+                    .shortcuts, command.title, section: command.category.title,
+                    keywords: "toggle-window-always-on-top always on top float floating pin window")
+            }
             entry.rowIdentifier = command.rawValue
             return entry
         }

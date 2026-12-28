@@ -379,6 +379,30 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         windows.addItem(.separator())
         standard(windows, title: { String(localized: "Minimize") }, action: #selector(NSWindow.performMiniaturize(_:)), key: "m")
         standard(windows, title: { String(localized: "Zoom") }, action: #selector(NSWindow.performZoom(_:)))
+        WindowAlwaysOnTopController.shared.fallbackWindowProvider = {
+            guard let window = TerminalManager.activeWindowManager?.presentationWindow,
+                window.isVisible
+            else { return nil }
+            return window
+        }
+        let keepOnTop = command(
+            windows, .toggleWindowAlwaysOnTop,
+            enabled: {
+                let controller = WindowAlwaysOnTopController.shared
+                return controller.canToggle(controller.targetWindow())
+            }
+        ) {
+            WindowAlwaysOnTopController.shared.toggle()
+        }
+        let keepOnTopState: () -> NSControl.StateValue = {
+            let controller = WindowAlwaysOnTopController.shared
+            return controller.isFloating(controller.targetWindow()) ? .on : .off
+        }
+        keepOnTop.stateProvider = keepOnTopState
+        titleUpdates.append {
+            let state = keepOnTopState()
+            if keepOnTop.state != state { keepOnTop.state = state }
+        }
         windows.addItem(.separator())
         standard(windows, title: { String(localized: "Bring All to Front") }, action: #selector(NSApplication.arrangeInFront(_:)))
         let help = addMenu(to: menu, identifier: .help, title: { String(localized: "Help") })
@@ -392,7 +416,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         }
         for name in [
             NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.didResignKeyNotification,
-            NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification,
+            NSWindow.willEnterFullScreenNotification, NSWindow.didEnterFullScreenNotification,
+            NSWindow.didExitFullScreenNotification,
+            WindowAlwaysOnTopController.didChangeNotification,
         ] {
             windowObservations.append(
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -586,6 +612,7 @@ final class AppMenuController: NSObject, NSMenuDelegate {
 @MainActor
 private final class AppCommandMenuItem: NSMenuItem, NSMenuItemValidation {
     var appCommand: AppCommand?
+    var stateProvider: (() -> NSControl.StateValue)?
     private let onAction: () -> Void
     private let isAvailable: () -> Bool
 
@@ -598,7 +625,11 @@ private final class AppCommandMenuItem: NSMenuItem, NSMenuItemValidation {
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        (appCommand.map { AppSettings.shared.isCommandEnabled($0) } ?? true) && isAvailable()
+        if let stateProvider {
+            let nextState = stateProvider()
+            if menuItem.state != nextState { menuItem.state = nextState }
+        }
+        return (appCommand.map { AppSettings.shared.isCommandEnabled($0) } ?? true) && isAvailable()
     }
     @objc private func invoke() { if validateMenuItem(self) { onAction() } }
     func apply(_ shortcut: CommandShortcut?) {
