@@ -1,7 +1,7 @@
 name: CI Skip
 
 on:
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] Only the default branch is checked out and only authorized directives apply.
     types: [created, edited]
   # A push expires every earlier directive, so the label and the summary comment
   # have to be brought back in line with what the checks will actually do.

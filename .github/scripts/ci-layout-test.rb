@@ -39,6 +39,8 @@ class CiLayoutTest < Minitest::Test
     audit = steps.find { |step| step['name'] == 'Run zizmor' }.fetch('with')
     assert_equal '.github/workflows', audit.fetch('inputs')
     assert_equal 'workflows', audit.fetch('collect')
+    zizmor_config = YAML.load_file(File.join(ROOT, '.github/zizmor.yml'))
+    assert_equal({ 'self-repository' => { 'disable' => true } }, zizmor_config.fetch('rules'))
     assert steps.any? { |step| step['run'] == 'ruby .github/scripts/ci-layout-test.rb' }
   end
 
