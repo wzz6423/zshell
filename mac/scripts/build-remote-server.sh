@@ -9,20 +9,46 @@ OUTPUT_DIR="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
 OUTPUT="${OUTPUT_DIR}/zshell-server"
 export CARGO_TARGET_DIR="${WORK_DIR}/target"
 
-for candidate in "${HOME}/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
-  [[ -x "${candidate}/cargo" ]] && export PATH="${candidate}:${PATH}"
-done
+if ! command -v cargo >/dev/null 2>&1; then
+  # Prepend from lowest to highest priority so ~/.cargo/bin wins over Homebrew and /usr/local/bin.
+  for candidate in /usr/local/bin /opt/homebrew/bin "${HOME}/.cargo/bin"; do
+    [[ -x "${candidate}/cargo" ]] && export PATH="${candidate}:${PATH}"
+  done
+fi
+rustup_cargo=""
 if command -v rustup >/dev/null 2>&1; then
-  rustup_cargo="$(rustup which cargo)"
-  export PATH="$(dirname "${rustup_cargo}"):${PATH}"
+  # Keep cargo and rustc on the same rustup toolchain; Homebrew can expose a
+  # standalone compiler whose sysroot does not contain rustup's targets.
+  rustup_cargo="$(rustup which cargo 2>/dev/null || true)"
+  if [[ -x "${rustup_cargo}" ]]; then
+    export PATH="$(dirname "${rustup_cargo}"):${PATH}"
+  fi
 fi
 if ! command -v cargo >/dev/null 2>&1; then
   echo "error: cargo is required to bundle zshell-server." >&2
   exit 1
 fi
+if ! command -v rustc >/dev/null 2>&1; then
+  echo "error: rustc is required to bundle zshell-server." >&2
+  exit 1
+fi
 
 # rust-objcopy's rpath can miss the matching LLVM dylib in the sysroot.
 rust_dylib_path="$(rustc --print sysroot)/lib:${DYLD_FALLBACK_LIBRARY_PATH-${HOME}/lib:/usr/local/lib:/usr/lib}"
+
+rust_target_is_installed() {
+  local target="$1"
+
+  if [[ -x "${rustup_cargo}" ]]; then
+    rustup target list --installed 2>/dev/null | grep -qx "${target}"
+    return
+  fi
+
+  # Homebrew Rust does not ship rustup; its installed targets live under rustc's sysroot.
+  local target_libdir
+  target_libdir="$(rustc --print target-libdir --target "${target}" 2>/dev/null)" || return 1
+  [[ -d "${target_libdir}" ]]
+}
 
 mkdir -p "${BUILD_DIR}/remote" "${BUILD_DIR}/mac/Vendor/alacritty-bridge" "${BUILD_DIR}/mac/zshell/ThirdPartyNotices" "${OUTPUT_DIR}"
 # Compare contents so unchanged files keep their mtimes and Cargo stays incremental.
@@ -44,6 +70,15 @@ for arch in ${=ARCHS}; do
     x86_64) target="x86_64-apple-darwin" ;;
     *) echo "error: unsupported server architecture ${arch}" >&2; exit 1 ;;
   esac
+  if ! rust_target_is_installed "${target}"; then
+    if [[ -x "${rustup_cargo}" ]]; then
+      hint="Run: rustup target add ${target}"
+    else
+      hint="Install a Rust toolchain that includes ${target}."
+    fi
+    echo "error: Rust target ${target} is not installed. ${hint}" >&2
+    exit 1
+  fi
   DYLD_FALLBACK_LIBRARY_PATH="${rust_dylib_path}" cargo build --release --locked --manifest-path "${BUILD_DIR}/remote/Cargo.toml" --target "${target}"
   slices+=("${CARGO_TARGET_DIR}/${target}/release/zshell-server")
 done

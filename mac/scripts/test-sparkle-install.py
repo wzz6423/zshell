@@ -34,6 +34,9 @@ def appcast_tool():
     on_path = shutil.which("generate_appcast")
     if on_path:
         return Path(on_path)
+    vendored = ROOT / "mac/Vendor/Sparkle/bin/generate_appcast"
+    if vendored.is_file():
+        return vendored
     hits = list((Path.home() / "Library/Developer/Xcode/DerivedData").glob(
         "*/SourcePackages/artifacts/*/Sparkle/bin/generate_appcast"))
     if not hits:

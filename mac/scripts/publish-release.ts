@@ -175,7 +175,14 @@ export class ReleaseAPI {
     const stagedName = `${local.name}.pending-${local.sha256.slice(0, 12)}`;
     if (!uploaded && this.host === "github") {
       const staged = all.find(value => value.name === stagedName);
-      if (staged && await this.remoteDigest(release, staged) === local.sha256) uploaded = staged;
+      if (staged) {
+        if (await this.remoteDigest(release, staged) === local.sha256) {
+          uploaded = staged;
+        } else {
+          // Delete a corrupted staged asset from an interrupted upload so the retry does not hit HTTP 422.
+          await this.call(this.path(`/releases/assets/${staged.id}`), "DELETE");
+        }
+      }
     }
     const uploadName = this.host === "github" && (old.length > 0 || uploaded?.name === stagedName) ? stagedName : local.name;
     if (!uploaded) {
