@@ -1,0 +1,8 @@
+# zizmor v1.30.0+ prefers GitHub's self-repository `uses: $/...` syntax,
+# but rhysd/actionlint v1.7.12 still rejects `$/...` for local composite
+# actions and reusable workflows (https://github.com/rhysd/actionlint/issues/711).
+# Remove this rule override and migrate `./...` references to `$/...` once
+# actionlint supports `$/...`.
+rules:
+  self-repository:
+    disable: true

@@ -70,11 +70,15 @@ def hook(fields):
     process=subprocess.run([os.environ["AGENT_SERVER"],"--state",str(state),"hook","codex"],
                            input=json.dumps(fields),text=True,capture_output=True)
     return {"status":process.returncode,"stderr":process.stderr}
+def publish(name, value):
+    pending=root/(name+".tmp")
+    pending.write_text(json.dumps(value))
+    pending.replace(root/(name+".json"))
 if "--nested" in sys.argv:
     print(json.dumps(direct({"hook_event_name":"SessionStart","session_id":sys.argv[-1],"cwd":str(root/"project")})))
     sys.exit(0)
 if "--managed-daemon" in sys.argv:
-    (root/"shared-ready.json").write_text(json.dumps({"pid":os.getpid(),"zshell":any(key.startswith("ZSHELL_") for key in os.environ)}))
+    publish("shared-ready", {"pid":os.getpid(),"zshell":any(key.startswith("ZSHELL_") for key in os.environ)})
     while True:
         path=root/"shared-command.json"
         if path.exists():
@@ -84,13 +88,13 @@ if "--managed-daemon" in sys.argv:
                 response=json.loads(result.stdout)
             elif "reporter" in fields:response=direct(fields,fields.pop("reporter"))
             else:response=hook(fields)
-            (root/"shared-response.json").write_text(json.dumps(response))
+            publish("shared-response", response)
         time.sleep(0.01)
 else:
     forking="fork" in sys.argv
     slot="fork" if forking else sys.argv[sys.argv.index("--tui")+1]
     identity=str(uuid.uuid4()) if forking else sys.argv[-1]
-    (root/(slot+"-ready.json")).write_text(json.dumps({"pid":os.getpid(),"identity":identity}))
+    publish(slot+"-ready", {"pid":os.getpid(),"identity":identity})
     def title(text):print("\x1b]2;"+text+"\x07",end="",flush=True)
     if forking:title(sys.argv[-1])
     elif identity!="pending":title(identity)
@@ -99,7 +103,7 @@ else:
         if path.exists():
             fields=json.loads(path.read_text());path.unlink()
             title(fields["title"])
-            (root/(slot+"-response.json")).write_text("{}")
+            publish(slot+"-response", {})
         time.sleep(0.01)
 ''')
         provider.chmod(0o700)
@@ -155,16 +159,21 @@ else:
                 value = info(terminal)["conversation"]
                 return value["sessionID"] if value else None
 
+            def publish(name, value):
+                pending = root / (name + ".tmp")
+                pending.write_text(json.dumps(value))
+                pending.replace(root / (name + ".json"))
+
             def report(identity, event="SessionStart", **fields):
                 response = root / "shared-response.json"
                 response.unlink(missing_ok=True)
-                (root / "shared-command.json").write_text(json.dumps({"hook_event_name": event, "session_id": identity, "cwd": str(project), **fields}))
+                publish("shared-command", {"hook_event_name": event, "session_id": identity, "cwd": str(project), **fields})
                 return wait(lambda: json.loads(response.read_text()) if response.exists() else None)
 
             def title(slot, value):
                 response = root / (slot + "-response.json")
                 response.unlink(missing_ok=True)
-                (root / (slot + "-command.json")).write_text(json.dumps({"title": value}))
+                publish(slot + "-command", {"title": value})
                 wait(lambda: response.exists())
 
             first, second, third = [str(uuid.uuid4()) for _ in range(3)]
