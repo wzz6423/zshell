@@ -241,6 +241,7 @@ enum AppCommand: String, CaseIterable {
     case reloadBrowser = "reload-browser"
     case stopBrowserLoading = "stop-browser-loading"
     case openInDefaultBrowser = "open-in-default-browser"
+    case browserPickElementForAgentDraft = "browser-pick-element-for-agent-draft"
     case splitRight = "split-right"
     case splitLeft = "split-left"
     case splitUp = "split-up"
@@ -403,7 +404,8 @@ enum AppCommand: String, CaseIterable {
             .copyProcessID, .copyExecutablePath:
             .info
         case .newBrowserTab, .newBrowserPane, .focusBrowserAddressBar, .reloadBrowser, .stopBrowserLoading,
-            .navigateBrowser, .browserBack, .browserForward, .openInDefaultBrowser, .importBrowserData, .importedBrowserHistory:
+            .navigateBrowser, .browserBack, .browserForward, .openInDefaultBrowser, .browserPickElementForAgentDraft,
+            .importBrowserData, .importedBrowserHistory:
             .browser
         case .agentPalette, .agentConversationHistory, .searchAgentConversations, .agentAttention,
             .agentRecognitionRules, .agentContextDraft:
@@ -486,6 +488,7 @@ enum AppCommand: String, CaseIterable {
         case .reloadBrowser: String(localized: "Reload Page")
         case .stopBrowserLoading: String(localized: "Stop Loading")
         case .openInDefaultBrowser: String(localized: "Open in Default Browser")
+        case .browserPickElementForAgentDraft: String(localized: "Pick Element for Agent Draft")
         case .splitRight: String(localized: "Split Right")
         case .splitLeft: String(localized: "Split Left")
         case .splitUp: String(localized: "Split Up")

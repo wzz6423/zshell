@@ -1909,6 +1909,23 @@ final class TerminalManager: nonisolated ObservableObject {
         selectedBrowser?.openInDefaultBrowser()
     }
 
+    var canPickBrowserElementForAgentDraft: Bool {
+        guard AppSettings.shared.isCommandEnabled(.browserPickElementForAgentDraft),
+            AppSettings.shared.isCommandEnabled(.agentContextDraft),
+            let browser = selectedBrowser, !browser.isClosed, !browser.isBlank
+        else { return false }
+        return browser.webView.elementPicker.canActivate
+    }
+
+    var isBrowserElementPickerActive: Bool {
+        selectedBrowser?.webView.elementPicker.isActive == true
+    }
+
+    func toggleBrowserElementPickerForAgentDraft() {
+        guard canPickBrowserElementForAgentDraft else { return }
+        selectedBrowser?.toggleElementPickerForAgentDraft()
+    }
+
     // MARK: - Files
 
     /// Opens `path` as a pinned file tab in the current project.

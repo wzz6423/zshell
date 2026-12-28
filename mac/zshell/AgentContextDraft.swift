@@ -7,7 +7,7 @@ final class AgentContextDraft {
     nonisolated static let maximumSources = 64
 
     struct Source {
-        enum Kind { case selection, commandOutput, diff }
+        enum Kind { case selection, commandOutput, diff, browserElement, browserSelection }
         let kind: Kind
         let title: String
         let command: String?
@@ -24,6 +24,8 @@ final class AgentContextDraft {
                 case .selection: String(localized: "Selection")
                 case .commandOutput: String(localized: "Command Output")
                 case .diff: String(localized: "Git Diff", comment: "Source label in an Agent Context Draft.")
+                case .browserElement: String(localized: "Browser Element", comment: "Source label in an Agent Context Draft.")
+                case .browserSelection: String(localized: "Browser Selection", comment: "Source label in an Agent Context Draft.")
                 }
             return "\(kindLabel) · \(title)" + (command.map { " · \($0)" } ?? "")
         }

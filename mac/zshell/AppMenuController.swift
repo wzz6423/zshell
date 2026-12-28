@@ -204,6 +204,17 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         }
         managed(browser, .stopBrowserLoading, enabled: { $0.hasSelectedBrowser }) { $0.stopSelectedBrowser() }
         browser.addItem(.separator())
+        let pickBrowserElement = managed(
+            browser, .browserPickElementForAgentDraft,
+            enabled: { $0.canPickBrowserElementForAgentDraft }
+        ) {
+            $0.toggleBrowserElementPickerForAgentDraft()
+        }
+        titleUpdates.append { [weak self] in
+            let state: NSControl.StateValue = self?.manager?.isBrowserElementPickerActive == true ? .on : .off
+            if pickBrowserElement.state != state { pickBrowserElement.state = state }
+        }
+        browser.addItem(.separator())
         managed(browser, .openInDefaultBrowser, enabled: { $0.hasSelectedBrowser }) {
             $0.openSelectedPageInDefaultBrowser()
         }

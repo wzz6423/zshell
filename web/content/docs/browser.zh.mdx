@@ -47,6 +47,16 @@ Zshell 可以在任意标签页或分屏里放一个内置浏览器。它适合�
 在查找输入框中按 <kbd>Escape</kbd>，或点击关闭按钮，即可回到网页。
 页面导航或关闭窗格时，查找栏关闭。查找不会修改网页内容。
 
+## 将页面上下文加入 Agent 草稿与 Web 检查器 [#send-page-context-to-an-agent-draft-and-web-inspector]
+
+浏览器窗格可以把有界页面上下文收集到当前项目可编辑的 **Agent 上下文草稿**中，不会自动向 Agent 注入或提交输入：
+
+- **选取元素到 Agent 草稿** — 选择 **显示 → 浏览器 → 选取元素到 Agent 草稿**、在网页上右键，或在命令面板（<kbd>Cmd</kbd>+<kbd>P</kbd>）中运行该命令。悬停时会高亮显示元素的标签、ID 或类名以及视口尺寸；点击元素会拦截本次点击（不会触发页面链接或按钮），并将显示 URL、唯一 CSS 选择器、关键属性、边界框、主要计算样式、可见文本摘要以及有界 HTML 片段追加到当前项目的草稿中。按 <kbd>Escape</kbd> 或点击**取消**即可退出且不改动网页。你可以在**设置 → 快捷键 → 浏览器**中为其绑定自定义快捷键。
+- **添加选区到 Agent 草稿** — 在页面中选中文本后右键，选择**添加选区到 Agent 草稿**，即可将页面标题、显示 URL 和所选文本追加到当前项目草稿。
+- **Web 检查器** — 在页面任意元素上右键并选择**检查元素**（Inspect Element），即可打开 WebKit 内置的开发者工具。
+
+在 SSH 和共享远程项目中，捕获的页面地址会自动使用显示的 `localhost` 地址，而不会暴露内部转发别名。
+
 <span id="决定链接打开在哪里" data-canonical-heading="opening-links-where-you-want-them" />
 
 ## 决定链接打开在哪里 [#opening-links-where-you-want-them]
