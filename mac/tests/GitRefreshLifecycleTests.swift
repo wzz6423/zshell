@@ -57,13 +57,41 @@ private nonisolated struct RepositoryFixture {
     }
 }
 
+nonisolated enum SSHAuthentication: Equatable, Sendable {
+    case agent
+    case password
+    case privateKeyPath(String)
+    case privateKeyContent
+}
+
+nonisolated struct RemoteFileSource: Equatable, Sendable {
+    let endpoint: SSHEndpoint
+    let root: String
+    var authentication: SSHAuthentication = .agent
+    var credentialID: UUID?
+}
+
+nonisolated enum FileSource: Equatable, Sendable {
+    case local
+    case remote(RemoteFileSource)
+    case unavailableRemote
+}
+
 nonisolated struct SSHEndpoint: Equatable, Sendable {
     let host: String
 }
 
 /// A bounded transport double checks that the model preserves the remote task
-/// context and surfaces transport errors; it makes no network requests.
+/// context, forwards SSH credentials, and surfaces transport errors; it makes
+/// no network requests.
 nonisolated struct OpenSSHTransport {
+    struct Call: Equatable, Sendable {
+        let endpoint: SSHEndpoint
+        let command: [String]
+        let authentication: SSHAuthentication
+        let credentialID: UUID?
+    }
+
     enum TransportError: LocalizedError {
         case timedOut
         case failed(status: Int32, output: GitCommandResult)
@@ -73,9 +101,57 @@ nonisolated struct OpenSSHTransport {
     static let lock = NSLock()
     nonisolated(unsafe) static var started = false
     nonisolated(unsafe) static var cancelled = false
+    nonisolated(unsafe) static var calls: [Call] = []
 
-    func run(endpoint: SSHEndpoint, command: [String]) throws -> GitCommandResult {
-        Self.lock.withLock { Self.started = true }
+    static func resetCalls() {
+        lock.withLock { calls.removeAll() }
+    }
+
+    static func recordedCalls() -> [Call] {
+        lock.withLock { calls }
+    }
+
+    func run(
+        endpoint: SSHEndpoint,
+        command: [String],
+        authentication: SSHAuthentication = .agent,
+        credentialID: UUID? = nil
+    ) throws -> GitCommandResult {
+        Self.lock.withLock {
+            Self.started = true
+            Self.calls.append(
+                Call(
+                    endpoint: endpoint,
+                    command: command,
+                    authentication: authentication,
+                    credentialID: credentialID
+                ))
+        }
+        if endpoint.host == "auth-fixture" {
+            let label: String
+            let additions: Int
+            switch (authentication, credentialID?.uuidString.prefix(8)) {
+            case (.privateKeyPath(let path), _):
+                label = "key-\((path as NSString).lastPathComponent)"
+                additions = 1
+            case (.password, let prefix):
+                label = "pw-\(prefix ?? "none")"
+                additions = prefix == "11111111" ? 2 : 3
+            default:
+                label = "other"
+                additions = 9
+            }
+            if command.contains("rev-parse") {
+                return GitCommandResult(status: 0, stdout: "/remote/repo\n", stderr: "")
+            }
+            if command.contains("status") {
+                let status = "# branch.oid 1111111111111111111111111111111111111111\0# branch.head \(label)\0"
+                return GitCommandResult(status: 0, stdout: status, stderr: "")
+            }
+            if command.contains("diff") {
+                return GitCommandResult(status: 0, stdout: "\(additions)\t0\tfile.txt\n", stderr: "")
+            }
+        }
         if endpoint.host == "timeout" { throw TransportError.timedOut }
         let deadline = Date().addingTimeInterval(3)
         while Date() < deadline {
@@ -161,5 +237,102 @@ nonisolated struct OpenSSHTransport {
         require(model.statusError == "Fixture SSH timeout", "Remote timeout diagnostic changed")
         require(model.testStatusTask == nil && model.testStatusWatchdog == nil, "Remote failure retained tasks")
         print("PASS remote cancellation kept task context and preserved transport timeout errors")
+
+        let authEndpoint = SSHEndpoint(host: "auth-fixture")
+        let authModel = GitStatusModel()
+        let keyAuth = SSHAuthentication.privateKeyPath("/tmp/fixture-id")
+        let idA = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+        let idB = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
+
+        OpenSSHTransport.resetCalls()
+        authModel.configureRemote(authEndpoint, authentication: keyAuth, credentialID: nil)
+        authModel.sync(root: "/remote/repo")
+        try await eventually("privateKeyPath remote status resolved") {
+            authModel.hasResolvedStatus && !authModel.isRefreshing
+        }
+        let keyCalls = OpenSSHTransport.recordedCalls()
+        require(keyCalls.count == 3, "Expected 3 remote Git commands for privateKeyPath, got \(keyCalls.count)")
+        require(
+            keyCalls.allSatisfy {
+                $0.endpoint == authEndpoint && $0.authentication == keyAuth && $0.credentialID == nil
+            },
+            "privateKeyPath authentication or credentialID was dropped on remote Git commands"
+        )
+        require(authModel.branch == "key-fixture-id" && authModel.lineAdditions == 1, "Unexpected privateKeyPath status")
+
+        // Switching auth on the same endpoint and root must clear cached status
+        // and re-query all three commands with the new credentials.
+        OpenSSHTransport.resetCalls()
+        authModel.configureRemote(authEndpoint, authentication: .password, credentialID: idA)
+        require(!authModel.isRepo && !authModel.hasResolvedStatus && authModel.branch == nil, "Credential switch kept stale cached state")
+        authModel.sync(root: "/remote/repo")
+        try await eventually("password credential A remote status resolved") {
+            authModel.hasResolvedStatus && !authModel.isRefreshing
+        }
+        let pwACalls = OpenSSHTransport.recordedCalls()
+        require(pwACalls.count == 3, "Expected 3 remote Git commands for password credential A, got \(pwACalls.count)")
+        require(
+            pwACalls.allSatisfy {
+                $0.endpoint == authEndpoint && $0.authentication == .password && $0.credentialID == idA
+            },
+            "Password authentication or credentialID A was dropped on remote Git commands"
+        )
+        require(authModel.branch == "pw-11111111" && authModel.lineAdditions == 2, "Stale cache masked credential A status")
+
+        // Switching only credentialID on the same endpoint and auth must also
+        // invalidate the cache and forward the replacement credential ID.
+        OpenSSHTransport.resetCalls()
+        authModel.configureRemote(authEndpoint, authentication: .password, credentialID: idB)
+        require(
+            !authModel.isRepo && !authModel.hasResolvedStatus && authModel.branch == nil, "Credential ID switch kept stale cached state")
+        authModel.sync(root: "/remote/repo")
+        try await eventually("password credential B remote status resolved") {
+            authModel.hasResolvedStatus && !authModel.isRefreshing
+        }
+        let pwBCalls = OpenSSHTransport.recordedCalls()
+        require(pwBCalls.count == 3, "Expected 3 remote Git commands for password credential B, got \(pwBCalls.count)")
+        require(
+            pwBCalls.allSatisfy {
+                $0.endpoint == authEndpoint && $0.authentication == .password && $0.credentialID == idB
+            },
+            "Replacement credentialID B was dropped on remote Git commands"
+        )
+        require(authModel.branch == "pw-22222222" && authModel.lineAdditions == 3, "Stale cache masked credential B status")
+        print("PASS remote Git forwarded SSH credentials and cleared cache when switching credentials")
+
+        let syncHarness = SyncGitHarness(git: authModel)
+        OpenSSHTransport.resetCalls()
+        syncHarness.manager.selectedProject = FixtureProject(
+            isRemote: true,
+            fileSource: .remote(
+                RemoteFileSource(
+                    endpoint: authEndpoint, root: "/remote/repo",
+                    authentication: .password, credentialID: idA)),
+            remoteEndpoint: authEndpoint,
+            remoteDirectory: "/remote/repo",
+            selectedSession: FixtureSession()
+        )
+        syncHarness.syncGit()
+        try await eventually("ContentView.syncGit resolved credential A") {
+            authModel.hasResolvedStatus && !authModel.isRefreshing && authModel.branch == "pw-11111111"
+        }
+        let syncCalls = OpenSSHTransport.recordedCalls()
+        require(syncCalls.count == 3, "ContentView.syncGit expected 3 remote calls, got \(syncCalls.count)")
+        require(
+            syncCalls.allSatisfy {
+                $0.endpoint == authEndpoint && $0.authentication == .password && $0.credentialID == idA
+            },
+            "ContentView.syncGit did not forward SSH credentials from project.fileSource"
+        )
+        syncHarness.manager.selectedProject = FixtureProject(
+            isRemote: true,
+            fileSource: .unavailableRemote,
+            remoteEndpoint: nil,
+            remoteDirectory: nil,
+            selectedSession: FixtureSession()
+        )
+        syncHarness.syncGit()
+        require(!authModel.isRepo && authModel.rootPath.isEmpty, "ContentView.syncGit kept remote state for unavailableRemote")
+        print("PASS ContentView.syncGit forwarded fileSource SSH credentials and cleared unavailable remote state")
     }
 }

@@ -23,6 +23,11 @@ def main():
         model = (ROOT / "mac/zshell/GitStatusModel.swift").read_text()
         review = (ROOT / "mac/zshell/DiffReview.swift").read_text()
         agent = (ROOT / "mac/zshell/AgentTurnReview.swift").read_text()
+        content_view = (ROOT / "mac/zshell/ContentView.swift").read_text()
+        sync_start = content_view.index("    private func syncGit() {")
+        sync_git = content_view[sync_start:content_view.index("\n    }", sync_start) + len("\n    }")].replace(
+            "    private func syncGit() {", "    func syncGit() {", 1
+        )
         source = temporary / "GitStatusModel.swift"
         # Test-only accessors retain the production methods and private storage.
         source.write_text(model + """
@@ -43,7 +48,33 @@ extension GitStatusModel {
         fatalError("Worktree removal is outside this fixture")
     }
 }
-""")
+
+@MainActor struct FixtureSession {
+    var currentDirectoryPath = ""
+    var foregroundDirectoryPath: String?
+}
+
+@MainActor struct FixtureProject {
+    var isRemote: Bool
+    var fileSource: FileSource
+    var remoteEndpoint: SSHEndpoint?
+    var remoteDirectory: String?
+    var selectedSession: FixtureSession?
+
+    func panelRoot(followingSessionAt: String, foregroundAt: String?) -> (root: String, source: Int) {
+        (followingSessionAt, 0)
+    }
+}
+
+@MainActor final class FixtureManager {
+    var selectedProject: FixtureProject?
+}
+
+@MainActor final class SyncGitHarness {
+    let manager = FixtureManager()
+    let git: GitStatusModel
+    init(git: GitStatusModel) { self.git = git }
+""" + sync_git + "\n}\n")
         binary = temporary / "git-refresh-tests"
         subprocess.run([
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",

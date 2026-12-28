@@ -400,13 +400,26 @@ final class GitStatusModel: nonisolated ObservableObject {
     /// project's remote host. Mutating operations stay local-only and are
     /// rejected while this is set.
     private var remoteEndpoint: SSHEndpoint?
+    private var remoteAuthentication: SSHAuthentication = .agent
+    private var remoteCredentialID: UUID?
 
     /// Switches the model between the local and remote data sources. Called
     /// whenever the selected project changes; a no-op when unchanged.
-    func configureRemote(_ endpoint: SSHEndpoint?) {
-        guard endpoint != remoteEndpoint else { return }
+    func configureRemote(
+        _ endpoint: SSHEndpoint?,
+        authentication: SSHAuthentication = .agent,
+        credentialID: UUID? = nil
+    ) {
+        guard
+            endpoint != remoteEndpoint
+                || authentication != remoteAuthentication
+                || credentialID != remoteCredentialID
+        else { return }
         remoteEndpoint = endpoint
+        remoteAuthentication = authentication
+        remoteCredentialID = credentialID
         contextGeneration &+= 1
+        hasResolvedStatus = false
         cachedStatusByRoot.removeAll()
         clearRepositoryState()
     }
@@ -463,10 +476,16 @@ final class GitStatusModel: nonisolated ObservableObject {
         }
 
         let endpoint = remoteEndpoint
+        let authentication = remoteAuthentication
+        let credentialID = remoteCredentialID
         let worker = Task.detached(priority: .utility) {
             if let endpoint {
                 Self.runRemoteGitStatus(
-                    endpoint: endpoint, in: root, recentCommitLimit: commitLimit
+                    endpoint: endpoint,
+                    authentication: authentication,
+                    credentialID: credentialID,
+                    in: root,
+                    recentCommitLimit: commitLimit
                 )
             } else {
                 Self.runGitStatus(in: root, recentCommitLimit: commitLimit)
@@ -1712,13 +1731,19 @@ final class GitStatusModel: nonisolated ObservableObject {
     /// total the pending diff. Details that would need more round trips
     /// (branches, worktrees, history) stay empty until a later slice.
     private nonisolated static func runRemoteGitStatus(
-        endpoint: SSHEndpoint, in root: String, recentCommitLimit: Int
+        endpoint: SSHEndpoint,
+        authentication: SSHAuthentication,
+        credentialID: UUID?,
+        in root: String,
+        recentCommitLimit: Int
     ) -> StatusLoadResult {
         let transport = OpenSSHTransport()
         do {
             let top = try transport.run(
                 endpoint: endpoint,
-                command: ["/usr/bin/git", "-C", root, "rev-parse", "--show-toplevel"]
+                command: ["/usr/bin/git", "-C", root, "rev-parse", "--show-toplevel"],
+                authentication: authentication,
+                credentialID: credentialID
             )
             let resolvedRoot = strippingTrailingLineEnding(top.stdout)
             guard !resolvedRoot.isEmpty else {
@@ -1729,7 +1754,9 @@ final class GitStatusModel: nonisolated ObservableObject {
                 command: [
                     "/usr/bin/git", "-C", resolvedRoot,
                     "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all",
-                ]
+                ],
+                authentication: authentication,
+                credentialID: credentialID
             )
             var result = parseStatus(status.stdout)
             result.topLevel = resolvedRoot
@@ -1738,7 +1765,9 @@ final class GitStatusModel: nonisolated ObservableObject {
                 command: [
                     "/usr/bin/git", "-C", resolvedRoot, "diff", "--numstat",
                     result.hasHead ? "HEAD" : "--cached", "--",
-                ]
+                ],
+                authentication: authentication,
+                credentialID: credentialID
             )
             if !diff.stdout.isEmpty {
                 let totals = parseNumstat(diff.stdout)

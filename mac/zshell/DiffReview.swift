@@ -136,10 +136,11 @@ enum DiffReviewFingerprint {
         for paths: [String], layer: DiffReviewLayer, hasHead: Bool,
         in repositoryRoot: String, runGit: GitRunner
     ) -> [String: TrackedChange]? {
+        // Pin submodule diffs to one header per --raw path regardless of diff.submodule.
         var args = [
             "--literal-pathspecs", "diff", "--raw", "-z", "--patch", "--binary",
             "--full-index", "--no-abbrev", "--no-renames", "--no-color",
-            "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+            "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
         ]
         if layer == .staged {
             args.append("--cached")

@@ -923,7 +923,15 @@ struct ContentView: View {
             return
         }
         if project.isRemote {
-            git.configureRemote(project.remoteEndpoint)
+            if case .remote(let source) = project.fileSource {
+                git.configureRemote(
+                    source.endpoint,
+                    authentication: source.authentication,
+                    credentialID: source.credentialID
+                )
+            } else {
+                git.configureRemote(nil)
+            }
             git.sync(root: project.remoteEndpoint == nil ? "" : project.remoteDirectory ?? "~")
             return
         }
