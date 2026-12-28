@@ -396,6 +396,72 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
         }
     }
 
+    @MainActor private static func runSubmoduleDiffConfigs(root: URL) throws {
+        for scenario in ["dirty-worktree", "advanced-commit"] {
+            let base = root.appendingPathComponent("submodule-\(scenario)")
+            let origin = base.appendingPathComponent("sub-origin")
+            let repo = base.appendingPathComponent("repo")
+            try FileManager.default.createDirectory(at: origin, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+            try git(["init", "-q", "--initial-branch=main"], in: origin.path)
+            try Data("one\n".utf8).write(to: origin.appendingPathComponent("s1.txt"))
+            try Data("one\n".utf8).write(to: origin.appendingPathComponent("s2.txt"))
+            try git(["add", "--", "s1.txt", "s2.txt"], in: origin.path)
+            try git(
+                ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "s1"],
+                in: origin.path)
+
+            try git(["init", "-q", "--initial-branch=main"], in: repo.path)
+            try Data("a1\n".utf8).write(to: repo.appendingPathComponent("a.txt"))
+            try git(["add", "--", "a.txt"], in: repo.path)
+            try git(
+                ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "r1"],
+                in: repo.path)
+            try git(
+                [
+                    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "protocol.file.allow=always", "submodule", "add", "-q", origin.path, "sub",
+                ],
+                in: repo.path)
+            try git(
+                ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "add sub"],
+                in: repo.path)
+
+            let sub = repo.appendingPathComponent("sub")
+            try Data("dirty1\n".utf8).write(to: sub.appendingPathComponent("s1.txt"))
+            try Data("dirty2\n".utf8).write(to: sub.appendingPathComponent("s2.txt"))
+            if scenario == "advanced-commit" {
+                try git(["add", "--", "s1.txt", "s2.txt"], in: sub.path)
+                try git(
+                    ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "s2"],
+                    in: sub.path)
+            }
+            try Data("a2\n".utf8).write(to: repo.appendingPathComponent("a.txt"))
+
+            let runner: DiffReviewFingerprint.GitRunner = { GitCommandRunner.runData($0, in: $1, limit: .max) }
+            try git(["config", "diff.submodule", "short"], in: repo.path)
+            let baseline = DiffReviewFingerprint.trackedPatches(
+                for: ["a.txt", "sub"], layer: .worktree, hasHead: true, in: repo.path, runGit: runner)
+            check(baseline != nil, "submodule-\(scenario)-short: baseline trackedPatches succeeds")
+
+            for mode in ["log", "diff"] {
+                try git(["config", "diff.submodule", mode], in: repo.path)
+                let patches = DiffReviewFingerprint.trackedPatches(
+                    for: ["a.txt", "sub"], layer: .worktree, hasHead: true, in: repo.path, runGit: runner)
+                check(
+                    patches != nil && Set(patches!.keys) == ["a.txt", "sub"],
+                    "submodule-\(scenario)-\(mode): parses both submodule and sibling file")
+                guard let patches, let baseline else { continue }
+                check(patches["a.txt"] == baseline["a.txt"], "submodule-\(scenario)-\(mode): sibling patch matches short baseline")
+                check(patches["sub"] == baseline["sub"], "submodule-\(scenario)-\(mode): submodule patch stays in short format")
+                let subText = String(decoding: patches["sub"] ?? Data(), as: UTF8.self)
+                check(
+                    subText.hasPrefix("diff --git a/sub b/sub\n") && subText.contains("Subproject commit "),
+                    "submodule-\(scenario)-\(mode): submodule patch emits one header with Subproject commit")
+            }
+        }
+    }
+
     @MainActor static func main() async {
         setbuf(stdout, nil)
         do {
@@ -420,6 +486,7 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
             for format in ["sha1", "sha256"] {
                 for staged in [false, true] { try await runGitSemantics(root: root, format: format, staged: staged) }
             }
+            try runSubmoduleDiffConfigs(root: root)
         } catch {
             print("FAIL fixture: \(error)")
             failures += 1
