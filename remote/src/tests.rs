@@ -550,7 +550,8 @@ fn session_resources_wait_for_child_exit_and_output_drain() {
         thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(fixture.get(&id)["running"], true);
-    assert_eq!(session_resource_counts().0, baseline.0 + 1);
+    // Active PTY owns master + wake_rx + wake_tx (3 FDs), all released on close.
+    assert_eq!(session_resource_counts().0, baseline.0 + 3);
     fs::write(fixture.project.join("release"), "").unwrap();
     wait_for_session_resources(baseline);
     assert_eq!(fixture.get(&id)["exitCode"], 9);
@@ -565,7 +566,7 @@ fn session_resources_wait_for_child_exit_and_output_drain() {
         );
         thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(session_resource_counts().0, baseline.0 + 1);
+    assert_eq!(session_resource_counts().0, baseline.0 + 3);
     fs::write(fixture.project.join("drain"), "").unwrap();
     wait_for_session_resources(baseline);
     let (mut stream, snapshot, _) = fixture.attach(&id, 80, 24);
@@ -596,7 +597,7 @@ fn exited_session_drains_background_output_after_reaper_timeout() {
         assert!(Instant::now() < deadline, "Parent shell did not exit");
         thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(session_resource_counts().0, baseline.0 + 1);
+    assert_eq!(session_resource_counts().0, baseline.0 + 3);
     fs::write(fixture.project.join("drain"), "").unwrap();
     wait_for_session_resources(baseline);
     let (stream, snapshot, _) = fixture.attach(&id, 80, 24);
@@ -1699,4 +1700,284 @@ fn file_paste_clears_pending_state_after_commit_abort_and_attach() {
     write_frame(&mut transitioning, &Frame::new("detach")).unwrap();
     transitioning.shutdown();
     client.shutdown();
+}
+
+#[test]
+fn attach_caps_clients_per_session_and_allows_existing_reconnect() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    fixture.create(&id, vec!["/bin/sh", "-i"]);
+    let mut clients: Vec<(Stream, String)> = (0..MAX_CLIENTS_PER_SESSION)
+        .map(|_| {
+            let (stream, _, client_id) = fixture.attach(&id, 80, 24);
+            (stream, client_id)
+        })
+        .collect();
+    assert_eq!(fixture.get(&id)["clientCount"], MAX_CLIENTS_PER_SESSION);
+
+    let extra_id = new_id().unwrap();
+    let (client, server) = UnixStream::pair().unwrap();
+    let daemon = fixture.daemon.clone();
+    thread::spawn(move || {
+        let _ = daemon.handle(Stream::Unix(server));
+    });
+    let mut extra = Stream::Unix(client);
+    extra
+        .deadlines(Duration::from_secs(4), Duration::from_secs(4))
+        .unwrap();
+    client_handshake(&mut extra).unwrap();
+    let mut request = fixture.request("attach", &id);
+    request.client_id = Some(extra_id);
+    request.columns = Some(80);
+    request.rows = Some(24);
+    write_frame(&mut extra, &request).unwrap();
+    let rejected = read_frame(&mut extra).unwrap();
+    assert!(
+        rejected
+            .error
+            .as_deref()
+            .is_some_and(|message| message.contains("client limit reached")),
+        "{rejected:?}"
+    );
+    extra.shutdown();
+    assert_eq!(fixture.get(&id)["clientCount"], MAX_CLIENTS_PER_SESSION);
+
+    // Reconnecting an existing client ID must still succeed at capacity.
+    let existing_id = clients[0].1.clone();
+    let (old_stream, _) = std::mem::replace(
+        &mut clients[0],
+        (
+            {
+                let (client, server) = UnixStream::pair().unwrap();
+                let daemon = fixture.daemon.clone();
+                thread::spawn(move || {
+                    let _ = daemon.handle(Stream::Unix(server));
+                });
+                let mut stream = Stream::Unix(client);
+                stream
+                    .deadlines(Duration::from_secs(4), Duration::from_secs(4))
+                    .unwrap();
+                client_handshake(&mut stream).unwrap();
+                let mut reconnect = fixture.request("attach", &id);
+                reconnect.client_id = Some(existing_id.clone());
+                reconnect.columns = Some(80);
+                reconnect.rows = Some(24);
+                write_frame(&mut stream, &reconnect).unwrap();
+                assert_eq!(read_frame(&mut stream).unwrap().kind, "attached");
+                collect_until(&mut stream, |frame, _| frame.kind == "snapshotEnd");
+                stream
+            },
+            existing_id,
+        ),
+    );
+    old_stream.shutdown();
+    assert_eq!(fixture.get(&id)["clientCount"], MAX_CLIENTS_PER_SESSION);
+
+    // Detaching one client frees a slot for a new client ID.
+    let (removed, _) = clients.pop().unwrap();
+    removed.shutdown();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while fixture.get(&id)["clientCount"] != MAX_CLIENTS_PER_SESSION - 1 {
+        assert!(Instant::now() < deadline, "Client did not detach");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let (replacement, _, _) = fixture.attach(&id, 80, 24);
+    assert_eq!(fixture.get(&id)["clientCount"], MAX_CLIENTS_PER_SESSION);
+    replacement.shutdown();
+    for (stream, _) in clients {
+        stream.shutdown();
+    }
+}
+
+#[test]
+fn terminate_releases_resources_with_setsid_grandchild_and_skips_drained_session() {
+    let test =
+        "tests::terminate_releases_resources_with_setsid_grandchild_and_skips_drained_session";
+    if !isolated_resource_probe(test) {
+        return;
+    }
+
+    struct GrandchildGuard {
+        pid: i32,
+        marker: String,
+    }
+    impl Drop for GrandchildGuard {
+        fn drop(&mut self) {
+            if crate::agent_process::process(self.pid).is_some_and(|process| {
+                process
+                    .arguments
+                    .iter()
+                    .any(|arg| arg.contains(&self.marker))
+            }) {
+                unsafe {
+                    libc::kill(self.pid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+
+    let fixture = Fixture::new();
+    let baseline = session_resource_counts();
+
+    let drained_id = new_id().unwrap();
+    fixture.create(&drained_id, vec!["/bin/sh", "-c", "exit 0"]);
+    let drained_session = fixture.daemon.session_arc(&drained_id);
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while fixture.get(&drained_id)["running"] == true {
+        assert!(Instant::now() < deadline, "Short session did not exit");
+        thread::sleep(Duration::from_millis(20));
+    }
+    wait_for_session_resources(baseline);
+    assert_eq!(drained_session.pty_terminate_calls(), 0);
+    drained_session.terminate();
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(drained_session.pty_terminate_calls(), 0);
+    drop(drained_session);
+    fixture
+        .daemon
+        .request(&fixture.request("terminate", &drained_id))
+        .unwrap();
+
+    let id = new_id().unwrap();
+    let ready = fixture.root.join("setsid-ready");
+    let marker = format!("zshell-setsid-guard-{}", new_id().unwrap());
+    let script = format!(
+        "import os, pathlib, sys, time\nif os.fork() == 0:\n    os.setsid()\n    pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))\n    time.sleep(60) # {marker}\ntime.sleep(60)"
+    );
+    fixture.create(
+        &id,
+        vec![
+            "/usr/bin/env",
+            "python3",
+            "-c",
+            &script,
+            ready.to_str().unwrap(),
+        ],
+    );
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while !ready.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "setsid grandchild did not become ready"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let grandchild_pid: i32 = fs::read_to_string(&ready).unwrap().trim().parse().unwrap();
+    let _grandchild = GrandchildGuard {
+        pid: grandchild_pid,
+        marker,
+    };
+    fixture
+        .daemon
+        .request(&fixture.request("terminate", &id))
+        .unwrap();
+    // Forced teardown wakes read_pty after ~500ms even while the setsid grandchild
+    // keeps the PTY slave open, so FDs and threads return to baseline within 2s.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if session_resource_counts() == baseline {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "terminate leaked resources with setsid grandchild: baseline={baseline:?}, current={:?}",
+            session_resource_counts()
+        );
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        unsafe { libc::kill(grandchild_pid, 0) },
+        0,
+        "setsid grandchild should still be alive after parent session teardown"
+    );
+}
+
+#[test]
+fn wait_for_local_daemon_handles_concurrent_lock_holder() {
+    let spawn_failing = || {
+        Command::new("/bin/sh")
+            .args(["-c", "exit 1"])
+            .spawn()
+            .unwrap()
+    };
+
+    // Winner holds daemon.lock while finishing bind; retry succeeds on attempt 3.
+    let mut attempts = 0usize;
+    let stream = wait_for_local_daemon(
+        spawn_failing(),
+        Instant::now() + Duration::from_secs(2),
+        || {
+            attempts += 1;
+            if attempts >= 3 {
+                Ok(Stream::Unix(UnixStream::pair().unwrap().0))
+            } else {
+                Err(io::Error::from(io::ErrorKind::NotFound))
+            }
+        },
+        || true,
+    )
+    .expect("peer holding daemon.lock should keep cold start retrying");
+    drop(stream);
+    assert!(attempts >= 3);
+
+    // Winner bound control.sock just before try_wait reported failure.
+    let mut immediate_attempts = 0usize;
+    let stream = wait_for_local_daemon(
+        spawn_failing(),
+        Instant::now() + Duration::from_secs(2),
+        || {
+            immediate_attempts += 1;
+            if immediate_attempts >= 2 {
+                Ok(Stream::Unix(UnixStream::pair().unwrap().0))
+            } else {
+                Err(io::Error::from(io::ErrorKind::NotFound))
+            }
+        },
+        || false,
+    )
+    .expect("retry after child exit should connect if winner just bound");
+    drop(stream);
+
+    // No peer holds daemon.lock and socket never appears -> fail fast.
+    let start = Instant::now();
+    let error = wait_for_local_daemon(
+        spawn_failing(),
+        Instant::now() + Duration::from_secs(4),
+        || Err(io::Error::from(io::ErrorKind::NotFound)),
+        || false,
+    )
+    .err()
+    .expect("genuine startup failure must fail immediately");
+    assert!(error.to_string().contains("could not start"), "{error}");
+    assert!(start.elapsed() < Duration::from_secs(1));
+
+    // Verify daemon_lock_held reflects an actual flock held on daemon.lock.
+    let root = std::env::temp_dir().join(format!("zshell-lock-held-{}", new_id().unwrap()));
+    let state = root.join("state");
+    assert!(!daemon_lock_held(&state));
+    let guard = lock_state(&state).unwrap();
+    assert!(daemon_lock_held(&state));
+    drop(guard);
+    assert!(!daemon_lock_held(&state));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn osc_133a_and_reset_skip_reconcile_when_session_is_unbound() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    fixture.create(&id, vec!["/bin/sh", "-i"]);
+    let session = fixture.daemon.session_arc(&id);
+
+    assert!(!session.scan_output_osc_for_test(b"\x1b]133;A\x07"));
+    assert!(!session.scan_output_osc_for_test(b"\x1bc"));
+
+    session.set_codex_title_for_test("550e8400-e29b-41d4-a716-446655440000");
+    assert!(session.scan_output_osc_for_test(b"\x1b]133;A\x07"));
+    assert!(!session.scan_output_osc_for_test(b"\x1b]133;A\x07"));
+
+    session.set_shared_codex_for_test(true);
+    assert!(session.scan_output_osc_for_test(b"\x1bc"));
+    session.set_shared_codex_for_test(false);
+    assert!(!session.scan_output_osc_for_test(b"\x1bc"));
 }

@@ -9,6 +9,9 @@ pub const MAX_INPUT: usize = 256 * 1024;
 pub const MAX_BACKLOG: usize = 1024 * 1024;
 pub const MAX_SNAPSHOT: usize = 16 * 1024 * 1024;
 pub const MAX_SESSIONS: usize = 128;
+pub const MAX_CONNECTIONS: usize = 256;
+pub const MAX_PRE_AUTH_CONNECTIONS: usize = 8;
+pub const MAX_CLIENTS_PER_SESSION: usize = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PasteFile {

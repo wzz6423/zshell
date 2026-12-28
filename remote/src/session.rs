@@ -430,6 +430,33 @@ impl Session {
         state.info.clone()
     }
 
+    pub fn conversation(&self) -> Option<Identity> {
+        self.state.lock().unwrap().info.conversation.clone()
+    }
+
+    #[cfg(test)]
+    pub fn pty_terminate_calls(&self) -> usize {
+        self.pty.terminate_calls()
+    }
+
+    #[cfg(test)]
+    pub fn scan_output_osc_for_test(&self, bytes: &[u8]) -> bool {
+        let mut state = self.state.lock().unwrap();
+        self.apply_output_osc(&mut state, bytes)
+    }
+
+    #[cfg(test)]
+    pub fn set_shared_codex_for_test(&self, shared: bool) {
+        self.state.lock().unwrap().shared_codex = shared;
+    }
+
+    #[cfg(test)]
+    pub fn set_codex_title_for_test(&self, title: &str) {
+        let mut state = self.state.lock().unwrap();
+        let pid = state.info.pid;
+        state.codex_title = TitleEvidence::parse(title).map(|evidence| (evidence, (pid, 1)));
+    }
+
     fn refresh_profile_context(&self, state: &mut State) {
         if state.info.running {
             state.info.profile_context = crate::profile_context::snapshot(
@@ -701,6 +728,13 @@ impl Session {
         if state.evicted {
             return Err(invalid(
                 "Remote session is unavailable; create a new session explicitly",
+            ));
+        }
+        if !state.clients.contains_key(&attachment.id)
+            && state.clients.len() >= MAX_CLIENTS_PER_SESSION
+        {
+            return Err(invalid(
+                "Remote session client limit reached; close another attachment first",
             ));
         }
         if let Some(previous) = state.clients.remove(&attachment.id) {
@@ -979,65 +1013,12 @@ impl Session {
                 }
                 Err(_) => break,
             };
-            let mut changed_codex_title = false;
+            let changed_codex_title;
             {
                 let bytes = &buffer[..count];
                 let mut state = self.state.lock().unwrap();
                 let previous = state.info.agent_status.clone();
-                for event in state.scanner.scan(bytes) {
-                    match event {
-                        Osc::Reset => {
-                            state.records.reset();
-                            state.codex_title = None;
-                            state.terminal_title = None;
-                            changed_codex_title = true;
-                        }
-                        Osc::Title(bytes) => {
-                            state.terminal_title = std::str::from_utf8(&bytes)
-                                .ok()
-                                .filter(|title| agent::valid_text(title, 4096))
-                                .map(str::to_owned);
-                            let title = state
-                                .terminal_title
-                                .as_deref()
-                                .and_then(TitleEvidence::parse)
-                                .and_then(|title| {
-                                    agent_process::foreground_agent(
-                                        state.info.pid,
-                                        self.pty.foreground_pid(),
-                                        "codex",
-                                    )
-                                    .map(|owner| (title, owner))
-                                });
-                            if state.codex_title != title {
-                                state.codex_title = title;
-                                changed_codex_title = true;
-                            }
-                        }
-                        Osc::Body(body) if body.starts_with(b"7501;") => {
-                            if let Ok(body) = std::str::from_utf8(&body[5..]) {
-                                match agent::parse_status(body, (timestamp() * 1000.0) as u64) {
-                                    Some(Report::Query) => {
-                                        let _ =
-                                            self.queue_input(&state, agent::QUERY_REPLY.to_vec());
-                                    }
-                                    Some(Report::Record(record)) => state.records.apply(record),
-                                    None => {}
-                                }
-                            }
-                        }
-                        Osc::Body(body) if body.starts_with(b"133;A") => {
-                            state.records.drop_live();
-                            if let Some(identity) = state.info.conversation.take() {
-                                let _ = self.history.ended(&identity, &state.info.session_id);
-                            }
-                            state.agent_owner = None;
-                            state.codex_title = None;
-                            changed_codex_title = true;
-                        }
-                        _ => {}
-                    }
-                }
+                changed_codex_title = self.apply_output_osc(&mut state, bytes);
                 state.info.agent_status = state.records.status();
                 let detached = state.clients.is_empty();
                 let replies = state.terminal.feed(bytes, detached);
@@ -1063,7 +1044,86 @@ impl Session {
         }
     }
 
+    fn apply_output_osc(&self, state: &mut State, bytes: &[u8]) -> bool {
+        let mut changed_codex_title = false;
+        for event in state.scanner.scan(bytes) {
+            match event {
+                Osc::Reset => {
+                    let had_codex = state.codex_title.is_some() || state.shared_codex;
+                    state.records.reset();
+                    state.codex_title = None;
+                    state.terminal_title = None;
+                    if had_codex {
+                        changed_codex_title = true;
+                    }
+                }
+                Osc::Title(bytes) => {
+                    state.terminal_title = std::str::from_utf8(&bytes)
+                        .ok()
+                        .filter(|title| agent::valid_text(title, 4096))
+                        .map(str::to_owned);
+                    let title = state
+                        .terminal_title
+                        .as_deref()
+                        .and_then(TitleEvidence::parse)
+                        .and_then(|title| {
+                            agent_process::foreground_agent(
+                                state.info.pid,
+                                self.pty.foreground_pid(),
+                                "codex",
+                            )
+                            .map(|owner| (title, owner))
+                        });
+                    if state.codex_title != title {
+                        state.codex_title = title;
+                        changed_codex_title = true;
+                    }
+                }
+                Osc::Body(body) if body.starts_with(b"7501;") => {
+                    if let Ok(body) = std::str::from_utf8(&body[5..]) {
+                        match agent::parse_status(body, (timestamp() * 1000.0) as u64) {
+                            Some(Report::Query) => {
+                                let _ = self.queue_input(state, agent::QUERY_REPLY.to_vec());
+                            }
+                            Some(Report::Record(record)) => state.records.apply(record),
+                            None => {}
+                        }
+                    }
+                }
+                Osc::Body(body) if body.starts_with(b"133;A") => {
+                    let had_codex = state.codex_title.is_some() || state.shared_codex;
+                    state.records.drop_live();
+                    if let Some(identity) = state.info.conversation.take() {
+                        let _ = self.history.ended(&identity, &state.info.session_id);
+                    }
+                    state.agent_owner = None;
+                    state.codex_title = None;
+                    if had_codex {
+                        changed_codex_title = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        changed_codex_title
+    }
+
+    fn is_exited_and_drained(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        !state.info.running && state.output_drained
+    }
+
+    fn can_skip_signal(&self) -> bool {
+        // On macOS, revoking the controlling tty after leader exit can report EOF
+        // while a SIGHUP-ignoring member still lives in the session.
+        self.is_exited_and_drained() && !self.pty.has_live_members()
+    }
+
     pub fn terminate(self: &Arc<Self>) {
+        if self.can_skip_signal() {
+            self.disconnect_clients();
+            return;
+        }
         if self.terminating.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -1071,7 +1131,13 @@ impl Session {
         let session = self.clone();
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(500));
+            if session.can_skip_signal() {
+                session.disconnect_clients();
+                return;
+            }
             session.pty.terminate(true);
+            // Wake read_pty if a setsid() grandchild still holds the PTY slave open.
+            session.pty.wake();
             session.disconnect_clients();
         });
     }

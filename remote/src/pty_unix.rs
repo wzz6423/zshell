@@ -5,12 +5,25 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, RwLock};
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+struct PtyIo {
+    master: File,
+    wake_rx: File,
+}
+
 pub struct Pty {
-    master: RwLock<Option<File>>,
+    master: RwLock<Option<PtyIo>>,
+    wake_tx: Mutex<Option<File>>,
+    closed: AtomicBool,
     pid: i32,
+    started: Option<u64>,
+    #[cfg(test)]
+    terminate_calls: AtomicUsize,
 }
 
 pub struct PtyChild(Child);
@@ -50,6 +63,7 @@ impl Pty {
             return Err(invalid("Invalid terminal type"));
         }
         let (master, slave) = open_pty(columns, rows)?;
+        let (wake_rx, wake_tx) = open_wake_pipe()?;
         let mut launch = Command::new(&command[0]);
         launch
             .args(&command[1..])
@@ -77,18 +91,29 @@ impl Pty {
             });
         }
         let child = launch.spawn()?;
+        let pid = child.id() as i32;
+        let started = crate::agent_process::process(pid).map(|process| process.started);
         let pty = Arc::new(Self {
-            master: RwLock::new(Some(master)),
-            pid: child.id() as i32,
+            master: RwLock::new(Some(PtyIo { master, wake_rx })),
+            wake_tx: Mutex::new(Some(wake_tx)),
+            closed: AtomicBool::new(false),
+            pid,
+            started,
+            #[cfg(test)]
+            terminate_calls: AtomicUsize::new(0),
         });
         Ok((pty, PtyChild(child)))
     }
     pub fn pid(&self) -> i32 {
         self.pid
     }
+    #[cfg(test)]
+    pub fn terminate_calls(&self) -> usize {
+        self.terminate_calls.load(Ordering::Acquire)
+    }
     pub fn foreground_pid(&self) -> Option<i32> {
         let master = self.master.read().unwrap();
-        let pid = unsafe { libc::tcgetpgrp(master.as_ref()?.as_raw_fd()) };
+        let pid = unsafe { libc::tcgetpgrp(master.as_ref()?.master.as_raw_fd()) };
         (pid > 1).then_some(pid)
     }
     pub fn owns_process(&self, _pid: i32) -> bool {
@@ -96,36 +121,77 @@ impl Pty {
     }
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
         let master = self.master.read().unwrap();
-        let master = master.as_ref().ok_or_else(|| invalid("PTY has closed"))?;
-        write_pty(master.as_raw_fd(), bytes)
+        let io = master.as_ref().ok_or_else(|| invalid("PTY has closed"))?;
+        write_pty(io.master.as_raw_fd(), bytes)
     }
     pub fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {
+        if self.closed.load(Ordering::Acquire) {
+            return Ok(0);
+        }
         let master = self.master.read().unwrap();
-        let Some(master) = master.as_ref() else {
+        let Some(io) = master.as_ref() else {
             return Ok(0);
         };
-        read_pty(master.as_raw_fd(), bytes, |_| {})
+        read_pty(io.master.as_raw_fd(), io.wake_rx.as_raw_fd(), bytes, |_| {})
+    }
+    pub fn wake(&self) {
+        self.closed.store(true, Ordering::Release);
+        if let Some(wake_tx) = self.wake_tx.lock().unwrap().as_ref() {
+            let byte = [1u8];
+            loop {
+                let result = unsafe { libc::write(wake_tx.as_raw_fd(), byte.as_ptr().cast(), 1) };
+                if result >= 0 {
+                    return;
+                }
+                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                // WouldBlock means a wake byte is already queued in the pipe.
+                return;
+            }
+        }
     }
     pub fn close(&self) {
+        self.wake();
         self.master.write().unwrap().take();
+        self.wake_tx.lock().unwrap().take();
     }
     pub fn resize(&self, columns: u16, rows: u16) -> io::Result<()> {
         let master = self.master.read().unwrap();
-        let master = master.as_ref().ok_or_else(|| invalid("PTY has closed"))?;
+        let io = master.as_ref().ok_or_else(|| invalid("PTY has closed"))?;
         let size = libc::winsize {
             ws_col: columns,
             ws_row: rows,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
-        if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) } == 0 {
+        if unsafe { libc::ioctl(io.master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) } == 0 {
             Ok(())
         } else {
             Err(io::Error::last_os_error())
         }
     }
     pub fn terminate(&self, force: bool) {
-        signal_session(self.pid, if force { libc::SIGKILL } else { libc::SIGHUP });
+        #[cfg(test)]
+        self.terminate_calls.fetch_add(1, Ordering::AcqRel);
+        signal_session(
+            self.pid,
+            self.started,
+            if force { libc::SIGKILL } else { libc::SIGHUP },
+        );
+    }
+    pub fn has_live_members(&self) -> bool {
+        let Some(expected_started) = self.started else {
+            return false;
+        };
+        !session_signal_targets(
+            self.pid,
+            expected_started,
+            session_processes(self.pid),
+            crate::agent_process::process,
+            |pid| unsafe { libc::getsid(pid) },
+        )
+        .is_empty()
     }
 }
 
@@ -166,29 +232,63 @@ fn open_pty(columns: u16, rows: u16) -> io::Result<(File, File)> {
     Ok((master, slave))
 }
 
-fn read_pty(fd: RawFd, bytes: &mut [u8], mut on_poll: impl FnMut(i32)) -> io::Result<usize> {
+fn open_wake_pipe() -> io::Result<(File, File)> {
+    let mut fds = [-1; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let rx = unsafe { File::from_raw_fd(fds[0]) };
+    let tx = unsafe { File::from_raw_fd(fds[1]) };
+    for fd in [rx.as_raw_fd(), tx.as_raw_fd()] {
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok((rx, tx))
+}
+
+fn read_pty(
+    fd: RawFd,
+    wake_fd: RawFd,
+    bytes: &mut [u8],
+    mut on_poll: impl FnMut(i32),
+) -> io::Result<usize> {
     loop {
-        let mut descriptor = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // Block until the PTY master is readable, hung up, or errored so idle sessions do not
-        // wake on a timer. Pty::close runs only after output_drained is set, and terminate
-        // signals the session so slave closure wakes poll immediately.
+        let mut descriptors = [
+            libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        // Block until the PTY master is readable, hung up, errored, or woken by Pty::wake so
+        // idle sessions do not wake on a timer and forced teardown cannot deadlock on close.
         let timeout_ms = -1;
         on_poll(timeout_ms);
-        if unsafe { libc::poll(&mut descriptor, 1, timeout_ms) } < 0 {
+        if unsafe { libc::poll(descriptors.as_mut_ptr(), 2, timeout_ms) } < 0 {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
             return Err(error);
         }
-        if descriptor.revents == 0 {
+        if descriptors[1].revents != 0 {
+            return Ok(0);
+        }
+        if descriptors[0].revents == 0 {
             continue;
         }
-        let count = unsafe { libc::read(descriptor.fd, bytes.as_mut_ptr().cast(), bytes.len()) };
+        let count =
+            unsafe { libc::read(descriptors[0].fd, bytes.as_mut_ptr().cast(), bytes.len()) };
         if count >= 0 {
             return Ok(count as usize);
         }
@@ -243,22 +343,74 @@ fn write_pty(fd: RawFd, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn signal_session(root: i32, signal: i32) {
-    let pids = session_processes(root);
+fn root_pid_reused(
+    root: i32,
+    expected_started: u64,
+    lookup: impl FnOnce(i32) -> Option<crate::agent_process::Process>,
+) -> bool {
+    lookup(root).is_some_and(|process| process.started != expected_started)
+}
+
+fn session_signal_targets(
+    root: i32,
+    expected_started: u64,
+    candidates: Vec<i32>,
+    mut lookup: impl FnMut(i32) -> Option<crate::agent_process::Process>,
+    mut getsid: impl FnMut(i32) -> i32,
+) -> Vec<(i32, i32, u64)> {
+    if root_pid_reused(root, expected_started, &mut lookup) {
+        return Vec::new();
+    }
+    candidates
+        .into_iter()
+        .filter_map(|pid| {
+            if getsid(pid) != root {
+                return None;
+            }
+            let process = lookup(pid)?;
+            (process.started >= expected_started).then_some((pid, process.group, process.started))
+        })
+        .collect()
+}
+
+fn signal_session(root: i32, expected_started: Option<u64>, signal: i32) {
+    let Some(expected_started) = expected_started else {
+        return;
+    };
+    let targets = session_signal_targets(
+        root,
+        expected_started,
+        session_processes(root),
+        crate::agent_process::process,
+        |pid| unsafe { libc::getsid(pid) },
+    );
     let mut groups = std::collections::HashSet::new();
-    for pid in &pids {
-        let group = unsafe { libc::getpgid(*pid) };
+    for &(_, group, _) in &targets {
         if group > 1 && group != unsafe { libc::getpgrp() } {
             groups.insert(group);
         }
     }
     for group in groups {
-        unsafe {
-            libc::kill(-group, signal);
+        let group_verified = targets.iter().any(|&(pid, target_group, started)| {
+            target_group == group
+                && unsafe { libc::getsid(pid) } == root
+                && crate::agent_process::process(pid)
+                    .is_some_and(|process| process.started == started)
+        });
+        if group_verified && !root_pid_reused(root, expected_started, crate::agent_process::process)
+        {
+            unsafe {
+                libc::kill(-group, signal);
+            }
         }
     }
-    for pid in pids {
-        if unsafe { libc::getsid(pid) } == root {
+    for (pid, _, started) in targets {
+        if root_pid_reused(root, expected_started, crate::agent_process::process) {
+            return;
+        }
+        if unsafe { libc::getsid(pid) } == root
+            && crate::agent_process::process(pid).is_some_and(|process| process.started == started)
+        {
             unsafe {
                 libc::kill(pid, signal);
             }
@@ -343,8 +495,8 @@ mod tests {
     use super::*;
     use crate::protocol::new_id;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{mpsc, Mutex};
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc;
     use std::thread;
 
     struct TestDir(PathBuf);
@@ -458,11 +610,16 @@ mod tests {
             let mut buffer = [0u8; 4096];
             let result = {
                 let master = pty.master.read().unwrap();
-                let fd = master.as_ref().unwrap().as_raw_fd();
-                read_pty(fd, &mut buffer, |timeout_ms| {
-                    reader_calls.fetch_add(1, Ordering::AcqRel);
-                    reader_timeouts.lock().unwrap().push(timeout_ms);
-                })
+                let io = master.as_ref().unwrap();
+                read_pty(
+                    io.master.as_raw_fd(),
+                    io.wake_rx.as_raw_fd(),
+                    &mut buffer,
+                    |timeout_ms| {
+                        reader_calls.fetch_add(1, Ordering::AcqRel);
+                        reader_timeouts.lock().unwrap().push(timeout_ms);
+                    },
+                )
             };
             let _ = tx.send(result.map(|count| buffer[..count].to_vec()));
         });
@@ -532,10 +689,15 @@ mod tests {
             let mut buffer = [0u8; 4096];
             let result = {
                 let master = pty.master.read().unwrap();
-                let fd = master.as_ref().unwrap().as_raw_fd();
-                read_pty(fd, &mut buffer, |_| {
-                    reader_calls.fetch_add(1, Ordering::AcqRel);
-                })
+                let io = master.as_ref().unwrap();
+                read_pty(
+                    io.master.as_raw_fd(),
+                    io.wake_rx.as_raw_fd(),
+                    &mut buffer,
+                    |_| {
+                        reader_calls.fetch_add(1, Ordering::AcqRel);
+                    },
+                )
             };
             let _ = result_tx.send(result.map(|count| buffer[..count].to_vec()));
         });
@@ -596,5 +758,67 @@ mod tests {
             "Expected EOF or Linux EIO after slave close, got {result:?}"
         );
         assert_eq!(child.wait(), 0);
+    }
+
+    #[test]
+    fn read_wakes_immediately_on_wake_pipe_without_deadlock() {
+        let dir = TestDir::new();
+        let mut child = ChildGuard::spawn(&["/bin/sh", "-c", "sleep 30"], &dir.0);
+        let pty = child.pty.clone();
+        let (tx, rx) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            let _ = tx.send(pty.read(&mut buffer));
+        });
+        thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        child.pty.wake();
+        let result = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("PTY reader did not wake on self-pipe");
+        assert_eq!(result.unwrap(), 0);
+        assert!(started.elapsed() < Duration::from_millis(500));
+        reader.join().unwrap();
+        child.pty.close();
+        child.pty.terminate(true);
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn session_signal_targets_guard_against_pid_reuse() {
+        let process = |group, started| crate::agent_process::Process {
+            parent: 1,
+            group,
+            started,
+            executable: "/bin/sh".into(),
+            arguments: Vec::new(),
+        };
+        let reused = session_signal_targets(
+            100,
+            500,
+            vec![100, 101],
+            |pid| match pid {
+                100 => Some(process(100, 900)),
+                101 => Some(process(100, 910)),
+                _ => None,
+            },
+            |_| 100,
+        );
+        assert!(reused.is_empty());
+
+        let matching = session_signal_targets(
+            100,
+            500,
+            vec![100, 101, 102, 103],
+            |pid| match pid {
+                100 => None,
+                101 => Some(process(101, 550)),
+                102 => Some(process(102, 499)),
+                103 => Some(process(103, 600)),
+                _ => None,
+            },
+            |pid| if pid == 103 { 200 } else { 100 },
+        );
+        assert_eq!(matching, vec![(101, 101, 550)]);
     }
 }

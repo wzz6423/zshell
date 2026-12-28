@@ -298,18 +298,45 @@ fn connect_local(state: &Path, start: bool) -> io::Result<Stream> {
             }
         });
     }
-    let mut child = launch.spawn()?;
+    let child = launch.spawn()?;
     let deadline = Instant::now() + Duration::from_secs(8);
+    wait_for_local_daemon(child, deadline, connect, || daemon_lock_held(state))
+}
+
+fn wait_for_local_daemon(
+    child: std::process::Child,
+    deadline: Instant,
+    mut connect: impl FnMut() -> io::Result<Stream>,
+    mut lock_held: impl FnMut() -> bool,
+) -> io::Result<Stream> {
+    let mut child = Some(child);
     loop {
         if let Ok(stream) = connect() {
             return Ok(stream);
         }
-        if let Some(status) = child.try_wait()? {
-            if !status.success() {
-                return Err(invalid(
-                    "Remote daemon could not start; inspect its private daemon.log",
-                ));
+        if let Some(process) = child.as_mut() {
+            if let Some(status) = process.try_wait()? {
+                child = None;
+                if !status.success() {
+                    if let Ok(stream) = connect() {
+                        return Ok(stream);
+                    }
+                    // A peer racing cold start can win daemon.lock before it
+                    // finishes binding control.sock; keep polling while it holds the lock.
+                    if !lock_held() {
+                        return Err(invalid(
+                            "Remote daemon could not start; inspect its private daemon.log",
+                        ));
+                    }
+                }
             }
+        } else if !lock_held() {
+            if let Ok(stream) = connect() {
+                return Ok(stream);
+            }
+            return Err(invalid(
+                "Remote daemon could not start; inspect its private daemon.log",
+            ));
         }
         if Instant::now() >= deadline {
             return Err(invalid("Remote daemon startup timed out"));
