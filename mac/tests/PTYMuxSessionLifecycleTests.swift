@@ -434,6 +434,7 @@ struct PTYMuxSessionLifecycleTests {
         case "fork": try forkDuringHangup(fixture, rootExits: true)
         case "fork-live": try forkDuringHangup(fixture, rootExits: false)
         case "recreate": try recreate(fixture)
+        case "fd-lifecycle": try fdLifecycle(fixture)
         #if PTY_MUX_IDENTITY_TEST
             case "identity": try identity(fixture)
             case "stress": try stress(fixture)
@@ -538,6 +539,104 @@ struct PTYMuxSessionLifecycleTests {
         try check(FileManager.default.fileExists(atPath: marker.path), "old termination callbacks preserve replacement launch files")
         replacement.terminate()
         try wait("replacement stops") { !replacement.isRunning }
+    }
+
+    private static func openDescriptorCount() -> Int {
+        let bytes = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, nil, 0)
+        guard bytes > 0 else { return 0 }
+        return Int(bytes) / MemoryLayout<proc_fdinfo>.size
+    }
+
+    private static func fdLifecycle(_ fixture: Fixture) throws {
+        // Warm up lazy runtime descriptors and verify writeSource drain cancellation
+        // does not close master while the session is still live.
+        let gate = fixture.root.appendingPathComponent("write-drain.gate")
+        let writer = try fixture.launch(
+            """
+            stty -echo -icanon
+            printf 'WRITER-READY\\n'
+            while [ ! -f '\(gate.path)' ]; do /bin/sleep 0.01; done
+            head -c 65536 >/dev/null
+            printf 'WRITER-DRAINED\\n'
+            while IFS= read -r line; do printf 'AFTER-%s\\n' "$line"; done
+            """)
+        let writerClient = try Client(session: writer)
+        try wait("writer shell is ready") { writerClient.contains("WRITER-READY") }
+        writer.write(Data(repeating: UInt8(ascii: "x"), count: 65_536), from: writerClient.attachment)
+        try Data().write(to: gate)
+        try wait("writer drains backpressured input") { writerClient.contains("WRITER-DRAINED") }
+        writer.write(Data("alive\n".utf8), from: writerClient.attachment)
+        try wait("master remains open after writeSource cancellation") { writerClient.contains("AFTER-alive") }
+        writer.detach(writerClient.attachment)
+        writer.terminate()
+        try wait("writer stops") { !writer.isRunning }
+
+        let sentinel = try fixture.launch("while IFS= read -r line; do printf 'SENTINEL-%s\\n' \"$line\"; done")
+        let sentinelClient = try Client(session: sentinel)
+        defer { sentinel.detach(sentinelClient.attachment) }
+        sentinel.write(Data("start\n".utf8), from: sentinelClient.attachment)
+        try wait("sentinel responds before burst") { sentinelClient.contains("SENTINEL-start") }
+        let baselineDescriptors = openDescriptorCount()
+
+        let failuresLock = NSLock()
+        var failures: [String] = []
+        let recordFailure: (String) -> Void = { message in
+            failuresLock.lock()
+            failures.append(message)
+            failuresLock.unlock()
+        }
+        DispatchQueue.concurrentPerform(iterations: 4) { worker in
+            for round in 0 ..< 8 {
+                let id = UUID().uuidString
+                do {
+                    let session = try fixture.store.create(
+                        id: id,
+                        workingDirectory: fixture.root.path,
+                        command: ["/bin/sh", "-c", "printf 'BURST-%d-%d\\n' \(worker) \(round); /bin/sleep 0.01"],
+                        theme: ZshellTheme())
+                    defer { if session.isRunning { session.terminate() } }
+                    let deadline = Date().addingTimeInterval(5)
+                    var polls = 0
+                    while session.isRunning {
+                        let snapshot = session.snapshot(tailBytes: 64)
+                        if snapshot.objectValue?["id"]?.stringValue != id {
+                            recordFailure("snapshot id mismatch for worker \(worker) round \(round)")
+                            break
+                        }
+                        if polls % 4 == 0 {
+                            session.resize(
+                                columns: UInt16(80 + (polls % 20)),
+                                rows: UInt16(24 + (round % 6)),
+                                cellWidth: 8, cellHeight: 16)
+                        }
+                        polls += 1
+                        guard Date() < deadline else {
+                            recordFailure("burst session \(worker)-\(round) timed out")
+                            break
+                        }
+                        Thread.sleep(forTimeInterval: 0.002)
+                    }
+                    _ = session.snapshot(tailBytes: 64)
+                    session.resize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16)
+                } catch {
+                    recordFailure("burst session \(worker)-\(round) failed: \(error)")
+                }
+            }
+        }
+        try check(failures.isEmpty, "concurrent create/exit and get polling completed without errors (\(failures.joined(separator: "; ")))")
+
+        // Trigger eviction of exited burst sessions while their cancel handlers drain.
+        let evictor = try fixture.store.create(workingDirectory: fixture.root.path, command: ["/bin/true"], theme: ZshellTheme())
+        try wait("evictor exits") { !evictor.isRunning }
+
+        sentinel.write(Data("end\n".utf8), from: sentinelClient.attachment)
+        try wait("sentinel remains intact after burst") { sentinelClient.contains("SENTINEL-end") }
+        try check(sentinel.isRunning, "sentinel session survives concurrent FD churn")
+        try wait("open descriptors return near baseline after cancel handlers run") {
+            openDescriptorCount() <= baselineDescriptors + 4
+        }
+        sentinel.terminate()
+        try wait("sentinel stops cleanly") { !sentinel.isRunning }
     }
 
     #if PTY_MUX_IDENTITY_TEST
