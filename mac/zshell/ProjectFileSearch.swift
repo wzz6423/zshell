@@ -3,6 +3,7 @@
 //  zshell
 //
 
+import Darwin
 import Foundation
 import FuzzyMatch
 
@@ -55,6 +56,13 @@ nonisolated struct ProjectFileSearchResult: Sendable {
 
 nonisolated enum ProjectFileSearch {
     static let defaultLimit = 50
+    static let maxIndexedFiles = 50_000
+    /// Keep aligned with `FileContentSearchModel.excludedDirectories`.
+    /// Duplicated here so standalone `ProjectFileSearch` targets do not pull in AppKit/AppSettings.
+    static let excludedDirectories: Set<String> = [
+        ".git", "node_modules", ".build", "dist", "target", "vendor",
+        "DerivedData", "Pods", ".venv", "__pycache__", ".cache",
+    ]
     static let matcher = FuzzyMatcher(config: .smithWaterman)
 
     static func canonicalRoots(
@@ -69,22 +77,34 @@ nonisolated enum ProjectFileSearch {
         gitRunner: any GitCommandRunning = GitCommandRunner()
     ) async -> [ProjectFileSearchItem] {
         let uniqueRoots = canonicalRoots(roots)
-        return await withTaskGroup(of: [ProjectFileSearchItem].self) { group in
-            for root in uniqueRoots {
-                group.addTask(priority: .userInitiated) {
-                    await index(root: root, gitRunner: gitRunner)
+        // Detach explicitly because Approachable Concurrency runs nonisolated
+        // async functions on the caller's MainActor executor by default.
+        let worker = Task.detached(priority: .userInitiated) { () -> [ProjectFileSearchItem] in
+            await withTaskGroup(of: [ProjectFileSearchItem].self) { group in
+                for root in uniqueRoots {
+                    group.addTask(priority: .userInitiated) {
+                        await index(root: root, gitRunner: gitRunner)
+                    }
                 }
-            }
 
-            var files: [ProjectFileSearchItem] = []
-            for await projectFiles in group {
-                guard !Task.isCancelled else {
-                    group.cancelAll()
-                    return []
+                var files: [ProjectFileSearchItem] = []
+                for await projectFiles in group {
+                    guard !Task.isCancelled else {
+                        group.cancelAll()
+                        return []
+                    }
+                    files.append(contentsOf: projectFiles)
                 }
-                files.append(contentsOf: projectFiles)
+                guard !Task.isCancelled else { return [] }
+                return deduplicated(files)
             }
-            return deduplicated(files)
+        }
+        return await withTaskCancellationHandler {
+            let files = await worker.value
+            if Task.isCancelled { return [] }
+            return files
+        } onCancel: {
+            worker.cancel()
         }
     }
 
@@ -97,6 +117,24 @@ nonisolated enum ProjectFileSearch {
         let pattern = query.trimmingCharacters(in: .whitespaces)
         guard !pattern.isEmpty, !Task.isCancelled else { return [] }
 
+        let worker = Task.detached(priority: .userInitiated) {
+            searchSynchronously(pattern, in: files, limit: limit)
+        }
+        return await withTaskCancellationHandler {
+            let matches = await worker.value
+            if Task.isCancelled { return [] }
+            return matches
+        } onCancel: {
+            worker.cancel()
+        }
+    }
+
+    private static func searchSynchronously(
+        _ pattern: String,
+        in files: [ProjectFileSearchItem],
+        limit: Int
+    ) -> [ProjectFileSearchResult] {
+        guard !Task.isCancelled else { return [] }
         let fuzzyQuery = matcher.prepare(pattern)
         var buffer = matcher.makeBuffer()
         var best: [ProjectFileSearchResult] = []
@@ -123,6 +161,7 @@ nonisolated enum ProjectFileSearch {
         _ files: [ProjectFileSearchItem]
     ) -> [ProjectFileSearchItem] {
         var seen = Set<String>()
+        seen.reserveCapacity(files.count)
         return files.filter { seen.insert($0.canonicalAbsolutePath).inserted }
     }
 
@@ -169,24 +208,75 @@ nonisolated enum ProjectFileSearch {
         for relativePaths: Set<String>,
         in root: ProjectFileSearchRoot
     ) -> [ProjectFileSearchItem] {
-        let fileManager = FileManager.default
+        let rootPrefix = root.root == "/" ? "/" : root.root + "/"
+        var directorySymlinkCache: [String: Bool] = ["": false]
         return relativePaths.compactMap { relativePath in
             guard !Task.isCancelled else { return nil }
-            let absolutePath = (root.root as NSString).appendingPathComponent(relativePath)
-            var isDirectory: ObjCBool = false
-            guard fileManager.fileExists(atPath: absolutePath, isDirectory: &isDirectory),
-                !isDirectory.boolValue
-            else { return nil }
-            return makeFile(relativePath: relativePath, absolutePath: absolutePath, root: root)
+            let absolutePath = rootPrefix + relativePath
+            var info = stat()
+            guard lstat(absolutePath, &info) == 0 else { return nil }
+            let mode = info.st_mode & S_IFMT
+            let isSymlink = mode == S_IFLNK
+            if isSymlink {
+                var targetInfo = stat()
+                guard stat(absolutePath, &targetInfo) == 0,
+                    (targetInfo.st_mode & S_IFMT) != S_IFDIR
+                else { return nil }
+            } else if mode == S_IFDIR {
+                return nil
+            }
+            let needsCanonicalization =
+                isSymlink
+                || hasRelativeNavigation(relativePath)
+                || parentHasSymlink(
+                    relativePath: relativePath,
+                    rootPrefix: rootPrefix,
+                    cache: &directorySymlinkCache
+                )
+            return makeFile(
+                relativePath: relativePath,
+                absolutePath: absolutePath,
+                root: root,
+                alreadyCanonical: !needsCanonicalization
+            )
         }
         .sorted(by: fileOrder)
+    }
+
+    private static func hasRelativeNavigation(_ relativePath: String) -> Bool {
+        relativePath.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false).contains { segment in
+            segment.isEmpty || segment.elementsEqual(".".unicodeScalars) || segment.elementsEqual("..".unicodeScalars)
+        }
+    }
+
+    private static func parentHasSymlink(
+        relativePath: String,
+        rootPrefix: String,
+        cache: inout [String: Bool]
+    ) -> Bool {
+        let components = relativePath.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
+        guard components.count > 1 else { return false }
+        var prefix = ""
+        for index in 0 ..< (components.count - 1) {
+            let component = String(String.UnicodeScalarView(components[index]))
+            prefix = prefix.isEmpty ? component : prefix + "/" + component
+            if let cached = cache[prefix] {
+                if cached { return true }
+                continue
+            }
+            var info = stat()
+            let isSymlink = lstat(rootPrefix + prefix, &info) != 0 || (info.st_mode & S_IFMT) == S_IFLNK
+            cache[prefix] = isSymlink
+            if isSymlink { return true }
+        }
+        return false
     }
 
     private static func enumeratedProjectFiles(
         in root: ProjectFileSearchRoot
     ) -> [ProjectFileSearchItem] {
         let rootURL = URL(fileURLWithPath: root.root, isDirectory: true).standardizedFileURL
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         let keySet = Set(keys)
         let rootPrefix = rootURL.path == "/" ? "/" : rootURL.path + "/"
         guard
@@ -200,32 +290,49 @@ nonisolated enum ProjectFileSearch {
         var files: [ProjectFileSearchItem] = []
         while let url = enumerator.nextObject() as? URL {
             if Task.isCancelled { return [] }
-            if url.lastPathComponent == ".git" {
-                enumerator.skipDescendants()
+            guard let values = try? url.resourceValues(forKeys: keySet) else { continue }
+            if values.isDirectory == true {
+                if excludedDirectories.contains(url.lastPathComponent) {
+                    enumerator.skipDescendants()
+                }
                 continue
             }
             // Enumeration can expand /var to /private/var; compare the same path form.
+            guard values.isSymbolicLink != true,
+                values.isRegularFile == true
+            else { continue }
             let absolutePath = url.standardizedFileURL.path
-            guard let values = try? url.resourceValues(forKeys: keySet),
-                values.isDirectory != true,
-                values.isRegularFile == true,
-                absolutePath.unicodeScalars.starts(with: rootPrefix.unicodeScalars)
+            guard absolutePath.unicodeScalars.starts(with: rootPrefix.unicodeScalars)
             else { continue }
             let relativePath = String(absolutePath.unicodeScalars.dropFirst(rootPrefix.unicodeScalars.count))
-            files.append(makeFile(relativePath: relativePath, absolutePath: absolutePath, root: root))
+            // `root.root` is canonicalized and directory symlinks are not descended into.
+            files.append(
+                makeFile(
+                    relativePath: relativePath,
+                    absolutePath: absolutePath,
+                    root: root,
+                    alreadyCanonical: true
+                )
+            )
+            if files.count >= maxIndexedFiles { break }
         }
+        guard !Task.isCancelled else { return [] }
         return files.sorted(by: fileOrder)
     }
 
     private static func makeFile(
         relativePath: String,
         absolutePath: String,
-        root: ProjectFileSearchRoot
+        root: ProjectFileSearchRoot,
+        alreadyCanonical: Bool
     ) -> ProjectFileSearchItem {
-        let canonicalPath = URL(fileURLWithPath: absolutePath)
-            .standardizedFileURL
-            .resolvingSymlinksInPath()
-            .standardizedFileURL.path
+        let canonicalPath =
+            alreadyCanonical
+            ? absolutePath
+            : URL(fileURLWithPath: absolutePath)
+                .standardizedFileURL
+                .resolvingSymlinksInPath()
+                .standardizedFileURL.path
         return ProjectFileSearchItem(
             projectID: root.projectID,
             projectName: root.projectName,

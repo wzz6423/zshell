@@ -78,6 +78,20 @@ import STTextView
             try spawnFailure(root: CommandLine.arguments[2])
             return
         }
+        if CommandLine.arguments[1] == "--deinit-terminates" {
+            try await deinitTerminates(
+                root: CommandLine.arguments[2],
+                grepPath: CommandLine.arguments[3],
+                pidFile: CommandLine.arguments[4]
+            )
+            return
+        }
+        #if ZSHELL_BUILT_APP
+        if CommandLine.arguments[1] == "--window-closed" {
+            try await windowClosedDeactivates(root: CommandLine.arguments[2])
+            return
+        }
+        #endif
         let model = FileContentSearchModel()
         defer { model.stop() }
         model.sync(root: CommandLine.arguments[1])
@@ -153,6 +167,79 @@ import STTextView
         ]
         print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
     }
+
+    @MainActor static func deinitTerminates(root: String, grepPath: String, pidFile: String) async throws {
+        weak var weakModel: FileContentSearchModel?
+        var started = false
+        var pid: pid_t = 0
+        let pidURL = URL(fileURLWithPath: pidFile)
+        autoreleasepool {
+            let model = FileContentSearchModel(grepExecutableURL: URL(fileURLWithPath: grepPath))
+            weakModel = model
+            model.sync(root: root)
+            model.query = "needle"
+            model.run()
+            started = model.isRunning
+            for _ in 0..<200 {
+                if let text = try? String(contentsOf: pidURL, encoding: .utf8),
+                    let parsed = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), parsed > 0
+                {
+                    pid = parsed
+                    break
+                }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            // Let stdout's requestFlush dispatch schedule the 200ms flush timer
+            // so this test also verifies [weak self] breaks timer retention.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        precondition(pid > 0, "slow fake grep did not write its pidfile")
+        var terminated = false
+        for _ in 0..<200 {
+            if kill(pid, 0) != 0 {
+                terminated = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        if !terminated {
+            kill(pid, SIGKILL)
+        }
+        let result: [String: Any] = [
+            "started": started,
+            "modelReleased": weakModel == nil,
+            "pid": Int(pid),
+            "terminated": terminated,
+        ]
+        print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
+    }
+
+    #if ZSHELL_BUILT_APP
+    @MainActor static func windowClosedDeactivates(root: String) async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let manager = TerminalManager()
+        let folder = (root as NSString).appendingPathComponent("sub")
+        manager.fileContentSearch.sync(root: root)
+        manager.fileContentSearch.activate(in: folder)
+        manager.fileContentSearch.query = "needle"
+        manager.fileContentSearch.run()
+        let activeBefore = manager.fileContentSearch.isActive
+        let folderBefore = manager.fileContentSearch.folderPath
+        manager.windowClosed()
+        for _ in 0..<100 {
+            if !manager.fileContentSearch.isRunning { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let result: [String: Any] = [
+            "activeBefore": activeBefore,
+            "folderBefore": folderBefore as Any? ?? NSNull(),
+            "activeAfter": manager.fileContentSearch.isActive,
+            "folderAfter": manager.fileContentSearch.folderPath as Any? ?? NSNull(),
+            "runningAfter": manager.fileContentSearch.isRunning,
+        ]
+        print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
+    }
+    #endif
 
     #if ZSHELL_BUILT_APP
     @MainActor static func openResult(root: String, query: String) async throws {
@@ -595,6 +682,71 @@ __attribute__((destructor)) static void report_reads(void) {
         self.assertEqual(result["matchCount"], 0)
         self.assertTrue(result["groupBalanced"], f"expected balanced group, got {result}")
         self.assertTrue(result["groupReleased"], f"expected released group, got {result}")
+
+    def test_symlinked_root_follows_root_only_and_ignores_internal_symlinks(self):
+        real_root = self.root / "real"
+        outside = self.root / "outside"
+        (real_root / "sub").mkdir(parents=True)
+        outside.mkdir()
+        (real_root / "sub/hit.txt").write_text("first\nneedle\n")
+        (outside / "leak.txt").write_text("needle\n")
+        (real_root / "external-dir").symlink_to(outside)
+        (real_root / "external-file.txt").symlink_to(outside / "leak.txt")
+        root_link = self.root / "root-link"
+        root_link.symlink_to(real_root)
+        result = json.loads(self.run_probe([str(self.helper), str(root_link), "needle"], timeout=8).stdout)
+        self.assertFalse(result["running"], "grep did not complete")
+        self.assertFalse(result["failed"], "grep failed")
+        self.assertEqual(result["matches"], [
+            {"path": "sub/hit.txt", "line": 2, "content": "needle"},
+        ])
+
+    def test_query_with_newlines_never_matches_unrelated_lines(self):
+        (self.root / "lines.txt").write_text("needle\nother\n")
+        for query in ["needle\n", "needle\r\n", "\nneedle\n", "needle\nother"]:
+            with self.subTest(query=query):
+                result = self.search(query)
+                self.assertEqual(result["matches"], [
+                    {"path": "lines.txt", "line": 1, "content": "needle"},
+                ])
+        blank = self.search("  \n  ")
+        self.assertEqual(blank["matches"], [])
+
+    def test_deallocating_model_terminates_running_grep_and_releases_model(self):
+        pid_file = self.root / "grep.pid"
+        fake_grep = self.root / "slow-grep"
+        fake_grep.write_text(
+            "#!/bin/sh\n"
+            f"echo $$ > '{pid_file}'\n"
+            f"printf '%s\\0%s:%s\\n' '{self.root}/lines.txt' 1 needle\n"
+            "exec /bin/sleep 30\n"
+        )
+        fake_grep.chmod(0o755)
+        (self.root / "lines.txt").write_text("needle\n")
+        completed = self.run_probe(
+            [str(self.helper), "--deinit-terminates", str(self.root), str(fake_grep), str(pid_file)],
+            timeout=10,
+        )
+        result = json.loads(completed.stdout)
+        self.assertTrue(result["started"])
+        self.assertTrue(result["modelReleased"], f"model was retained: {result}")
+        self.assertTrue(result["terminated"], f"child grep kept running after deinit: {result}")
+
+    @unittest.skipUnless(BUILT_APP, "Use --built-app or ZSHELL_TEST_DERIVED_DATA for TerminalManager integration")
+    def test_window_closed_deactivates_file_content_search(self):
+        sub = self.root / "sub"
+        sub.mkdir()
+        (sub / "hit.txt").write_text("needle\n")
+        completed = self.run_probe(
+            [str(self.helper), "--window-closed", str(self.root)],
+            timeout=10,
+        )
+        result = json.loads(completed.stdout)
+        self.assertTrue(result["activeBefore"])
+        self.assertEqual(result["folderBefore"], str(sub))
+        self.assertFalse(result["activeAfter"])
+        self.assertIsNone(result["folderAfter"])
+        self.assertFalse(result["runningAfter"])
 
     @unittest.skipUnless(BUILT_APP, "Use --built-app or ZSHELL_TEST_DERIVED_DATA for AppKit integration")
     def test_search_result_opens_unicode_line_in_the_production_editor(self):

@@ -195,7 +195,15 @@ struct PaletteCommand: Identifiable {
 
 private struct FileSearchID: Hashable {
     let query: String
-    let files: [ProjectFileSearchItem]
+    let generation: UInt64
+}
+
+private struct FileIndexProjectKey: Hashable {
+    let id: UUID
+    let name: String
+    let isRemote: Bool
+    let customDirectory: String?
+    let selectedSessionID: UUID?
 }
 
 private struct CommandPaletteColors {
@@ -277,6 +285,8 @@ struct CommandPaletteView: View {
     @State private var query = ""
     @State private var selection: String?
     @State private var projectFiles: [ProjectFileSearchItem] = []
+    @State private var fileIndexGeneration: UInt64 = 0
+    @State private var fileIndexRootsSnapshot: [ProjectFileSearchRoot] = []
     @State private var fileResults: (query: String, matches: [ProjectFileSearchResult]) = ("", [])
     @StateObject private var pointerSelectionController = PalettePointerSelectionController()
     @FocusState private var searchFocused: Bool
@@ -301,18 +311,18 @@ struct CommandPaletteView: View {
         )
         .onExitCommand { handleEscapeFromKeyboard() }
         .onDisappear { manager.restoreFocusAfterCommandPalette() }
-        .task(id: fileIndexRoots) {
-            projectFiles = []
+        .task(id: activeFileIndexRoots) {
+            updateProjectFiles([])
             fileResults = ("", [])
-            let roots = fileIndexRoots
+            let roots = activeFileIndexRoots
             guard !roots.isEmpty else { return }
             let files = await ProjectFileSearch.index(roots: roots)
-            guard !Task.isCancelled, roots == fileIndexRoots else { return }
-            projectFiles = files
+            guard !Task.isCancelled, roots == activeFileIndexRoots else { return }
+            updateProjectFiles(files)
         }
         .task(id: fileSearchID) {
             let search = fileSearchID
-            let matches = await ProjectFileSearch.search(search.query, in: search.files)
+            let matches = await ProjectFileSearch.search(search.query, in: projectFiles)
             guard !Task.isCancelled, search == fileSearchID else { return }
             fileResults = (search.query, matches)
         }
@@ -589,10 +599,40 @@ struct CommandPaletteView: View {
         return path
     }
 
-    /// Snapshot every open project's current panel root after the user types.
-    /// Home is excluded because it is an account boundary, not a project root.
-    private var fileIndexRoots: [ProjectFileSearchRoot] {
+    private var activeFileIndexRoots: [ProjectFileSearchRoot] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        return fileIndexRootsSnapshot
+    }
+
+    private var fileIndexProjectKeys: [FileIndexProjectKey] {
+        manager.projects.map { project in
+            FileIndexProjectKey(
+                id: project.id,
+                name: project.name,
+                isRemote: project.isRemote,
+                customDirectory: project.customDirectory,
+                selectedSessionID: project.selectedSession?.id
+            )
+        }
+    }
+
+    private func refreshFileIndexRoots() {
+        let snapshot = snapshotFileIndexRoots()
+        if snapshot != fileIndexRootsSnapshot {
+            fileIndexRootsSnapshot = snapshot
+        }
+    }
+
+    private func updateProjectFiles(_ files: [ProjectFileSearchItem]) {
+        guard !projectFiles.isEmpty || !files.isEmpty else { return }
+        projectFiles = files
+        fileIndexGeneration &+= 1
+    }
+
+    /// Snapshot every open project's current panel root on palette open or
+    /// project change so typing never repeats `proc_pidinfo` or `.git` probes.
+    /// Home is excluded because it is an account boundary, not a project root.
+    private func snapshotFileIndexRoots() -> [ProjectFileSearchRoot] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let roots = manager.projects.compactMap { project -> ProjectFileSearchRoot? in
             // Remote (SSH) projects have no local file index to search.
@@ -623,7 +663,7 @@ struct CommandPaletteView: View {
     }
 
     private var fileSearchID: FileSearchID {
-        FileSearchID(query: query, files: projectFiles)
+        FileSearchID(query: query, generation: fileIndexGeneration)
     }
 
     private var filtered: [PaletteCommand] {
@@ -757,6 +797,7 @@ struct CommandPaletteView: View {
         .onAppear {
             query = ""
             selection = nil
+            refreshFileIndexRoots()
             pointerSelectionController.reset()
             // Defer to the next runloop tick: assigning focus synchronously
             // inside the appearance pass can be dropped before the field
@@ -764,6 +805,9 @@ struct CommandPaletteView: View {
             DispatchQueue.main.async {
                 searchFocused = true
             }
+        }
+        .onChange(of: fileIndexProjectKeys) {
+            refreshFileIndexRoots()
         }
         .onChange(of: query) {
             selection = filtered.first?.id
