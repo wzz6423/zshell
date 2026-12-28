@@ -199498,6 +199498,92 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Luôn hiển thị cửa sổ trên cùng" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Pencereyi Her Zaman Üstte Tut" } }
       }
+    },
+    "Pick Element for Agent Draft": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pick Element for Agent Draft" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "选取元素到 Agent 草稿" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "選取元素至 Agent 草稿" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "要素を選択してエージェントの下書きに追加" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "에이전트 초안에 추가할 요소 선택" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Sélectionner un élément pour le brouillon de l’agent" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Element für Agent-Entwurf auswählen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Elegir elemento para el borrador del agente" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escolher elemento para o rascunho do agente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scegli elemento per la bozza dell’agente" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Element voor agentconcept kiezen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выбрать элемент для черновика агента" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اختيار عنصر لمسودة الوكيل" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เลือกองค์ประกอบสำหรับฉบับร่างเอเจนต์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pilih Elemen untuk Draf Agen" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chọn phần tử cho bản nháp tác nhân" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Aracı Taslağı İçin Öğe Seç" } }
+      }
+    },
+    "Click an element to add to Agent Draft": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Click an element to add to Agent Draft" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "点击页面元素以添加到 Agent 草稿" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "點擊頁面元素以加入 Agent 草稿" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "要素をクリックしてエージェントの下書きに追加" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "에이전트 초안에 추가할 요소를 클릭하세요" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cliquez sur un élément pour l’ajouter au brouillon de l’agent" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Klicke auf ein Element, um es dem Agent-Entwurf hinzuzufügen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Haz clic en un elemento para añadirlo al borrador del agente" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Clique em um elemento para adicionar ao rascunho do agente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Fai clic su un elemento per aggiungerlo alla bozza dell’agente" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Klik op een element om aan het agentconcept toe te voegen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нажмите на элемент, чтобы добавить его в черновик агента" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "انقر على عنصر لإضافته إلى مسودة الوكيل" } },
+        "th": { "stringUnit": { "state": "translated", "value": "คลิกองค์ประกอบเพื่อเพิ่มลงในฉบับร่างเอเจนต์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Klik elemen untuk ditambahkan ke Draf Agen" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhấp vào một phần tử để thêm vào bản nháp tác nhân" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Aracı Taslağına eklemek için bir öğeye tıklayın" } }
+      }
+    },
+    "Browser Element": {
+      "comment": "Source label in an Agent Context Draft.",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Browser Element" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浏览器元素" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瀏覽器元素" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザ要素" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 요소" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Élément du navigateur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Browser-Element" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Elemento del navegador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Elemento do navegador" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Elemento del browser" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Browserelement" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Элемент браузера" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "عنصر المتصفح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "องค์ประกอบเบราว์เซอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Elemen Browser" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Phần tử trình duyệt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcı Öğesi" } }
+      }
+    },
+    "Browser Selection": {
+      "comment": "Source label in an Agent Context Draft.",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Browser Selection" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浏览器选区" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瀏覽器選取範圍" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザの選択内容" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 선택 내용" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Sélection du navigateur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Browser-Auswahl" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Selección del navegador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Seleção do navegador" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Selezione del browser" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Browserselectie" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выделение в браузере" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تحديد المتصفح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ข้อความที่เลือกในเบราว์เซอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pilihan Browser" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Vùng chọn trình duyệt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcı Seçimi" } }
+      }
     }
   },
   "version": "1.0"

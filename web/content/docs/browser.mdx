@@ -50,6 +50,30 @@ Press <kbd>Escape</kbd> in the find field or click its close button to return
 focus to the page. Navigating or closing the pane dismisses the find bar.
 Page text is searched without changing its contents.
 
+## Send page context to an Agent Draft and Web Inspector [#send-page-context-to-an-agent-draft-and-web-inspector]
+
+Browser panes can collect bounded page context into the current project’s
+editable **Agent Context Draft** without automatically submitting anything to an
+agent:
+
+- **Pick Element for Agent Draft** — choose **View → Browser → Pick Element for
+  Agent Draft**, right-click a page, or run the command from the command palette
+  (<kbd>Cmd</kbd>+<kbd>P</kbd>). Hover highlights elements with their tag,
+  classes or ID, and viewport dimensions. Click an element to intercept the
+  click (without activating links or buttons) and append its displayed URL,
+  unique CSS selector, attributes, bounding box, key computed styles, visible
+  text excerpt, and bounded HTML snippet to the project’s draft. Press
+  <kbd>Escape</kbd> or click **Cancel** to exit without modifying the page. You
+  can assign a custom shortcut in **Settings → Shortcuts → Browser**.
+- **Add Selection to Agent Draft** — select text on a page, right-click, and
+  choose **Add Selection to Agent Draft** to append the page title, displayed
+  URL, and selected text to the project’s draft.
+- **Web Inspector** — right-click any element on a page and choose **Inspect
+  Element** to open WebKit’s built-in developer tools.
+
+In SSH and shared remote projects, captured page URLs use the displayed
+`localhost` address rather than internal forwarding aliases.
+
 ## Opening links where you want them
 
 Right-click a link on a page for **Open Link in New Tab** or **Open Link in New

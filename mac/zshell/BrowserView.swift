@@ -13,15 +13,40 @@ private enum BrowserContextMenuSupport {
     static let messageName = "zshellContextMenuLink"
     static let script = #"""
         (() => {
+          const readSelection = () => {
+            const active = document.activeElement;
+            if (
+              active &&
+              (active.tagName === "TEXTAREA" ||
+                (active.tagName === "INPUT" &&
+                  !/^(password|hidden|file|checkbox|radio|button|submit|reset|image)$/i.test(
+                    active.type || ""
+                  )))
+            ) {
+              const start = active.selectionStart;
+              const end = active.selectionEnd;
+              if (typeof start === "number" && typeof end === "number" && end > start) {
+                return String(active.value || "").slice(start, end);
+              }
+            }
+            const selection = window.getSelection();
+            return selection ? selection.toString() : "";
+          };
           window.addEventListener("contextmenu", event => {
             let element = event.target;
             if (element?.nodeType === Node.TEXT_NODE) {
               element = element.parentElement;
             }
             const link = element?.closest?.("a[href], area[href]");
-            window.webkit.messageHandlers.zshellContextMenuLink.postMessage(
-              link?.href || ""
-            );
+            const rawSelection = readSelection();
+            const hasSelection = rawSelection.trim().length > 0;
+            const selectionOversized = hasSelection && rawSelection.length > 262144;
+            window.webkit.messageHandlers.zshellContextMenuLink.postMessage({
+              link: link?.href || "",
+              hasSelection,
+              selection: hasSelection && !selectionOversized ? rawSelection : "",
+              selectionOversized,
+            });
           }, true);
         })()
         """#
@@ -34,7 +59,25 @@ private final class BrowserContextMenuBridge: NSObject, WKScriptMessageHandler {
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-        webView?.contextMenuLink = message.body as? String
+        if let body = message.body as? [String: Any] {
+            webView?.contextMenuLink = body["link"] as? String
+            if body["hasSelection"] as? Bool == true {
+                if body["selectionOversized"] as? Bool == true {
+                    webView?.contextMenuSelection = .oversized
+                } else if let text = body["selection"] as? String,
+                    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                {
+                    webView?.contextMenuSelection = .text(text)
+                } else {
+                    webView?.contextMenuSelection = nil
+                }
+            } else {
+                webView?.contextMenuSelection = nil
+            }
+        } else {
+            webView?.contextMenuLink = message.body as? String
+            webView?.contextMenuSelection = nil
+        }
     }
 }
 
@@ -44,6 +87,7 @@ private final class BrowserContextMenuBridge: NSObject, WKScriptMessageHandler {
 final class BrowserWebView: WKWebView {
     weak var browserTab: BrowserTab?
     lazy var pageFind = BrowserFind(webView: self)
+    lazy var elementPicker = BrowserElementPicker(webView: self)
     var onFocused: (() -> Void)?
     var onNewBrowserTab: ((String?) -> Void)?
     var onNewBrowserPane: ((String?) -> Void)?
@@ -60,12 +104,17 @@ final class BrowserWebView: WKWebView {
             contextMenuLinkURL = url
         }
     }
+    var contextMenuSelection: BrowserContextMenuSelection?
 
     private var contextMenuLinkURL: URL?
     private static let openLinkInNewTabIdentifier =
         NSUserInterfaceItemIdentifier("zshell.browser.openLinkInNewTab")
     private static let openLinkInNewPaneIdentifier =
         NSUserInterfaceItemIdentifier("zshell.browser.openLinkInNewPane")
+    static let addSelectionToAgentDraftIdentifier =
+        NSUserInterfaceItemIdentifier("zshell.browser.addSelectionToAgentDraft")
+    static let pickElementForAgentDraftIdentifier =
+        NSUserInterfaceItemIdentifier("zshell.browser.pickElementForAgentDraft")
 
     override func mouseDown(with event: NSEvent) {
         onFocused?()
@@ -75,6 +124,7 @@ final class BrowserWebView: WKWebView {
 
     override func rightMouseDown(with event: NSEvent) {
         contextMenuLink = nil
+        contextMenuSelection = nil
         onFocused?()
         browserTab.map { $0.webExtensions.focused($0) }
         super.rightMouseDown(with: event)
@@ -88,8 +138,19 @@ final class BrowserWebView: WKWebView {
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
         if let browserTab { browserTab.webExtensions.menu(for: browserTab, into: menu) }
-        guard let linkURL = contextMenuLinkURL else { return }
+        if let linkURL = contextMenuLinkURL {
+            insertLinkMenuItems(for: linkURL, into: menu)
+        }
+        insertAgentDraftMenuItems(into: menu)
+    }
 
+    override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+        super.didCloseMenu(menu, with: event)
+        contextMenuLink = nil
+        contextMenuSelection = nil
+    }
+
+    private func insertLinkMenuItems(for linkURL: URL, into menu: NSMenu) {
         removeDefaultOpenInNewWindow(from: menu)
         guard
             menu.items.contains(where: {
@@ -121,9 +182,61 @@ final class BrowserWebView: WKWebView {
         }
     }
 
-    override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
-        super.didCloseMenu(menu, with: event)
-        contextMenuLink = nil
+    private func insertAgentDraftMenuItems(into menu: NSMenu) {
+        menu.items.filter {
+            $0.identifier == Self.addSelectionToAgentDraftIdentifier
+                || $0.identifier == Self.pickElementForAgentDraftIdentifier
+        }.forEach { menu.removeItem($0) }
+
+        guard AppSettings.shared.isCommandEnabled(.agentContextDraft),
+            let browserTab, !browserTab.isClosed, !browserTab.isBlank,
+            let container = superview as? BrowserWebViewContainer,
+            let owner = container.draftOwner
+        else { return }
+
+        var draftItems: [NSMenuItem] = []
+
+        if let selection = contextMenuSelection {
+            let target = BrowserSelectionDraftMenuTarget(
+                webView: self,
+                browser: browserTab,
+                project: owner.project,
+                manager: owner.manager,
+                selection: selection
+            )
+            let item = NSMenuItem(
+                title: String(localized: "Add Selection to Agent Draft"),
+                action: #selector(BrowserSelectionDraftMenuTarget.addSelection(_:)),
+                keyEquivalent: ""
+            )
+            item.identifier = Self.addSelectionToAgentDraftIdentifier
+            item.target = target
+            item.representedObject = target
+            item.isEnabled = target.validateMenuItem(item)
+            draftItems.append(item)
+        }
+
+        if AppSettings.shared.isCommandEnabled(.browserPickElementForAgentDraft) {
+            let pickItem = NSMenuItem(
+                title: AppCommand.browserPickElementForAgentDraft.title,
+                action: #selector(toggleElementPickerFromMenu(_:)),
+                keyEquivalent: ""
+            )
+            pickItem.identifier = Self.pickElementForAgentDraftIdentifier
+            pickItem.target = self
+            pickItem.state = elementPicker.isActive ? .on : .off
+            AppSettings.shared.applyCommandShortcut(to: pickItem, for: .browserPickElementForAgentDraft)
+            pickItem.isEnabled = elementPicker.canActivate
+            draftItems.append(pickItem)
+        }
+
+        guard !draftItems.isEmpty else { return }
+        if let last = menu.items.last, !last.isSeparatorItem {
+            menu.addItem(.separator())
+        }
+        for item in draftItems {
+            menu.addItem(item)
+        }
     }
 
     private func removeDefaultOpenInNewWindow(from menu: NSMenu) {
@@ -161,9 +274,24 @@ final class BrowserWebView: WKWebView {
         onNewBrowserPane?(sender.representedObject as? String)
     }
 
+    @objc private func toggleElementPickerFromMenu(_ sender: NSMenuItem) {
+        browserTab?.toggleElementPickerForAgentDraft()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if elementPicker.handleKeyEquivalent(event) { return }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if elementPicker.handleEscape() { return }
+        super.cancelOperation(sender)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard let browserTab, let responder = window?.firstResponder as? NSView, responder.isDescendant(of: self)
         else { return super.performKeyEquivalent(with: event) }
+        if elementPicker.handleKeyEquivalent(event) { return true }
         if pageFind.handleKeyEquivalent(event) { return true }
         let settings = AppSettings.shared
         if settings.matches(event, command: .focusBrowserAddressBar) { browserTab.requestAddressFocus(); return true }
@@ -297,6 +425,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         configuration.webExtensionController = extensions.controller
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.isElementFullscreenEnabled = true
+        // Enable WebKit's native Inspect Element developer tools without private selectors.
+        configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
         let contextWorld = WKContentWorld.defaultClient
         configuration.userContentController.addUserScript(
             WKUserScript(
@@ -322,7 +452,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                     in: .page
                 ))
         }
-        return BrowserWebView(frame: .zero, configuration: configuration)
+        let webView = BrowserWebView(frame: .zero, configuration: configuration)
+        webView.isInspectable = true
+        return webView
     }
 
     private func attachWebView() {
@@ -353,13 +485,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     /// routing reopens its page in that project's data store, so cookies and
     /// storage follow the destination instead of the source.
     func bind(projectID: UUID, routing: BrowserRemoteRouting?) {
+        let projectChanged = self.projectID != projectID
         self.projectID = projectID
+        if projectChanged {
+            webView.elementPicker.deactivate(restoringFocus: false)
+            automation.invalidateDocument()
+        }
         guard routing !== remoteRouting else {
             remoteRouting?.retain(id, projectID: projectID)
             return
         }
         let url = (pendingURL ?? webView.url).map(displayed)
         webView.pageFind.dismiss(restoringFocus: false)
+        webView.elementPicker.deactivate(restoringFocus: false)
         cancelLoading()
         observations.removeAll()
         contentRulesObservation = nil
@@ -385,6 +523,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     var navigationIsLoading: Bool { isPreparingNavigation || webView.isLoading }
 
     func transferHost(to manager: TerminalManager) {
+        webView.elementPicker.deactivate(restoringFocus: false)
         automation.invalidateDocument()
         hostManagerID = ObjectIdentifier(manager)
         webExtensions.move(self)
@@ -397,6 +536,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func performFindAction(_ action: FindAction) {
         guard !isClosed else { return }
         webView.pageFind.perform(action)
+    }
+
+    func toggleElementPickerForAgentDraft() {
+        guard !isClosed, !isBlank else { return }
+        webView.elementPicker.toggle()
     }
 
     var snapshotURL: String? {
@@ -496,6 +640,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func close() {
         isClosed = true
         webView.pageFind.dismiss(restoringFocus: false)
+        webView.elementPicker.deactivate(restoringFocus: false)
         contentRulesObservation = nil
         faviconTask?.cancel()
         automation.invalidateDocument()
@@ -664,7 +809,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         return displayed(url).absoluteString
     }
 
-    private func displayed(_ url: URL) -> URL {
+    func displayed(_ url: URL) -> URL {
         remoteRouting == nil ? url : BrowserRemoteRouting.displayURL(url)
     }
 
@@ -770,12 +915,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         self.webView.pageFind.dismiss(restoringFocus: false)
+        self.webView.elementPicker.deactivate(restoringFocus: false)
         automation.invalidateDocument()
         errorMessage = String(localized: "The webpage stopped responding.")
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         self.webView.pageFind.dismiss(restoringFocus: false)
+        self.webView.elementPicker.deactivate(restoringFocus: false)
         automation.invalidateDocument()
     }
 
@@ -1692,6 +1839,8 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
 
 @MainActor
 final class BrowserWebViewContainer: NSView {
+    private static let findBarHeight: CGFloat = 34
+
     weak var webView: BrowserWebView?
     weak var manager: TerminalManager?
     private var webViewConstraints: [NSLayoutConstraint] = []
@@ -1705,14 +1854,56 @@ final class BrowserWebViewContainer: NSView {
         return focused === browser && browser.webView === webView
     }
 
+    /// Validates that the browser pane is currently owned by the resolved
+    /// project and window manager so stale or transferred panes cannot append
+    /// into the wrong project's draft.
+    var draftOwner: (project: Project, manager: TerminalManager)? {
+        guard let manager, let webView, let browser = webView.browserTab, !browser.isClosed,
+            browser.belongs(to: manager), browser.webView === webView,
+            let projectID = browser.projectID,
+            let project = manager.projects.first(where: { $0.id == projectID }),
+            project.tabs.contains(where: { tab in
+                tab.allContents.contains {
+                    if case .browser(let item) = $0 { return item === browser }
+                    return false
+                }
+            })
+        else { return nil }
+        return (project, manager)
+    }
+
+    var isPickerTarget: Bool {
+        guard isFindTarget, let browser = webView?.browserTab, !browser.isBlank, draftOwner != nil else { return false }
+        return true
+    }
+
+    private var topBarsHeight: CGFloat {
+        var height: CGFloat = 0
+        if let findBar = webView?.pageFind.bar, findBar.superview === self {
+            height += Self.findBarHeight
+        }
+        if let pickerBar = webView?.elementPicker.bar, pickerBar.superview === self {
+            height += BrowserElementPickerBar.height
+        }
+        return height
+    }
+
     func showFindBar(_ bar: NSView, visible: Bool) {
+        updateTopBar(bar, visible: visible)
+    }
+
+    func showElementPickerBar(_ bar: NSView, visible: Bool) {
+        updateTopBar(bar, visible: visible)
+    }
+
+    private func updateTopBar(_ bar: NSView, visible: Bool) {
         if visible {
             if bar.superview !== self { addSubview(bar) }
             bar.isHidden = false
         } else {
             bar.removeFromSuperview()
         }
-        webViewTop?.constant = visible ? 34 : 0
+        webViewTop?.constant = topBarsHeight
         needsLayout = true
     }
 
@@ -1720,13 +1911,21 @@ final class BrowserWebViewContainer: NSView {
 
     override func layout() {
         super.layout()
+        var y: CGFloat = 0
         if let bar = webView?.pageFind.bar, bar.superview === self {
-            bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 34)
+            bar.frame = NSRect(x: 0, y: y, width: bounds.width, height: Self.findBarHeight)
+            y += Self.findBarHeight
+        }
+        if let bar = webView?.elementPicker.bar, bar.superview === self {
+            bar.frame = NSRect(x: 0, y: y, width: bounds.width, height: BrowserElementPickerBar.height)
         }
     }
 
     func mount(_ webView: BrowserWebView) {
-        if let previous = self.webView { previous.pageFind.detach(from: self) }
+        if let previous = self.webView {
+            previous.pageFind.detach(from: self)
+            previous.elementPicker.detach(from: self)
+        }
         NSLayoutConstraint.deactivate(webViewConstraints)
         webViewConstraints.removeAll()
         self.webView = webView
@@ -1742,11 +1941,13 @@ final class BrowserWebViewContainer: NSView {
         ]
         NSLayoutConstraint.activate(webViewConstraints)
         webView.pageFind.attach(to: self)
+        webView.elementPicker.attach(to: self)
     }
 
     func releaseWebView(_ requested: BrowserWebView) {
         guard webView === requested else { return }
         requested.pageFind.detach(from: self)
+        requested.elementPicker.detach(from: self)
         NSLayoutConstraint.deactivate(webViewConstraints)
         webViewConstraints.removeAll()
         webViewTop = nil
