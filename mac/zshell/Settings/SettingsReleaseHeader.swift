@@ -8,6 +8,13 @@ final class SettingsReleaseHeader: NSView, MTKViewDelegate {
         var energy: Double
     }
 
+    private struct StaticFrameSignature: Equatable {
+        let size: CGSize
+        let dark: Bool
+        let highContrast: Bool
+        let reduced: Bool
+    }
+
     private struct Renderer {
         let queue: MTLCommandQueue
         let pipeline: MTLRenderPipelineState
@@ -37,6 +44,8 @@ final class SettingsReleaseHeader: NSView, MTKViewDelegate {
     private var velocity = CGVector.zero
     private var strokes: [Stroke] = []
     private var showFallback = false
+    private var staticFrameSignature: StaticFrameSignature?
+    private var hasRenderedFrame = false
     var hasRenderer: Bool { renderer != nil }
 
     init(title: String) {
@@ -71,15 +80,33 @@ final class SettingsReleaseHeader: NSView, MTKViewDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
         center.removeObserver(self)
         if let window {
             center.addObserver(self, selector: #selector(updateMotion), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            center.addObserver(self, selector: #selector(updateMotion), name: NSWindow.didBecomeKeyNotification, object: window)
+            center.addObserver(self, selector: #selector(updateMotion), name: NSWindow.didResignKeyNotification, object: window)
+            center.addObserver(self, selector: #selector(updateMotion), name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            center.addObserver(self, selector: #selector(updateMotion), name: NSApplication.didResignActiveNotification, object: NSApp)
             if let clip = enclosingScrollView?.contentView {
                 clip.postsBoundsChangedNotifications = true
                 center.addObserver(self, selector: #selector(updateMotion), name: NSView.boundsDidChangeNotification, object: clip)
+                // Observe frame changes along the ancestor chain up to documentView (right below clip)
+                // because Auto Layout may post documentView's frame change before repositioning self or
+                // an intermediate container row (e.g., SettingsReleaseRow).
+                var ancestor: NSView? = self
+                while let view = ancestor, view !== clip {
+                    view.postsFrameChangedNotifications = true
+                    center.addObserver(self, selector: #selector(updateMotion), name: NSView.frameDidChangeNotification, object: view)
+                    ancestor = view.superview
+                }
             }
         }
         updateMotion()
@@ -106,19 +133,44 @@ final class SettingsReleaseHeader: NSView, MTKViewDelegate {
     }
 
     private var visible: Bool {
-        window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty
+        // Intersect with bounds because macOS 14+ views default to clipsToBounds = false,
+        // so visibleRect can still hold the enclosing clip view rect when scrolled offscreen.
+        window?.occlusionState.contains(.visible) == true
+            && !isHiddenOrHasHiddenAncestor
+            && !visibleRect.intersection(bounds).isEmpty
+    }
+
+    private var active: Bool {
+        NSApp?.isActive == true && window?.isKeyWindow == true
+    }
+
+    private var currentStaticSignature: StaticFrameSignature? {
+        guard let canvas else { return nil }
+        let size = canvas.drawableSize
+        guard size.width > 0, size.height > 0, !bounds.isEmpty else { return nil }
+        return StaticFrameSignature(
+            size: size,
+            dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua,
+            highContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
+            reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        )
     }
 
     @objc private func updateMotion() {
         guard let canvas else { return }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let onscreen = visible
-        canvas.isPaused = reduced || !onscreen
+        let shouldAnimate = onscreen && !reduced && active
+        canvas.isPaused = !shouldAnimate
         if canvas.isPaused {
             previousSample = nil
             strokes.removeAll(keepingCapacity: true)
         }
-        if onscreen && reduced { canvas.draw() }
+        if onscreen && !shouldAnimate, let signature = currentStaticSignature,
+            !hasRenderedFrame || signature != staticFrameSignature
+        {
+            canvas.draw()
+        }
     }
 
     override func updateTrackingAreas() {
@@ -220,17 +272,25 @@ final class SettingsReleaseHeader: NSView, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        staticFrameSignature = nil
         if view.isPaused { needsLayout = true }
     }
 
     func draw(in view: MTKView) {
-        guard visible, let renderer, let glyphs = glyphTexture(for: view), let pass = view.currentRenderPassDescriptor,
+        guard visible else {
+            updateMotion()
+            return
+        }
+        guard let renderer, let glyphs = glyphTexture(for: view), let pass = view.currentRenderPassDescriptor,
             let drawable = view.currentDrawable, let buffer = renderer.queue.makeCommandBuffer(),
             let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
         else { return }
         let now = CACurrentMediaTime()
-        if started == nil { started = now }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let isStatic = reduced || !active
+        // Start static unfocused frames at full reveal so they never render clipped at 22%
+        // or snap back when the window later gains focus.
+        if started == nil { started = isStatic ? now - 0.72 : now }
         let time = reduced ? 0 : now - (started ?? now)
         let reveal = reduced ? 1 : 1 - pow(max(0, 1 - time / 0.72), 3)
         advanceStrokes(by: min(now - previousFrame, 0.05))
@@ -253,5 +313,7 @@ final class SettingsReleaseHeader: NSView, MTKViewDelegate {
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
+        hasRenderedFrame = true
+        staticFrameSignature = currentStaticSignature
     }
 }

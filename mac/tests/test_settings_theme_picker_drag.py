@@ -336,6 +336,11 @@ struct ThemePickerDragProbe {
         let texture = src.withUnsafeBytes {
             renderer.makeTexture(bgraPixels: $0.baseAddress!, width: width, height: height, bytesPerRow: width * 4)!
         }
+        let expectedStorageMode: MTLStorageMode = renderer.device.supportsFamily(.apple1) ? .shared : .managed
+        precondition(
+            texture.storageMode == expectedStorageMode,
+            "makeTexture storageMode must match device family (expected \(expectedStorageMode.rawValue), got \(texture.storageMode.rawValue))"
+        )
         let lensSize = CGSize(width: 200, height: 120)
         let params = SettingsDraggableGlassOpticalParameters.parameters(for: lensSize, cornerRadius: 19, lift: 1.0)
         let uniforms = SettingsDraggableGlassLensRenderer.Uniforms(
@@ -1313,6 +1318,12 @@ struct ThemePickerDragProbe {
 
 class SettingsThemePickerDragTests(unittest.TestCase):
     def test_draggable_glass_lens_geometry_shader_and_interaction(self):
+        lens_source = (ROOT / "mac/zshell/Settings/SettingsDraggableGlassLens.swift").read_text()
+        self.assertNotIn("descriptor.storageMode = .shared", lens_source)
+        self.assertIn("private var textureStorageMode: MTLStorageMode", lens_source)
+        self.assertEqual(lens_source.count("descriptor.storageMode = textureStorageMode"), 2)
+        self.assertIn("blit.synchronize(resource: target)", lens_source)
+
         with tempfile.TemporaryDirectory(prefix="zshell-theme-drag-test-") as temporary:
             root = Path(temporary)
             source = ROOT / "mac/zshell"

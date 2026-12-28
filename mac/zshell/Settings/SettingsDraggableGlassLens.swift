@@ -300,6 +300,10 @@ final class SettingsDraggableGlassLensRenderer {
         commandBuffer.commit()
     }
 
+    private var textureStorageMode: MTLStorageMode {
+        device.supportsFamily(.apple1) ? .shared : .managed
+    }
+
     /// Synchronous offscreen render helper used by pixel-level regression tests.
     func renderOffscreen(
         snapshot: MTLTexture,
@@ -315,12 +319,16 @@ final class SettingsDraggableGlassLensRenderer {
             mipmapped: false
         )
         descriptor.usage = [.renderTarget]
-        descriptor.storageMode = .shared
+        descriptor.storageMode = textureStorageMode
         guard let target = device.makeTexture(descriptor: descriptor),
             let commandBuffer = queue.makeCommandBuffer()
         else { return nil }
 
         encode(into: commandBuffer, target: target, snapshot: snapshot, uniforms: uniforms)
+        if target.storageMode == .managed, let blit = commandBuffer.makeBlitCommandEncoder() {
+            blit.synchronize(resource: target)
+            blit.endEncoding()
+        }
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
 
@@ -344,7 +352,7 @@ final class SettingsDraggableGlassLensRenderer {
             mipmapped: false
         )
         descriptor.usage = [.shaderRead]
-        descriptor.storageMode = .shared
+        descriptor.storageMode = textureStorageMode
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
         texture.replace(
             region: MTLRegionMake2D(0, 0, width, height),

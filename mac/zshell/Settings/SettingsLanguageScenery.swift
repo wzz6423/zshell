@@ -2,6 +2,22 @@ import AppKit
 import QuartzCore
 
 final class SettingsLanguageScenery: NSView {
+    private final class DisplayLinkProxy: NSObject {
+        private weak var owner: SettingsLanguageScenery?
+
+        init(owner: SettingsLanguageScenery) {
+            self.owner = owner
+        }
+
+        @objc func redraw(_ link: CADisplayLink) {
+            guard let owner else {
+                link.invalidate()
+                return
+            }
+            owner.redraw()
+        }
+    }
+
     private static let duration = 3.2
     private static var lastArtwork: [AppLanguage: URL] = [:]
     private let language: AppLanguage
@@ -25,7 +41,8 @@ final class SettingsLanguageScenery: NSView {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !reduced {
             morph(viewport)
-            let link = scenery.displayLink(target: scenery, selector: #selector(redraw))
+            let proxy = DisplayLinkProxy(owner: scenery)
+            let link = scenery.displayLink(target: proxy, selector: #selector(DisplayLinkProxy.redraw(_:)))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
             link.add(to: .main, forMode: .common)
             scenery.link = link
@@ -74,7 +91,6 @@ final class SettingsLanguageScenery: NSView {
         layer?.masksToBounds = true
         let mask = CAGradientLayer()
         mask.frame = bounds
-        mask.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         mask.startPoint = CGPoint(x: language == .arabic ? 1 : 0, y: 0.5)
         mask.endPoint = CGPoint(x: 1 - mask.startPoint.x, y: 0.5)
         mask.locations = [0.14, 0.34, 0.56, 0.90, 1]
@@ -84,18 +100,40 @@ final class SettingsLanguageScenery: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    deinit {
+        stop()
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.mask?.frame = bounds
+        CATransaction.commit()
+    }
+
+    override func removeFromSuperview() {
+        stop()
+        super.removeFromSuperview()
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
-            link?.invalidate()
-            link = nil
+            stop()
         }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
     }
 
     @objc private func redraw() {
         guard window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            stop()
             removeFromSuperview()
             return
         }
