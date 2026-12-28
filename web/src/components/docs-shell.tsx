@@ -1,8 +1,9 @@
-import { Suspense, lazy } from 'react'
+import { Suspense } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import browserCollections from 'collections/browser'
 import { useFumadocsLoader } from 'fumadocs-core/source/client'
 import { RootProvider } from 'fumadocs-ui/provider/tanstack'
+import { DocsSearchLoader } from '@/components/docs-search-loader'
 import { DocsLayout } from 'fumadocs-ui/layouts/docs'
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page'
 import { getMDXComponents } from '@/components/docs-mdx'
@@ -12,9 +13,6 @@ import type { DocsPageData } from '@/lib/docs-loader'
 import { DEFAULT_LANGUAGE, i18n, languageDirection, languageNames, languageTag } from '@/lib/i18n'
 import { docsTranslations, uiCopy } from '@/lib/ui-copy'
 import { currentHeadingHash } from '@/lib/docs-anchors'
-
-// Search and its tokenizer are loaded only when the reader needs them.
-const DocsSearchDialog = lazy(() => import('@/components/docs-search'))
 
 export const docsClientLoader = browserCollections.docs.createClientLoader<{ lang: string; contentLanguage: string }>({
   component({ toc, frontmatter, default: MDX }, { lang, contentLanguage }) {
@@ -41,7 +39,7 @@ export function DocsShell({ lang, slug, data: serialized }: { lang: string; slug
     <RootProvider
       dir={languageDirection(lang)}
       theme={{ enabled: false }}
-      search={{ SearchDialog: DocsSearchDialog }}
+      search={{ SearchDialog: DocsSearchLoader }}
       i18n={{
         locale: lang,
         defaultLanguage: DEFAULT_LANGUAGE,
