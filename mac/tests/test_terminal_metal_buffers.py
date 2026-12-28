@@ -71,7 +71,26 @@ extension TerminalMetalRenderer {
     }
 
     var testQueue: MTLCommandQueue { queue }
+    var testPipeline: MTLRenderPipelineState { pipeline }
+    var testSampler: MTLSamplerState { sampler }
     var testInstanceStride: Int { MemoryLayout<Instance>.stride }
+
+    func testBuildSelectionGrid(
+        snapshot: ZshellSnapshot,
+        metrics: AlacrittyMetrics
+    ) -> (instances: [(kind: UInt32, origin: SIMD2<Float>, size: SIMD2<Float>, color: SIMD4<Float>)], elapsedMs: Double) {
+        if atlas == nil {
+            atlas = TerminalGlyphAtlas(device: device, metrics: metrics, scale: 1)
+        }
+        let start = CFAbsoluteTimeGetCurrent()
+        build(
+            snapshot: snapshot, markedText: nil, metrics: metrics,
+            padding: .zero, atlas: atlas!, paddingColor: .extend,
+            dirtyRows: nil, viewportSize: CGSize(width: 1600, height: 960)
+        )
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        return (instances.map { ($0.kind, $0.origin, $0.size, $0.color) }, elapsedMs)
+    }
 
     func testPreparedColors(
         snapshot: ZshellSnapshot,
@@ -333,6 +352,127 @@ func realBridgeCursorBlinkReusesRows() {
                  "host force redraw was lost with real empty damage")
     print("PASS: actual Alacritty damage supports retained rows for all cursor shapes")
 }
+
+func sharedDeviceResourcesAndSelectionPaletteCaching() {
+    func rgba(_ packed: UInt32) -> SIMD4<Float> {
+        SIMD4(
+            Float((packed >> 16) & 0xff) / 255,
+            Float((packed >> 8) & 0xff) / 255,
+            Float(packed & 0xff) / 255,
+            1
+        )
+    }
+
+    let device = MTLCreateSystemDefaultDevice()!
+    let beforeCount = TerminalMetalRenderer.shaderCompilationCount
+    let first = TerminalMetalRenderer(device: device)!
+    let second = TerminalMetalRenderer(device: device)!
+    precondition(first.testQueue === second.testQueue, "Command queue must be cached per device")
+    precondition(first.testPipeline === second.testPipeline, "Render pipeline must be cached per device")
+    precondition(first.testSampler === second.testSampler, "Sampler must be cached per device")
+    let afterCount = TerminalMetalRenderer.shaderCompilationCount
+    precondition(afterCount == beforeCount || afterCount == beforeCount + 1,
+                 "Shader library must compile at most once per device")
+    let third = TerminalMetalRenderer(device: device)!
+    precondition(third.testPipeline === first.testPipeline)
+    precondition(TerminalMetalRenderer.shaderCompilationCount == afterCount,
+                 "Re-creating a renderer on the same device must not recompile shaders")
+
+    let metrics = AlacrittyMetrics(
+        family: "", fallbackFamily: "", size: 13, fontThicken: false,
+        fontThickenStrength: 0, lineHeight: 1, cellWidth: 1
+    )
+    let columns = 200
+    let rows = 60
+    var cells = [ZshellCell](repeating: ZshellCell(), count: columns * rows)
+    for index in cells.indices {
+        cells[index].ch = UInt32(UInt8(ascii: "A"))
+        cells[index].fg = 0x112233
+        cells[index].bg = 0x050607
+    }
+    var snapshot = ZshellSnapshot()
+    snapshot.columns = columns
+    snapshot.rows = rows
+    snapshot.background = 0x050607
+    snapshot.cursor_shape = 0
+    snapshot.cursor_color = 0x00ff00
+    snapshot.cursor_line = -1
+    snapshot.cursor_column = -1
+
+    SelectionProbe.allowed = true
+    defer {
+        SelectionProbe.allowed = false
+        SelectionProbe.calls = 0
+    }
+    // Use a low-contrast selection pair so the minimum contrast adjustment path executes too.
+    SelectionProbe.palette = (foreground: 0x2a4a6e, background: 0x224466)
+    SelectionProbe.calls = 0
+    first.setMinimumContrast(1)
+    let expectedBackground = rgba(0x224466)
+    let expectedForeground = rgba(
+        AlacrittyRenderer.contrastedColor(
+            0x2a4a6e, against: 0x224466, minimumRatio: TerminalContrast.defaultMinimumRatio
+        )
+    )
+
+    cells.withUnsafeMutableBufferPointer { buffer in
+        snapshot.cells = buffer.baseAddress.map { UnsafePointer($0) }
+        _ = first.testBuildSelectionGrid(snapshot: snapshot, metrics: metrics)
+        precondition(SelectionProbe.calls == 0,
+                     "Unselected grid must never query selectionColors() (got \\(SelectionProbe.calls))")
+
+        for index in buffer.indices {
+            buffer[index].flags = UInt16(ZSHELL_CELL_SELECTED)
+            if index % 40 == 0 {
+                buffer[index].flags |= UInt16(ZSHELL_CELL_UNDERLINE | ZSHELL_CELL_STRIKEOUT)
+            }
+            if index % 17 == 0 {
+                buffer[index].flags |= UInt16(ZSHELL_CELL_INVERSE | ZSHELL_CELL_DIM)
+            }
+        }
+        snapshot.cursor_line = 0
+        snapshot.cursor_column = 0
+
+        SelectionProbe.calls = 0
+        let selected = first.testBuildSelectionGrid(snapshot: snapshot, metrics: metrics)
+        precondition(SelectionProbe.calls == 1,
+                     "Full-selected 200x60 grid must query selectionColors() once, got \\(SelectionProbe.calls)")
+        let backgrounds = selected.instances.filter { $0.kind == 0 && $0.size.y > 2 && $0.color != rgba(0x00ff00) }
+        precondition(backgrounds.count == rows && backgrounds.allSatisfy { $0.color == expectedBackground },
+                     "Selected row backgrounds must match selection background color")
+        let decorations = selected.instances.filter { $0.kind == 0 && $0.size.y == 1 }
+        let expectedDecorations = (0 ..< columns * rows).filter { $0 % 40 == 0 }.count * 2
+        precondition(decorations.count == expectedDecorations,
+                     "Expected \\(expectedDecorations) underline/strikeout quads, got \\(decorations.count)")
+        let cursorDecorations = decorations.filter { $0.origin.x < Float(metrics.cellWidth) - 0.5 && $0.origin.y < Float(metrics.cellHeight) - 0.5 }
+        let nonCursorDecorations = decorations.filter { $0.origin.x >= Float(metrics.cellWidth) - 0.5 || $0.origin.y >= Float(metrics.cellHeight) - 0.5 }
+        precondition(cursorDecorations.count == 2 && cursorDecorations.allSatisfy { $0.color == expectedBackground },
+                     "Selected block-cursor decorations must invert to selection background")
+        precondition(nonCursorDecorations.allSatisfy { $0.color == expectedForeground },
+                     "Selected decorations must use contrasted selection foreground")
+        let glyphs = selected.instances.filter { $0.kind == 1 }
+        precondition(!glyphs.isEmpty, "Expected selected glyphs")
+        let gridWidth = Float(columns) * Float(metrics.cellWidth)
+        let interiorGlyphs = glyphs.filter {
+            $0.origin.x >= 0 && $0.origin.x + $0.size.x <= gridWidth
+                && ($0.origin.x >= Float(metrics.cellWidth) || $0.origin.y >= Float(metrics.cellHeight))
+        }
+        precondition(!interiorGlyphs.isEmpty, "Expected interior selected glyphs")
+        if let mismatch = interiorGlyphs.first(where: { $0.color != expectedForeground }) {
+            preconditionFailure(
+                "Selected glyph at \\(mismatch.origin) size=\\(mismatch.size) had color \\(mismatch.color), expected \\(expectedForeground)"
+            )
+        }
+        let cursorGlyph = glyphs.first {
+            $0.origin.x >= 0 && $0.origin.x < Float(metrics.cellWidth)
+                && $0.origin.y < Float(metrics.cellHeight)
+        }
+        precondition(cursorGlyph?.color == expectedBackground,
+                     "Block cursor on a selected cell must invert to selection background")
+        let elapsed = String(format: "%.2f", selected.elapsedMs)
+        print("PASS: shared Metal resources + 200x60 full-selected build cached selection palette (calls=1, \\(elapsed) ms)")
+    }
+}
 """)
 
     # Keep production metrics and color resolution; theme selection is outside
@@ -344,13 +484,24 @@ func realBridgeCursorBlinkReusesRows() {
     selection_end = colors.index("    final class ContrastCache", selection_start)
     colors = (colors[:selection_start] + """
     static func selectionColors() -> (foreground: UInt32, background: UInt32) {
-        preconditionFailure("Selection colors are outside this buffer fixture")
+        guard SelectionProbe.allowed else {
+            preconditionFailure("Selection colors are outside this buffer fixture")
+        }
+        SelectionProbe.calls += 1
+        return SelectionProbe.palette
     }
 
 """ + colors[selection_end:])
     models = temporary / "RendererModels.swift"
     settings = (ROOT / "mac/zshell/AppSettings.swift").read_text()
-    models.write_text(metrics.replace("import GhosttyTheme\n", "")
+    models.write_text("""
+@MainActor
+enum SelectionProbe {
+    static var allowed = false
+    static var calls = 0
+    static var palette: (foreground: UInt32, background: UInt32) = (0xffffff, 0x224466)
+}
+""" + metrics.replace("import GhosttyTheme\n", "")
                       + extract_enum(settings, "TerminalPaddingColor")
                       + "struct AlacrittyRenderer {\n" + colors)
 
@@ -366,7 +517,11 @@ func realBridgeCursorBlinkReusesRows() {
         raise SystemExit("metal buffer test entry point moved")
     tests = temporary / "TerminalMetalBufferTests.swift"
     tests.write_text(harness.replace(
-        marker, "        cursorBlinkPreservesCachedRows()\n        realBridgeCursorBlinkReusesRows()\n" + marker, 1
+        marker,
+        "        cursorBlinkPreservesCachedRows()\n"
+        "        realBridgeCursorBlinkReusesRows()\n"
+        "        sharedDeviceResourcesAndSelectionPaletteCaching()\n" + marker,
+        1
     ))
 
     binary = temporary / "metal-buffer-tests"

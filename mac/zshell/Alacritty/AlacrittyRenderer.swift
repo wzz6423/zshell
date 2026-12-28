@@ -332,32 +332,44 @@ struct AlacrittyRenderer {
 
     // MARK: - Colors
 
+    struct SelectionPalette {
+        let foreground: UInt32
+        let background: UInt32
+    }
+
     /// Inverse video and SGR 2 are resolved here rather than in the bridge, so
     /// the snapshot keeps the terminal's own colours and the renderer decides
     /// how to present them.
     static func foreground(
         of cell: ZshellCell,
         default background: UInt32,
-        minimumContrast: Double = TerminalContrast.defaultMinimumRatio
+        minimumContrast: Double = TerminalContrast.defaultMinimumRatio,
+        selection: SelectionPalette? = nil
     ) -> UInt32 {
+        let selected = cell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0
+        if selected {
+            if let selection {
+                return selection.foreground
+            }
+            let raw = selectionColors()
+            let ratio = max(minimumContrast, TerminalContrast.defaultMinimumRatio)
+            return contrastedColor(raw.foreground, against: raw.background, minimumRatio: ratio)
+        }
         var color = cell.flags & UInt16(ZSHELL_CELL_INVERSE) != 0 ? cell.bg : cell.fg
         if cell.flags & UInt16(ZSHELL_CELL_DIM) != 0 {
             color = dim(color)
         }
-        if cell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0 {
-            color = selectionColors().foreground
-        }
-        let resolvedBackground = Self.background(of: cell, default: background)
-        // Turning ANSI adjustment off must keep selection text readable.
-        let ratio =
-            cell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0
-            ? max(minimumContrast, TerminalContrast.defaultMinimumRatio) : minimumContrast
-        return contrastedColor(color, against: resolvedBackground, minimumRatio: ratio)
+        let resolvedBackground = Self.background(of: cell, default: background, selection: selection)
+        return contrastedColor(color, against: resolvedBackground, minimumRatio: minimumContrast)
     }
 
-    static func background(of cell: ZshellCell, default background: UInt32) -> UInt32 {
+    static func background(
+        of cell: ZshellCell,
+        default background: UInt32,
+        selection: SelectionPalette? = nil
+    ) -> UInt32 {
         if cell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0 {
-            return selectionColors().background
+            return selection?.background ?? selectionColors().background
         }
         return cell.flags & UInt16(ZSHELL_CELL_INVERSE) != 0 ? cell.fg : cell.bg
     }
@@ -390,17 +402,43 @@ struct AlacrittyRenderer {
             return true
         }
 
-        func foreground(of cell: ZshellCell, default background: UInt32) -> UInt32 {
+        func selectionPalette() -> SelectionPalette {
+            let raw = AlacrittyRenderer.selectionColors()
+            // Turning ANSI adjustment off must keep selection text readable.
+            let ratio = max(minimumRatio, TerminalContrast.defaultMinimumRatio)
+            let foreground = AlacrittyRenderer.contrastedColor(
+                raw.foreground,
+                against: raw.background,
+                minimumRatio: ratio
+            )
+            return SelectionPalette(foreground: foreground, background: raw.background)
+        }
+
+        func foreground(
+            of cell: ZshellCell,
+            default background: UInt32,
+            selection: SelectionPalette? = nil
+        ) -> UInt32 {
             // Selection uses the current app palette, independent of ANSI colors.
-            guard minimumRatio > 1, cell.flags & UInt16(ZSHELL_CELL_SELECTED) == 0 else {
-                return AlacrittyRenderer.foreground(of: cell, default: background, minimumContrast: minimumRatio)
+            if cell.flags & UInt16(ZSHELL_CELL_SELECTED) != 0 {
+                if let selection { return selection.foreground }
+                return AlacrittyRenderer.foreground(
+                    of: cell, default: background, minimumContrast: minimumRatio
+                )
+            }
+            guard minimumRatio > 1 else {
+                return AlacrittyRenderer.foreground(
+                    of: cell, default: background, minimumContrast: minimumRatio
+                )
             }
             let flags = cell.flags & UInt16(ZSHELL_CELL_INVERSE | ZSHELL_CELL_DIM)
             let key =
                 (UInt64(cell.fg & 0xffffff) << 40)
                 | (UInt64(cell.bg & 0xffffff) << 16) | UInt64(flags)
             if let color = colors[key] { return color }
-            let color = AlacrittyRenderer.foreground(of: cell, default: background, minimumContrast: minimumRatio)
+            let color = AlacrittyRenderer.foreground(
+                of: cell, default: background, minimumContrast: minimumRatio
+            )
             // True-color output must not grow a cache for the life of a session.
             if colors.count >= 4096 { colors.removeAll(keepingCapacity: true) }
             colors[key] = color
@@ -408,7 +446,7 @@ struct AlacrittyRenderer {
         }
     }
 
-    private static func contrastedColor(
+    static func contrastedColor(
         _ foreground: UInt32,
         against background: UInt32,
         minimumRatio: Double
