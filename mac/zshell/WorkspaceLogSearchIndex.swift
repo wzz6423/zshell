@@ -23,25 +23,50 @@ nonisolated enum WorkspaceLogSearchIndex {
         }
         var text = text
         return text.withUTF8 { original in
-            // Bound work between cancellation checks even when the buffer has no matches.
+            // Bound work between cancellation checks even when the buffer has no matches,
+            // and keep only one sliding window of folded bytes instead of copying the whole buffer.
             let blockSize = max(64 * 1024, needle.count)
-            var searchable = Data(capacity: original.count)
+            var window = Data()
+            var windowStart = 0
+            var windowLength = 0
             var cursor = 0
             var total = 0
             var matches: [Match] = []
             while cursor < original.count {
                 if isCancelled() { return Result(matches: [], total: 0, cancelled: true) }
-                if cursor + needle.count > searchable.count {
-                    guard cursor + needle.count <= original.count else { break }
-                    let end = min(searchable.count + blockSize, original.count)
-                    searchable.append(contentsOf: original[searchable.count ..< end].map(foldASCII))
+                guard cursor + needle.count <= original.count else { break }
+                let windowEnd = windowStart + windowLength
+                if cursor + needle.count > windowEnd {
+                    if window.isEmpty {
+                        window = Data(count: min(original.count, blockSize + needle.count - 1))
+                    }
+                    let keepStart = cursor - windowStart
+                    let keepCount = max(0, windowEnd - cursor)
+                    let sourceStart = cursor + keepCount
+                    let copyEnd = min(original.count, sourceStart + blockSize)
+                    window.withUnsafeMutableBytes { raw in
+                        guard let destination = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+                        if keepCount > 0, keepStart > 0 {
+                            memmove(destination, destination.advanced(by: keepStart), keepCount)
+                        }
+                        var destinationIndex = keepCount
+                        for sourceIndex in sourceStart ..< copyEnd {
+                            destination[destinationIndex] = foldASCII(original[sourceIndex])
+                            destinationIndex += 1
+                        }
+                    }
+                    windowStart = cursor
+                    windowLength = copyEnd - cursor
                 }
-                guard let range = searchable.range(of: needle, in: cursor ..< searchable.endIndex) else {
-                    guard searchable.count < original.count else { break }
+                let localStart = cursor - windowStart
+                guard let localRange = window.range(of: needle, in: localStart ..< windowLength) else {
+                    let windowEndAfter = windowStart + windowLength
+                    guard windowEndAfter < original.count else { break }
                     // The next match can start in the suffix that needs bytes from the next block.
-                    cursor = searchable.endIndex - needle.count + 1
+                    cursor = windowEndAfter - needle.count + 1
                     continue
                 }
+                let range = (windowStart + localRange.lowerBound) ..< (windowStart + localRange.upperBound)
                 if matches.count < limit {
                     matches.append(Match(occurrence: total, snippet: snippet(original, range: range)))
                 }

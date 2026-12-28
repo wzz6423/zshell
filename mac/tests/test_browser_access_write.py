@@ -791,6 +791,224 @@ def check_fd_reuse(binary, temporary):
         fixture.close()
 
 
+CREDIT_SUPPORT = r"""
+import Darwin
+import Foundation
+
+nonisolated final class CreditProbeState: @unchecked Sendable {
+    let lock = NSLock()
+    let ready = DispatchSemaphore(value: 0)
+    let batchAcked = DispatchSemaphore(value: 0)
+    let creditFilled = DispatchSemaphore(value: 0)
+    let extraDelivered = DispatchSemaphore(value: 0)
+    let ended = DispatchSemaphore(value: 0)
+    var ackCount = 0
+    var targetAckCount = 0
+    var autoAck = true
+    var stalledDelivered = 0
+    var stalledFlag: Bool?
+}
+
+@main
+struct BrowserAccessCreditHarness {
+    static func main() {
+        let state = CreditProbeState()
+        let controlQueue = DispatchQueue(label: "browser-access-credit.control")
+        let bridge = BrowserAccessMuxBridge(sessionID: UUID())
+        bridge.start(
+            queue: controlQueue,
+            frame: { kind, data in
+                switch kind {
+                case .ready:
+                    state.ready.signal()
+                case .output:
+                    state.lock.lock()
+                    let shouldAck = state.autoAck
+                    if shouldAck {
+                        state.ackCount += 1
+                        let doneBatch = state.ackCount == state.targetAckCount
+                        state.lock.unlock()
+                        _ = bridge.acknowledge(data.count)
+                        if doneBatch { state.batchAcked.signal() }
+                    } else {
+                        state.stalledDelivered += 1
+                        let delivered = state.stalledDelivered
+                        state.lock.unlock()
+                        if delivered == 256 { state.creditFilled.signal() }
+                        if delivered == 257 { state.extraDelivered.signal() }
+                    }
+                default:
+                    break
+                }
+            },
+            ended: { stalled in
+                state.lock.lock()
+                state.stalledFlag = stalled
+                state.lock.unlock()
+                state.ended.signal()
+            }
+        )
+        guard state.ready.wait(timeout: .now() + 3) == .success else {
+            fputs("bridge never became ready\n", stderr)
+            Darwin.exit(1)
+        }
+        // Tell the Python observer how many 1024-byte frames to send in each batch.
+        func sendLine(_ text: String) {
+            fputs(text + "\n", stdout)
+            fflush(stdout)
+        }
+        let batchSize = 64
+        let totalCycles = 50_000
+        var sent = 0
+        while sent < totalCycles {
+            let count = min(batchSize, totalCycles - sent)
+            state.lock.lock()
+            state.targetAckCount = sent + count
+            state.lock.unlock()
+            sendLine("send \(count)")
+            guard state.batchAcked.wait(timeout: .now() + 10) == .success else {
+                fputs("timed out acknowledging batch at \(sent)\n", stderr)
+                Darwin.exit(1)
+            }
+            sent += count
+        }
+
+        // Stop acknowledging and fill the 256 KiB output credit first, then start
+        // CPU timing right before frame 257 so the measurement isolates the wait loop.
+        state.lock.lock()
+        state.autoAck = false
+        state.lock.unlock()
+        sendLine("send 256")
+        guard state.creditFilled.wait(timeout: .now() + 5) == .success else {
+            fputs("did not fill output credit window\n", stderr)
+            Darwin.exit(1)
+        }
+        func cpuSeconds() -> Double {
+            var usage = rusage()
+            getrusage(RUSAGE_SELF, &usage)
+            return Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1_000_000.0
+                + Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1_000_000.0
+        }
+        let before = cpuSeconds()
+        let wallBefore = DispatchTime.now().uptimeNanoseconds
+        sendLine("send 1")
+        usleep(500_000)
+        let elapsedWall = Double(DispatchTime.now().uptimeNanoseconds - wallBefore) / 1_000_000_000.0
+        let elapsedCPU = cpuSeconds() - before
+
+        // Make sure frame 257 did not sneak past backpressure and an ack wakes it immediately.
+        state.lock.lock()
+        let deliveredWhileStalled = state.stalledDelivered
+        state.lock.unlock()
+        guard deliveredWhileStalled == 256 else {
+            fputs("expected 256 frames delivered while stalled, got \(deliveredWhileStalled)\n", stderr)
+            Darwin.exit(1)
+        }
+
+        let wakeStart = DispatchTime.now().uptimeNanoseconds
+        guard bridge.acknowledge(1024) else {
+            fputs("acknowledge(1024) returned false while stalled\n", stderr)
+            Darwin.exit(1)
+        }
+        guard state.extraDelivered.wait(timeout: .now() + 0.25) == .success else {
+            fputs("acknowledge did not wake stalled reader promptly\n", stderr)
+            Darwin.exit(1)
+        }
+        let wakeMS = Double(DispatchTime.now().uptimeNanoseconds - wakeStart) / 1_000_000.0
+
+        // Queue another frame so the reader stalls again, then verify close() wakes it promptly.
+        sendLine("send 1")
+        usleep(20_000)
+        let closeStart = DispatchTime.now().uptimeNanoseconds
+        bridge.close()
+        guard state.ended.wait(timeout: .now() + 0.25) == .success else {
+            fputs("close did not wake stalled reader promptly\n", stderr)
+            Darwin.exit(1)
+        }
+        let closeMS = Double(DispatchTime.now().uptimeNanoseconds - closeStart) / 1_000_000.0
+        sendLine("quit")
+
+        let report: [String: Any] = [
+            "cycles": totalCycles,
+            "wallSeconds": elapsedWall,
+            "cpuSeconds": elapsedCPU,
+            "wakeMS": wakeMS,
+            "closeMS": closeMS,
+            "stalled": state.stalledFlag as Any,
+        ]
+        let encoded = try! JSONSerialization.data(withJSONObject: report)
+        FileHandle.standardOutput.write(encoded + Data([10]))
+        guard state.stalledFlag == false else {
+            fputs("expected stalled=false after close\n", stderr)
+            Darwin.exit(1)
+        }
+        guard elapsedCPU < 0.002 else {
+            fputs("reader burned \(elapsedCPU)s CPU during \(elapsedWall)s credit wait\n", stderr)
+            Darwin.exit(1)
+        }
+    }
+}
+"""
+
+
+def compile_credit_harness(temporary):
+    protocol = (ROOT / "mac/zshell/ZshellAutomationProtocol.swift").read_text()
+    (temporary / "JSON.swift").write_text(protocol[:protocol.index("nonisolated struct ZshellAutomationRequest:")])
+    mux = (ROOT / "mac/zshell/PTYMux.swift").read_text()
+    (temporary / "Mux.swift").write_text(mux[:mux.index("private final class PTYMuxDaemon")])
+    limits = (ROOT / "mac/zshell/BrowserAccessProtocol.swift").read_text()
+    limits = limits[limits.index("nonisolated enum BrowserAccessLimits"):limits.index("nonisolated enum BrowserAccessError")]
+    (temporary / "Credit.swift").write_text(CREDIT_SUPPORT + "\n" + limits)
+    binary = temporary / "browser-access-credit"
+    subprocess.run(
+        compiler_arguments(temporary) + [str(temporary / name) for name in ["JSON.swift", "Mux.swift", "Credit.swift"]] +
+        [str(ROOT / "mac/zshell" / (name + ".swift")) for name in ["PTYMuxObserverFrame", "BrowserAccessMuxBridge"]] +
+        ["-o", str(binary)], cwd=ROOT, check=True, timeout=120,
+    )
+    return binary
+
+
+def check_credit_backpressure(binary, temporary):
+    root = temporary / "credit"
+    root.mkdir()
+    fixture = ObserverFixture(root / "control.sock")
+    process = subprocess.Popen(
+        [str(binary)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+        env=dict(os.environ, ZSHELL_PTY_MUX_DIRECTORY=str(root)),
+    )
+    frame_payload = b"x" * 1024
+    packed_frame = struct.pack(">I", len(frame_payload) + 1) + bytes([1]) + frame_payload
+    report_line = None
+    try:
+        peer = fixture.next_peer()
+        for line in process.stdout:
+            line = line.strip()
+            if line.startswith("send "):
+                count = int(line.split()[1])
+                peer.sendall(packed_frame * count)
+            elif line == "quit":
+                continue
+            elif line.startswith("{"):
+                report_line = line
+                break
+        process.wait(timeout=5)
+        stderr = process.stderr.read()
+        assert process.returncode == 0, f"credit backpressure failed: code={process.returncode} stderr={stderr!r}"
+        assert report_line is not None, f"missing credit report: stderr={stderr!r}"
+        report = json.loads(report_line)
+        print(
+            f"50,000 reserve/ack cycles followed by credit wait used "
+            f"{report['cpuSeconds'] * 1000:.2f}ms CPU over {report['wallSeconds'] * 1000:.0f}ms "
+            f"(wake={report['wakeMS']:.2f}ms, close={report['closeMS']:.2f}ms)"
+        )
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=3)
+        fixture.close()
+
+
 def main():
     payload = payload_bytes()
     with tempfile.TemporaryDirectory(prefix="zshell-browser-access-write-", dir="/tmp") as directory:
@@ -834,6 +1052,8 @@ def main():
         check_server_controls(server, Path(directory))
         fd = compile_fd_harness(Path(directory))
         check_fd_reuse(fd, Path(directory))
+        credit = compile_credit_harness(Path(directory))
+        check_credit_backpressure(credit, Path(directory))
 
 
 if __name__ == "__main__":

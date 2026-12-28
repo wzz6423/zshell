@@ -537,7 +537,7 @@ final class ZshellAutomationSocketServer: @unchecked Sendable {
         }
     }
 
-    nonisolated fileprivate static func address(
+    nonisolated static func address(
         for path: String
     ) throws -> (value: sockaddr_un, length: socklen_t) {
         let bytes = Array(path.utf8CString)

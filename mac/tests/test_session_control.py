@@ -17,6 +17,17 @@ import AppKit
 import Darwin
 import Foundation
 
+extension FileHandle {
+    func readLineCompat() -> String {
+        var bytes: [UInt8] = []
+        while let data = try? read(upToCount: 1), let byte = data.first {
+            if byte == 0x0A { break }
+            bytes.append(byte)
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
 enum CLIError: Error, CustomStringConvertible {
     case message(String)
     var description: String { switch self { case .message(let value): value } }
@@ -204,7 +215,134 @@ enum PaneContent { case session(TerminalSession) }
         rejects("symlinked connection token is refused") { _ = try ZshellSessionControlConnection(connectionURL: link) }
         try FileManager.default.removeItem(at: link)
         try FileManager.default.removeItem(at: manifestURL)
+
+        // Stale manifest pruning and peer PID verification during discovery and request().
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func increment() { lock.lock(); value += 1; lock.unlock() }
+            func get() -> Int { lock.lock(); defer { lock.unlock() }; return value }
+        }
+        let serverRequests = Counter()
+        let countingServer = try ZshellAutomationSocketServer(path: socketPath) { request, reply in
+            serverRequests.increment()
+            if request.token != token { reply(.failure(id: request.id, code: "unauthorized", message: "invalid token")); return }
+            Task { @MainActor in reply(await ZshellSessionAutomationRouter.routeExternal(request)) }
+        }
+        let liveManifestURL = try ZshellSessionControlConnection.publish(socketPath: socketPath, token: token)
+        let directory = liveManifestURL.deletingLastPathComponent()
+
+        // Create a dead socket file (ECONNREFUSED) still owned by our live PID (simulates PID reuse).
+        let deadSocketPath = root.appendingPathComponent("dead.sock").path
+        let deadFD = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        var deadAddress = sockaddr_un()
+        let deadBytes = Array(deadSocketPath.utf8CString)
+        let deadLength = socklen_t(MemoryLayout<sa_family_t>.size + deadBytes.count)
+        let deadCapacity = MemoryLayout.size(ofValue: deadAddress.sun_path)
+        deadAddress.sun_len = UInt8(deadLength)
+        deadAddress.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutablePointer(to: &deadAddress.sun_path) { tuple in
+            tuple.withMemoryRebound(to: CChar.self, capacity: deadCapacity) { dest in
+                for index in deadBytes.indices { dest[index] = deadBytes[index] }
+            }
+        }
+        let bound = withUnsafePointer(to: &deadAddress) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(deadFD, $0, deadLength)
+            }
+        }
+        check(bound == 0 && chmod(deadSocketPath, 0o600) == 0, "created dead socket fixture")
+        Darwin.close(deadFD)
+
+        // Spawn a separate process that binds a private Unix socket so its kernel PID != getpid().
+        let otherSocketPath = root.appendingPathComponent("other.sock").path
+        let socketHelper = Process()
+        socketHelper.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        socketHelper.arguments = [
+            "-c",
+            """
+            import os, socket, sys, time
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.bind(sys.argv[1])
+            os.chmod(sys.argv[1], 0o600)
+            s.listen(4)
+            print("ready", flush=True)
+            time.sleep(10)
+            """,
+            otherSocketPath,
+        ]
+        let helperPipe = Pipe()
+        socketHelper.standardOutput = helperPipe
+        try socketHelper.run()
+        defer {
+            socketHelper.terminate()
+            socketHelper.waitUntilExit()
+        }
+        let helperReady = helperPipe.fileHandleForReading.readLineCompat()
+        check(helperReady == "ready", "started separate-PID socket fixture")
+        let otherLivePID = socketHelper.processIdentifier
+
+        func writeManifest(name: String, processID: pid_t, socket: String) throws -> URL {
+            let url = directory.appendingPathComponent(name)
+            let manifest = ZshellSessionControlConnection.Manifest(
+                version: 1, processID: processID,
+                bundleIdentifier: ZshellSessionControlConnection.defaultBundleIdentifier,
+                socketPath: socket, token: token)
+            let data = try JSONEncoder().encode(manifest)
+            let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+            precondition(fd >= 0)
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            try handle.write(contentsOf: data)
+            try handle.close()
+            return url
+        }
+
+        let staleDeadSocketURL = try writeManifest(
+            name: "connection-\(getpid())-stale-dead-sock.json", processID: getpid(), socket: deadSocketPath)
+        let staleMissingSocketURL = try writeManifest(
+            name: "connection-\(getpid())-stale-missing-sock.json",
+            processID: getpid(), socket: root.appendingPathComponent("missing.sock").path)
+        let staleWrongPIDURL = try writeManifest(
+            name: "connection-\(otherLivePID)-stale-wrong-pid.json",
+            processID: otherLivePID, socket: socketPath)
+
+        rejects("stale manifest with dead socket and live PID is rejected") {
+            _ = try ZshellSessionControlConnection(connectionURL: staleDeadSocketURL)
+        }
+        rejects("stale manifest with missing socket and live PID is rejected") {
+            _ = try ZshellSessionControlConnection(connectionURL: staleMissingSocketURL)
+        }
+        rejects("stale manifest with live socket belonging to another PID is rejected") {
+            _ = try ZshellSessionControlConnection(connectionURL: staleWrongPIDURL)
+        }
+
+        let discovered = try ZshellSessionControlConnection()
+        check(discovered.manifest.socketPath == socketPath && discovered.manifest.processID == getpid(),
+              "auto-discovery ignores stale manifests and selects the live instance")
+
+        let republishedURL = try ZshellSessionControlConnection.publish(socketPath: socketPath, token: token)
+        check(!FileManager.default.fileExists(atPath: staleDeadSocketURL.path), "publish prunes stale dead-socket manifest")
+        check(!FileManager.default.fileExists(atPath: staleMissingSocketURL.path), "publish prunes stale missing-socket manifest")
+        check(!FileManager.default.fileExists(atPath: staleWrongPIDURL.path), "publish prunes stale wrong-PID manifest")
+        check(FileManager.default.fileExists(atPath: liveManifestURL.path), "publish keeps existing live manifest")
+        check(FileManager.default.fileExists(atPath: republishedURL.path), "publish creates the new live manifest")
+
+        // Swap another PID's listening socket into place after loading to verify request() checks expectedPeerProcessID.
+        let backupSocketPath = root.appendingPathComponent("control.backup.sock").path
+        check(rename(socketPath, backupSocketPath) == 0 && rename(otherSocketPath, socketPath) == 0,
+              "swapped socket path to separate-PID listener")
+        let requestsBeforeMismatch = serverRequests.get()
+        rejects("request verifies peer PID on the connected socket") {
+            _ = try discovered.request(method: "session.projects", params: [:])
+        }
+        check(serverRequests.get() == requestsBeforeMismatch, "mismatched peer PID rejects before sending the request")
+        _ = rename(socketPath, otherSocketPath)
+        _ = rename(backupSocketPath, socketPath)
+
+        try FileManager.default.removeItem(at: republishedURL)
+        try FileManager.default.removeItem(at: liveManifestURL)
         withExtendedLifetime(server) {}
+        withExtendedLifetime(countingServer) {}
         print("\(checks) checks, \(failures) failures")
         exit(failures == 0 ? 0 : 1)
     }
