@@ -84,21 +84,49 @@ final class AgentTurnReviewStore {
     enum StartEvent { case guardedPrompt }
     static let shared = AgentTurnReviewStore()
     var duringBegin: (() -> Void)?
+    var onBegin: ((UUID, UUID) async -> Void)?
+    var active: [UUID: UUID] = [:]
     var started: [UUID] = []
     var aborted: [UUID] = []
+    var abortedTurns: [UUID] = []
 
-    func begin(sessionID: UUID, alias: String, directory: String, event: StartEvent) async {
+    @discardableResult
+    func begin(sessionID: UUID, alias: String, directory: String, event: StartEvent) async -> UUID? {
+        let turnID = UUID()
+        active[sessionID] = turnID
         started.append(sessionID)
         await Task.yield()
-        duringBegin?()
+        if let onBegin {
+            await onBegin(sessionID, turnID)
+        } else {
+            duringBegin?()
+        }
+        return active[sessionID] == turnID ? turnID : nil
     }
 
-    func abort(sessionID: UUID) { aborted.append(sessionID) }
+    func isActiveTurn(_ turnID: UUID, for sessionID: UUID) -> Bool {
+        active[sessionID] == turnID
+    }
+
+    func abort(sessionID: UUID) {
+        active.removeValue(forKey: sessionID)
+        aborted.append(sessionID)
+    }
+
+    func abort(sessionID: UUID, turnID: UUID) {
+        guard active[sessionID] == turnID else { return }
+        active.removeValue(forKey: sessionID)
+        aborted.append(sessionID)
+        abortedTurns.append(turnID)
+    }
 
     func reset() {
         duringBegin = nil
+        onBegin = nil
+        active = [:]
         started = []
         aborted = []
+        abortedTurns = []
     }
 }
 
@@ -308,6 +336,92 @@ struct AgentPromptScopeTests {
         await run("self", selector: "self")
         await run("self moved", selector: "self") { $0.move($0.targetTab, from: $0.project, to: $0.otherProject) }
         await run("self closed", selector: "self", error: "caller_closed") { $0.targetTab.allPanes = [] }
+
+        // Request 1 suspends while pane moves to otherProject and request 2 starts there.
+        // Request 1 must be rejected without aborting request 2's active turn or sending input.
+        count += 1
+        do {
+            let fixture = PromptFixture()
+            let otherCaller = TerminalSession()
+            let otherCallerTab = PaneTab([Pane(otherCaller)])
+            fixture.otherProject.tabs = [otherCallerTab]
+            var firstTurnID: UUID?
+            var secondTurnID: UUID?
+            var secondTask: Task<ZshellAutomationResponse, Never>?
+            var enteredSecond = false
+            AgentTurnReviewStore.shared.onBegin = { sessionID, turnID in
+                guard sessionID == fixture.target.id else { return }
+                if !enteredSecond {
+                    enteredSecond = true
+                    firstTurnID = turnID
+                    fixture.move(fixture.targetTab, from: fixture.project, to: fixture.otherProject)
+                    let secondRequest = ZshellAutomationRequest(
+                        version: 1, id: "prompt-2", method: "agent.prompt", token: "fixture",
+                        terminalID: otherCaller.id.uuidString,
+                        params: ["pane_id": .string(fixture.targetPane.id.uuidString), "text": .string("second")]
+                    )
+                    secondTask = Task { await ZshellAutomationRouter.submit(secondRequest, callerID: otherCaller.id) }
+                    while secondTurnID == nil { await Task.yield() }
+                } else {
+                    secondTurnID = turnID
+                    await Task.yield()
+                }
+            }
+            let firstResult = await ZshellAutomationRouter.submit(
+                fixture.request(selector: "pane", text: "first"), callerID: fixture.caller.id)
+            let secondResult = await secondTask!.value
+            check(
+                firstResult.error?.code == "agent_not_found",
+                "moved superseded request: expected agent_not_found, got \(firstResult.error?.code ?? "success")")
+            check(secondResult.ok, "moved superseded request: second request failed with \(secondResult.error?.code ?? "unknown")")
+            check(fixture.target.input == ["second", "ENTER"], "moved superseded request: wrote \(fixture.target.input)")
+            check(
+                firstTurnID != nil && secondTurnID != nil && firstTurnID != secondTurnID,
+                "moved superseded request: expected distinct turns")
+            check(
+                AgentTurnReviewStore.shared.abortedTurns.isEmpty,
+                "moved superseded request: aborted newer turn \(AgentTurnReviewStore.shared.abortedTurns)")
+            check(
+                AgentTurnReviewStore.shared.isActiveTurn(secondTurnID!, for: fixture.target.id),
+                "moved superseded request: second turn is no longer active")
+            AgentTurnReviewStore.shared.reset()
+        }
+
+        // Two concurrent promptAgent calls on the same idle session: at most one writes to target.input.
+        count += 1
+        do {
+            let fixture = PromptFixture()
+            var secondTurnID: UUID?
+            var secondTask: Task<ZshellAutomationResponse, Never>?
+            var enteredSecond = false
+            AgentTurnReviewStore.shared.onBegin = { sessionID, turnID in
+                guard sessionID == fixture.target.id else { return }
+                if !enteredSecond {
+                    enteredSecond = true
+                    secondTask = Task {
+                        await ZshellAutomationRouter.submit(fixture.request(selector: "pane", text: "second"), callerID: fixture.caller.id)
+                    }
+                    while secondTurnID == nil { await Task.yield() }
+                } else {
+                    secondTurnID = turnID
+                    await Task.yield()
+                }
+            }
+            let firstResult = await ZshellAutomationRouter.submit(
+                fixture.request(selector: "pane", text: "first"), callerID: fixture.caller.id)
+            let secondResult = await secondTask!.value
+            let successes = [firstResult, secondResult].filter(\.ok).count
+            check(successes == 1, "concurrent idle prompts: expected 1 success, got \(successes)")
+            check(
+                !firstResult.ok && firstResult.error?.code == "agent_not_ready",
+                "concurrent idle prompts: stale call got \(firstResult.error?.code ?? "success")")
+            check(fixture.target.input == ["second", "ENTER"], "concurrent idle prompts: wrote \(fixture.target.input)")
+            check(AgentTurnReviewStore.shared.abortedTurns.isEmpty, "concurrent idle prompts: aborted winning turn")
+            check(
+                secondTurnID != nil && AgentTurnReviewStore.shared.isActiveTurn(secondTurnID!, for: fixture.target.id),
+                "concurrent idle prompts: winning turn lost active status")
+            AgentTurnReviewStore.shared.reset()
+        }
 
         for failure in failures { print("FAIL: \(failure)") }
         print("Agent prompt scope: \(count) scenarios, \(failures.count) failures")
