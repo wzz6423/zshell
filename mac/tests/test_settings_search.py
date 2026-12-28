@@ -52,6 +52,8 @@ CONFIGURATION_ITEMS = {
     "sidebar.font-size": ("appearance", "Font size", "Interface"),
     "panes.show-focus-ring": ("appearance", "Show focus ring on active pane", "Panes"),
     "panes.focus-ring-opacity": ("appearance", "Opacity", "Panes"),
+    "panes.dim-unfocused-splits": ("appearance", "Dim unfocused splits", "Panes"),
+    "panes.unfocused-split-dim-opacity": ("appearance", "Dimming intensity", "Panes"),
     "terminal.startup-program": ("terminal", "Startup", ""),
     "terminal.startup-arguments": ("terminal", "Startup", ""),
     "terminal.new-session-directory": ("terminal", "New session directory", ""),
@@ -114,6 +116,8 @@ DESCRIPTION_ITEMS = {
         ("general", "Proxy address", "Git"),
     "Keep the window, sidebars, and editor on Zshell’s default colors":
         ("appearance", "Terminal theme only", "Colors"),
+    "Dim inactive panes in split layouts while keeping the focused pane at full brightness.":
+        ("appearance", "Dim unfocused splits", "Panes"),
     "Changes apply only to new terminals. Open terminals keep their current process.":
         ("terminal", "Startup", ""),
     "Reopened terminals show their previous scrollback above a fresh shell":
@@ -153,6 +157,7 @@ import Combine
     var quickTerminalEnabled = true
     var fontThicken = true
     var showPaneFocusRing = true
+    var dimUnfocusedSplits = true
     var gitProxyEnabled = true
     var browserContentBlocking = true
     var browserAccessEnabled = true
@@ -204,6 +209,7 @@ struct SearchHarness {
             settings.quickTerminalEnabled = !disabled.contains("quickTerminalEnabled")
             settings.fontThicken = !disabled.contains("fontThicken")
             settings.showPaneFocusRing = !disabled.contains("showPaneFocusRing")
+            settings.dimUnfocusedSplits = !disabled.contains("dimUnfocusedSplits")
             settings.gitProxyEnabled = !disabled.contains("gitProxyEnabled")
             settings.browserContentBlocking = !disabled.contains("browserContentBlocking")
             settings.browserAccessEnabled = !disabled.contains("browserAccessEnabled")
@@ -423,6 +429,7 @@ class SettingsSearchTests(unittest.TestCase):
             ({"disabled": ["quickTerminalEnabled"]}, ["quick-terminal.shortcut", "quick-terminal.mode", "quick-terminal.size", "quick-terminal.opacity"]),
             ({"disabled": ["fontThicken"]}, ["terminal.font-thicken-strength"]),
             ({"disabled": ["showPaneFocusRing"]}, ["panes.focus-ring-opacity"]),
+            ({"disabled": ["dimUnfocusedSplits"]}, ["panes.unfocused-split-dim-opacity"]),
             ({"disabled": ["gitProxyEnabled"]}, ["git.proxy"]),
             ({"disabled": ["browserContentBlocking"]}, ["browser.filter-lists"]),
             ({"disabled": ["automaticallyChecksForUpdates"]}, ["Automatically download updates", "Automatically install updates"]),
@@ -510,6 +517,7 @@ class SettingsSearchTests(unittest.TestCase):
         commands = {
             "rotate-panes-forward": ("Rotate Panes Forward", "Panes"),
             "rotate-panes-backward": ("Rotate Panes Backward", "Panes"),
+            "flash-focused-pane": ("Flash Focused Pane", "Panes"),
             "navigate-browser": ("Submit Browser Address", "Browser"),
             "browser-back": ("Back", "Browser"),
             "browser-forward": ("Forward", "Browser"),

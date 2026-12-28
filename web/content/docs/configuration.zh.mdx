@@ -17,7 +17,7 @@ Zshell 大多数持久化设置都在一个文件里：
 
 设置侧栏依次显示**权限**分组、包含**推荐**的**其他**分组，以及仅包含**更新**的**关于**分组。
 
-关闭上级功能后，依赖控件会隐藏，已保存的值会保留：包括快捷终端附属控件、Agent 会话恢复与通知、字体加粗强度、焦点环透明度、Git 代理地址，以及浏览器过滤列表和状态。背景模糊只在背景半透明且 macOS 未开启“降低透明度”时显示。
+关闭上级功能后，依赖控件会隐藏，已保存的值会保留：包括快捷终端附属控件、Agent 会话恢复与通知、字体加粗强度、焦点环透明度、调暗强度、Git 代理地址，以及浏览器过滤列表和状态。背景模糊只在背景半透明且 macOS 未开启“降低透明度”时显示。
 
 在设置中，可以按选项名称、说明或配置键搜索，再选择结果跳到对应控件。<kbd>Cmd</kbd>+<kbd>F</kbd> 聚焦设置搜索；<kbd>Cmd</kbd>+<kbd>[</kbd> 和 <kbd>Cmd</kbd>+<kbd>]</kbd> 在访问过的设置分类间后退和前进。
 
@@ -420,6 +420,8 @@ Zshell 自动使用 `xterm-256color`。如果某台主机需要其他终端类�
 | `quick-terminal.shortcut` | `Cmd+I` | 设置中录制 | 在设置中录制全局快捷键，自动保存按键编码 |
 | `panes.show-focus-ring` | `true` | 布尔值 | 显示当前窗格焦点边框 |
 | `panes.focus-ring-opacity` | `0.85` | 0.05–1 | 焦点边框不透明度 |
+| `panes.dim-unfocused-splits` | `false` | 布尔值 | 在分屏布局中调暗未聚焦窗格，保持当前窗格亮度 |
+| `panes.unfocused-split-dim-opacity` | `0.25` | 0.05–0.55 | 未聚焦分屏窗格的调暗强度 |
 | `git.pull-request-status` | `true` | 布尔值 | 在 Git 面板显示 Pull Request 状态 |
 
 <span id="备份与迁移" data-canonical-heading="backup-and-migration" />

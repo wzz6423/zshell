@@ -147,6 +147,20 @@ final class SettingsAppearancePane: SettingsPaneViewController, NSTextFieldDeleg
         onChange: { AppSettings.shared.paneFocusRingOpacity = $0 }
     )
 
+    private let dimUnfocusedSplitsSwitch = SettingsSwitch {
+        AppSettings.shared.dimUnfocusedSplits = $0
+    }
+
+    private let unfocusedSplitDimOpacityRow = SettingsSliderRow(
+        title: String(localized: "Dimming intensity"),
+        range: AppSettings.unfocusedSplitDimOpacityRange,
+        format: .percent,
+        step: 0.05,
+        showsStepper: false,
+        accessibilityLabel: String(localized: "Unfocused split dimming intensity"),
+        onChange: { AppSettings.shared.unfocusedSplitDimOpacity = $0 }
+    )
+
     private let preview = FontThickenPreviewView(frame: .zero)
     private let cursorShapeView = TerminalCursorShapeSettingsView(frame: .zero)
     private let cursorBlinkingView = TerminalCursorBlinkingSettingsView(frame: .zero)
@@ -197,6 +211,12 @@ final class SettingsAppearancePane: SettingsPaneViewController, NSTextFieldDeleg
         rows: [
             SettingsRow(title: String(localized: "Show focus ring on active pane"), control: paneFocusRingSwitch),
             paneFocusRingOpacityRow,
+            SettingsRow(
+                title: String(localized: "Dim unfocused splits"),
+                description: String(localized: "Dim inactive panes in split layouts while keeping the focused pane at full brightness."),
+                control: dimUnfocusedSplitsSwitch
+            ),
+            unfocusedSplitDimOpacityRow,
         ])
 
     override func viewDidLoad() {
@@ -300,6 +320,9 @@ final class SettingsAppearancePane: SettingsPaneViewController, NSTextFieldDeleg
         paneFocusRingSwitch.isOn = settings.showPaneFocusRing
         paneFocusRingOpacityRow.setValue(settings.paneFocusRingOpacity)
         panesGroup.setRowHidden(!visibility.showPaneFocusRing, at: 1)
+        dimUnfocusedSplitsSwitch.isOn = settings.dimUnfocusedSplits
+        unfocusedSplitDimOpacityRow.setValue(settings.unfocusedSplitDimOpacity)
+        panesGroup.setRowHidden(!visibility.dimUnfocusedSplits, at: 3)
         preview.configure(
             font: TerminalFontFeatures(settings.fontFeatures, ligatures: settings.fontLigatures).applying(
                 to: TerminalFont.resolve(

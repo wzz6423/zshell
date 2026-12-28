@@ -1805,6 +1805,18 @@ final class TerminalManager: nonisolated ObservableObject {
         paneCommandTarget?.rotatePanes(forward: forward)
     }
 
+    static var canFlashFocusedPane: Bool {
+        paneCommandTarget?.hasMultiplePanes == true
+    }
+
+    static func flashFocusedPane() {
+        guard AppSettings.shared.isCommandEnabled(.flashFocusedPane),
+            canFlashFocusedPane,
+            let window = NSApp.keyWindow
+        else { return }
+        PaneFocusRingView.postFlash(in: window)
+    }
+
     func togglePaneZoom() { performPaneCommand(.togglePaneZoom) { $0.toggleZoom() } }
     func exitPaneZoom() {
         guard let tab = selectedProject?.selectedTab, tab.isZoomed else { return }

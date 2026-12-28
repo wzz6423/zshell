@@ -135,6 +135,17 @@ struct PaletteCommand: Identifiable {
         ]
     }
 
+    @MainActor static func flashFocusedPaneCommands() -> [PaletteCommand] {
+        guard TerminalManager.canFlashFocusedPane else { return [] }
+        return [
+            PaletteCommand(
+                id: AppCommand.flashFocusedPane.rawValue,
+                verbatimTitle: AppCommand.flashFocusedPane.title,
+                systemImage: "viewfinder"
+            ) { TerminalManager.flashFocusedPane() }
+        ]
+    }
+
     /// Built-in command copy is a localized resource. Runtime content such as
     /// shell-provided session titles uses the explicitly verbatim initializer.
     init(
@@ -485,6 +496,7 @@ struct CommandPaletteView: View {
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
         items.append(contentsOf: PaletteCommand.rotatePaneCommands())
         items.append(contentsOf: PaletteCommand.windowAlwaysOnTopCommands(for: manager))
+        items.append(contentsOf: PaletteCommand.flashFocusedPaneCommands())
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {
             items.append(

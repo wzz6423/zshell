@@ -204,13 +204,15 @@ enum SettingsRowSymbols {
             (
                 [
                     String(localized: "Opacity"), String(localized: "Terminal background opacity"),
-                    String(localized: "Pane focus ring opacity"),
+                    String(localized: "Pane focus ring opacity"), String(localized: "Dimming intensity"),
+                    String(localized: "Unfocused split dimming intensity"),
                 ], "circle.dotted", .appearance
             ),
             ([String(localized: "Blur behind window")], "drop.halffull", .appearance),
             ([String(localized: "Padding color")], "rectangle.inset.filled", .appearance),
             ([String(localized: "Interface size")], "arrow.up.left.and.arrow.down.right", .appearance),
             ([String(localized: "Show focus ring on active pane")], "viewfinder", .appearance),
+            ([String(localized: "Dim unfocused splits")], "rectangle.split.2x1", .appearance),
             ([String(localized: "Double-click empty space to create a session")], "plus.rectangle", .appearance),
             ([String(localized: "New session directory")], "folder.fill", .terminal),
             ([String(localized: "Startup"), String(localized: "Backend")], "terminal", .terminal),

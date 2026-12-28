@@ -141,6 +141,11 @@ enum SettingsSearchIndex {
                 section: String(localized: "Project Sidebar"), keywords: "sidebar.double-click-new-session blank new tab"),
             item(.appearance, String(localized: "Show focus ring on active pane"), section: panes, keywords: "panes.show-focus-ring"),
             item(
+                .appearance, String(localized: "Dim unfocused splits"), section: panes,
+                description: String(localized: "Dim inactive panes in split layouts while keeping the focused pane at full brightness."),
+                keywords: "panes.dim-unfocused-splits inactive split opacity fade"
+            ),
+            item(
                 .terminal, String(localized: "Startup"),
                 description: [
                     String(localized: "Changes apply only to new terminals. Open terminals keep their current process."),
@@ -352,6 +357,13 @@ enum SettingsSearchIndex {
                 item(
                     .appearance, String(localized: "Opacity"), section: panes,
                     description: String(localized: "Pane focus ring opacity"), keywords: "panes.focus-ring-opacity"))
+        }
+        if visibility.dimUnfocusedSplits {
+            result.append(
+                item(
+                    .appearance, String(localized: "Dimming intensity"), section: panes,
+                    description: String(localized: "Unfocused split dimming intensity"),
+                    keywords: "panes.unfocused-split-dim-opacity dim opacity inactive split"))
         }
         if visibility.terminalBackgroundBlur {
             result.append(

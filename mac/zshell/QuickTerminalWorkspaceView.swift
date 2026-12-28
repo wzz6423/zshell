@@ -82,6 +82,7 @@ final class QuickTerminalWorkspaceView: NSView {
     let tab: PaneTab
     private var root: NSView?
     private var containers: [UUID: TerminalContainerView] = [:]
+    private var focusOverlays: [UUID: PaneFocusRingView] = [:]
     private var splits: [UUID: QuickTerminalSplitView] = [:]
     private var structure = ""
     private var observations = Set<AnyCancellable>()
@@ -145,6 +146,9 @@ final class QuickTerminalWorkspaceView: NSView {
             tab.focusNext()
         } else if matches(event, .focusLastActivePane) {
             tab.focusLastActivePane()
+        } else if matches(event, .flashFocusedPane) {
+            guard tab.hasMultiplePanes else { return false }
+            flashFocusedPane()
         } else if matches(event, .splitRight) {
             splitAction(.right)
         } else if matches(event, .splitDown) {
@@ -216,6 +220,11 @@ final class QuickTerminalWorkspaceView: NSView {
             splits.removeAll()
             let ids = Set(tab.allPanes.map(\.id))
             containers = containers.filter { ids.contains($0.key) }
+            for (id, overlay) in focusOverlays where !ids.contains(id) {
+                overlay.cancelFlash()
+                overlay.removeFromSuperview()
+            }
+            focusOverlays = focusOverlays.filter { ids.contains($0.key) }
             root = build(tab.layout)
             if let root { root.frame = bounds; root.autoresizingMask = [.width, .height]; addSubview(root) }
         }
@@ -227,7 +236,17 @@ final class QuickTerminalWorkspaceView: NSView {
         }
         fractions(tab.layout)
         for session in tab.sessions { session.surface.setBackgroundOpacity(opacity) }
+        updateFocusOverlays()
         reveal()
+    }
+
+    func focusOverlay(for paneID: UUID) -> PaneFocusRingView? {
+        focusOverlays[paneID]
+    }
+
+    func flashFocusedPane() {
+        guard tab.hasMultiplePanes, let window else { return }
+        PaneFocusRingView.postFlash(in: window)
     }
 
     private func build(_ node: PaneNode) -> NSView {
@@ -240,6 +259,27 @@ final class QuickTerminalWorkspaceView: NSView {
                 for child in container.subviews { child.removeFromSuperview() }
                 container.mount(session.surface, scrollbar: session.overlayScrollbar, queueBar: session.promptQueueBar)
             }
+            let overlay =
+                focusOverlays[pane.id]
+                ?? PaneFocusRingView(
+                    isFocused: pane.id == tab.focusedPaneID,
+                    cornerRadius: 0,
+                    drawsInactiveBorder: false,
+                    focusedLineWidth: 1,
+                    isSplitLayout: tab.hasMultiplePanes
+                )
+            if overlay.superview !== container {
+                overlay.removeFromSuperview()
+                overlay.translatesAutoresizingMaskIntoConstraints = false
+                container.addSubview(overlay, positioned: .above, relativeTo: nil)
+                NSLayoutConstraint.activate([
+                    overlay.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                    overlay.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                    overlay.topAnchor.constraint(equalTo: container.topAnchor),
+                    overlay.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                ])
+            }
+            focusOverlays[pane.id] = overlay
             session.promptQueueBar.onLayoutChange = { [weak container] in container?.layoutSubtreeIfNeeded() }
             container.focusOnAppear = false
             containers[pane.id] = container
@@ -278,16 +318,11 @@ final class QuickTerminalWorkspaceView: NSView {
     }
 
     private func updateFocus() {
+        updateFocusOverlays()
         guard window?.isVisible == true else { return }
         for pane in tab.allPanes {
             let paneID = pane.id
             let selected = pane.id == tab.focusedPaneID
-            if let container = containers[pane.id] {
-                container.wantsLayer = true
-                container.layer?.borderWidth = tab.hasMultiplePanes && selected && AppSettings.shared.showPaneFocusRing ? 1 : 0
-                container.layer?.borderColor =
-                    NSColor.controlAccentColor.withAlphaComponent(CGFloat(AppSettings.shared.paneFocusRingOpacity)).cgColor
-            }
             if selected, case .session(let session) = pane.content {
                 DispatchQueue.main.async { [weak self, weak session] in
                     guard let self, let session, let window = self.window, window.isKeyWindow,
@@ -297,6 +332,15 @@ final class QuickTerminalWorkspaceView: NSView {
                     window.makeFirstResponder(session.surface)
                 }
             }
+        }
+    }
+
+    private func updateFocusOverlays() {
+        let isSplit = tab.hasMultiplePanes
+        for pane in tab.allPanes {
+            guard let overlay = focusOverlays[pane.id] else { continue }
+            overlay.setSplitLayout(isSplit)
+            overlay.setFocused(pane.id == tab.focusedPaneID)
         }
     }
 }

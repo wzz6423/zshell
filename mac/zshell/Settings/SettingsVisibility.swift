@@ -20,6 +20,7 @@ struct SettingsVisibility {
     var quickTerminalEnabled: Bool
     var fontThicken: Bool
     var showPaneFocusRing: Bool
+    var dimUnfocusedSplits: Bool
     var gitProxyEnabled: Bool
     var browserContentBlocking: Bool
     var browserAccessEnabled: Bool = false
@@ -48,6 +49,7 @@ struct SettingsVisibility {
             quickTerminalEnabled: settings.quickTerminalEnabled,
             fontThicken: settings.fontThicken,
             showPaneFocusRing: settings.showPaneFocusRing,
+            dimUnfocusedSplits: settings.dimUnfocusedSplits,
             gitProxyEnabled: settings.gitProxyEnabled,
             browserContentBlocking: settings.browserContentBlocking,
             browserAccessEnabled: settings.browserAccessEnabled,

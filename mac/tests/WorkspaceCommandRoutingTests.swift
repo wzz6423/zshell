@@ -201,18 +201,20 @@ struct WorkspaceCommandRoutingTests {
         settings.resetCommandShortcuts()
 
         for command in [
-            AppCommand.focusLastActivePane, .swapPaneLeft, .swapPaneRight, .swapPaneUp, .swapPaneDown,
+            AppCommand.focusLastActivePane, .flashFocusedPane, .swapPaneLeft, .swapPaneRight, .swapPaneUp, .swapPaneDown,
             .rotatePanesForward, .rotatePanesBackward,
         ] {
             settings.commandShortcuts[command] = CommandShortcut(character: "j", modifiers: .option)
             let actionCount = workspace.tab.actions.count
             check(workspace.handleKeyEquivalent(key("j", code: 38, flags: .option)), "new configurable action routes: \(command)")
             check(workspace.tab.actions.count == actionCount + 1, "one action per chord: \(command)")
-            if command == .rotatePanesForward || command == .rotatePanesBackward {
-                let expected = command == .rotatePanesForward ? "rotate-forward" : "rotate-backward"
-                check(workspace.tab.actions.last == expected, "Quick Terminal rotates in the bound direction")
+            if command == .rotatePanesForward || command == .rotatePanesBackward || command == .flashFocusedPane {
+                let expected =
+                    command == .flashFocusedPane
+                    ? "flash" : (command == .rotatePanesForward ? "rotate-forward" : "rotate-backward")
+                check(workspace.tab.actions.last == expected, "Quick Terminal dispatches \(command)")
                 workspace.tab.hasMultiplePanes = false
-                check(!workspace.handleKeyEquivalent(key("j", code: 38, flags: .option)), "single pane passes through rotation chord")
+                check(!workspace.handleKeyEquivalent(key("j", code: 38, flags: .option)), "single pane passes through \(command)")
                 workspace.tab.hasMultiplePanes = true
             }
             settings.setCommandEnabled(false, for: command)
