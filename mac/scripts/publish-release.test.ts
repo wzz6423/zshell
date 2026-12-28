@@ -214,6 +214,57 @@ test("resumes a verified GitHub staged upload without uploading or touching lega
   expect(calls.at(-1)).toBe("PATCH https://api.github.com/repos/wzz6423/zshell/releases/assets/2");
 });
 
+test.each([true, false])("deletes a corrupted GitHub staged asset before re-uploading (hasOld=%p)", async (hasOld) => {
+  const content = Buffer.from("replacement attachment");
+  const sha256 = hash(content);
+  const stagedName = `appcast.xml.pending-${sha256.slice(0, 12)}`;
+  const assets = [
+    ...(hasOld ? [{ id: 1, name: "appcast.xml", digest: `sha256:${"b".repeat(64)}` }] : []),
+    { id: 2, name: stagedName, digest: `sha256:${"c".repeat(64)}` },
+  ];
+  const calls: string[] = [];
+  const directory = (await fixture()).directory;
+  const path = join(directory, "appcast.xml");
+  await writeFile(path, content);
+  const api = new ReleaseAPI("github", "stub", async (input, init) => {
+    const url = new URL(input);
+    const method = init?.method ?? "GET";
+    calls.push(`${method} ${url.pathname}`);
+    if (url.pathname.endsWith("/assets") && method === "GET") return Response.json(assets);
+    if (url.hostname === "uploads.github.com" && method === "POST") {
+      const name = url.searchParams.get("name")!;
+      if (assets.some(asset => asset.name === name)) return Response.json({ message: "already_exists" }, { status: 422 });
+      const created = { id: 3, name, digest: `sha256:${sha256}` };
+      assets.push(created);
+      return Response.json(created);
+    }
+    const deleteID = url.pathname.match(/\/releases\/assets\/(\d+)$/)?.[1];
+    if (deleteID && method === "DELETE") {
+      const index = assets.findIndex(asset => asset.id === Number(deleteID));
+      if (index === -1) return new Response(null, { status: 404 });
+      assets.splice(index, 1);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith("/releases/assets/3") && method === "PATCH") {
+      const body = JSON.parse(String(init?.body)) as { name: string };
+      const target = assets.find(asset => asset.id === 3)!;
+      target.name = body.name;
+      return Response.json(target);
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  });
+  await api.upload({ id: 42, tag_name: "v0.1.0" }, { name: "appcast.xml", path, sha256, size: content.length });
+  const deleteStagedIndex = calls.indexOf("DELETE /repos/wzz6423/zshell/releases/assets/2");
+  const postIndex = calls.findIndex(value => value.startsWith("POST "));
+  expect(deleteStagedIndex).toBeGreaterThan(-1);
+  expect(deleteStagedIndex).toBeLessThan(postIndex);
+  if (hasOld) {
+    expect(calls.indexOf("DELETE /repos/wzz6423/zshell/releases/assets/1")).toBeGreaterThan(postIndex);
+    expect(calls.at(-1)).toBe("PATCH /repos/wzz6423/zshell/releases/assets/3");
+  }
+  expect(assets).toEqual([{ id: 3, name: "appcast.xml", digest: `sha256:${sha256}` }]);
+});
+
 test("API failures do not expose server error bodies or credentials", async () => {
   const api = new ReleaseAPI("gitee", "secret-stub", async () => new Response("token=secret-stub", { status: 401 }));
   await expect(api.getRelease("v0.1.0")).rejects.toThrow("gitee GET /repos/wzz6423/zshell/releases/tags/v0.1.0: HTTP 401");

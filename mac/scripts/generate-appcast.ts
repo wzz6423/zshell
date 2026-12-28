@@ -17,14 +17,20 @@
 import { $ } from "bun";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { die, UPDATE_URL_PREFIX } from "./lib";
 
 const SPARKLE_KEY_ACCOUNT = process.env.SPARKLE_KEY_ACCOUNT ?? "zshell-update-ed25519";
 const SPARKLE_ED_KEY_FILE = process.env.SPARKLE_ED_KEY_FILE;
 
-/** Locate Sparkle's `generate_appcast`: SPARKLE_BIN, then PATH, then the copy
- *  Swift Package Manager caches under DerivedData. */
+const VENDORED_GENERATE_APPCAST = resolve(
+  import.meta.dir,
+  "../Vendor/Sparkle/bin/generate_appcast",
+);
+
+/** Locate Sparkle's `generate_appcast`: SPARKLE_BIN, then PATH, then the
+ *  vendored Sparkle tools, then the copy Swift Package Manager caches under
+ *  DerivedData. */
 export async function findGenerateAppcast(): Promise<string | null> {
   const fromEnv = process.env.SPARKLE_BIN;
   if (fromEnv && existsSync(join(fromEnv, "generate_appcast"))) {
@@ -33,6 +39,8 @@ export async function findGenerateAppcast(): Promise<string | null> {
 
   const onPath = Bun.which("generate_appcast");
   if (onPath) return onPath;
+
+  if (existsSync(VENDORED_GENERATE_APPCAST)) return VENDORED_GENERATE_APPCAST;
 
   const derived = join(homedir(), "Library/Developer/Xcode/DerivedData");
   if (existsSync(derived)) {

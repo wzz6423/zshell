@@ -26,7 +26,8 @@ export CARGO_TARGET_DIR="${WORK_DIR}/target"
 
 if ! command -v cargo > /dev/null 2>&1; then
   # Rustup and Homebrew installs are not on Xcode's stripped PATH.
-  for candidate in "${HOME}/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
+  # Prepend from lowest to highest priority so ~/.cargo/bin wins.
+  for candidate in /usr/local/bin /opt/homebrew/bin "${HOME}/.cargo/bin"; do
     [[ -x "${candidate}/cargo" ]] && export PATH="${candidate}:${PATH}"
   done
 fi

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { $ } from "bun";
 import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
-import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { extractReleaseNotes } from "./changelog";
@@ -43,9 +43,60 @@ function files(directory: string): string[] {
   });
 }
 
-function isMachO(path: string): boolean {
-  const data = readFileSync(path);
-  return data.length >= 4 && [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca].includes(data.readUInt32BE());
+const XCODE_BETA_DEVELOPER_DIR = "/Applications/Xcode-beta.app/Contents/Developer";
+const MACHO_MAGICS = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe]);
+const FAT_MAGICS = new Set([0xcafebabe, 0xcafebabf]);
+const SWAPPED_FAT_MAGICS = new Set([0xbebafeca, 0xbfbafeca]);
+// Java .class files share 0xcafebabe with fat Mach-O binaries, but their major
+// version at bytes 6..7 starts at 45 (making bytes 4..7 >= 45).
+const MAX_FAT_ARCH_COUNT = 32;
+
+export function resolveDeveloperDir(
+  env: Record<string, string | undefined> = process.env,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  if (env.DEVELOPER_DIR !== undefined) return env.DEVELOPER_DIR;
+  return exists(XCODE_BETA_DEVELOPER_DIR) ? XCODE_BETA_DEVELOPER_DIR : undefined;
+}
+
+export function resolveSignUpdate(
+  generator: string,
+  exists: (path: string) => boolean = existsSync,
+): string {
+  const signUpdate = join(dirname(generator), "sign_update");
+  if (!exists(signUpdate)) {
+    throw new Error(`Sparkle sign_update is missing next to ${generator}`);
+  }
+  return signUpdate;
+}
+
+export function isMachO(path: string): boolean {
+  const header = Buffer.allocUnsafe(8);
+  const descriptor = openSync(path, "r");
+  let bytesRead = 0;
+  try {
+    while (bytesRead < header.length) {
+      const count = readSync(descriptor, header, bytesRead, header.length - bytesRead, bytesRead);
+      if (count === 0) break;
+      bytesRead += count;
+    }
+  } finally {
+    closeSync(descriptor);
+  }
+  if (bytesRead < 4) return false;
+  const magic = header.readUInt32BE(0);
+  if (MACHO_MAGICS.has(magic)) return true;
+  if (FAT_MAGICS.has(magic)) {
+    if (bytesRead < 8) return false;
+    const archCount = header.readUInt32BE(4);
+    return archCount >= 1 && archCount <= MAX_FAT_ARCH_COUNT;
+  }
+  if (SWAPPED_FAT_MAGICS.has(magic)) {
+    if (bytesRead < 8) return false;
+    const archCount = header.readUInt32LE(4);
+    return archCount >= 1 && archCount <= MAX_FAT_ARCH_COUNT;
+  }
+  return false;
 }
 
 async function verifyArchitecture(app: string, arch: Architecture): Promise<void> {
@@ -68,7 +119,8 @@ async function main(): Promise<void> {
   process.chdir(join(import.meta.dir, ".."));
   const args = process.argv.slice(2).filter((arg) => arg !== "--");
   if (args.some((arg) => !["--local", "--package-only"].includes(arg))) die("usage: release.ts [--local] [--package-only]");
-  process.env.DEVELOPER_DIR ??= "/Applications/Xcode-beta.app/Contents/Developer";
+  const developerDir = resolveDeveloperDir();
+  if (developerDir !== undefined) process.env.DEVELOPER_DIR = developerDir;
   for (const command of ["xcodebuild", "ditto", "codesign", "lipo", "hdiutil", "git"]) need(command);
   const settings = readFileSync("zshell.xcodeproj/project.pbxproj", "utf8");
   const version = settings.match(/MARKETING_VERSION = ([^;]+);/)?.[1] ?? "";
@@ -81,7 +133,7 @@ async function main(): Promise<void> {
   const publicKey = (await $`plutil -extract SUPublicEDKey raw zshell/Info.plist`.quiet().text()).trim();
   verifyKeyPair(keyPath, publicKey);
   const generator = await findGenerateAppcast() ?? die("Sparkle generate_appcast is missing; set SPARKLE_BIN");
-  const signUpdate = join(dirname(generator), "sign_update");
+  const signUpdate = resolveSignUpdate(generator);
   const passwordResult = await $`security find-generic-password -a ${userInfo().username} -s sh.zshell.release-signing-keychain -w`.quiet().nothrow();
   if (passwordResult.exitCode !== 0) die("Release keychain password is unavailable");
   const unlocked = Bun.spawn(["security", "unlock-keychain", keychain], { stdin: passwordResult.stdout, stdout: "ignore", stderr: "ignore" });
