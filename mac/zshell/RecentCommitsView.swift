@@ -141,6 +141,19 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
     private var autoLoadRequestPending = false
     private(set) var requiredHeight: CGFloat = 0
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Promote the container before child rows enable their layers; otherwise
+        // AppKit's deferred ancestor layer build invokes _updateLayerGeometryFromView
+        // and resets newly assigned row layer.transform values back to identity.
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
     override var isFlipped: Bool { true }
 
     func applyScrollMotion(_ motion: ScrollEdgeMotion) {
