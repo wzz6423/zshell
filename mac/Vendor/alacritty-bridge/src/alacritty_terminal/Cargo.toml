@@ -35,6 +35,7 @@ resolver = "2"
 default = ["serde"]
 serde = [
     "dep:serde",
+    "arrayvec/serde",
     "bitflags/serde",
     "vte/serde",
 ]
@@ -42,6 +43,9 @@ serde = [
 [lib]
 name = "alacritty_terminal"
 path = "src/lib.rs"
+
+[dependencies.arrayvec]
+version = "0.7.2"
 
 [dependencies.base64]
 version = "0.22.0"

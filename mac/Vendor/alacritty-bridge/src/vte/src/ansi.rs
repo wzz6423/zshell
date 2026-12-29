@@ -1775,8 +1775,8 @@ where
             ('t', []) => match next_param_or(1) as usize {
                 14 => handler.text_area_size_pixels(),
                 18 => handler.text_area_size_chars(),
-                22 => handler.push_title(),
-                23 => handler.pop_title(),
+                22 if matches!(next_param_or(0), 0 | 2) => handler.push_title(),
+                23 if matches!(next_param_or(0), 0 | 2) => handler.pop_title(),
                 _ => unhandled!(),
             },
             ('u', [b'?']) => handler.report_keyboard_mode(),
@@ -2085,6 +2085,8 @@ mod tests {
         identity_reported: bool,
         color: Option<Rgb>,
         reset_colors: Vec<usize>,
+        title_pushes: usize,
+        title_pops: usize,
     }
 
     impl Handler for MockHandler {
@@ -2116,6 +2118,14 @@ mod tests {
         fn reset_color(&mut self, index: usize) {
             self.reset_colors.push(index)
         }
+
+        fn push_title(&mut self) {
+            self.title_pushes += 1;
+        }
+
+        fn pop_title(&mut self) {
+            self.title_pops += 1;
+        }
     }
 
     impl Default for MockHandler {
@@ -2127,6 +2137,8 @@ mod tests {
                 identity_reported: false,
                 color: None,
                 reset_colors: Vec::new(),
+                title_pushes: 0,
+                title_pops: 0,
             }
         }
     }
@@ -2594,5 +2606,36 @@ mod tests {
             b: 0xBA,
         };
         assert!((rgb1.contrast(rgb2) - 9.786_558_997_257_74).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn parse_title_stack() {
+        let mut parser = Processor::<TestSyncHandler>::new();
+
+        for bytes in [
+            b"\x1b[22t\x1b[23t".as_slice(),
+            b"\x1b[22;0t\x1b[23;0t",
+            b"\x1b[22;2t\x1b[23;2t",
+        ] {
+            let mut handler = MockHandler::default();
+
+            parser.advance(&mut handler, bytes);
+
+            assert_eq!(handler.title_pushes, 1);
+            assert_eq!(handler.title_pops, 1);
+        }
+    }
+
+    #[test]
+    fn parse_title_stack_ignore_icon_name() {
+        let bytes: &[u8] = b"\x1b[22;1t\x1b[23;1t";
+
+        let mut parser = Processor::<TestSyncHandler>::new();
+        let mut handler = MockHandler::default();
+
+        parser.advance(&mut handler, bytes);
+
+        assert_eq!(handler.title_pushes, 0);
+        assert_eq!(handler.title_pops, 0);
     }
 }

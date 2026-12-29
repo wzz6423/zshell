@@ -5,19 +5,19 @@ macOS 应用使用本目录内的第三方源码和 XCFramework。普通构建�
 | 依赖 | 固定版本 / revision | 本地目录 |
 | --- | --- | --- |
 | GhosttyKit | storage.1.3.7 + macOS command records / IME grapheme shaping（上游 `35e1a0160c4f6797e1bb1ef8e7a2b8c6b114ab58`） | `libghostty-spm/GhosttyKit.xcframework` |
-| alacritty_terminal | 0.26.0 + 本地 OSC 7/133 与命令锚点 | `alacritty-bridge/src/alacritty_terminal` |
-| vte | 0.15.0 + 本地 OSC 回调 | `alacritty-bridge/src/vte` |
+| alacritty_terminal | 0.26.0 + 上游修复（`985394dd42`..`407c3980a8`）+ 本地 OSC 7/133 与命令锚点 | `alacritty-bridge/src/alacritty_terminal` |
+| vte | 0.15.0 + 上游修复（`80d9877118`、`ddc8a77d08`）+ 本地 OSC 回调 | `alacritty-bridge/src/vte` |
 | Sparkle | 2.11.1 / `7653e0fd5fedeac1951de8059ca891396f8b808c` | `Sparkle/Sparkle.xcframework` |
 | swift-markdown | main / `ea1d88be47afe8a731b3971d7b3fb7a3a6db1a5a` | `swift-markdown` |
 | swift-cmark | gfm / `437611671145d47e6d9679761b8a5987766f4ae5` | `swift-cmark` |
 | PierreDiffsSwift | 1.5.0 / `3713d29360b750d3d6146b187ff3b77b7d498fee` | `PierreDiffsSwift` |
 | FuzzyMatch | 1.4.0 / `ea09aa7faa3c1832716d1ccdb81dcb83bea89774` | `FuzzyMatch` |
 | STTextView-Plugin-Neon | main / `d568bf9d0dbea3f8fd35e4a060f2bbec00457b75` + 固定语法更新 | `STTextView-Plugin-Neon` |
-| STTextView | 2.4.1 / `bbdcfd9d413ad3055dafd23a223be9bd39742f89` + 本地补丁 | `STTextView` |
+| STTextView | 2.4.1 / `bbdcfd9d413ad3055dafd23a223be9bd39742f89` + 上游 `c7d519318b` + 本地补丁 | `STTextView` |
 | Neon | kylemacomber/Neon main / `ce8d252c8fd53ea0b6960e02c423315eef11f141` | `Neon` |
 | SwiftTreeSitter | tree-sitter/swift-tree-sitter main / `cbe31cb3601aa29c1f64b6e4328733511126d6d5` | `SwiftTreeSitter` |
 | Tree-sitter | 0.25.10 / `da6fe9beb4f7f67beb75914ca8e0d48ae48d6406` | `tree-sitter` |
-| Rearrange | 2.1.1 / `4de8be41dba304192e87dc0a11e0aa39e72aa2e8` | `Rearrange` |
+| Rearrange | 2.1.1 / `4de8be41dba304192e87dc0a11e0aa39e72aa2e8` + 上游 `c9d52970a8` | `Rearrange` |
 | MSDisplayLink | 2.2.1 / `ac406dbb7dd329e256a555f929cd9cb94d809c7b` | `MSDisplayLink` |
 | STTextKitPlus | 0.3.1 / `8117f3b6a20633e4ce92df102dd260b808ffc9bd` | `STTextKitPlus` |
 | CoreTextSwift | 0.2.0 / `833177201d6421e6322296f39fce6ff6ae52618a` | `CoreTextSwift` |

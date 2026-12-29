@@ -944,6 +944,8 @@ open class STTextView: UIScrollView, STTextViewProtocol {
         let previousStringInRange = (textContentManager as? NSTextContentStorage)!.attributedString!.attributedSubstring(
             from: NSRange(textRange, in: textContentManager))
 
+        let gutterLineEdit = gutterLineEdit(replacing: textRange, with: replacementString.string)
+
         textWillChange(self)
         delegateProxy.textView(self, willChangeTextIn: textRange, replacementString: replacementString.string)
 
@@ -952,6 +954,10 @@ open class STTextView: UIScrollView, STTextViewProtocol {
                 in: textRange,
                 with: [NSTextParagraph(attributedString: replacementString)]
             )
+        }
+
+        if let gutterLineEdit {
+            gutterView?.updateMarkers(for: gutterLineEdit)
         }
 
         delegateProxy.textView(self, didChangeTextIn: textRange, replacementString: replacementString.string)
@@ -967,12 +973,10 @@ open class STTextView: UIScrollView, STTextViewProtocol {
                 end: textContentManager.location(textRange.location, offsetBy: replacementString.length)
             ) ?? textRange
 
-        if let coalescingUndoManager = undoManager as? CoalescingUndoManager, !undoManager.isUndoing, !undoManager.isRedoing {
-            if allowsTypingCoalescing /* && processingKeyEvent */ {
-                coalescingUndoManager.checkCoalescing(range: undoRange)
-            } else {
-                coalescingUndoManager.endCoalescing()
-            }
+        if allowsTypingCoalescing {
+            continueUndoCoalescing(for: textRange.union(undoRange))
+        } else {
+            breakUndoCoalescing()
         }
 
         undoManager.beginUndoGrouping()
@@ -1017,6 +1021,17 @@ open class STTextView: UIScrollView, STTextViewProtocol {
     /// Informs the receiver that it should begin coalescing successive typing operations in a new undo grouping
     public func breakUndoCoalescing() {
         (undoManager as? CoalescingUndoManager)?.endCoalescing()
+    }
+
+    /// Continues the current typing undo grouping with an edit of `textRange` when it follows the previous edit, otherwise begins a new grouping.
+    public func continueUndoCoalescing(for textRange: NSTextRange) {
+        guard let coalescingUndoManager = undoManager as? CoalescingUndoManager, !coalescingUndoManager.isUndoing,
+            !coalescingUndoManager.isRedoing
+        else {
+            return
+        }
+
+        coalescingUndoManager.checkCoalescing(range: textRange)
     }
 
     override open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
