@@ -5,6 +5,9 @@ import Foundation
 
 nonisolated enum SSHAuthentication: Equatable, Sendable {
     case agent
+    case password
+    case privateKeyPath(String)
+    case privateKeyContent
     func arguments(identityFile: String?) -> [String] { [] }
 }
 
@@ -42,8 +45,15 @@ struct PaneTab {
     var isRemote = false
     var remoteEndpoint: SSHEndpoint?
     var remoteDirectory: String?
+    var remoteAuthentication: SSHAuthentication = .agent
+    var remoteCredentialID: UUID?
     var fileSource: FileSource {
-        if let remoteEndpoint { return .remote(RemoteFileSource(endpoint: remoteEndpoint, root: remoteDirectory ?? "~")) }
+        if let remoteEndpoint {
+            return .remote(
+                RemoteFileSource(
+                    endpoint: remoteEndpoint, root: remoteDirectory ?? "~",
+                    authentication: remoteAuthentication, credentialID: remoteCredentialID))
+        }
         return .local
     }
     var customDirectory: String?
@@ -124,6 +134,8 @@ nonisolated final class ListingFixture: @unchecked Sendable {
     struct Request {
         let endpoint: SSHEndpoint
         let directory: String
+        let authentication: SSHAuthentication
+        let credentialID: UUID?
     }
 
     static let shared = ListingFixture()
@@ -165,11 +177,17 @@ nonisolated final class ListingFixture: @unchecked Sendable {
         condition.broadcast()
     }
 
-    func list(endpoint: SSHEndpoint, directory: String) throws -> [SSHEndpoint.DirectoryEntry] {
+    func list(
+        endpoint: SSHEndpoint, directory: String,
+        authentication: SSHAuthentication = .agent, credentialID: UUID? = nil
+    ) throws -> [SSHEndpoint.DirectoryEntry] {
         condition.lock()
         defer { condition.unlock() }
         let index = requests.count
-        requests.append(Request(endpoint: endpoint, directory: directory))
+        requests.append(
+            Request(
+                endpoint: endpoint, directory: directory,
+                authentication: authentication, credentialID: credentialID))
         let deadline = Date().addingTimeInterval(5)
         while results[index] == nil && automaticListings[directory] == nil {
             guard condition.wait(until: deadline) else {
@@ -187,7 +205,9 @@ nonisolated struct OpenSSHTransport {
         endpoint: SSHEndpoint, directory: String, authentication: SSHAuthentication = .agent,
         credentialID: UUID? = nil
     ) throws -> [SSHEndpoint.DirectoryEntry] {
-        try ListingFixture.shared.list(endpoint: endpoint, directory: directory)
+        try ListingFixture.shared.list(
+            endpoint: endpoint, directory: directory,
+            authentication: authentication, credentialID: credentialID)
     }
 }
 
@@ -231,11 +251,16 @@ nonisolated struct OpenSSHTransport {
         let sidebar = SidebarFixture()
         let transport = ListingFixture.shared
 
-        func project(root: String, endpoint: SSHEndpoint? = nil, remote: Bool = false) -> Project {
+        func project(
+            root: String, endpoint: SSHEndpoint? = nil, remote: Bool = false,
+            authentication: SSHAuthentication = .agent, credentialID: UUID? = nil
+        ) -> Project {
             let project = Project()
             project.isRemote = remote
             project.remoteEndpoint = endpoint
             project.remoteDirectory = remote ? root : nil
+            project.remoteAuthentication = authentication
+            project.remoteCredentialID = credentialID
             let session = TerminalSession()
             session.currentDirectoryPath = root
             project.sessions = [session]
@@ -260,6 +285,109 @@ nonisolated struct OpenSSHTransport {
                 sidebar.fileTree.rootPath.isEmpty && sidebar.fileTree.items.isEmpty,
                 "Empty selection retained the previous remote tree")
             try check(sidebar.fileTree.rootSubtitle.isEmpty, "Empty selection retained the SSH header")
+        }
+
+        if scenario == "remote-auth-preserved" {
+            let credentialA = UUID()
+            let credentialB = UUID()
+            let auth: SSHAuthentication = .password
+            sidebar.manager.selectedProject = project(
+                root: remoteRoot, endpoint: endpointA, remote: true,
+                authentication: auth, credentialID: credentialA)
+            sidebar.manager.syncFileTree()
+            try await waitUntil { transport.requestCount == 1 }
+            try check(
+                transport.request(at: 0).endpoint == endpointA
+                    && transport.request(at: 0).directory == remoteRoot
+                    && transport.request(at: 0).authentication == auth
+                    && transport.request(at: 0).credentialID == credentialA,
+                "Initial manager sync did not pass SSH authentication and credential ID")
+            transport.complete(
+                0,
+                with: .success([
+                    .init(name: "remote.txt", isDirectory: false),
+                    .init(name: "folder", isDirectory: true),
+                ]))
+            try await waitUntil { !sidebar.fileTree.isRemoteLoading }
+            let folder = sidebar.fileTree.items.first { $0.isDirectory }!
+            sidebar.fileTree.toggle(folder)
+            try await waitUntil { transport.requestCount == 2 }
+            try check(
+                transport.request(at: 1).endpoint == endpointA
+                    && transport.request(at: 1).directory == folder.path
+                    && transport.request(at: 1).authentication == auth
+                    && transport.request(at: 1).credentialID == credentialA,
+                "Child listing did not preserve SSH authentication and credential ID")
+            transport.complete(1, with: .success([.init(name: "child.txt", isDirectory: false)]))
+            try await waitUntil { !sidebar.fileTree.isRemoteLoading }
+            try check(
+                sidebar.fileTree.isExpanded(folder)
+                    && sidebar.fileTree.items.contains { $0.name == "child.txt" && $0.depth == 1 },
+                "Fixture did not expand child.txt before sidebar refresh")
+
+            // Complete any unexpected re-listing immediately so a regression fails on
+            // credential assertions instead of waiting for the transport timeout.
+            transport.automaticallyComplete([
+                remoteRoot: [.init(name: "folder", isDirectory: true), .init(name: "remote.txt", isDirectory: false)],
+                folder.path: [.init(name: "child.txt", isDirectory: false)],
+            ])
+            sidebar.refresh()
+            try check(
+                sidebar.fileTree.isExpanded(folder)
+                    && sidebar.fileTree.items.contains { $0.name == "child.txt" && $0.depth == 1 },
+                "RightSidebarView.syncModels cleared expanded rows for an unchanged remote credential")
+            sidebar.manager.syncFileTree()
+            try await settle()
+            try await waitUntil { !sidebar.fileTree.isRemoteLoading }
+            try check(
+                sidebar.fileTree.isExpanded(folder)
+                    && sidebar.fileTree.items.contains { $0.name == "child.txt" && $0.depth == 1 },
+                "Expanded rows did not stay expanded after sidebar and manager syncs")
+            let switchIndex = transport.requestCount
+            for index in 0 ..< switchIndex {
+                let request = transport.request(at: index)
+                try check(
+                    request.endpoint == endpointA
+                        && [remoteRoot, folder.path].contains(request.directory)
+                        && request.authentication == auth
+                        && request.credentialID == credentialA,
+                    "SSH listing request \(index) dropped authentication or credential ID")
+            }
+
+            // Switching credential ID on the same endpoint must clear stale rows and re-list.
+            transport.automaticallyComplete([:])
+            sidebar.manager.selectedProject = project(
+                root: remoteRoot, endpoint: endpointA, remote: true,
+                authentication: auth, credentialID: credentialB)
+            sidebar.refresh()
+            try await waitUntil { transport.requestCount == switchIndex + 1 }
+            try check(
+                sidebar.fileTree.items.isEmpty,
+                "Switching credential ID on the same endpoint retained stale rows")
+            try check(
+                transport.request(at: switchIndex).endpoint == endpointA
+                    && transport.request(at: switchIndex).directory == remoteRoot
+                    && transport.request(at: switchIndex).authentication == auth
+                    && transport.request(at: switchIndex).credentialID == credentialB,
+                "Switching credential ID did not issue a fresh listing with the new credential ID")
+            transport.complete(
+                switchIndex, with: .success([.init(name: "rotated-credential.txt", isDirectory: false)]))
+            try await waitUntil { !sidebar.fileTree.isRemoteLoading }
+            try check(
+                sidebar.fileTree.items.map(\.name) == ["rotated-credential.txt"],
+                "The new credential listing was lost")
+            try await settle()
+            for index in switchIndex ..< transport.requestCount {
+                let request = transport.request(at: index)
+                try check(
+                    request.endpoint == endpointA
+                        && request.directory == remoteRoot
+                        && request.authentication == auth
+                        && request.credentialID == credentialB,
+                    "Repeated listing after credential switch used the wrong credential ID")
+            }
+            print("\(scenario): passed")
+            return
         }
 
         sidebar.manager.selectedProject = project(root: remoteRoot, endpoint: endpointA, remote: true)
