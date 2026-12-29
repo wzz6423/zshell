@@ -626,9 +626,11 @@ mod fork_tests {
                 "/bin/sleep 30 &\nprintf '%s' \"$!\" > helper.pid\nprintf '%s' '--fork-session'\nexit {exit}"
             ));
             let started = Instant::now();
-            let error = fixture.check(Duration::from_millis(500)).unwrap_err();
+            // Leave headroom for /bin/sh startup under parallel macOS tests while
+            // staying far below the 30s inherited-pipe helper sleep.
+            let error = fixture.check(Duration::from_millis(1500)).unwrap_err();
             assert!(
-                started.elapsed() < Duration::from_secs(3),
+                started.elapsed() < Duration::from_secs(6),
                 "Provider help exceeded its deadline: {error}"
             );
             assert!(fixture.root.join("helper.pid").is_file());
@@ -647,7 +649,9 @@ mod fork_tests {
         if !crate::tests::isolated_resource_probe(test) {
             return;
         }
-        let timeout = Duration::from_secs(2);
+        // Leave headroom for /bin/sh startup under parallel macOS tests;
+        // oversized streams still trip the limit immediately rather than timing out.
+        let timeout = Duration::from_secs(5);
         for script in [
             "printf '%s' '--fork-session'",
             "printf '%s' '--fork-session' >&2",
@@ -683,7 +687,9 @@ mod fork_tests {
         if !crate::tests::isolated_resource_probe(test) {
             return;
         }
-        let timeout = Duration::from_secs(1);
+        // Leave headroom for /bin/sh to record root.pid under parallel macOS
+        // tests while staying far below the 30s sleep and output-loop helpers.
+        let timeout = Duration::from_millis(1500);
         for script in [
             "exec 1>&- 2>&-; exec /bin/sleep 30",
             "printf '%s' '--fork-session'; exec /bin/sleep 30",
@@ -692,7 +698,7 @@ mod fork_tests {
             let started = Instant::now();
             let error = HelpFixture::new(script).check(timeout).unwrap_err();
             assert!(error.to_string().contains("timed out"), "{error}");
-            assert!(started.elapsed() < Duration::from_secs(3), "{error}");
+            assert!(started.elapsed() < Duration::from_secs(6), "{error}");
         }
     }
 

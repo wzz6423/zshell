@@ -154,17 +154,34 @@ jobs:
       - name: Build for analysis
         env:
           DERIVED_DATA: ${{ runner.temp }}/codeql-derived-data
+          BUILD_LOG: ${{ runner.temp }}/codeql-xcodebuild.log
         run: |
-          xcodebuild \
-            -project mac/zshell.xcodeproj \
-            -scheme zshell \
-            -configuration Debug \
-            -destination "platform=macOS" \
-            -derivedDataPath "$DERIVED_DATA" \
-            -skipMacroValidation \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            build
+          set -euo pipefail
+          run_xcodebuild() {
+            xcodebuild \
+              -project mac/zshell.xcodeproj \
+              -scheme zshell \
+              -configuration Debug \
+              -destination "platform=macOS" \
+              -derivedDataPath "$DERIVED_DATA" \
+              -skipMacroValidation \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              build 2>&1 | tee "$BUILD_LOG"
+          }
+          if run_xcodebuild; then
+            exit 0
+          else
+            status=$?
+          fi
+          # CodeQL's x86_64 tracer can trigger a transient SwiftDriver crash in
+          # xcodebuild; retry once against the existing DerivedData when matched.
+          if [ -f "$BUILD_LOG" ] && grep -q 'The Xcode build system has crashed' "$BUILD_LOG"; then
+            echo "::warning::xcodebuild crashed under CodeQL tracing; retrying once with existing DerivedData."
+            run_xcodebuild
+          else
+            exit "$status"
+          fi
 
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
@@ -172,4 +189,7 @@ jobs:
 
       - name: Remove build artifacts
         if: always()
-        run: rm -rf "${{ runner.temp }}/codeql-derived-data"
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/codeql-derived-data
+          BUILD_LOG: ${{ runner.temp }}/codeql-xcodebuild.log
+        run: rm -rf "$DERIVED_DATA" "$BUILD_LOG"

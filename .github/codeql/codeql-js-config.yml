@@ -1,0 +1,6 @@
+name: "CodeQL JavaScript/TypeScript Config"
+
+paths-ignore:
+  # Sparkle ships dSYM relocation YAML files that trigger false-positive
+  # js/empty-password-in-configuration-file alerts.
+  - "mac/Vendor/Sparkle/**/*.dSYM/**"

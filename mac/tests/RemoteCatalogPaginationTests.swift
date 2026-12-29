@@ -437,7 +437,8 @@ struct RemoteCatalogPaginationTests {
         try check(wireKinds.first?.0 == "hello", "expected hello before projects, got \(wireKinds)")
         try check(
             liveListings.count == 1 && liveListings[0].conversations.count == 200,
-            "expected 200 live conversations, got listings=\(liveListings.count) count=\(liveListings.first?.conversations.count ?? -1) wire=\(wireKinds)")
+            "expected 200 live conversations, got listings=\(liveListings.count) count=\(liveListings.first?.conversations.count ?? -1) wire=\(wireKinds)"
+        )
         try check(
             historyPages.count > 1,
             "expected multiple agentHistory pages, got \(historyPages.count) wire=\(wireKinds) historyBytes=\(historyData.count)")
