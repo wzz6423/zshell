@@ -407,18 +407,70 @@ nonisolated final class RemoteHostTransport: @unchecked Sendable {
     }
 }
 
+private nonisolated struct RemoteCatalogPage<Item: Decodable>: Decodable {
+    let items: [Item]
+    let nextOffset: UInt64?
+    let total: Int?
+}
+
 nonisolated enum RemoteHostClient {
     static func catalog(host: RemoteHost) throws -> [RemoteProjectListing] {
         let transport = try RemoteHostTransport(host: host)
         defer { transport.close() }
         try transport.handshake()
-        let directories = try transport.exchange(RemoteFrame(kind: "projects")).decodedResult([String].self)
+        return try catalog { try transport.exchange($0) }
+    }
+
+    static func catalog(exchange: (RemoteFrame) throws -> RemoteFrame) throws -> [RemoteProjectListing] {
+        let hello = try exchange(RemoteFrame(kind: "hello"))
+        let supportsPagination = hello.result?.objectValue?["capabilities"]?.arrayValue?.contains(.string("catalogPagination")) == true
+        let directories = try exchange(RemoteFrame(kind: "projects")).decodedResult([String].self)
         return try directories.map { directory in
-            let sessions = try transport.exchange(RemoteFrame(kind: "list", project: directory)).decodedResult([RemoteSessionInfo].self)
-            let conversations = try transport.exchange(RemoteFrame(kind: "agentHistory", project: directory)).decodedResult(
+            if supportsPagination {
+                let sessions: [RemoteSessionInfo] = try fetchPaged(
+                    kind: "list", project: directory, exchange: exchange, key: \.sessionId)
+                let conversations: [RemoteAgentConversation] = try fetchPaged(
+                    kind: "agentHistory", project: directory, exchange: exchange, key: conversationDeduplicationKey)
+                return RemoteProjectListing(directory: directory, sessions: sessions, conversations: conversations)
+            }
+            let sessions = try exchange(RemoteFrame(kind: "list", project: directory)).decodedResult([RemoteSessionInfo].self)
+            let conversations = try exchange(RemoteFrame(kind: "agentHistory", project: directory)).decodedResult(
                 [RemoteAgentConversation].self)
             return RemoteProjectListing(directory: directory, sessions: sessions, conversations: conversations)
         }
+    }
+
+    private static func fetchPaged<Item: Decodable>(
+        kind: String, project: String, exchange: (RemoteFrame) throws -> RemoteFrame,
+        key: (Item) throws -> String
+    ) throws -> [Item] {
+        let maxPages = 256
+        var offset: UInt64 = 0
+        var seen = Set<String>()
+        var items: [Item] = []
+        for _ in 0 ..< maxPages {
+            let page = try exchange(RemoteFrame(kind: kind, project: project, offset: offset))
+                .decodedResult(RemoteCatalogPage<Item>.self)
+            for item in page.items {
+                if seen.insert(try key(item)).inserted {
+                    items.append(item)
+                }
+            }
+            guard let next = page.nextOffset else {
+                return items
+            }
+            guard next > offset else {
+                throw RemoteHostError.message(String(localized: "The remote server returned an invalid response."))
+            }
+            offset = next
+        }
+        throw RemoteHostError.message(String(localized: "The remote server returned an invalid response."))
+    }
+
+    private static func conversationDeduplicationKey(_ conversation: RemoteAgentConversation) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: try encoder.encode(conversation.identity), as: UTF8.self)
     }
 
     static func create(

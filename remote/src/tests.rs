@@ -2275,3 +2275,294 @@ fn single_session_frames_compact_when_command_and_status_exceed_max_frame() {
     write_frame(&mut stream, &Frame::new("detach")).unwrap();
     stream.shutdown();
 }
+
+fn seed_heavy_agent_history(fixture: &mut Fixture) -> (String, String, String, Vec<String>) {
+    fixture.project = fs::canonicalize(&fixture.project).unwrap();
+    let project = fixture.project.to_str().unwrap().to_owned();
+    let state = fixture.root.join("state");
+    let history = agent_history::History::open(&state).unwrap();
+    let padding = "segment/".repeat(45);
+    let mut expected_session_ids = Vec::with_capacity(200);
+    for index in 0..200usize {
+        let conversation_id = format!("00000000-0000-4000-8000-{index:012x}");
+        let mut env = std::collections::BTreeMap::new();
+        for key in [
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME",
+            "OPENCODE_CONFIG_DIR",
+            "OPENCODE_CONFIG",
+            "OPENCODE_TUI_CONFIG",
+        ] {
+            env.insert(key.into(), format!("/opt/profiles/{index}/{padding}{key}"));
+        }
+        history
+            .note(
+                agent_history::Identity {
+                    provider: "opencode".into(),
+                    session_id: format!("ses_{index:016x}"),
+                    working_directory: project.clone(),
+                    config_directory: Some(format!("/opt/config/{index}/{padding}cfg")),
+                    session_file: None,
+                    alias: Some(format!("agent-{index}")),
+                    configuration_environment: Some(env),
+                },
+                &project,
+                &conversation_id,
+            )
+            .unwrap();
+        expected_session_ids.push(conversation_id);
+    }
+    expected_session_ids.reverse();
+    let disk_bytes = fs::read(state.join("conversations.json")).unwrap();
+    assert!(
+        disk_bytes.len() > MAX_FRAME && disk_bytes.len() <= 2 * 1024 * 1024,
+        "expected >256 KiB and <=2 MiB on disk, got {}",
+        disk_bytes.len()
+    );
+    fixture.daemon = Daemon::new(&state).unwrap();
+    let newest = expected_session_ids[0].clone();
+    let oldest = expected_session_ids[199].clone();
+    (project, newest, oldest, expected_session_ids)
+}
+
+#[test]
+fn hello_advertises_catalog_pagination() {
+    let fixture = Fixture::new();
+    let mut client = daemon_client(&fixture);
+    let hello = exchange_wire(&mut client, Frame::new("hello"));
+    assert!(hello.error.is_none(), "{hello:?}");
+    let capabilities = hello.result.unwrap()["capabilities"]
+        .as_array()
+        .cloned()
+        .unwrap();
+    assert!(
+        capabilities.iter().any(|cap| cap == "catalogPagination"),
+        "expected catalogPagination in {capabilities:?}"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn paginated_agent_history_returns_all_200_conversations_across_max_frame_pages() {
+    let mut fixture = Fixture::new();
+    let (_project, newest, oldest, expected_ids) = seed_heavy_agent_history(&mut fixture);
+
+    let mut client = daemon_client(&fixture);
+    let mut offset = 0u64;
+    let mut collected = Vec::new();
+    let mut pages = 0usize;
+    loop {
+        let mut req = fixture.request("agentHistory", &new_id().unwrap());
+        req.offset = Some(offset);
+        let resp = exchange_wire(&mut client, req);
+        assert!(resp.error.is_none(), "{resp:?}");
+        assert!(json_len(&resp).unwrap() <= MAX_FRAME);
+        let page = resp.result.unwrap();
+        assert_eq!(page["total"], 200);
+        let items = page["items"].as_array().unwrap();
+        pages += 1;
+        collected.extend(items.iter().cloned());
+        match page.get("nextOffset").and_then(Value::as_u64) {
+            Some(next) => {
+                assert!(!items.is_empty(), "page with nextOffset must make progress");
+                assert!(next > offset, "nextOffset {next} must exceed {offset}");
+                offset = next;
+            }
+            None => break,
+        }
+    }
+    assert!(pages > 1, "expected >1 page, got {pages}");
+    assert_eq!(collected.len(), 200);
+    let collected_ids: Vec<&str> = collected
+        .iter()
+        .map(|item| item["remoteSessionID"].as_str().unwrap())
+        .collect();
+    assert_eq!(collected_ids[0], newest);
+    assert_eq!(collected_ids[199], oldest);
+    let expected_refs: Vec<&str> = expected_ids.iter().map(String::as_str).collect();
+    assert_eq!(collected_ids, expected_refs);
+    for item in &collected {
+        assert!(item["identity"]["configurationEnvironment"].is_object());
+    }
+
+    // Legacy offset-less request remains a bounded single array.
+    let legacy = exchange_wire(
+        &mut client,
+        fixture.request("agentHistory", &new_id().unwrap()),
+    );
+    assert!(legacy.error.is_none(), "{legacy:?}");
+    let legacy_array = legacy.result.unwrap();
+    let array = legacy_array.as_array().unwrap();
+    assert!(!array.is_empty() && array.len() < 200);
+    assert_eq!(array[0]["remoteSessionID"], newest);
+    client.shutdown();
+}
+
+#[test]
+fn paginated_list_returns_all_heavy_sessions_with_full_records() {
+    let fixture = Fixture::new();
+    let mut ids = Vec::new();
+    for _ in 0..10 {
+        let id = new_id().unwrap();
+        emit_heavy_osc_7501(&fixture, &id);
+        ids.push(id);
+    }
+
+    let mut client = daemon_client(&fixture);
+    let mut offset = 0u64;
+    let mut collected = Vec::new();
+    let mut pages = 0usize;
+    loop {
+        let mut req = fixture.request("list", &ids[0]);
+        req.offset = Some(offset);
+        let resp = exchange_wire(&mut client, req);
+        assert!(resp.error.is_none(), "{resp:?}");
+        assert!(json_len(&resp).unwrap() <= MAX_FRAME);
+        let page = resp.result.unwrap();
+        assert_eq!(page["total"], 10);
+        let items = page["items"].as_array().unwrap();
+        pages += 1;
+        collected.extend(items.iter().cloned());
+        match page.get("nextOffset").and_then(Value::as_u64) {
+            Some(next) => {
+                assert!(!items.is_empty(), "page with nextOffset must make progress");
+                assert!(next > offset, "nextOffset {next} must exceed {offset}");
+                offset = next;
+            }
+            None => break,
+        }
+    }
+    assert!(pages > 1, "expected >1 page, got {pages}");
+    assert_eq!(collected.len(), 10);
+    for pair in collected.windows(2) {
+        let a_time = pair[0]["startedAt"].as_f64().unwrap();
+        let b_time = pair[1]["startedAt"].as_f64().unwrap();
+        let a_id = pair[0]["sessionId"].as_str().unwrap();
+        let b_id = pair[1]["sessionId"].as_str().unwrap();
+        assert!(
+            a_time
+                .total_cmp(&b_time)
+                .then_with(|| a_id.cmp(b_id))
+                .is_le(),
+            "sessions must be ordered deterministically by startedAt then sessionId"
+        );
+    }
+    for item in &collected {
+        let session_id = item["sessionId"].as_str().unwrap();
+        let expected = fixture.get(session_id);
+        let records = item["agentStatus"]["records"].as_array().unwrap();
+        assert!(
+            !records.is_empty(),
+            "paginated list must keep records for {session_id}"
+        );
+        assert!(
+            records.iter().any(|record| record["id"] == "sentinel"),
+            "missing sentinel record for {session_id}"
+        );
+        assert_eq!(
+            item["agentStatus"]["records"],
+            expected["agentStatus"]["records"]
+        );
+    }
+
+    // Legacy offset-less request still compacts all 10 sessions into one array.
+    let legacy = exchange_wire(&mut client, fixture.request("list", &ids[0]));
+    assert!(legacy.error.is_none(), "{legacy:?}");
+    let legacy_items = legacy.result.unwrap();
+    let legacy_array = legacy_items.as_array().unwrap();
+    assert_eq!(legacy_array.len(), 10);
+    assert_eq!(
+        legacy_array[0]["agentStatus"]["records"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    client.shutdown();
+}
+
+#[test]
+fn paginated_catalog_offset_beyond_total_returns_empty_page() {
+    let mut fixture = Fixture::new();
+    let (_project, _newest, _oldest, _expected_ids) = seed_heavy_agent_history(&mut fixture);
+    let id = new_id().unwrap();
+    fixture.create(&id, vec!["/bin/sh", "-c", "sleep 30"]);
+
+    let mut client = daemon_client(&fixture);
+    for (kind, total) in [("agentHistory", 200usize), ("list", 1usize)] {
+        for raw_offset in [total as u64, (total + 5) as u64, u64::MAX] {
+            let mut req = fixture.request(kind, &id);
+            req.offset = Some(raw_offset);
+            let resp = exchange_wire(&mut client, req);
+            assert!(resp.error.is_none(), "{kind} offset={raw_offset}: {resp:?}");
+            let page = resp.result.unwrap();
+            assert_eq!(page["items"].as_array().unwrap().len(), 0);
+            assert!(page.get("nextOffset").is_none());
+            assert_eq!(page["total"], total);
+        }
+    }
+    client.shutdown();
+}
+
+#[test]
+fn paginated_list_compacts_single_oversized_session() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    let osc_file = fixture.root.join(format!("osc-page-big-{id}.bin"));
+    let heavy = STANDARD.encode("\"".repeat(2048));
+    let mut payload = Vec::new();
+    payload.extend_from_slice(
+        format!("\x1b]7501;state=blocked:id=task00:app=codex:kind=permission:msg={heavy}\x07")
+            .as_bytes(),
+    );
+    for index in 1..63usize {
+        payload.extend_from_slice(
+            format!("\x1b]7501;state=working:id=task{index:02}:app=codex:msg={heavy}\x07")
+                .as_bytes(),
+        );
+    }
+    payload.extend_from_slice(b"\x1b]7501;state=working:id=sentinel:app=codex\x07");
+    let osc_len = payload.len() as u64;
+    fs::write(&osc_file, payload).unwrap();
+    let arg = "a".repeat(58_000);
+    fixture.create(
+        &id,
+        vec![
+            "/bin/sh",
+            "-c",
+            &format!("cat '{}'; sleep 30", osc_file.to_string_lossy()),
+            "sh",
+            &arg,
+            &arg,
+            &arg,
+            &arg,
+        ],
+    );
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let info = fixture.get(&id);
+        if info["totalOutputBytes"].as_u64().unwrap_or(0) >= osc_len
+            && info["agentStatus"]["phase"] == "blocked"
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "OSC 7501 records did not apply");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut client = daemon_client(&fixture);
+    let mut req = fixture.request("list", &id);
+    req.offset = Some(0);
+    let resp = exchange_wire(&mut client, req);
+    assert!(resp.error.is_none(), "{resp:?}");
+    assert!(json_len(&resp).unwrap() <= MAX_FRAME);
+    let page = resp.result.unwrap();
+    assert_eq!(page["total"], 1);
+    assert!(page.get("nextOffset").is_none());
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["sessionId"], id);
+    assert_eq!(items[0]["agentStatus"]["phase"], "blocked");
+    client.shutdown();
+}
