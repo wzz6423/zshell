@@ -106,7 +106,8 @@ DMG 和 appcast 是 GitHub Release 资源，站点只提供下载链接，见
 - 主题定义在 [`src/styles/app.css`](src/styles/app.css)。文档通过
   `fumadocs-ui/css/shadcn.css` 映射共享配色；首页、文档和更新日志共用黑白配色与 Zisla
   的 `#007aff` 蓝色强调色。覆盖整个视口的同一个粒子背景在所有页面从顶部延伸到底部，
-  复用 Zisla 的 Three.js 环境粒子纹理、大小、数量、深度和漂移方式。来源和许可证说明
+  使用 2D `<canvas>` 渲染，不依赖 Three.js，同时保留 Zisla 的环境粒子纹理、大小、
+  数量、深度和漂移方式。来源和许可证说明
   随 [`public/zisla-particles-notice.txt`](public/zisla-particles-notice.txt) 分发。
   粒子适配浅色和深色主题，标签页隐藏时暂停，启用减少动态效果时保持静止。
 - 主题选择在切换页面和重新加载后保留。单个主题按钮在跟随系统、浅色和深色之间循环。

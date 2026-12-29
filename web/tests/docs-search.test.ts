@@ -196,6 +196,23 @@ describe('client entry bundle', () => {
       }
     },
   )
+
+  test('does not declare unused Three.js dependencies or keep three-intro-animation.tsx', () => {
+    const pkg = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as {
+      dependencies?: Record<string, string>
+      devDependencies?: Record<string, string>
+    }
+    const removed = ['three', '@types/three', '@react-three/drei', '@react-three/fiber']
+    for (const name of removed) {
+      expect(pkg.dependencies?.[name], `dependencies.${name}`).toBeUndefined()
+      expect(pkg.devDependencies?.[name], `devDependencies.${name}`).toBeUndefined()
+    }
+    expect(
+      existsSync(new URL('../src/components/three-intro-animation.tsx', import.meta.url)),
+    ).toBe(false)
+  })
 })
 
 describe('docs static search index cache', () => {
