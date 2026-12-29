@@ -44,17 +44,24 @@ enum PTYMuxRelay {
         guard connected == 0 else { throw PTYMuxWire.errnoError("connect") }
         // Watch before reading the initial size. A resize during attach or
         // between I/O and poll stays pending without a periodic wakeup.
-        let resizeQueue = kqueue()
-        guard resizeQueue >= 0 else { throw PTYMuxWire.errnoError("kqueue") }
-        defer { Darwin.close(resizeQueue) }
+        let eventQueue = kqueue()
+        guard eventQueue >= 0 else { throw PTYMuxWire.errnoError("kqueue") }
+        defer { Darwin.close(eventQueue) }
         signal(SIGWINCH, SIG_IGN)
         var resize = kevent64_s()
         resize.ident = UInt64(SIGWINCH)
         resize.filter = Int16(EVFILT_SIGNAL)
         resize.flags = UInt16(EV_ADD | EV_CLEAR)
-        guard kevent64(resizeQueue, &resize, 1, nil, 0, 0, nil) == 0 else {
+        guard kevent64(eventQueue, &resize, 1, nil, 0, 0, nil) == 0 else {
             throw PTYMuxWire.errnoError("register SIGWINCH")
         }
+        // Best-effort stdout hangup watch: descriptors like /dev/null reject
+        // EVFILT_WRITE (EINVAL), in which case poll() monitors STDOUT_FILENO directly.
+        var stdoutWatch = kevent64_s()
+        stdoutWatch.ident = UInt64(STDOUT_FILENO)
+        stdoutWatch.filter = Int16(EVFILT_WRITE)
+        stdoutWatch.flags = UInt16(EV_ADD | EV_CLEAR)
+        let watchesStdoutHangup = kevent64(eventQueue, &stdoutWatch, 1, nil, 0, 0, nil) == 0
         let request = PTYMuxRequest(
             version: PTYMuxConstants.protocolVersion, id: UUID().uuidString,
             method: "attach", params: dimensions(id: id)
@@ -94,26 +101,41 @@ enum PTYMuxRelay {
                 (!ended && output.count < maximum ? POLLIN : 0)
                     | (!input.isEmpty ? POLLOUT : 0))
             let stdinEvents = Int16(!ended && input.count < maximum ? POLLIN : 0)
+            let stdoutEvents = Int16(!output.isEmpty ? POLLOUT : 0)
             // POSIX poll(2) still reports POLLHUP/POLLERR/POLLNVAL when events is 0,
-            // which busy-spins if socket or stdin closes while paused. Pass fd = -1
-            // so poll ignores idle socket/stdin descriptors; keep STDOUT_FILENO
-            // monitored even when output is empty so relay exits on stdout hangup.
+            // which busy-spins if socket or stdin closes while paused. Conversely,
+            // macOS poll(2) omits POLLHUP when events is 0, so kqueue EVFILT_WRITE |
+            // EV_CLEAR monitors idle stdout hangup with zero idle wakeups, letting us
+            // pass fd = -1 for idle descriptors whenever that watch is active.
             var descriptors = [
                 pollfd(fd: socketEvents == 0 ? -1 : socket, events: socketEvents, revents: 0),
                 pollfd(fd: stdinEvents == 0 ? -1 : STDIN_FILENO, events: stdinEvents, revents: 0),
-                pollfd(fd: STDOUT_FILENO, events: Int16(!output.isEmpty ? POLLOUT : 0), revents: 0),
-                pollfd(fd: resizeQueue, events: Int16(POLLIN), revents: 0),
+                pollfd(
+                    fd: stdoutEvents == 0 && watchesStdoutHangup ? -1 : STDOUT_FILENO,
+                    events: stdoutEvents, revents: 0),
+                pollfd(fd: eventQueue, events: Int16(POLLIN), revents: 0),
             ]
             let ready = Darwin.poll(&descriptors, nfds_t(descriptors.count), -1)
             if ready < 0 { if errno == EINTR { continue }; throw PTYMuxWire.errnoError("poll") }
             if descriptors[3].revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 {
-                throw PTYMuxError.message("PTY resize queue closed.")
+                throw PTYMuxError.message("PTY event queue closed.")
             }
             if descriptors[3].revents & Int16(POLLIN) != 0 {
-                let count = kevent64(resizeQueue, nil, 0, &resize, 1, UInt32(KEVENT_FLAG_IMMEDIATE), nil)
-                if count < 0, errno != EINTR { throw PTYMuxWire.errnoError("read SIGWINCH") }
-                if count > 0, !ended {
-                    _ = try? PTYMuxCommandLine.exchange(method: "resize", params: dimensions(id: id))
+                var events = [kevent64_s](repeating: kevent64_s(), count: 4)
+                let count = kevent64(
+                    eventQueue, nil, 0, &events, Int32(events.count),
+                    UInt32(KEVENT_FLAG_IMMEDIATE), nil)
+                if count < 0, errno != EINTR { throw PTYMuxWire.errnoError("read events") }
+                for index in 0 ..< Int(max(count, 0)) {
+                    let event = events[index]
+                    if event.filter == Int16(EVFILT_SIGNAL), event.ident == UInt64(SIGWINCH), !ended {
+                        _ = try? PTYMuxCommandLine.exchange(method: "resize", params: dimensions(id: id))
+                    } else if event.filter == Int16(EVFILT_WRITE),
+                        event.ident == UInt64(STDOUT_FILENO),
+                        event.flags & UInt16(EV_EOF | EV_ERROR) != 0
+                    {
+                        return
+                    }
                 }
             }
             if descriptors[0].revents & Int16(POLLIN | POLLHUP) != 0 && !ended && output.count < maximum {
