@@ -528,6 +528,106 @@ struct GitStashManagementTests {
         )
     }
 
+    private final class AtomicFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+
+        func set() {
+            lock.withLock { value = true }
+        }
+
+        func get() -> Bool {
+            lock.withLock { value }
+        }
+    }
+
+    private static func testLoadStashFilesCancellationAndGenerationGuard(_ root: URL) {
+        let repoA = repository(root, "stash-cancel-a")
+        let repoB = repository(root, "stash-cancel-b")
+        write(repoA, "tracked.txt", "stash edit\n")
+        _ = git(repoA, "stash", "push", "-q", "-m", "cancel target")
+
+        let model = model(for: repoA)
+        let stash = model.stashes[0]
+
+        let firstStarted = AtomicFlag()
+        let firstRelease = DispatchSemaphore(value: 0)
+        let firstFinished = AtomicFlag()
+        let firstSawCancellation = AtomicFlag()
+        model.loadStashFiles(for: stash) { _, _, _, _ in
+            firstStarted.set()
+            let deadline = Date().addingTimeInterval(5)
+            while !Task.isCancelled, Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.005)
+            }
+            if Task.isCancelled { firstSawCancellation.set() }
+            _ = firstRelease.wait(timeout: .now() + 5)
+            firstFinished.set()
+            return .success(
+                .init(
+                    files: [.init(status: "M", path: "stale.txt", originalPath: nil, isUntracked: false)],
+                    omittedFileCount: 0,
+                    hasUntrackedFiles: false
+                ))
+        }
+        wait("first stash file load enters worker") { firstStarted.get() }
+        check(model.stashes[0].isLoadingFiles, "first stash file load marks entry loading")
+
+        model.sync(root: repoB.path)
+        wait("switching to repoB resolves") {
+            model.hasResolvedStatus && !model.isRefreshing && model.rootPath == repoB.path
+        }
+        wait("repo switch cancels detached stash file worker") {
+            firstSawCancellation.get()
+        }
+
+        model.sync(root: repoA.path)
+        wait("switching back to repoA resolves") {
+            model.hasResolvedStatus && !model.isRefreshing && model.rootPath == repoA.path && model.stashes.count == 1
+        }
+        let reloadedStash = model.stashes[0]
+        check(reloadedStash.oid == stash.oid, "returning to repoA exposes the same stash OID in a new generation")
+
+        let secondStarted = AtomicFlag()
+        let secondRelease = DispatchSemaphore(value: 0)
+        model.loadStashFiles(for: reloadedStash) { _, _, _, _ in
+            secondStarted.set()
+            _ = secondRelease.wait(timeout: .now() + 5)
+            return .success(
+                .init(
+                    files: [.init(status: "M", path: "fresh.txt", originalPath: nil, isUntracked: false)],
+                    omittedFileCount: 0,
+                    hasUntrackedFiles: false
+                ))
+        }
+        wait("second stash file load enters worker") { secondStarted.get() }
+        check(model.stashes[0].isLoadingFiles, "second stash file load marks entry loading")
+
+        firstRelease.signal()
+        wait("stale stash worker finishes") { firstFinished.get() }
+        for _ in 0 ..< 10 {
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        check(model.stashes[0].isLoadingFiles, "stale completion does not clear newer generation loading flag")
+        check(!model.stashes[0].filesLoaded && model.stashes[0].files.isEmpty, "stale completion does not apply stale files")
+
+        let duplicateInvoked = AtomicFlag()
+        model.loadStashFiles(for: reloadedStash) { _, _, _, _ in
+            duplicateInvoked.set()
+            return .failure(.init(message: "should not run"))
+        }
+        for _ in 0 ..< 5 {
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        check(!duplicateInvoked.get(), "stale completion leaves newer generation OID in loadingStashOIDs")
+
+        secondRelease.signal()
+        wait("newer generation stash file load completes") {
+            model.stashes[0].filesLoaded && !model.stashes[0].isLoadingFiles
+        }
+        check(model.stashes[0].files.map(\.path) == ["fresh.txt"], "newer generation result wins")
+    }
+
     static func main() {
         setbuf(stdout, nil)
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -536,6 +636,7 @@ struct GitStashManagementTests {
         testParsingAndSpecialCharacters(root)
         testCreationFilesAndDiffs(root)
         testTargetedOperationsAndStaleOIDRejection(root)
+        testLoadStashFilesCancellationAndGenerationGuard(root)
         testAppKitPanelUIAndDialogs(root)
         print("Git stash management: \(checks) passed, 0 failed")
     }

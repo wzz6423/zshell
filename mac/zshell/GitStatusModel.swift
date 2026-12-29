@@ -1209,6 +1209,26 @@ final class GitStatusModel: nonisolated ObservableObject {
     }
 
     func loadStashFiles(for entry: StashEntry) {
+        loadStashFiles(for: entry) { oid, parentOID, untrackedParentOID, root in
+            Self.loadStashFilesPayload(
+                oid: oid,
+                parentOID: parentOID,
+                untrackedParentOID: untrackedParentOID,
+                in: root
+            )
+        }
+    }
+
+    func loadStashFiles(
+        for entry: StashEntry,
+        loader:
+            @escaping @Sendable (
+                _ oid: String,
+                _ parentOID: String?,
+                _ untrackedParentOID: String?,
+                _ root: String
+            ) -> Result<StashEntry.LoadedFiles, StashEntry.LoadError>
+    ) {
         guard remoteEndpoint == nil, isRepo, isCurrent(entry), !entry.oid.isEmpty else { return }
         if let cached = cachedStashFilesByOID[entry.oid] {
             applyLoadedStashFiles(cached, forOID: entry.oid)
@@ -1230,18 +1250,19 @@ final class GitStatusModel: nonisolated ObservableObject {
         }
 
         let task = Task { [weak self] in
-            let outcome = await Task.detached(priority: .userInitiated) {
-                Self.loadStashFilesPayload(
-                    oid: oid,
-                    parentOID: parentOID,
-                    untrackedParentOID: untrackedParentOID,
-                    in: root
-                )
-            }.value
-            guard let self else { return }
+            let worker = Task.detached(priority: .userInitiated) {
+                loader(oid, parentOID, untrackedParentOID, root)
+            }
+            let outcome = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            // Reject stale or cancelled completions before touching tracking sets
+            // so an older request cannot clear a newer generation's active load.
+            guard let self, !Task.isCancelled, self.contextGeneration == generation, self.repoRoot == root else { return }
             self.loadingStashOIDs.remove(oid)
             self.stashFileTasks.removeValue(forKey: oid)
-            guard self.contextGeneration == generation, self.repoRoot == root else { return }
             switch outcome {
             case .success(let loaded):
                 self.cachedStashFilesByOID[oid] = loaded
@@ -1909,7 +1930,7 @@ final class GitStatusModel: nonisolated ObservableObject {
         _ args: [String], in dir: String, timeout: TimeInterval? = nil
     ) -> (status: Int32, stdout: String, stderr: String) {
         let result = GitCommandRunner.runData(args, in: dir, limit: .max, timeout: timeout)
-        let output = String(data: result.stdout, encoding: .utf8) ?? ""
+        let output = String(decoding: result.stdout, as: UTF8.self)
         var errorOutput = result.stderr
         if result.status == -2 {
             let timeoutMessage = String(localized: "Git did not respond in time.")

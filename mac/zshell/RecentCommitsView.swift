@@ -118,6 +118,7 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
         let focused = window?.firstResponder
         let commit =
             (focused as? CommitGraphRowView)?.commit
+            ?? (focused as? CommitFileRowView)?.commit
             ?? snapshot.commits.first { $0.id == selectedCommitID }
         guard let commit, snapshot.commits.contains(where: { $0.id == commit.id }) else { return false }
         switch command {
@@ -138,7 +139,10 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
     func canPerformCommand(_ command: AppCommand) -> Bool {
         guard AppSettings.shared.isCommandEnabled(command), let snapshot else { return false }
         let focused = window?.firstResponder
-        let commit = (focused as? CommitGraphRowView)?.commit ?? snapshot.commits.first { $0.id == selectedCommitID }
+        let commit =
+            (focused as? CommitGraphRowView)?.commit
+            ?? (focused as? CommitFileRowView)?.commit
+            ?? snapshot.commits.first { $0.id == selectedCommitID }
         guard let commit, snapshot.commits.contains(where: { $0.id == commit.id }) else { return false }
         switch command {
         case .gitCopyCommitHash, .gitCopyCommitMessage: return true
@@ -269,6 +273,7 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
             if commit.files.isEmpty && omittedFileCount == 0 {
                 addArrangedRow(
                     CommitFileRowView(
+                        commit: commit,
                         change: nil,
                         continuesBelow: !isLastCommit,
                         metrics: metrics,
@@ -279,6 +284,7 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
                     let hasAnotherRow = fileIndex < commit.files.count - 1 || omittedFileCount > 0
                     addArrangedRow(
                         CommitFileRowView(
+                            commit: commit,
                             change: file,
                             continuesBelow: hasAnotherRow || !isLastCommit,
                             metrics: metrics,
@@ -295,6 +301,7 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
                     // so it must not highlight, focus, or open a diff.
                     addArrangedRow(
                         CommitFileRowView(
+                            commit: commit,
                             change: nil,
                             continuesBelow: !isLastCommit,
                             metrics: metrics,
@@ -806,6 +813,7 @@ private final class CommitGraphRowView: NSView {
 
 @MainActor
 private final class CommitFileRowView: NSView {
+    let commit: GitStatusModel.RecentCommit
     let change: GitStatusModel.RecentCommit.FileChange?
     let continuesBelow: Bool
     let metrics: CommitGraphMetrics
@@ -817,12 +825,14 @@ private final class CommitFileRowView: NSView {
     private var opensDiff: Bool { change != nil && summary == nil && AppSettings.shared.isCommandEnabled(.openCommitDiff) }
 
     init(
+        commit: GitStatusModel.RecentCommit,
         change: GitStatusModel.RecentCommit.FileChange?,
         continuesBelow: Bool,
         metrics: CommitGraphMetrics,
         onOpen: (() -> Void)?,
         summary: String? = nil
     ) {
+        self.commit = commit
         self.change = change
         self.continuesBelow = continuesBelow
         self.metrics = metrics

@@ -4,6 +4,8 @@ import Foundation
 extension GitPanelNSView {
     fileprivate func validateCopyPath() -> Bool { canPerformCommand(.copyRelativePath) }
     fileprivate func executeCopyPath() -> Bool { performCommand(.copyRelativePath) }
+    fileprivate func validateCommand(_ command: AppCommand) -> Bool { canPerformCommand(command) }
+    fileprivate func executeCommand(_ command: AppCommand) -> Bool { performCommand(command) }
 }
 
 @main @MainActor
@@ -64,11 +66,13 @@ struct GitHistoryCopyPathTests {
             window.contentView = nil
             window.close()
         }
+        var openedCommitDiff: (GitStatusModel.RecentCommit, GitStatusModel.RecentCommit.FileChange)?
         func configure(remote: Bool = false) {
             panel.configure(
                 model: model, session: nil, isRemote: remote, fontScale: 1,
                 openFile: { _ in }, openToSide: { _ in }, openDiff: { _, _ in },
-                openCommitDiff: { _, _ in }, openWorktree: { _ in })
+                openCommitDiff: { commit, file in openedCommitDiff = (commit, file) },
+                openWorktree: { _ in })
             panel.layoutSubtreeIfNeeded()
         }
         configure()
@@ -127,6 +131,56 @@ struct GitHistoryCopyPathTests {
         focusFile()
         verifyCopy(false, "Remote panel rejects history copy")
         configure()
+        let commitA = GitStatusModel.RecentCommit(
+            hash: String(repeating: "a", count: 40),
+            shortHash: "aaaaaaa",
+            subject: "Commit A subject",
+            author: "Fixture A",
+            date: Date(timeIntervalSince1970: 1_700_000_100),
+            parentHash: nil,
+            references: [],
+            files: [.init(status: "M", path: "dirA/fileA.txt", originalPath: nil)],
+            omittedFileCount: 0
+        )
+        let commitB = GitStatusModel.RecentCommit(
+            hash: String(repeating: "b", count: 40),
+            shortHash: "bbbbbbb",
+            subject: "Commit B subject",
+            author: "Fixture B",
+            date: Date(timeIntervalSince1970: 1_700_000_000),
+            parentHash: commitA.hash,
+            references: [],
+            files: [.init(status: "M", path: "dirB/fileB.txt", originalPath: nil)],
+            omittedFileCount: 0
+        )
+        history.configure(
+            commits: [commitA, commitB],
+            expandedCommitIDs: [commitA.id, commitB.id],
+            fontScale: 1,
+            hasMoreCommits: false,
+            isLoadingMore: false
+        )
+        check(history.subviews.count == 4, "Two expanded commits render two headers and two file rows")
+        check(history.subviews[3].accessibilityPerformPress(), "Select commit B file row so selectedCommitID is B")
+        openedCommitDiff = nil
+        check(window.makeFirstResponder(history.subviews[1]), "Focus commit A file row while commit B stays selected")
+        check(panel.validateCommand(.openCommitDiff), "Focused commit A file row enables openCommitDiff")
+        check(panel.executeCommand(.openCommitDiff), "Focused commit A file row executes openCommitDiff")
+        check(
+            openedCommitDiff?.0.id == commitA.id && openedCommitDiff?.1.path == "dirA/fileA.txt",
+            "openCommitDiff resolves commit A instead of selectedCommitID B")
+        verifyCopy(true, "Focused commit A file row copies commit A path", path: "dirA/fileA.txt")
+        pasteboard.clearContents()
+        pasteboard.setString("unchanged sentinel", forType: .string)
+        check(panel.validateCommand(.gitCopyCommitHash), "Focused commit A file row enables gitCopyCommitHash")
+        check(panel.executeCommand(.gitCopyCommitHash), "Focused commit A file row executes gitCopyCommitHash")
+        check(pasteboard.string(forType: .string) == commitA.hash, "gitCopyCommitHash copies commit A hash")
+        pasteboard.clearContents()
+        pasteboard.setString("unchanged sentinel", forType: .string)
+        check(panel.validateCommand(.gitCopyCommitMessage), "Focused commit A file row enables gitCopyCommitMessage")
+        check(panel.executeCommand(.gitCopyCommitMessage), "Focused commit A file row executes gitCopyCommitMessage")
+        check(pasteboard.string(forType: .string) == commitA.subject, "gitCopyCommitMessage copies commit A subject")
+
         history.configure(
             commits: [], expandedCommitIDs: [], fontScale: 1,
             hasMoreCommits: false, isLoadingMore: false)

@@ -462,6 +462,95 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
         }
     }
 
+    @MainActor private static func runTypechanges(root: URL) throws {
+        let runner: DiffReviewFingerprint.GitRunner = { GitCommandRunner.runData($0, in: $1, limit: .max) }
+        for staged in [false, true] {
+            let mode = staged ? "staged" : "worktree"
+            let directory = root.appendingPathComponent("typechange-\(mode)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try git(["init", "-q", "--initial-branch=main"], in: directory.path)
+            let fileToLink = directory.appendingPathComponent("file-to-link.txt")
+            let linkToFile = directory.appendingPathComponent("link-to-file.txt")
+            let modified = directory.appendingPathComponent("modified.txt")
+            let deleted = directory.appendingPathComponent("deleted.txt")
+            let added = directory.appendingPathComponent("added.txt")
+            try write("original file\n", to: fileToLink, symbolicLink: false)
+            try write("original target", to: linkToFile, symbolicLink: true)
+            try write("before mod\n", to: modified, symbolicLink: false)
+            try write("to delete\n", to: deleted, symbolicLink: false)
+            try git(["add", "--", "."], in: directory.path)
+            try git(
+                ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "base"],
+                in: directory.path)
+
+            try write("target-one", to: fileToLink, symbolicLink: true)
+            try FileManager.default.removeItem(at: linkToFile)
+            try write("now regular\n", to: linkToFile, symbolicLink: false)
+            try write("after mod\n", to: modified, symbolicLink: false)
+            try FileManager.default.removeItem(at: deleted)
+            try write("added line\n", to: added, symbolicLink: false)
+            if staged {
+                try git(["add", "-A"], in: directory.path)
+            } else {
+                try git(["add", "-N", "--", "added.txt"], in: directory.path)
+            }
+
+            let paths = ["added.txt", "deleted.txt", "file-to-link.txt", "link-to-file.txt", "modified.txt"]
+            let layer: DiffReviewLayer = staged ? .staged : .worktree
+            let patches = DiffReviewFingerprint.trackedPatches(
+                for: paths, layer: layer, hasHead: true, in: directory.path, runGit: runner)
+            check(
+                patches != nil && paths.allSatisfy { patches?[$0] != nil },
+                "typechange-\(mode): mixed M/A/D/T batch returns non-nil patches for every path")
+
+            let beforeLinkFingerprint = DiffReviewFingerprint.load(
+                path: "file-to-link.txt", layer: layer, hasHead: true, untracked: false,
+                in: directory.path, runGit: runner)
+            let linkToFileFingerprint = DiffReviewFingerprint.load(
+                path: "link-to-file.txt", layer: layer, hasHead: true, untracked: false,
+                in: directory.path, runGit: runner)
+            check(
+                beforeLinkFingerprint != nil && linkToFileFingerprint != nil,
+                "typechange-\(mode): both typechange directions produce fingerprints")
+
+            #if CAPTURED_CONTENT_REVIEW
+                let matchedFileToLink = DiffReviewFingerprint.matchingContents(
+                    path: "file-to-link.txt", originalPath: nil, layer: layer,
+                    hasHead: true, untracked: false,
+                    before: Data("original file\n".utf8), after: Data("target-one".utf8),
+                    in: directory.path)
+                let matchedLinkToFile = DiffReviewFingerprint.matchingContents(
+                    path: "link-to-file.txt", originalPath: nil, layer: layer,
+                    hasHead: true, untracked: false,
+                    before: Data("original target".utf8), after: Data("now regular\n".utf8),
+                    in: directory.path)
+                let matchedModified = DiffReviewFingerprint.matchingContents(
+                    path: "modified.txt", originalPath: nil, layer: layer,
+                    hasHead: true, untracked: false,
+                    before: Data("before mod\n".utf8), after: Data("after mod\n".utf8),
+                    in: directory.path)
+                let mismatchedTarget = DiffReviewFingerprint.matchingContents(
+                    path: "file-to-link.txt", originalPath: nil, layer: layer,
+                    hasHead: true, untracked: false,
+                    before: Data("original file\n".utf8), after: Data("wrong-target".utf8),
+                    in: directory.path)
+                check(
+                    matchedFileToLink == beforeLinkFingerprint && matchedLinkToFile == linkToFileFingerprint
+                        && matchedModified != nil && mismatchedTarget == nil,
+                    "typechange-\(mode): matchingContents binds creation OIDs and rejects mismatched targets")
+            #endif
+
+            try write("target-two", to: fileToLink, symbolicLink: true)
+            if staged { try git(["add", "--", "file-to-link.txt"], in: directory.path) }
+            let afterLinkFingerprint = DiffReviewFingerprint.load(
+                path: "file-to-link.txt", layer: layer, hasHead: true, untracked: false,
+                in: directory.path, runGit: runner)
+            check(
+                afterLinkFingerprint != nil && afterLinkFingerprint != beforeLinkFingerprint,
+                "typechange-\(mode): changing symlink target changes fingerprint")
+        }
+    }
+
     @MainActor static func main() async {
         setbuf(stdout, nil)
         do {
@@ -487,6 +576,7 @@ nonisolated final class DiffReviewWriteBarrier: @unchecked Sendable {
                 for staged in [false, true] { try await runGitSemantics(root: root, format: format, staged: staged) }
             }
             try runSubmoduleDiffConfigs(root: root)
+            try runTypechanges(root: root)
         } catch {
             print("FAIL fixture: \(error)")
             failures += 1

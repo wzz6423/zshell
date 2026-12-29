@@ -49,6 +49,17 @@ extension GitStatusModel {
     }
 }
 
+enum AppCommand {
+    case gitCreateBranchFromCommit
+    case gitCherryPickCommit
+    case gitRevertCommit
+}
+
+@MainActor final class AppSettings {
+    static let shared = AppSettings()
+    func isCommandEnabled(_ command: AppCommand) -> Bool { true }
+}
+
 @MainActor struct FixtureSession {
     var currentDirectoryPath = ""
     var foregroundDirectoryPath: String?
