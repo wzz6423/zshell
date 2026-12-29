@@ -115,6 +115,10 @@ final class BrowserWebView: WKWebView {
         NSUserInterfaceItemIdentifier("zshell.browser.addSelectionToAgentDraft")
     static let pickElementForAgentDraftIdentifier =
         NSUserInterfaceItemIdentifier("zshell.browser.pickElementForAgentDraft")
+    static let openConsoleIdentifier =
+        NSUserInterfaceItemIdentifier("zshell.browser.console")
+    static let addConsoleErrorsToAgentDraftIdentifier =
+        NSUserInterfaceItemIdentifier("zshell.browser.addConsoleErrorsToAgentDraft")
 
     override func mouseDown(with event: NSEvent) {
         onFocused?()
@@ -142,6 +146,7 @@ final class BrowserWebView: WKWebView {
             insertLinkMenuItems(for: linkURL, into: menu)
         }
         insertAgentDraftMenuItems(into: menu)
+        insertConsoleMenuItems(into: menu)
     }
 
     override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
@@ -239,6 +244,56 @@ final class BrowserWebView: WKWebView {
         }
     }
 
+    private func insertConsoleMenuItems(into menu: NSMenu) {
+        menu.items.filter {
+            $0.identifier == Self.openConsoleIdentifier
+                || $0.identifier == Self.addConsoleErrorsToAgentDraftIdentifier
+        }.forEach { menu.removeItem($0) }
+
+        guard AppSettings.shared.isCommandEnabled(.browserConsole), let browserTab, !browserTab.isClosed else { return }
+
+        var items: [NSMenuItem] = []
+        let consoleItem = NSMenuItem(
+            title: AppCommand.browserConsole.title,
+            action: #selector(toggleConsoleFromMenu(_:)),
+            keyEquivalent: ""
+        )
+        consoleItem.identifier = Self.openConsoleIdentifier
+        consoleItem.target = self
+        AppSettings.shared.applyCommandShortcut(to: consoleItem, for: .browserConsole)
+        items.append(consoleItem)
+
+        if browserTab.consoleLog.errorCount > 0,
+            AppSettings.shared.isCommandEnabled(.agentContextDraft),
+            let container = superview as? BrowserWebViewContainer,
+            let owner = container.draftOwner
+        {
+            let target = BrowserConsoleErrorsDraftMenuTarget(
+                webView: self,
+                browser: browserTab,
+                project: owner.project,
+                manager: owner.manager
+            )
+            let draftItem = NSMenuItem(
+                title: String(localized: "Add Console Errors to Agent Draft"),
+                action: #selector(BrowserConsoleErrorsDraftMenuTarget.addConsoleErrors(_:)),
+                keyEquivalent: ""
+            )
+            draftItem.identifier = Self.addConsoleErrorsToAgentDraftIdentifier
+            draftItem.target = target
+            draftItem.representedObject = target
+            draftItem.isEnabled = target.validateMenuItem(draftItem)
+            items.append(draftItem)
+        }
+
+        if let last = menu.items.last, !last.isSeparatorItem {
+            menu.addItem(.separator())
+        }
+        for item in items {
+            menu.addItem(item)
+        }
+    }
+
     private func removeDefaultOpenInNewWindow(from menu: NSMenu) {
         let localizedTitle = String(localized: "Open Link in New Window")
         if let item = menu.items.first(where: {
@@ -278,6 +333,32 @@ final class BrowserWebView: WKWebView {
         browserTab?.toggleElementPickerForAgentDraft()
     }
 
+    @objc private func toggleConsoleFromMenu(_ sender: NSMenuItem) {
+        browserTab?.toggleConsole()
+    }
+
+    static func defaultBrowserZoomCommand(for event: NSEvent) -> AppCommand? {
+        guard event.type == .keyDown else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard modifiers.contains(.command),
+            !modifiers.contains(.option),
+            !modifiers.contains(.control),
+            let characters = event.charactersIgnoringModifiers,
+            characters.count == 1
+        else { return nil }
+        switch characters {
+        case "=", "+":
+            // Handle both unshifted ⌘= and shifted ⌘+ across keyboard layouts.
+            return .browserZoomIn
+        case "-":
+            return modifiers.contains(.shift) ? nil : .browserZoomOut
+        case "0":
+            return modifiers.contains(.shift) ? nil : .browserResetZoom
+        default:
+            return nil
+        }
+    }
+
     override func keyDown(with event: NSEvent) {
         if elementPicker.handleKeyEquivalent(event) { return }
         super.keyDown(with: event)
@@ -300,6 +381,22 @@ final class BrowserWebView: WKWebView {
         if settings.matches(event, command: .reloadBrowser) { browserTab.reload(); return true }
         if settings.matches(event, command: .stopBrowserLoading) { browserTab.stopLoading(); return true }
         if settings.matches(event, command: .openInDefaultBrowser) { browserTab.openInDefaultBrowser(); return true }
+        if settings.matches(event, command: .browserZoomIn) { browserTab.zoomIn(); return true }
+        if settings.matches(event, command: .browserZoomOut) { browserTab.zoomOut(); return true }
+        if settings.matches(event, command: .browserResetZoom) { browserTab.resetZoom(); return true }
+        if settings.matches(event, command: .browserConsole) { browserTab.toggleConsole(); return true }
+        if let zoomCommand = Self.defaultBrowserZoomCommand(for: event),
+            settings.isCommandEnabled(zoomCommand),
+            settings.resolvedCommandShortcut(for: zoomCommand) == nil
+        {
+            switch zoomCommand {
+            case .browserZoomIn: browserTab.zoomIn()
+            case .browserZoomOut: browserTab.zoomOut()
+            case .browserResetZoom: browserTab.resetZoom()
+            default: return false
+            }
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -316,6 +413,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     nonisolated let id = UUID()
+    static let zoomSteps: [Double] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 
     @Published private(set) var title = String(localized: "New Tab")
     @Published private(set) var urlString = ""
@@ -325,9 +423,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published private(set) var estimatedProgress = 0.0
     @Published private(set) var errorMessage: String?
     @Published private(set) var favicon: NSImage?
+    @Published private(set) var pageZoom: Double = 1.0
     /// Incremented by the app-level Focus Address Bar command. A sequence is
     /// used instead of a Bool so repeated ⌘L presses are never coalesced.
     @Published private(set) var focusAddressRequest: UInt = 0
+    /// Sequence counter so repeated Browser Console toggles are never coalesced.
+    @Published private(set) var toggleConsoleRequest: UInt = 0
     @Published private(set) var isPreparingNavigation = false {
         didSet { isLoading = isPreparingNavigation || webView.isLoading }
     }
@@ -336,6 +437,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     /// which WebKit fixes when a web view is created.
     private(set) var webView: BrowserWebView
     private(set) var webExtensions: BrowserWebExtensionRuntime
+    let consoleLog = BrowserConsoleLog()
     let automation = BrowserAutomation()
     /// Identity of the manager currently allowed to host this web view. Moving
     /// a tab updates it before SwiftUI can reconcile either window.
@@ -345,6 +447,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     private var observations: Set<AnyCancellable> = []
     private var initialFocus: InitialFocus?
     private let contextMenuBridge = BrowserContextMenuBridge()
+    private let consoleMessageBridge = BrowserConsoleMessageBridge()
     private var faviconTask: Task<Void, Never>?
     private var faviconRevision: UInt = 0
     private var contentRulesObservation: AnyCancellable?
@@ -400,7 +503,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.remoteRouting = remoteRouting
         self.projectID = projectID
         webExtensions = BrowserWebExtensionStore.shared.runtime(for: remoteRouting?.dataStore ?? .default(), routing: remoteRouting)
-        webView = Self.makeWebView(routing: remoteRouting, contextMenuBridge: contextMenuBridge, extensions: webExtensions)
+        webView = Self.makeWebView(
+            routing: remoteRouting,
+            contextMenuBridge: contextMenuBridge,
+            consoleBridge: consoleMessageBridge,
+            extensions: webExtensions
+        )
         self.initialFocus = initialFocus
         super.init()
         remoteRouting?.retain(id, projectID: projectID ?? id)
@@ -418,7 +526,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     private static func makeWebView(
-        routing: BrowserRemoteRouting?, contextMenuBridge: BrowserContextMenuBridge, extensions: BrowserWebExtensionRuntime
+        routing: BrowserRemoteRouting?,
+        contextMenuBridge: BrowserContextMenuBridge,
+        consoleBridge: BrowserConsoleMessageBridge,
+        extensions: BrowserWebExtensionRuntime
     ) -> BrowserWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = routing?.dataStore ?? .default()
@@ -439,6 +550,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             contextMenuBridge,
             contentWorld: contextWorld,
             name: BrowserContextMenuSupport.messageName
+        )
+        // Capture main-frame console output and errors only so third-party iframes cannot evict app logs.
+        configuration.userContentController.addUserScript(
+            WKUserScript(
+                source: BrowserConsoleLog.captureScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true,
+                in: .page
+            ))
+        configuration.userContentController.add(
+            consoleBridge,
+            contentWorld: .page,
+            name: BrowserConsoleLog.messageName
         )
         if let routing {
             configuration.userContentController.addScriptMessageHandler(
@@ -465,6 +589,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         webView.customUserAgent = Self.userAgent
         webView.browserTab = self
         contextMenuBridge.webView = webView
+        consoleMessageBridge.browser = self
+        webView.pageZoom = pageZoom
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -512,7 +638,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         pendingURL = nil
         wasWebViewLoading = false
         webExtensions = BrowserWebExtensionStore.shared.runtime(for: routing?.dataStore ?? .default(), routing: routing)
-        webView = Self.makeWebView(routing: routing, contextMenuBridge: contextMenuBridge, extensions: webExtensions)
+        webView = Self.makeWebView(
+            routing: routing,
+            contextMenuBridge: contextMenuBridge,
+            consoleBridge: consoleMessageBridge,
+            extensions: webExtensions
+        )
         webExtensions.register(self)
         routing?.retain(id, projectID: projectID)
         attachWebView()
@@ -541,6 +672,52 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func toggleElementPickerForAgentDraft() {
         guard !isClosed, !isBlank else { return }
         webView.elementPicker.toggle()
+    }
+
+    var canZoomIn: Bool {
+        guard let maxStep = Self.zoomSteps.last else { return false }
+        return pageZoom < maxStep - 0.001
+    }
+
+    var canZoomOut: Bool {
+        guard let minStep = Self.zoomSteps.first else { return false }
+        return pageZoom > minStep + 0.001
+    }
+
+    var isZoomed: Bool {
+        abs(pageZoom - 1.0) > 0.001
+    }
+
+    func zoomIn() {
+        guard AppSettings.shared.isCommandEnabled(.browserZoomIn),
+            let next = Self.zoomSteps.first(where: { $0 > pageZoom + 0.001 })
+        else { return }
+        applyPageZoom(next)
+    }
+
+    func zoomOut() {
+        guard AppSettings.shared.isCommandEnabled(.browserZoomOut),
+            let previous = Self.zoomSteps.last(where: { $0 < pageZoom - 0.001 })
+        else { return }
+        applyPageZoom(previous)
+    }
+
+    func resetZoom() {
+        guard AppSettings.shared.isCommandEnabled(.browserResetZoom) else { return }
+        applyPageZoom(1.0)
+    }
+
+    private func applyPageZoom(_ zoom: Double) {
+        let lower = Self.zoomSteps.first ?? 0.5
+        let upper = Self.zoomSteps.last ?? 3.0
+        let clamped = min(upper, max(lower, zoom))
+        pageZoom = clamped
+        webView.pageZoom = clamped
+    }
+
+    func toggleConsole() {
+        guard !isClosed, AppSettings.shared.isCommandEnabled(.browserConsole) else { return }
+        toggleConsoleRequest &+= 1
     }
 
     var snapshotURL: String? {
@@ -648,6 +825,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         routingObservation = nil
         remoteRouting?.release(id)
         webExtensions.remove(self)
+        consoleMessageBridge.browser = nil
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: BrowserConsoleLog.messageName,
+            contentWorld: .page
+        )
         webView.browserTab = nil
     }
 
@@ -916,6 +1098,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         self.webView.pageFind.dismiss(restoringFocus: false)
         self.webView.elementPicker.deactivate(restoringFocus: false)
+        consoleLog.clear()
         automation.invalidateDocument()
         errorMessage = String(localized: "The webpage stopped responding.")
     }
@@ -923,6 +1106,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         self.webView.pageFind.dismiss(restoringFocus: false)
         self.webView.elementPicker.deactivate(restoringFocus: false)
+        consoleLog.clear()
         automation.invalidateDocument()
     }
 
@@ -1351,29 +1535,12 @@ struct BrowserView: View {
                 .frame(maxWidth: 720)
             Spacer(minLength: 0)
 
-            HStack(spacing: 2) {
-                if let url = browser.shareURL {
-                    ShareLink(item: url) {
-                        toolbarIcon("square.and.arrow.up", opticalYOffset: -1)
-                    }
-                    .buttonStyle(.plain)
-                    .simultaneousGesture(TapGesture().onEnded(onFocused))
-                    .help(String(localized: "Share"))
-                    .accessibilityLabel(String(localized: "Share"))
-                } else {
-                    toolbarIcon("square.and.arrow.up", opticalYOffset: -1)
-                        .foregroundStyle(.quaternary)
-                        .accessibilityHidden(true)
-                }
-
-                toolbarButton(
-                    "arrow.up.right.square",
-                    help: String(localized: "Open in Default Browser"),
-                    disabled: browser.shareURL == nil || !AppSettings.shared.isCommandEnabled(.openInDefaultBrowser),
-                    action: browser.openInDefaultBrowser
-                )
-            }
-            .frame(width: 94, alignment: .trailing)
+            BrowserToolbarControlsView(
+                manager: manager,
+                browser: browser,
+                onFocused: onFocused
+            )
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 10)
         .frame(height: 42)
@@ -1710,6 +1877,26 @@ private struct BrowserAddressField: NSViewRepresentable {
                 return false
             }
         }
+    }
+}
+
+private struct BrowserToolbarControlsView: NSViewRepresentable {
+    let manager: TerminalManager
+    let browser: BrowserTab
+    let onFocused: () -> Void
+
+    func makeNSView(context: Context) -> BrowserToolbarControlsNSView {
+        let view = BrowserToolbarControlsNSView(frame: .zero)
+        view.update(browser: browser, manager: manager, onFocused: onFocused)
+        return view
+    }
+
+    func updateNSView(_ view: BrowserToolbarControlsNSView, context: Context) {
+        view.update(browser: browser, manager: manager, onFocused: onFocused)
+    }
+
+    static func dismantleNSView(_ view: BrowserToolbarControlsNSView, coordinator: ()) {
+        view.tearDown()
     }
 }
 

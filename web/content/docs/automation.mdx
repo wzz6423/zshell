@@ -265,6 +265,20 @@ Other projects/windows are never included, even if a caller supplies their pane
 UUID. A move of another terminal appears as removal in the source project and
 creation in the destination project.
 
+## Inspect browser console logs [#browser-console]
+
+Inside a Zshell terminal, agents can read bounded main-frame console output,
+runtime errors, and unhandled promise rejections from a browser pane in the same
+project:
+
+```sh
+zshell +browser console --browser BROWSER_ID --level error --limit 50
+```
+
+See [Browser panes](/en/docs/browser#zoom-and-console-logs) and
+[Page scripts and saved logins](/en/docs/browser#page-scripts-and-saved-logins)
+for `--level`, `--limit`, `--clear`, `--pane-id`, and buffer limits.
+
 ## Read project metadata with MCP [#project-mcp]
 
 Launch a local MCP client from the Zshell terminal whose project you want to inspect.

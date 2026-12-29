@@ -35,6 +35,15 @@ Zshell 可以在任意标签页或分屏里放一个内置浏览器。它适合�
 | --- | --- |
 | 聚焦地址栏 | <kbd>Cmd</kbd>+<kbd>L</kbd> |
 | 重新加载 | <kbd>Cmd</kbd>+<kbd>R</kbd> |
+| 放大页面（浏览器聚焦时） | <kbd>Cmd</kbd>+<kbd>=</kbd> 或 <kbd>Cmd</kbd>+<kbd>+</kbd> |
+| 缩小页面（浏览器聚焦时） | <kbd>Cmd</kbd>+<kbd>-</kbd> |
+| 实际大小（浏览器聚焦时） | <kbd>Cmd</kbd>+<kbd>0</kbd> |
+
+## 页面缩放与控制台日志 [#zoom-and-console-logs]
+
+每个浏览器窗格支持 50%–300% 的固定缩放档位，可通过 **显示 → 浏览器**（**放大**、**缩小**、**实际大小**）或命令面板（<kbd>Cmd</kbd>+<kbd>P</kbd>）操作。当网页处于焦点且对应缩放命令未被自定义快捷键覆盖或禁用时，按 <kbd>Cmd</kbd>+<kbd>=</kbd>/<kbd>Cmd</kbd>+<kbd>+</kbd>、<kbd>Cmd</kbd>+<kbd>-</kbd> 和 <kbd>Cmd</kbd>+<kbd>0</kbd> 会调整网页缩放而不是终端字号。缩放比例不是 100% 时，工具栏会显示百分比按钮，点击即可重置为 100%。窗格在项目网站数据存储间迁移时会保留当前缩放比例。
+
+Zshell 还会以有界环形缓冲区捕获主框架的 `console.log`、`console.info`、`console.warn`、`console.error`、`console.debug`、运行时 `error` 事件和未处理的 Promise 拒绝（最多 200 条，单条消息 2 KiB，来源 URL 512 字节）。顶层导航或网页内容进程终止时会自动清空。点击工具栏的控制台按钮（存在错误时会同时显示错误图标与数量）、右键页面，或选择 **显示 → 浏览器 → 浏览器控制台**，即可按 **全部**、**警告** 或 **错误** 筛选，并执行 **复制** Markdown、**添加到 Agent 草稿**（远程项目会自动使用显示的 `localhost` 地址）或 **清空**。存在错误时，右键菜单还会提供 **将控制台错误添加到 Agent 草稿**。
 
 ## 页内查找 [#find-text-in-a-page]
 
@@ -119,10 +128,13 @@ zshell +browser screenshot --browser BROWSER_ID --output /tmp/zshell-page.png
 
 ```sh
 zshell +browser eval --browser BROWSER_ID --script 'Promise.resolve({title: document.title})'
+zshell +browser console --browser BROWSER_ID --level error --limit 50
 zshell +browser state save --browser BROWSER_ID --output /tmp/zshell-login.json
 zshell +browser state load --browser BROWSER_ID --input /tmp/zshell-login.json
 zshell +browser reload --browser BROWSER_ID --wait
 ```
+
+`console` 会返回自上次导航以来捕获的有界主框架控制台消息、运行时错误和未处理 Promise 拒绝（最多 200 条，单条消息 2 KiB）。可用 `--level`（`all`、`error`、`warn`、`info`、`log`、`debug`）和 `--limit`（1–200，默认 100）筛选，或传入 `--clear` 在读取后清空缓冲区。`--pane-id` 可作为 `--pane` 的别名。返回 JSON 包含 `error_count`、`warning_count` 和 `dropped_count`。
 
 `eval --script` 在真实主框架页面中执行脚本，等待返回的 Promise，并在 `value` 中返回 JSON；`undefined` 转为 `null`。需要 `await` 时使用异步函数表达式。脚本上限为 64 KiB，结果上限为 256 KiB、10000 个值和 64 层；执行后原 DOM 引用失效。超时只停止等待，不取消脚本。重试修改前先检查页面；同步死循环可能使页面无响应，需要关闭该页面。 单表达式（含 IIFE）通过原生全局 Script 注入执行。多语句字符串仍遵从页面 CSP；若字符串求值被禁止，请把语句包在 IIFE 中。
 

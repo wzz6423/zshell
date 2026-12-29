@@ -190,6 +190,16 @@ zshell +events --event command.task.finished --once --timeout 30000
 
 `pane.updated`: `data.from` → `data` (`tab_id`, `pane_id`, `terminal_id`, `content`).
 
+## 读取浏览器控制台日志 [#browser-console]
+
+在 Zshell 终端内，Agent 可以读取同一项目下浏览器窗格的有界主框架控制台输出、运行时错误和未处理 Promise 拒绝：
+
+```sh
+zshell +browser console --browser BROWSER_ID --level error --limit 50
+```
+
+`--level`、`--limit`、`--clear`、`--pane-id` 以及缓冲区上限见[浏览器窗格](/docs/browser#zoom-and-console-logs)和[页面脚本与登录状态](/docs/browser#page-scripts-and-saved-logins)。
+
 ## 通过 MCP 查看项目元数据 [#project-mcp]
 
 从要查看的项目中的 Zshell 终端启动本地 MCP 客户端。添加一个 stdio 服务，将命令设为 `zshell`，参数设为 `+mcp`。

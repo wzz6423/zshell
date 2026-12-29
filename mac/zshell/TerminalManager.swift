@@ -1938,6 +1938,38 @@ final class TerminalManager: nonisolated ObservableObject {
         selectedBrowser?.toggleElementPickerForAgentDraft()
     }
 
+    var canZoomInSelectedBrowser: Bool {
+        AppSettings.shared.isCommandEnabled(.browserZoomIn) && selectedBrowser?.canZoomIn == true
+    }
+
+    var canZoomOutSelectedBrowser: Bool {
+        AppSettings.shared.isCommandEnabled(.browserZoomOut) && selectedBrowser?.canZoomOut == true
+    }
+
+    var canResetZoomInSelectedBrowser: Bool {
+        AppSettings.shared.isCommandEnabled(.browserResetZoom) && selectedBrowser?.isZoomed == true
+    }
+
+    func zoomInSelectedBrowser() {
+        guard AppSettings.shared.isCommandEnabled(.browserZoomIn) else { return }
+        selectedBrowser?.zoomIn()
+    }
+
+    func zoomOutSelectedBrowser() {
+        guard AppSettings.shared.isCommandEnabled(.browserZoomOut) else { return }
+        selectedBrowser?.zoomOut()
+    }
+
+    func resetZoomInSelectedBrowser() {
+        guard AppSettings.shared.isCommandEnabled(.browserResetZoom) else { return }
+        selectedBrowser?.resetZoom()
+    }
+
+    func toggleSelectedBrowserConsole() {
+        guard AppSettings.shared.isCommandEnabled(.browserConsole) else { return }
+        selectedBrowser?.toggleConsole()
+    }
+
     // MARK: - Files
 
     /// Opens `path` as a pinned file tab in the current project.

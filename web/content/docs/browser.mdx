@@ -37,6 +37,32 @@ forward gestures work too.
 | --- | --- |
 | Focus address bar | <kbd>Cmd</kbd>+<kbd>L</kbd> |
 | Reload page | <kbd>Cmd</kbd>+<kbd>R</kbd> |
+| Zoom in (when browser focused) | <kbd>Cmd</kbd>+<kbd>=</kbd> or <kbd>Cmd</kbd>+<kbd>+</kbd> |
+| Zoom out (when browser focused) | <kbd>Cmd</kbd>+<kbd>-</kbd> |
+| Actual size (when browser focused) | <kbd>Cmd</kbd>+<kbd>0</kbd> |
+
+## Zoom and console logs [#zoom-and-console-logs]
+
+Each browser pane supports fixed page zoom steps from 50% to 300% via
+**View → Browser** (**Zoom In**, **Zoom Out**, **Actual Size**) or the command
+palette (<kbd>Cmd</kbd>+<kbd>P</kbd>). While a browser page is focused and the
+corresponding zoom command is enabled without a custom shortcut override,
+<kbd>Cmd</kbd>+<kbd>=</kbd>/<kbd>Cmd</kbd>+<kbd>+</kbd>,
+<kbd>Cmd</kbd>+<kbd>-</kbd>, and <kbd>Cmd</kbd>+<kbd>0</kbd> adjust page zoom
+instead of terminal font size. Whenever the zoom differs from 100%, the toolbar
+shows a compact percentage pill; click it to reset to 100%. Zoom persists if the
+pane moves between project website data stores.
+
+Zshell also captures main-frame `console.log`, `console.info`, `console.warn`,
+`console.error`, `console.debug`, runtime `error` events, and unhandled promise
+rejections in a bounded ring buffer (up to 200 entries, 2 KiB per message,
+512 bytes per source URL). Logs clear automatically on top-level navigation and
+web-content process termination. Click the toolbar console button (showing an
+error icon and count when errors exist), right-click the page, or run
+**View → Browser → Browser Console** to filter by **All**, **Warnings**, or
+**Errors**, **Copy** Markdown output, **Add to Agent Draft** (using displayed
+`localhost` URLs for remote projects), or **Clear** the buffer. When errors
+exist, right-clicking a page also offers **Add Console Errors to Agent Draft**.
 
 ## Find text in a page
 
@@ -147,10 +173,19 @@ Automation accepts explicit HTTP/HTTPS URLs and `about:blank`. Other protocols, 
 
 ```sh
 zshell +browser eval --browser BROWSER_ID --script 'Promise.resolve({title: document.title})'
+zshell +browser console --browser BROWSER_ID --level error --limit 50
 zshell +browser state save --browser BROWSER_ID --output /tmp/zshell-login.json
 zshell +browser state load --browser BROWSER_ID --input /tmp/zshell-login.json
 zshell +browser reload --browser BROWSER_ID --wait
 ```
+
+`console` returns bounded main-frame console messages, runtime errors, and
+unhandled promise rejections captured since the last navigation (up to 200
+entries, 2 KiB per message). Filter with `--level` (`all`, `error`, `warn`,
+`info`, `log`, `debug`) and `--limit` (1–200, default 100), or pass `--clear`
+to empty the buffer after reading. `--pane-id` is accepted as an alias for
+`--pane`. The response includes `error_count`, `warning_count`, and
+`dropped_count`.
 
 `eval --script` runs in the real main-frame page, awaits a returned Promise, and returns JSON in `value`; `undefined` becomes `null`. Use an async function expression for `await`. Scripts are limited to 64 KiB; results to 256 KiB, 10000 values, and 64 levels. Existing DOM references expire after evaluation. A timeout stops waiting but does not cancel the script. Inspect the page before retrying a mutation; synchronous endless code can stall the page and require closing it. Single expressions, including IIFEs, are injected as native global Scripts. Multi-statement strings still follow the page’s CSP; if string evaluation is blocked, wrap the statements in an IIFE.
 

@@ -21,7 +21,7 @@ SHARED_TEXT = {
     "Input",
     "%@ — %@", "%@%% · %@", "%@, %@", "%@: %@", "%@…", "+%lld, −%lld",
     "%lld fps", "%lld pt", "%lld sessions", "AI", "Agents", "Arguments", "Backend", "Block",
-    "Branches", "Browser", "Camera", "Cookies", "Cookies: %lld", "Conflict", "Cursor", "Detached HEAD", "Editor", "File", "Font",
+    "Branches", "Browser", "Camera", "Cookies", "Cookies: %lld", "Conflict", "Cursor", "Detached HEAD", "Editor", "Error", "File", "Font",
     "General", "Git", "Git (⇧⌘G)", "Help", "Host", "Info", "Info (⇧⌘I)",
     "Interface", "Microphone", "Name", "Normal", "OK", "Optional", "Options", "PORTS",
     "Password", "Port", "Program", "Project", "Services", "Session", "Sessions", "Status", "Parameters",

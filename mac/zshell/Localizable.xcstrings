@@ -200089,6 +200089,342 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Nháy sáng ô đang tập trung" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Odaklanılan Bölmeyi Parlat" } }
       }
+    },
+    "Actual Size": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Actual Size" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "实际大小" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "實際大小" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "実際のサイズ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "실제 크기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Taille réelle" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Originalgröße" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tamaño real" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Tamanho real" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Dimensioni reali" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Werkelijke grootte" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Фактический размер" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الحجم الفعلي" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ขนาดจริง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Ukuran Sebenarnya" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Kích thước thực" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Gerçek Boyut" } }
+      }
+    },
+    "Browser Console": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Browser Console" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浏览器控制台" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瀏覽器主控台" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザコンソール" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 콘솔" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Console du navigateur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Browser-Konsole" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Consola del navegador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Console do navegador" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Console del browser" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Browserconsole" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Консоль браузера" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "وحدة تحكم المتصفح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "คอนโซลเบราว์เซอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Konsol Browser" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bảng điều khiển trình duyệt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcı Konsolu" } }
+      }
+    },
+    "Browser Console (Errors: %lld)": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Browser Console (Errors: %lld)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浏览器控制台（错误：%lld）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瀏覽器主控台（錯誤：%lld）" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザコンソール（エラー: %lld）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 콘솔(오류: %lld)" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Console du navigateur (erreurs : %lld)" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Browser-Konsole (Fehler: %lld)" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Consola del navegador (errores: %lld)" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Console do navegador (erros: %lld)" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Console del browser (errori: %lld)" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Browserconsole (fouten: %lld)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Консоль браузера (ошибки: %lld)" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "وحدة تحكم المتصفح (الأخطاء: %lld)" } },
+        "th": { "stringUnit": { "state": "translated", "value": "คอนโซลเบราว์เซอร์ (ข้อผิดพลาด: %lld)" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Konsol Browser (Kesalahan: %lld)" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bảng điều khiển trình duyệt (Lỗi: %lld)" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcı Konsolu (Hatalar: %lld)" } }
+      }
+    },
+    "Warnings": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Warnings" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "警告" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "警告" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "警告" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "경고" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Avertissements" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Warnungen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Advertencias" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Avisos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Avvisi" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Waarschuwingen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предупреждения" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "التحذيرات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "คำเตือน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Peringatan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Cảnh báo" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Uyarılar" } }
+      }
+    },
+    "Errors": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Errors" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "错误" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "錯誤" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "エラー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "오류" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Erreurs" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Fehler" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Errores" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Erros" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Errori" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Fouten" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Ошибки" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الأخطاء" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ข้อผิดพลาด" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Kesalahan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Lỗi" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Hatalar" } }
+      }
+    },
+    "Clear": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Clear" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "清空" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "清除" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "消去" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "지우기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Effacer" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Leeren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Limpiar" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Limpar" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Cancella" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Wissen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Очистить" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "مسح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ล้าง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Bersihkan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xóa" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Temizle" } }
+      }
+    },
+    "Add to Agent Draft": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Add to Agent Draft" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "添加到 Agent 草稿" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "加入 Agent 草稿" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Agent 下書きに追加" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Agent 초안에 추가" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajouter au brouillon d’agent" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zum Agent-Entwurf hinzufügen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añadir al borrador de agente" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Adicionar ao rascunho de agente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiungi alla bozza agente" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Toevoegen aan agentconcept" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Добавить в черновик агента" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إضافة إلى مسودة الوكيل" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เพิ่มไปยังฉบับร่างเอเจนต์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tambahkan ke Draf Agen" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Thêm vào bản nháp Agent" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Agent Taslağına Ekle" } }
+      }
+    },
+    "Add Console Errors to Agent Draft": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Add Console Errors to Agent Draft" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "将控制台错误添加到 Agent 草稿" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "將主控台錯誤加入 Agent 草稿" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コンソールエラーを Agent 下書きに追加" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "콘솔 오류를 Agent 초안에 추가" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajouter les erreurs de console au brouillon d’agent" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Konsolenfehler zum Agent-Entwurf hinzufügen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añadir errores de consola al borrador de agente" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Adicionar erros do console ao rascunho de agente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiungi errori della console alla bozza agente" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Consolefouten toevoegen aan agentconcept" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Добавить ошибки консоли в черновик агента" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إضافة أخطاء وحدة التحكم إلى مسودة الوكيل" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เพิ่มข้อผิดพลาดคอนโซลไปยังฉบับร่างเอเจนต์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tambahkan Kesalahan Konsol ke Draf Agen" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Thêm lỗi bảng điều khiển vào bản nháp Agent" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Konsol Hatalarını Agent Taslağına Ekle" } }
+      }
+    },
+    "No console messages": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No console messages" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无控制台消息" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前沒有主控台訊息" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コンソールメッセージはありません" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "콘솔 메시지가 없습니다" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aucun message de console" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Keine Konsolenmeldungen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No hay mensajes de consola" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Nenhuma mensagem do console" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Nessun messaggio della console" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Geen consoleberichten" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сообщений консоли нет" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لا توجد رسائل في وحدة التحكم" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไม่มีข้อความในคอนโซล" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak ada pesan konsol" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không có thông báo bảng điều khiển" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Konsol iletisi yok" } }
+      }
+    },
+    "No matching console messages": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No matching console messages" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "没有匹配的控制台消息" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "沒有相符的主控台訊息" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "一致するコンソールメッセージはありません" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "일치하는 콘솔 메시지가 없습니다" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aucun message de console correspondant" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Keine passenden Konsolenmeldungen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No hay mensajes de consola coincidentes" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Nenhuma mensagem do console correspondente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Nessun messaggio della console corrispondente" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Geen overeenkomende consoleberichten" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нет подходящих сообщений консоли" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لا توجد رسائل مطابقة في وحدة التحكم" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไม่มีข้อความในคอนโซลที่ตรงกัน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak ada pesan konsol yang cocok" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không có thông báo bảng điều khiển phù hợp" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Eşleşen konsol iletisi yok" } }
+      }
+    },
+    "Reset zoom to 100%": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Reset zoom to 100%" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "重置缩放至 100%" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "重設縮放至 100%" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ズームを 100% にリセット" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "확대/축소를 100%로 재설정" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Réinitialiser le zoom à 100 %" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zoom auf 100 % zurücksetzen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Restablecer el zoom al 100 %" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Redefinir zoom para 100%" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Ripristina zoom al 100%" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Zoom herstellen naar 100%" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сбросить масштаб до 100%" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إعادة ضبط التكبير إلى 100%" } },
+        "th": { "stringUnit": { "state": "translated", "value": "รีเซ็ตการซูมเป็น 100%" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Atur ulang zoom ke 100%" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đặt lại thu phóng về 100%" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Yakınlaştırmayı %100 olarak sıfırla" } }
+      }
+    },
+    "Dropped: %lld": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dropped: %lld" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已丢弃：%lld" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已捨棄：%lld" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "破棄: %lld" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "누락됨: %lld" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ignorés : %lld" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Verworfen: %lld" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Descartados: %lld" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descartados: %lld" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scartati: %lld" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Weggelaten: %lld" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отброшено: %lld" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تم إسقاط: %lld" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ละทิ้งแล้ว: %lld" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Dibuang: %lld" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đã bỏ qua: %lld" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Atılan: %lld" } }
+      }
+    },
+    "Error": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Error" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "错误" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "錯誤" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "エラー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "오류" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Erreur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Fehler" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Error" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Erro" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Errore" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Fout" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Ошибка" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "خطأ" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ข้อผิดพลาด" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Kesalahan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Lỗi" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Hata" } }
+      }
+    },
+    "Warning": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Warning" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "警告" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "警告" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "警告" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "경고" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Avertissement" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Warnung" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Advertencia" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Aviso" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Avviso" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Waarschuwing" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предупреждение" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تحذير" } },
+        "th": { "stringUnit": { "state": "translated", "value": "คำเตือน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Peringatan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Cảnh báo" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Uyarı" } }
+      }
+    },
+    "Log": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Log" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "日志" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "記錄" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ログ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "로그" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Journal" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Protokoll" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Registro" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Registro" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Registro" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Logboek" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Журнал" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "سجل" } },
+        "th": { "stringUnit": { "state": "translated", "value": "บันทึก" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Catatan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhật ký" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Günlük" } }
+      }
+    },
+    "Debug": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Debug" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "调试" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "偵錯" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "デバッグ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "디버그" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Débogage" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Fehlersuche" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Depuración" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Depuração" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Depurazione" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Foutopsporing" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отладка" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تصحيح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ดีบัก" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Awakutu" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Gỡ lỗi" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Hata Ayıklama" } }
+      }
     }
   },
   "version": "1.0"

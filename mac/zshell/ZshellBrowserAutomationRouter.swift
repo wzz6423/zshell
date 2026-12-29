@@ -38,7 +38,7 @@ extension ZshellAutomationRouter {
         let methods: Set<String> = [
             "browser.get", "browser.navigate", "browser.back", "browser.forward", "browser.reload", "browser.stop",
             "browser.snapshot", "browser.click", "browser.fill", "browser.wait", "browser.screenshot",
-            "browser.eval", "browser.state.save", "browser.state.load",
+            "browser.eval", "browser.console", "browser.state.save", "browser.state.load",
         ]
         guard methods.contains(request.method) else {
             throw browserError("method_not_found", "Unknown browser automation method.")
@@ -48,10 +48,6 @@ extension ZshellAutomationRouter {
             throw browserError("browser_not_found", "No matching browser exists in this project.")
         }
         if request.method == "browser.get" { return browserSnapshot(target) }
-        guard !browser.automation.isBusy else {
-            throw browserError("browser_busy", "Another operation is active in this browser. Wait for it to finish.")
-        }
-        let timeout = try browserInteger(params, "timeout_ms", default: 5_000, range: 100 ... BrowserAutomation.maximumTimeoutMS)
         guard let terminalID = caller.session?.id else {
             throw browserError("caller_closed", "The invoking terminal is no longer open.")
         }
@@ -67,6 +63,13 @@ extension ZshellAutomationRouter {
         guard scopeIsValid() else {
             throw browserError("browser_scope_changed", "The caller or browser left the invoking project or window.")
         }
+        if request.method == "browser.console" {
+            return try browserConsoleResult(params, target: target, browser: browser)
+        }
+        guard !browser.automation.isBusy else {
+            throw browserError("browser_busy", "Another operation is active in this browser. Wait for it to finish.")
+        }
+        let timeout = try browserInteger(params, "timeout_ms", default: 5_000, range: 100 ... BrowserAutomation.maximumTimeoutMS)
         browser.automation.isBusy = true
         defer { browser.automation.isBusy = false }
         let operation = String(request.method.dropFirst("browser.".count))
@@ -299,6 +302,85 @@ extension ZshellAutomationRouter {
             throw browserError("invalid_params", "\(name) must be an integer between \(range.lowerBound) and \(range.upperBound).")
         }
         return number
+    }
+
+    private static let consoleTimestampFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static func browserConsoleResult(
+        _ params: [String: ZshellJSONValue],
+        target: PaneContext,
+        browser: BrowserTab
+    ) throws -> ZshellJSONValue {
+        let allowedLevels: Set<String> = ["all", "error", "warn", "info", "log", "debug"]
+        let level: String
+        if let value = params["level"] {
+            guard let raw = value.stringValue?.lowercased(), allowedLevels.contains(raw) else {
+                throw browserError("invalid_params", "level must be one of all, error, warn, info, log, or debug.")
+            }
+            level = raw
+        } else {
+            level = "all"
+        }
+        let limit = try browserInteger(params, "limit", default: 100, range: 1 ... BrowserConsoleLog.maximumEntries)
+        let shouldClear: Bool
+        if let value = params["clear"] {
+            guard let flag = value.boolValue else {
+                throw browserError("invalid_params", "clear must be a Boolean.")
+            }
+            shouldClear = flag
+        } else {
+            shouldClear = false
+        }
+
+        let log = browser.consoleLog
+        let errorCount = log.errorCount
+        let warningCount = log.warningCount
+        let droppedCount = log.droppedCount
+        var selected = log.entries(level: level, limit: limit).map { entry -> ZshellJSONValue in
+            .object([
+                "id": .number(Double(entry.id)),
+                "level": .string(entry.level.rawValue),
+                "message": .string(entry.message),
+                "source": entry.source.map(ZshellJSONValue.string) ?? .null,
+                "line": entry.line.map { .number(Double($0)) } ?? .null,
+                "column": entry.column.map { .number(Double($0)) } ?? .null,
+                "timestamp": .string(consoleTimestampFormatter.string(from: entry.timestamp)),
+            ])
+        }
+
+        // Guard against JSON escaping inflating 200 entries past the local protocol frame limit.
+        let encoder = JSONEncoder()
+        while !selected.isEmpty {
+            let envelope = browserEnvelope(
+                .object([
+                    "entries": .array(selected),
+                    "error_count": .number(Double(errorCount)),
+                    "warning_count": .number(Double(warningCount)),
+                    "dropped_count": .number(Double(droppedCount)),
+                ]),
+                target: target
+            )
+            if (try? encoder.encode(envelope).count) ?? Int.max <= 850_000 {
+                if shouldClear { log.clear() }
+                return envelope
+            }
+            selected.removeFirst()
+        }
+
+        if shouldClear { log.clear() }
+        return browserEnvelope(
+            .object([
+                "entries": .array(selected),
+                "error_count": .number(Double(errorCount)),
+                "warning_count": .number(Double(warningCount)),
+                "dropped_count": .number(Double(droppedCount)),
+            ]),
+            target: target
+        )
     }
 
     private static func browserEnvelope(_ result: ZshellJSONValue, target: PaneContext) -> ZshellJSONValue {
