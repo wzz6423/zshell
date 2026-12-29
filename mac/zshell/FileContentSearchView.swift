@@ -8,8 +8,9 @@ import Combine
 import SwiftUI
 
 /// The Files panel's content-search surface, replacing the file tree while a
-/// search is active: a search row (query, case toggle, stop, close), the
-/// match count over the anchored root, and the streamed result rows.
+/// search is active: a search row (query, close), a compact option bar (case,
+/// whole-word, regex, file filter toggle, stop), collapsible include/exclude
+/// glob fields, the match count over the anchored root, and streamed results.
 struct FileContentSearchPanelView: NSViewRepresentable {
     let model: FileContentSearchModel
     let fontScale: CGFloat
@@ -33,8 +34,14 @@ struct FileContentSearchPanelView: NSViewRepresentable {
 final class FileContentSearchPanel: NSView {
     private let searchField = NSTextField(string: "")
     private let caseButton = NSButton(title: "Aa", target: nil, action: nil)
+    private let wholeWordButton = NSButton(title: "ab", target: nil, action: nil)
+    private let regexButton = NSButton(title: ".*", target: nil, action: nil)
+    private let filtersButton = NSButton(title: "", target: nil, action: nil)
     private let stopButton = NSButton(title: "", target: nil, action: nil)
     private let closeButton = NSButton(title: "", target: nil, action: nil)
+    private let includeField = NSTextField(string: "")
+    private let excludeField = NSTextField(string: "")
+    private let filtersStack = NSStackView()
     private let statusLabel = NSTextField(labelWithString: "")
     private let rootLabel = NSTextField(labelWithString: "")
     private lazy var tableView = FileSearchResultTableView(
@@ -49,7 +56,9 @@ final class FileContentSearchPanel: NSView {
     private var model: FileContentSearchModel?
     private var openResult: ((FileContentSearchModel.Match) -> Void)?
     private var modelObserver: AnyCancellable?
+    private var localizationObserver: AnyCancellable?
     private var fontScale: CGFloat = 1
+    private var isFiltersExpanded = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -64,17 +73,35 @@ final class FileContentSearchPanel: NSView {
     private func setUpViews() {
         let searchField = self.searchField
         searchField.bezelStyle = .roundedBezel
+        searchField.usesSingleLineMode = true
+        searchField.cell?.isScrollable = true
+        searchField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         searchField.delegate = self
 
-        // A recessed push-on/push-off button reads as pressed while matching
-        // case, the way VS Code's "Aa" toggle does.
-        let caseButton = self.caseButton
-        caseButton.setButtonType(.pushOnPushOff)
-        caseButton.bezelStyle = .recessed
-        caseButton.toolTip = String(localized: "Match Case")
-        caseButton.setAccessibilityLabel(String(localized: "Match Case"))
-        caseButton.target = self
-        caseButton.action = #selector(caseToggled)
+        // Recessed push-on/push-off buttons read as pressed when active,
+        // matching compact editor search toggles while staying native AppKit.
+        for (button, action) in [
+            (caseButton, #selector(caseToggled)),
+            (wholeWordButton, #selector(wholeWordToggled)),
+            (regexButton, #selector(regexToggled)),
+        ] {
+            button.setButtonType(.pushOnPushOff)
+            button.bezelStyle = .recessed
+            button.controlSize = .small
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            button.target = self
+            button.action = action
+        }
+
+        let filtersButton = self.filtersButton
+        filtersButton.cell = CenteredIconButtonCell(textCell: "")
+        filtersButton.setButtonType(.momentaryPushIn)
+        filtersButton.imagePosition = .imageOnly
+        filtersButton.imageScaling = .scaleProportionallyDown
+        filtersButton.isBordered = false
+        filtersButton.target = self
+        filtersButton.action = #selector(filtersToggled)
 
         let stopImage = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)
         let stopButton = self.stopButton
@@ -84,8 +111,6 @@ final class FileContentSearchPanel: NSView {
         stopButton.image = stopImage
         stopButton.isBordered = false
         stopButton.contentTintColor = .secondaryLabelColor
-        stopButton.toolTip = String(localized: "Stop Search")
-        stopButton.setAccessibilityLabel(String(localized: "Stop Search"))
         stopButton.target = self
         stopButton.action = #selector(stopClicked)
         stopButton.isHidden = true
@@ -97,18 +122,70 @@ final class FileContentSearchPanel: NSView {
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
         closeButton.isBordered = false
         closeButton.contentTintColor = .secondaryLabelColor
-        closeButton.toolTip = String(localized: "Close Search")
-        closeButton.setAccessibilityLabel(String(localized: "Close Search"))
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
 
-        let buttonRow = NSStackView(views: [caseButton, stopButton, closeButton])
-        buttonRow.orientation = .horizontal
-        buttonRow.spacing = 4
-        buttonRow.alignment = .centerY
+        for field in [includeField, excludeField] {
+            field.bezelStyle = .roundedBezel
+            field.usesSingleLineMode = true
+            field.cell?.isScrollable = true
+            field.lineBreakMode = .byTruncatingTail
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            field.delegate = self
+        }
+
+        let toggleGroup = NSStackView(views: [caseButton, wholeWordButton, regexButton])
+        toggleGroup.orientation = .horizontal
+        toggleGroup.spacing = 4
+        toggleGroup.alignment = .centerY
+
+        let actionGroup = NSStackView(views: [filtersButton, stopButton])
+        actionGroup.orientation = .horizontal
+        actionGroup.spacing = 4
+        actionGroup.alignment = .centerY
         // The stop button only exists while a search runs; detaching keeps
         // it from reserving space when hidden.
-        buttonRow.detachesHiddenViews = true
+        actionGroup.detachesHiddenViews = true
+
+        // Keeping toggles and actions on a dedicated row preserves a usable
+        // search field down to the minimum supported sidebar width (~180pt).
+        let optionsRow = NSView()
+        for view in [toggleGroup, actionGroup] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            optionsRow.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            toggleGroup.leadingAnchor.constraint(equalTo: optionsRow.leadingAnchor),
+            toggleGroup.topAnchor.constraint(greaterThanOrEqualTo: optionsRow.topAnchor),
+            toggleGroup.bottomAnchor.constraint(lessThanOrEqualTo: optionsRow.bottomAnchor),
+            toggleGroup.centerYAnchor.constraint(equalTo: optionsRow.centerYAnchor),
+
+            actionGroup.trailingAnchor.constraint(equalTo: optionsRow.trailingAnchor),
+            actionGroup.leadingAnchor.constraint(greaterThanOrEqualTo: toggleGroup.trailingAnchor, constant: 6),
+            actionGroup.topAnchor.constraint(greaterThanOrEqualTo: optionsRow.topAnchor),
+            actionGroup.bottomAnchor.constraint(lessThanOrEqualTo: optionsRow.bottomAnchor),
+            actionGroup.centerYAnchor.constraint(equalTo: optionsRow.centerYAnchor),
+
+            filtersButton.widthAnchor.constraint(equalToConstant: 18),
+            filtersButton.heightAnchor.constraint(equalToConstant: 18),
+            stopButton.widthAnchor.constraint(equalToConstant: 18),
+            stopButton.heightAnchor.constraint(equalToConstant: 18),
+            closeButton.widthAnchor.constraint(equalToConstant: 18),
+            closeButton.heightAnchor.constraint(equalToConstant: 18),
+        ])
+
+        filtersStack.orientation = .vertical
+        filtersStack.spacing = 4
+        filtersStack.alignment = .width
+        filtersStack.addArrangedSubview(includeField)
+        filtersStack.addArrangedSubview(excludeField)
+        filtersStack.isHidden = true
+
+        let controlsStack = NSStackView(views: [optionsRow, filtersStack])
+        controlsStack.orientation = .vertical
+        controlsStack.spacing = 5
+        controlsStack.alignment = .width
+        controlsStack.detachesHiddenViews = true
 
         let statusLabel = self.statusLabel
         statusLabel.lineBreakMode = .byTruncatingTail
@@ -135,19 +212,23 @@ final class FileContentSearchPanel: NSView {
         tableView.target = self
         tableView.action = #selector(rowClicked)
 
-        for view in [searchField, buttonRow, statusLabel, rootLabel, scrollView] {
+        for view in [searchField, closeButton, controlsStack, statusLabel, rootLabel, scrollView] {
             addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
         NSLayoutConstraint.activate([
             searchField.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             searchField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            searchField.trailingAnchor.constraint(equalTo: buttonRow.leadingAnchor, constant: -6),
+            searchField.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -6),
 
-            buttonRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            buttonRow.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
+            closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            closeButton.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
 
-            statusLabel.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 7),
+            controlsStack.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 5),
+            controlsStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            controlsStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+
+            statusLabel.topAnchor.constraint(equalTo: controlsStack.bottomAnchor, constant: 7),
             statusLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             statusLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
 
@@ -160,6 +241,14 @@ final class FileContentSearchPanel: NSView {
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+
+        applyFonts()
+        refreshLanguage()
+        updateFiltersButton()
+        localizationObserver = NotificationCenter.default.publisher(for: AppLocalization.didChange)
+            .sink { [weak self] _ in
+                self?.refreshLanguage()
+            }
     }
 
     func configure(
@@ -176,7 +265,13 @@ final class FileContentSearchPanel: NSView {
             DispatchQueue.main.async { self?.syncFromModel() }
         }
         searchField.stringValue = model.query
+        includeField.stringValue = model.includeGlobs
+        excludeField.stringValue = model.excludeGlobs
+        // Reveal saved filters on remount so active globs are never silently hidden.
+        isFiltersExpanded = model.hasActiveFileFilters
+        filtersStack.isHidden = !isFiltersExpanded
         applyFonts()
+        refreshLanguage()
         syncFromModel()
         // Only a fresh activation focuses the field — a panel that remounts
         // because its tab came back into view must not steal focus.
@@ -215,12 +310,23 @@ final class FileContentSearchPanel: NSView {
         refreshScope()
         for (button, title) in [
             (caseButton, String(localized: "Match Case")),
+            (wholeWordButton, String(localized: "Match Whole Word")),
+            (regexButton, String(localized: "Use Regular Expression")),
+            (filtersButton, String(localized: "Filter Files")),
             (stopButton, String(localized: "Stop Search")),
             (closeButton, String(localized: "Close Search")),
         ] {
             button.toolTip = title
             button.setAccessibilityLabel(title)
         }
+        let includeTitle = String(localized: "Files to include (e.g. *.swift, *.ts)")
+        includeField.placeholderString = includeTitle
+        includeField.toolTip = includeTitle
+        includeField.setAccessibilityLabel(includeTitle)
+        let excludeTitle = String(localized: "Files to exclude (e.g. *.lock, dist/)")
+        excludeField.placeholderString = excludeTitle
+        excludeField.toolTip = excludeTitle
+        excludeField.setAccessibilityLabel(excludeTitle)
         if let model { statusLabel.stringValue = statusText(for: model) }
     }
 
@@ -236,15 +342,33 @@ final class FileContentSearchPanel: NSView {
         rootLabel.isHidden = model.searchPath.isEmpty
     }
 
+    private func updateFiltersButton() {
+        let active = model?.hasActiveFileFilters ?? false
+        let symbolName =
+            active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
+        filtersButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+        filtersButton.contentTintColor = active ? Theme.accent : (isFiltersExpanded ? .labelColor : .secondaryLabelColor)
+        filtersButton.setAccessibilityExpanded(isFiltersExpanded)
+    }
+
     private func syncFromModel() {
         guard let model else { return }
         if searchField.stringValue != model.query {
             searchField.stringValue = model.query
         }
+        if includeField.stringValue != model.includeGlobs {
+            includeField.stringValue = model.includeGlobs
+        }
+        if excludeField.stringValue != model.excludeGlobs {
+            excludeField.stringValue = model.excludeGlobs
+        }
         statusLabel.stringValue = statusText(for: model)
         refreshScope()
         stopButton.isHidden = !model.isRunning
         caseButton.state = model.isCaseSensitive ? .on : .off
+        wholeWordButton.state = model.isWholeWord ? .on : .off
+        regexButton.state = model.isRegularExpression ? .on : .off
+        updateFiltersButton()
         tableView.reloadData()
         scrollView.scheduleMotion()
     }
@@ -279,8 +403,20 @@ final class FileContentSearchPanel: NSView {
     }
 
     private func applyFonts() {
+        let toggleFont = NSFont.systemFont(ofSize: 9.5 * fontScale, weight: .medium)
         searchField.font = .systemFont(ofSize: 11.5 * fontScale)
-        caseButton.font = .systemFont(ofSize: 9.5 * fontScale, weight: .medium)
+        includeField.font = .systemFont(ofSize: 10.5 * fontScale)
+        excludeField.font = .systemFont(ofSize: 10.5 * fontScale)
+        caseButton.font = toggleFont
+        regexButton.font = toggleFont
+        wholeWordButton.font = toggleFont
+        wholeWordButton.attributedTitle = NSAttributedString(
+            string: "ab",
+            attributes: [
+                .font: toggleFont,
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+            ]
+        )
         statusLabel.font = .systemFont(ofSize: 10.5 * fontScale, weight: .medium)
         rootLabel.font = .systemFont(ofSize: 9.5 * fontScale)
         // Two-line rows: the file:line header above the matched content.
@@ -292,6 +428,27 @@ final class FileContentSearchPanel: NSView {
     @objc private func caseToggled() {
         guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
         model?.isCaseSensitive = caseButton.state == .on
+    }
+
+    @objc private func wholeWordToggled() {
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
+        model?.isWholeWord = wholeWordButton.state == .on
+    }
+
+    @objc private func regexToggled() {
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
+        model?.isRegularExpression = regexButton.state == .on
+    }
+
+    @objc private func filtersToggled() {
+        guard AppSettings.shared.isCommandEnabled(.searchFileContents) else { return }
+        isFiltersExpanded.toggle()
+        filtersStack.isHidden = !isFiltersExpanded
+        updateFiltersButton()
+        if isFiltersExpanded {
+            window?.makeFirstResponder(includeField)
+        }
+        needsLayout = true
     }
 
     @objc private func stopClicked() {
@@ -327,9 +484,18 @@ final class FileContentSearchPanel: NSView {
 
 extension FileContentSearchPanel: NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
-        // Persist the query as it is typed, so leaving and re-entering the
-        // search row keeps it.
-        model?.query = searchField.stringValue
+        // Persist query and glob filters as they are typed so leaving and
+        // re-entering the search row keeps them.
+        guard let field = notification.object as? NSTextField else { return }
+        if field === searchField {
+            model?.query = searchField.stringValue
+        } else if field === includeField {
+            model?.includeGlobs = includeField.stringValue
+            updateFiltersButton()
+        } else if field === excludeField {
+            model?.excludeGlobs = excludeField.stringValue
+            updateFiltersButton()
+        }
     }
 
     func control(

@@ -92,6 +92,75 @@ import STTextView
             return
         }
         #endif
+        if CommandLine.arguments[1] == "--parse-globs" {
+            let model = FileContentSearchModel()
+            let raw = CommandLine.arguments[2]
+            model.includeGlobs = raw
+            let parsed = FileContentSearchModel.parsedGlobs(from: raw)
+            let result: [String: Any] = [
+                "parsed": parsed,
+                "active": model.hasActiveFileFilters,
+            ]
+            print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
+            return
+        }
+        if CommandLine.arguments[1] == "--options" {
+            let data = Data(CommandLine.arguments[2].utf8)
+            let spec = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let model = FileContentSearchModel()
+            defer { model.stop() }
+            model.sync(root: spec["root"] as! String)
+            model.query = spec["query"] as! String
+            model.isCaseSensitive = spec["caseSensitive"] as? Bool ?? false
+            model.isWholeWord = spec["wholeWord"] as? Bool ?? false
+            model.isRegularExpression = spec["regex"] as? Bool ?? false
+            model.includeGlobs = spec["include"] as? String ?? ""
+            model.excludeGlobs = spec["exclude"] as? String ?? ""
+            if let folder = spec["folder"] as? String {
+                model.activate(in: folder)
+            }
+            model.run()
+            for _ in 0..<500 {
+                if !model.isRunning { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let firstFailure = model.failureMessage as Any? ?? NSNull()
+            var result: [String: Any] = [
+                "running": model.isRunning,
+                "truncated": model.isTruncated,
+                "failed": model.failureMessage != nil,
+                "failureMessage": firstFailure,
+                "hasActiveFileFilters": model.hasActiveFileFilters,
+                "matches": model.matches.map {
+                    ["path": $0.path, "line": $0.line, "content": $0.content] as [String: Any]
+                },
+            ]
+            if let followUp = spec["followUpQuery"] as? String {
+                model.query = followUp
+                model.isRegularExpression = spec["followUpRegex"] as? Bool ?? model.isRegularExpression
+                model.run()
+                for _ in 0..<500 {
+                    if !model.isRunning { break }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                result["followUp"] = [
+                    "running": model.isRunning,
+                    "failed": model.failureMessage != nil,
+                    "failureMessage": model.failureMessage as Any? ?? NSNull(),
+                    "matches": model.matches.map {
+                        ["path": $0.path, "line": $0.line, "content": $0.content] as [String: Any]
+                    },
+                ] as [String: Any]
+            }
+            model.stop()
+            for _ in 0..<100 {
+                if !model.isRunning { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            precondition(!model.isRunning, "grep cleanup did not complete")
+            print(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self))
+            return
+        }
         let model = FileContentSearchModel()
         defer { model.stop() }
         model.sync(root: CommandLine.arguments[1])
@@ -414,6 +483,12 @@ __attribute__((destructor)) static void report_reads(void) {
         self.assertFalse(result["failed"], "grep failed")
         return result
 
+    def search_options(self, query, **options):
+        payload = {"root": str(self.root), "query": query, **options}
+        result = json.loads(self.run_probe([str(self.helper), "--options", json.dumps(payload)], timeout=8).stdout)
+        self.assertFalse(result["running"], "grep did not complete")
+        return result
+
     def read_environment(self, path, mode):
         return dict(self.environment, DYLD_INSERT_LIBRARIES=str(self.interposer),
                     ZSHELL_TEST_READ_PATH=str(path.resolve()), ZSHELL_TEST_READ_MODE=mode)
@@ -711,6 +786,152 @@ __attribute__((destructor)) static void report_reads(void) {
                 ])
         blank = self.search("  \n  ")
         self.assertEqual(blank["matches"], [])
+
+    def test_regex_mode_matches_extended_patterns_and_literal_keeps_metacharacters(self):
+        (self.root / "sample.txt").write_text("foo.bar\nfooxbar\nfoo\\.bar\nfoo|baz\nbaz\n-flag\n")
+        regex_dot = self.search_options(r"foo\.bar", regex=True)
+        self.assertFalse(regex_dot["failed"])
+        self.assertEqual([hit["content"] for hit in regex_dot["matches"]], ["foo.bar"])
+
+        literal_dot = self.search_options(r"foo\.bar", regex=False)
+        self.assertFalse(literal_dot["failed"])
+        self.assertEqual([hit["content"] for hit in literal_dot["matches"]], [r"foo\.bar"])
+
+        regex_alt = self.search_options("foo|baz", regex=True)
+        self.assertFalse(regex_alt["failed"])
+        self.assertEqual([hit["line"] for hit in regex_alt["matches"]], [1, 2, 3, 4, 5])
+
+        literal_alt = self.search_options("foo|baz", regex=False)
+        self.assertFalse(literal_alt["failed"])
+        self.assertEqual([hit["content"] for hit in literal_alt["matches"]], ["foo|baz"])
+
+        dash_regex = self.search_options("-fl.g", regex=True)
+        self.assertFalse(dash_regex["failed"])
+        self.assertEqual([hit["content"] for hit in dash_regex["matches"]], ["-flag"])
+
+        newline_regex = self.search_options("^baz$\n", regex=True)
+        self.assertFalse(newline_regex["failed"])
+        self.assertEqual([hit["content"] for hit in newline_regex["matches"]], ["baz"])
+
+    def test_invalid_regex_surfaces_failure_message_and_recovers(self):
+        (self.root / "sample.txt").write_text("needle\n")
+        result = self.search_options("[unclosed", regex=True, followUpQuery="needle", followUpRegex=True)
+        self.assertTrue(result["failed"])
+        self.assertEqual(result["matches"], [])
+        self.assertIn("grep:", result["failureMessage"])
+        follow_up = result["followUp"]
+        self.assertFalse(follow_up["running"])
+        self.assertFalse(follow_up["failed"])
+        self.assertIsNone(follow_up["failureMessage"])
+        self.assertEqual(follow_up["matches"], [{"path": "sample.txt", "line": 1, "content": "needle"}])
+
+    def test_whole_word_and_case_sensitivity_combinations(self):
+        (self.root / "words.txt").write_text("foo bar\nfoobar\nmyfoo\nFoo\nfoo.bar\nbaz\nbazaar\n")
+        literal_word = self.search_options("foo", wholeWord=True, caseSensitive=True)
+        self.assertFalse(literal_word["failed"])
+        self.assertEqual([hit["line"] for hit in literal_word["matches"]], [1, 5])
+
+        literal_word_icase = self.search_options("foo", wholeWord=True, caseSensitive=False)
+        self.assertFalse(literal_word_icase["failed"])
+        self.assertEqual([hit["line"] for hit in literal_word_icase["matches"]], [1, 4, 5])
+
+        regex_word_cs = self.search_options("Foo|baz", regex=True, wholeWord=True, caseSensitive=True)
+        self.assertFalse(regex_word_cs["failed"])
+        self.assertEqual([hit["line"] for hit in regex_word_cs["matches"]], [4, 6])
+
+        regex_word_ci = self.search_options("Foo|baz", regex=True, wholeWord=True, caseSensitive=False)
+        self.assertFalse(regex_word_ci["failed"])
+        self.assertEqual([hit["line"] for hit in regex_word_ci["matches"]], [1, 4, 5, 6])
+
+    def test_include_and_exclude_globs_and_directory_exclusions(self):
+        (self.root / "a.swift").write_text("needle\n")
+        (self.root / "b.md").write_text("needle\n")
+        (self.root / "c.tmp").write_text("needle\n")
+        (self.root / "-skip.swift").write_text("needle\n")
+        (self.root / "ignored_dir").mkdir()
+        (self.root / "ignored_dir/d.swift").write_text("needle\n")
+        (self.root / "space dir").mkdir()
+        (self.root / "space dir/e.swift").write_text("needle\n")
+        (self.root / "sub").mkdir()
+        (self.root / "sub/f.swift").write_text("needle\n")
+
+        one_include = self.search_options("needle", include="*.swift")
+        self.assertFalse(one_include["failed"])
+        self.assertEqual(
+            {hit["path"] for hit in one_include["matches"]},
+            {"a.swift", "-skip.swift", "ignored_dir/d.swift", "space dir/e.swift", "sub/f.swift"},
+        )
+
+        multi_include = self.search_options("needle", include=" *.swift , *.md ")
+        self.assertFalse(multi_include["failed"])
+        self.assertEqual(
+            {hit["path"] for hit in multi_include["matches"]},
+            {"a.swift", "b.md", "-skip.swift", "ignored_dir/d.swift", "space dir/e.swift", "sub/f.swift"},
+        )
+
+        exclude_files_and_dirs = self.search_options(
+            "needle",
+            exclude="*.tmp, -skip.swift, ignored_dir/, space dir///",
+        )
+        self.assertFalse(exclude_files_and_dirs["failed"])
+        self.assertEqual(
+            {hit["path"] for hit in exclude_files_and_dirs["matches"]},
+            {"a.swift", "b.md", "sub/f.swift"},
+        )
+
+        combined = self.search_options(
+            "needle",
+            include="*.swift, *.tmp",
+            exclude="*.tmp, -skip.swift, ignored_dir/, space dir/",
+        )
+        self.assertFalse(combined["failed"])
+        self.assertEqual({hit["path"] for hit in combined["matches"]}, {"a.swift", "sub/f.swift"})
+
+        slash_only_exclude = self.search_options("needle", include="*.md", exclude="///")
+        self.assertFalse(slash_only_exclude["failed"])
+        self.assertEqual({hit["path"] for hit in slash_only_exclude["matches"]}, {"b.md"})
+
+    def test_parsed_globs_trims_drops_invalid_and_caps_at_32(self):
+        # Empty/whitespace-only entries yield no active filters.
+        for raw in ["", " , , \t\n "]:
+            with self.subTest(raw=raw):
+                result = json.loads(self.run_probe([str(self.helper), "--parse-globs", raw], timeout=8).stdout)
+                self.assertEqual(result, {"parsed": [], "active": False})
+
+        # Pass embedded newlines, carriage returns, and spaces via a direct Swift harness flag?
+        # CommandLine arguments cannot carry NUL bytes on POSIX, so check parsedGlobs in a tiny swift snippet.
+        probe = Path(self.build.name) / "glob-parse-probe.swift"
+        probe.write_text(r'''
+import Foundation
+@main struct GlobParseProbe {
+    @MainActor static func main() {
+        let valid = FileContentSearchModel.parsedGlobs(from: " *.swift , , \t*.md\n , a\nb, c\r\nd, e\0f ")
+        precondition(valid == ["*.swift", "*.md"], "unexpected parsed globs: \(valid)")
+        let model = FileContentSearchModel()
+        model.includeGlobs = " , a\0b , c\nd "
+        precondition(!model.hasActiveFileFilters)
+        model.excludeGlobs = "*.lock"
+        precondition(model.hasActiveFileFilters)
+        let many = (["", "bad\0one", "bad\ntwo", "bad\rthree", "  "] + (1...40).map { "*.ext\($0)" }).joined(separator: ",")
+        let capped = FileContentSearchModel.parsedGlobs(from: many)
+        precondition(capped.count == 32, "expected 32 globs, got \(capped.count)")
+        precondition(capped.first == "*.ext1" && capped.last == "*.ext32")
+        print("ok")
+    }
+}
+''')
+        binary = Path(self.build.name) / "glob-parse-probe"
+        command = [
+            "swiftc", "-parse-as-library", "-swift-version", "5",
+            "-default-isolation", "MainActor",
+            "-module-cache-path", str(Path(self.build.name) / "modules"),
+            str(MAC / "zshell/FileContentSearchModel.swift"),
+            str(MAC / "tests/fixtures/SearchCommandSettingsFixture.swift"),
+            str(MAC / "zshell/MainActorIsolation.swift"),
+            str(probe), "-o", str(binary),
+        ]
+        subprocess.run(command, check=True)
+        self.assertEqual(subprocess.check_output([str(binary)], text=True).strip(), "ok")
 
     def test_deallocating_model_terminates_running_grep_and_releases_model(self):
         pid_file = self.root / "grep.pid"

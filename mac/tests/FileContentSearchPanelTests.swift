@@ -35,6 +35,7 @@ struct FileContentSearchPanelTests {
         model.sync(root: root)
         model.query = CommandLine.arguments[3]
         if mode == "remount" { try search(model) }
+        if mode == "controls" { model.activate() }
 
         var opened: [FileContentSearchModel.Match] = []
         let panel = FileContentSearchPanel(frame: NSRect(x: 0, y: 0, width: 420, height: 500))
@@ -68,6 +69,10 @@ struct FileContentSearchPanelTests {
             let folder = (root as NSString).appendingPathComponent("nested")
             let other = (root as NSString).appendingPathComponent("empty")
             model.isCaseSensitive = true
+            model.isWholeWord = true
+            model.isRegularExpression = true
+            model.includeGlobs = "*.txt"
+            model.excludeGlobs = "*.tmp"
             model.activate(in: folder)
             try search(model)
             let revision = model.resultRevision
@@ -113,8 +118,18 @@ struct FileContentSearchPanelTests {
             model.sync(root: folder)
             try waitForCallbacks()
             guard model.folderPath == nil, model.matches.isEmpty, !model.isRunning, model.query == CommandLine.arguments[3],
-                model.isCaseSensitive, model.failureMessage == nil
+                model.isCaseSensitive, model.isWholeWord, model.isRegularExpression,
+                model.includeGlobs == "*.txt", model.excludeGlobs == "*.tmp", model.failureMessage == nil
             else { throw failure("A different project root retained folder results or dropped the search options") }
+        } else if mode == "controls" {
+            try exerciseControlsAndNarrowLayout(root: root, model: model, panel: panel, table: table, window: window)
+            result["controls"] = snapshot(model, panel: panel, table: table)
+            result["controlsPassed"] = true
+            result["hasActiveFileFilters"] = model.hasActiveFileFilters
+            result["isWholeWord"] = model.isWholeWord
+            result["isRegularExpression"] = model.isRegularExpression
+            result["includeGlobs"] = model.includeGlobs
+            result["excludeGlobs"] = model.excludeGlobs
         } else if mode == "settings" || mode == "settings-running" {
             let saved = model.matches
             let query = model.query
@@ -172,6 +187,203 @@ struct FileContentSearchPanelTests {
         result["offscreenSafe"] = QuickTerminalOffscreen.isSafe()
         result["windowVisible"] = window.isVisible
         print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self))
+    }
+
+    private static func exerciseControlsAndNarrowLayout(
+        root: String, model: FileContentSearchModel, panel: FileContentSearchPanel,
+        table: NSTableView, window: NSWindow
+    ) throws {
+        func buttons(in view: NSView) -> [NSButton] {
+            descendants(view).compactMap { $0 as? NSButton }
+        }
+        func textFields(in view: NSView) -> [NSTextField] {
+            descendants(view).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        }
+        func findButton(label: String, in view: NSView) throws -> NSButton {
+            guard let button = buttons(in: view).first(where: { $0.accessibilityLabel() == label }) else {
+                throw failure("Missing button with accessibility label: \(label)")
+            }
+            return button
+        }
+        func findField(label: String, in view: NSView) throws -> NSTextField {
+            guard let field = textFields(in: view).first(where: { $0.accessibilityLabel() == label }) else {
+                throw failure("Missing field with accessibility label: \(label)")
+            }
+            return field
+        }
+        func rectInPanel(_ view: NSView, of host: NSView) -> NSRect {
+            view.convert(view.bounds, to: host)
+        }
+        func verifyNoOverlap(_ a: NSView, _ b: NSView, in host: NSView, label: String) throws {
+            let ra = rectInPanel(a, of: host)
+            let rb = rectInPanel(b, of: host)
+            if ra.intersects(rb) {
+                throw failure("Controls overlap (\(label)): \(ra) vs \(rb)")
+            }
+        }
+        func verifyInside(_ view: NSView, in host: NSView, label: String) throws {
+            let rect = rectInPanel(view, of: host)
+            if rect.minX < -0.5 || rect.maxX > host.bounds.width + 0.5 || rect.width <= 0 || rect.height <= 0 {
+                throw failure("Control out of bounds (\(label)) at width \(host.bounds.width): \(rect)")
+            }
+        }
+
+        let caseButton = try findButton(label: String(localized: "Match Case"), in: panel)
+        let wholeWordButton = try findButton(label: String(localized: "Match Whole Word"), in: panel)
+        let regexButton = try findButton(label: String(localized: "Use Regular Expression"), in: panel)
+        let filtersButton = try findButton(label: String(localized: "Filter Files"), in: panel)
+        let closeButton = try findButton(label: String(localized: "Close Search"), in: panel)
+        let searchField = try findField(label: String(localized: "Search File Contents"), in: panel)
+        let includeField = try findField(label: String(localized: "Files to include (e.g. *.swift, *.ts)"), in: panel)
+        let excludeField = try findField(label: String(localized: "Files to exclude (e.g. *.lock, dist/)"), in: panel)
+
+        guard
+            wholeWordButton.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int
+                == NSUnderlineStyle.single.rawValue
+        else { throw failure("Match Whole Word button should underline 'ab'") }
+        guard caseButton.state == .off, wholeWordButton.state == .off, regexButton.state == .off,
+            includeField.isHiddenOrHasHiddenAncestor, excludeField.isHiddenOrHasHiddenAncestor,
+            filtersButton.isAccessibilityExpanded() == false
+        else { throw failure("Controls did not start in default collapsed/off state") }
+
+        // Check narrow widths (220pt and minimum 180pt) both collapsed and expanded.
+        for width in [CGFloat(220), CGFloat(180)] {
+            panel.frame = NSRect(x: 0, y: 0, width: width, height: 500)
+            window.setContentSize(panel.frame.size)
+            panel.layoutSubtreeIfNeeded()
+            for (name, view) in [
+                ("searchField", searchField as NSView),
+                ("closeButton", closeButton),
+                ("caseButton", caseButton),
+                ("wholeWordButton", wholeWordButton),
+                ("regexButton", regexButton),
+                ("filtersButton", filtersButton),
+            ] {
+                try verifyInside(view, in: panel, label: "\(name)@\(Int(width))")
+            }
+            guard searchField.bounds.width >= 120 else {
+                throw failure("searchField too narrow at \(Int(width))pt: \(searchField.bounds.width)")
+            }
+            try verifyNoOverlap(searchField, closeButton, in: panel, label: "search/close@\(Int(width))")
+            try verifyNoOverlap(caseButton, wholeWordButton, in: panel, label: "case/word@\(Int(width))")
+            try verifyNoOverlap(wholeWordButton, regexButton, in: panel, label: "word/regex@\(Int(width))")
+            try verifyNoOverlap(regexButton, filtersButton, in: panel, label: "regex/filters@\(Int(width))")
+        }
+
+        // Toggle option buttons via their target/action path.
+        caseButton.state = .on
+        caseButton.performClick(nil)
+        wholeWordButton.performClick(nil)
+        regexButton.performClick(nil)
+        try flushPanelUpdates()
+        // performClick flips pushOnPushOff buttons; caseButton started manually forced on -> toggled off.
+        guard !model.isCaseSensitive, model.isWholeWord, model.isRegularExpression else {
+            throw failure("Toggle buttons did not update model state")
+        }
+        caseButton.performClick(nil)
+        try flushPanelUpdates()
+        guard model.isCaseSensitive else { throw failure("Case button did not turn back on") }
+
+        // Expand file filters and verify expanded layout at 220pt.
+        filtersButton.performClick(nil)
+        panel.frame = NSRect(x: 0, y: 0, width: 220, height: 500)
+        window.setContentSize(panel.frame.size)
+        panel.layoutSubtreeIfNeeded()
+        guard !includeField.isHiddenOrHasHiddenAncestor, !excludeField.isHiddenOrHasHiddenAncestor,
+            filtersButton.isAccessibilityExpanded() == true
+        else { throw failure("Filter button did not expand include/exclude fields") }
+        try verifyInside(includeField, in: panel, label: "includeField@220")
+        try verifyInside(excludeField, in: panel, label: "excludeField@220")
+        try verifyNoOverlap(caseButton, includeField, in: panel, label: "case/include@220")
+        try verifyNoOverlap(includeField, excludeField, in: panel, label: "include/exclude@220")
+        guard includeField.bounds.width >= 180, excludeField.bounds.width >= 180 else {
+            throw failure("Filter fields did not span panel width at 220pt")
+        }
+
+        // Typing into filter fields syncs to the model and marks the filter button active.
+        func resolvedRGBA(_ color: NSColor?, in view: NSView) -> [CGFloat]? {
+            var components: [CGFloat]?
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                guard let srgb = color?.usingColorSpace(.sRGB) else { return }
+                components = [srgb.redComponent, srgb.greenComponent, srgb.blueComponent, srgb.alphaComponent]
+            }
+            return components
+        }
+        func colorsMatch(_ lhs: NSColor?, _ rhs: NSColor, in view: NSView) -> Bool {
+            guard let a = resolvedRGBA(lhs, in: view), let b = resolvedRGBA(rhs, in: view) else { return false }
+            return zip(a, b).allSatisfy { abs($0 - $1) < 0.001 }
+        }
+        includeField.stringValue = "*.swift"
+        panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: includeField))
+        excludeField.stringValue = "*.tmp, skip_dir/"
+        panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: excludeField))
+        try flushPanelUpdates()
+        guard model.includeGlobs == "*.swift", model.excludeGlobs == "*.tmp, skip_dir/",
+            model.hasActiveFileFilters, colorsMatch(filtersButton.contentTintColor, Theme.accent, in: panel)
+        else { throw failure("Typing in filter fields did not sync model or accent tint") }
+
+        // Return inside includeField and excludeField runs the search.
+        model.query = "Foo\\.bar|needle"
+        try flushPanelUpdates()
+        guard panel.control(includeField, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))) else {
+            throw failure("Return in includeField was not handled")
+        }
+        try wait("includeField search did not complete") { !model.isRunning }
+        try flushPanelUpdates()
+        guard model.matches.count == 1, model.matches[0].path == "keep.swift" else {
+            throw failure("Filtered search from includeField returned unexpected matches: \(model.matches)")
+        }
+
+        excludeField.stringValue = "skip_dir/"
+        panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: excludeField))
+        guard panel.control(excludeField, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))) else {
+            throw failure("Return in excludeField was not handled")
+        }
+        try wait("excludeField search did not complete") { !model.isRunning }
+        try flushPanelUpdates()
+
+        // Remounting while filters are active opens expanded and retains values.
+        let remounted = FileContentSearchPanel(frame: NSRect(x: 0, y: 0, width: 240, height: 500))
+        remounted.configure(model: model, fontScale: 1) { _ in }
+        let remountInclude = try findField(label: String(localized: "Files to include (e.g. *.swift, *.ts)"), in: remounted)
+        let remountExclude = try findField(label: String(localized: "Files to exclude (e.g. *.lock, dist/)"), in: remounted)
+        guard !remountInclude.isHiddenOrHasHiddenAncestor, remountInclude.stringValue == "*.swift",
+            remountExclude.stringValue == "skip_dir/"
+        else { throw failure("Remounted panel did not restore active filter disclosure") }
+
+        // Escape in a filter field deactivates the search while preserving options.
+        model.activate()
+        guard panel.control(includeField, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:))) else {
+            throw failure("Escape in includeField was not handled")
+        }
+        try waitForCallbacks()
+        guard !model.isActive, model.isCaseSensitive, model.isWholeWord, model.isRegularExpression,
+            model.includeGlobs == "*.swift", model.excludeGlobs == "skip_dir/"
+        else { throw failure("Escape from filter field did not deactivate while preserving options") }
+
+        // Exercise live localization refresh on AppLocalization.didChange.
+        #if ZSHELL_BUILT_APP
+            AppLocalization.apply(.simplifiedChinese)
+            try waitForCallbacks()
+            let zhCase = try findButton(label: "区分大小写", in: panel)
+            _ = try findButton(label: "全字匹配", in: panel)
+            _ = try findButton(label: "使用正则表达式", in: panel)
+            _ = try findButton(label: "筛选文件", in: panel)
+            _ = try findField(label: "包含的文件（如 *.swift, *.ts）", in: panel)
+            _ = try findField(label: "排除的文件（如 *.lock, dist/）", in: panel)
+            guard zhCase.toolTip == "区分大小写" else {
+                throw failure("AppLocalization.didChange did not refresh tooltip")
+            }
+            AppLocalization.apply(.english)
+            try waitForCallbacks()
+            _ = try findButton(label: "Match Whole Word", in: panel)
+            AppLocalization.apply(.system)
+            try waitForCallbacks()
+        #else
+            NotificationCenter.default.post(name: AppLocalization.didChange, object: nil)
+            try flushPanelUpdates()
+            _ = try findButton(label: "Match Whole Word", in: panel)
+        #endif
     }
 
     private static func search(_ model: FileContentSearchModel) throws {

@@ -57,12 +57,18 @@ class FileContentSearchPanelTests(unittest.TestCase):
                         "-Xlinker", "-rpath", "-Xlinker", str(products),
                         "-Xlinker", "-rpath", "-Xlinker", str(library.parent)]
         else:
+            theme_stub = temporary / "ThemeStub.swift"
+            theme_stub.write_text(
+                "import AppKit\n@MainActor enum Theme { static let accent = NSColor.systemBlue }\n"
+            )
             command += [str(MAC / "zshell/FileContentSearchModel.swift"),
                         str(MAC / "zshell/FileContentSearchView.swift"),
+                        str(MAC / "zshell/AppLocalization.swift"),
                         str(MAC / "tests/fixtures/SearchCommandSettingsFixture.swift"),
                         str(MAC / "zshell/ScrollEdgeMotion.swift"),
                         str(MAC / "zshell/CenteredIconButtonCell.swift"),
-                        str(MAC / "zshell/MainActorIsolation.swift")]
+                        str(MAC / "zshell/MainActorIsolation.swift"),
+                        str(theme_stub)]
         command += [str(MAC / "tests/FileContentSearchPanelTests.swift"),
                     str(MAC / "tests/QuickTerminalOffscreen.swift"), "-o", str(cls.helper)]
         subprocess.run(command, cwd=MAC.parent, check=True)
@@ -150,6 +156,20 @@ class FileContentSearchPanelTests(unittest.TestCase):
         self.assertCountEqual(result["reopened"]["matches"], expected + [
             {"path": "outside.txt", "line": 1, "content": "needle outside"},
         ])
+
+    def test_controls_filters_narrow_layout_and_localization_refresh(self):
+        (self.root / "keep.swift").write_text("Foo.bar\nFoo.barx\n")
+        (self.root / "skip.tmp").write_text("Foo.bar\n")
+        (self.root / "skip_dir").mkdir()
+        (self.root / "skip_dir/ignored.swift").write_text("Foo.bar\n")
+        result = self.probe("controls", query="Foo.bar")
+        self.assertTrue(result["controlsPassed"])
+        self.assertTrue(result["hasActiveFileFilters"])
+        self.assertTrue(result["isWholeWord"])
+        self.assertTrue(result["isRegularExpression"])
+        self.assertEqual(result["includeGlobs"], "*.swift")
+        self.assertEqual(result["excludeGlobs"], "skip_dir/")
+        self.assert_rows(result["controls"], [{"path": "keep.swift", "line": 1, "content": "Foo.bar"}])
 
     def test_disabled_search_preserves_context_and_restarts_when_enabled(self):
         _, _, expected = self.write_matches()
