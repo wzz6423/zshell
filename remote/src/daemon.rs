@@ -4,6 +4,7 @@ use crate::paste::{PasteBatch, PasteStore};
 use crate::protocol::*;
 use crate::session::{compact_session_info, Attachment, Session, SessionInfo};
 use crate::transport::*;
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -409,7 +410,7 @@ impl Daemon {
         match request.kind.as_str() {
             "hello" => Ok(
                 json!({ "instanceID": self.instance_id, "protocolVersion": VERSION, "platform": std::env::consts::OS,
-                    "daemonPID": std::process::id(), "capabilities": ["agentHistory", "agentResume", "agentFork", "processes"] }),
+                    "daemonPID": std::process::id(), "capabilities": ["agentHistory", "agentResume", "agentFork", "processes", "catalogPagination"] }),
             ),
             "projects" => {
                 let sessions = self.sessions.lock().unwrap();
@@ -436,8 +437,18 @@ impl Daemon {
                     .filter(|info| info.project == project)
                     .collect();
                 drop(sessions);
-                infos.sort_by(|first, second| first.started_at.total_cmp(&second.started_at));
-                fit_session_list(infos, response_result_budget(request)?)
+                infos.sort_by(|first, second| {
+                    first
+                        .started_at
+                        .total_cmp(&second.started_at)
+                        .then_with(|| first.session_id.cmp(&second.session_id))
+                });
+                let budget = response_result_budget(request)?;
+                if let Some(raw_offset) = request.offset {
+                    paginate_session_list(infos, raw_offset, budget)
+                } else {
+                    fit_session_list(infos, budget)
+                }
             }
             "agentHistory" => {
                 let project = self.existing_project_path(
@@ -446,10 +457,13 @@ impl Daemon {
                         .as_deref()
                         .ok_or_else(|| invalid("A project directory is required"))?,
                 )?;
-                fit_agent_history(
-                    self.history.list(&project),
-                    response_result_budget(request)?,
-                )
+                let budget = response_result_budget(request)?;
+                let conversations = self.history.list(&project);
+                if let Some(raw_offset) = request.offset {
+                    paginate_agent_history(conversations, raw_offset, budget)
+                } else {
+                    fit_agent_history(conversations, budget)
+                }
             }
             "agentResume" | "agentFork" => {
                 let project = project_path(
@@ -787,6 +801,143 @@ fn session_info_value(request: &Frame, info: SessionInfo) -> io::Result<Value> {
     let info = compact_session_info(info, budget)
         .ok_or_else(|| invalid("Remote session metadata exceeds 256 KiB"))?;
     Ok(json!(info))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogPage<T> {
+    items: Vec<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_offset: Option<u64>,
+    total: usize,
+}
+
+fn finalize_catalog_page<T: Serialize>(
+    page: CatalogPage<T>,
+    budget: usize,
+    too_large_message: &str,
+) -> io::Result<Value> {
+    let value = serde_json::to_value(page).map_err(invalid)?;
+    if json_len(&value)? > budget {
+        return Err(invalid(too_large_message));
+    }
+    Ok(value)
+}
+
+fn catalog_page_item_budget(
+    budget: usize,
+    total: usize,
+    too_large_message: &str,
+) -> io::Result<usize> {
+    // Measure with Some(total) so the wrapper reserves enough bytes for any
+    // nextOffset value (or none when the page reaches the end).
+    let wrapper_overhead = json_len(&CatalogPage::<Value> {
+        items: Vec::new(),
+        next_offset: Some(total as u64),
+        total,
+    })?;
+    budget
+        .checked_sub(wrapper_overhead)
+        .ok_or_else(|| invalid(too_large_message))
+}
+
+fn paginate_agent_history(
+    conversations: Vec<Conversation>,
+    raw_offset: u64,
+    budget: usize,
+) -> io::Result<Value> {
+    let total = conversations.len();
+    let offset = usize::try_from(raw_offset).unwrap_or(usize::MAX);
+    if offset >= total {
+        return finalize_catalog_page(
+            CatalogPage::<Conversation> {
+                items: Vec::new(),
+                next_offset: None,
+                total,
+            },
+            budget,
+            "Agent conversation history exceeds 256 KiB",
+        );
+    }
+    let item_budget =
+        catalog_page_item_budget(budget, total, "Agent conversation history exceeds 256 KiB")?;
+    let mut page = Vec::new();
+    let mut used = 0usize;
+    for conversation in conversations.into_iter().skip(offset) {
+        let len = json_len(&conversation)?;
+        let added = if page.is_empty() { len } else { len + 1 };
+        if page.is_empty() && len > item_budget {
+            return Err(invalid("Agent conversation history entry exceeds 256 KiB"));
+        }
+        if used.saturating_add(added) > item_budget {
+            break;
+        }
+        used += added;
+        page.push(conversation);
+    }
+    let next_index = offset + page.len();
+    let next_offset = (next_index < total).then_some(next_index as u64);
+    debug_assert!(next_offset.is_none_or(|next| next > raw_offset && !page.is_empty()));
+    finalize_catalog_page(
+        CatalogPage {
+            items: page,
+            next_offset,
+            total,
+        },
+        budget,
+        "Agent conversation history entry exceeds 256 KiB",
+    )
+}
+
+fn paginate_session_list(
+    infos: Vec<SessionInfo>,
+    raw_offset: u64,
+    budget: usize,
+) -> io::Result<Value> {
+    let total = infos.len();
+    let offset = usize::try_from(raw_offset).unwrap_or(usize::MAX);
+    if offset >= total {
+        return finalize_catalog_page(
+            CatalogPage::<SessionInfo> {
+                items: Vec::new(),
+                next_offset: None,
+                total,
+            },
+            budget,
+            "Session list exceeds 256 KiB",
+        );
+    }
+    let item_budget = catalog_page_item_budget(budget, total, "Session list exceeds 256 KiB")?;
+    let mut page = Vec::new();
+    let mut used = 0usize;
+    for info in infos.into_iter().skip(offset) {
+        let len = json_len(&info)?;
+        let added = if page.is_empty() { len } else { len + 1 };
+        if page.is_empty() && len > item_budget {
+            // Compact a single oversized session so pagination still advances.
+            let compacted = compact_session_info(info, item_budget)
+                .ok_or_else(|| invalid("Session entry exceeds 256 KiB"))?;
+            page.push(compacted);
+            break;
+        }
+        if used.saturating_add(added) > item_budget {
+            break;
+        }
+        used += added;
+        page.push(info);
+    }
+    let next_index = offset + page.len();
+    let next_offset = (next_index < total).then_some(next_index as u64);
+    debug_assert!(next_offset.is_none_or(|next| next > raw_offset && !page.is_empty()));
+    finalize_catalog_page(
+        CatalogPage {
+            items: page,
+            next_offset,
+            total,
+        },
+        budget,
+        "Session entry exceeds 256 KiB",
+    )
 }
 
 fn fit_agent_history(conversations: Vec<Conversation>, budget: usize) -> io::Result<Value> {
