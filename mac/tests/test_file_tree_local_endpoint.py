@@ -112,6 +112,9 @@ class FileTreeLocalEndpointTests(unittest.TestCase):
     def test_unchanged_remote_selection_preserves_expanded_rows(self):
         self.evaluate("remote-stable")
 
+    def test_remote_auth_is_preserved_across_sidebar_refresh(self):
+        self.evaluate("remote-auth-preserved")
+
     def test_late_remote_results_cannot_change_local_or_empty_state(self):
         for scenario in ("late-local-success", "late-local-failure",
                          "late-empty-success", "late-empty-failure"):

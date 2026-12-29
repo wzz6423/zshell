@@ -212,7 +212,15 @@ struct RightSidebarView: View {
             // Git is driven solely by ContentView.syncGit, which already
             // configured the endpoint and remote root — syncing git here
             // with a local root would clobber that.
-            fileTree.configureRemote(project.remoteEndpoint)
+            if case .remote(let source) = project.fileSource {
+                fileTree.configureRemote(
+                    source.endpoint,
+                    authentication: source.authentication,
+                    credentialID: source.credentialID
+                )
+            } else {
+                fileTree.configureRemote(nil)
+            }
             fileTree.sync(root: project.remoteEndpoint == nil ? "" : project.remoteDirectory ?? "~")
             // A shared session's processes live on its host; a plain SSH
             // terminal only runs the local ssh client, so it has none to list.
