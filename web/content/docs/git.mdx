@@ -91,9 +91,20 @@ Type a message and use the commit button, or pick from its menu:
 - **Amend Last Commit** — fold the staged changes into the previous commit
 - **Stage All & Amend**
 
-Recent commits are listed below, with **Copy Commit Hash** and **Copy Commit
-Message** in their context menus. When a commit has a tag, its badge shows the
-tag. Hover the row to read all of its tags and branch references.
+Recent commits are listed below, with **Copy Commit Hash**, **Copy Commit
+Message**, **Create Branch from Commit**, **Cherry-Pick Commit**, and
+**Revert Commit** in their context menus (and via **View → Git** or the
+command palette when a commit is selected). When a commit has a tag, its badge
+shows the tag. Hover the row to read all of its tags and branch references.
+
+- **Create Branch from Commit** validates the branch name and lets you choose
+  whether to switch to the new branch immediately (**Switch to new branch**,
+  enabled by default).
+- **Cherry-Pick Commit** and **Revert Commit** ask for confirmation showing the
+  commit and target branch before running. Multi-parent merge commits are
+  refused cleanly so you can run them from the terminal with an explicit `-m`
+  mainline parent. If conflicts occur, Zshell refreshes status immediately and
+  shows instructions to resolve them or abort from the terminal.
 
 Expanding a commit shows up to 200 changed files; larger commits show how many additional files are omitted.
 

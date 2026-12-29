@@ -847,6 +847,188 @@ final class GitStatusModel: nonisolated ObservableObject {
         )
     }
 
+    /// Accepts 7 to 64 ASCII hexadecimal digits so a commit identifier can
+    /// never be parsed by Git as a flag or arbitrary revision expression.
+    nonisolated static func isValidCommitHash(_ hash: String) -> Bool {
+        guard (7 ... 64).contains(hash.count) else { return false }
+        return hash.utf8.allSatisfy { byte in
+            (48 ... 57).contains(byte) || (65 ... 70).contains(byte) || (97 ... 102).contains(byte)
+        }
+    }
+
+    private nonisolated enum CommitParentLookup {
+        case count(Int)
+        case failure(String)
+    }
+
+    nonisolated private static func commitParentCount(for hash: String, in directory: String) -> CommitParentLookup {
+        let lookup = runGit(["rev-list", "--parents", "-n", "1", hash], in: directory)
+        guard lookup.status == 0 else {
+            let detail = [lookup.stderr, lookup.stdout]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            return .failure(detail ?? String(localized: "Unable to inspect the selected commit."))
+        }
+        guard let line = lookup.stdout.split(whereSeparator: \.isNewline).first else {
+            return .failure(String(localized: "Unable to inspect the selected commit."))
+        }
+        let tokens = line.split(separator: " ", omittingEmptySubsequences: true)
+        guard let resolved = tokens.first, resolved.lowercased().hasPrefix(hash.lowercased()) else {
+            return .failure(String(localized: "Unable to inspect the selected commit."))
+        }
+        return .count(tokens.count - 1)
+    }
+
+    func createBranch(
+        named name: String,
+        fromCommit hash: String,
+        checkout: Bool = true,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        guard AppSettings.shared.isCommandEnabled(.gitCreateBranchFromCommit), !isBusy else {
+            completion?(false)
+            return
+        }
+        guard remoteEndpoint == nil else {
+            failImmediately(
+                String(localized: "Git actions on SSH projects aren’t supported yet."),
+                completion: completion
+            )
+            return
+        }
+        guard Self.isValidCommitHash(hash) else {
+            failImmediately(String(localized: "Invalid commit hash"), completion: completion)
+            return
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            failImmediately(String(localized: "Enter a branch name"), completion: completion)
+            return
+        }
+        guard !trimmed.hasPrefix("-") else {
+            failImmediately(String(localized: "Enter a valid branch name"), completion: completion)
+            return
+        }
+        perform(
+            label: String(localized: "Create branch \(trimmed)"),
+            commands: [checkout ? ["checkout", "-b", trimmed, hash] : ["branch", trimmed, hash]],
+            requiresStableHead: checkout,
+            precheck: { directory in
+                let validation = Self.runGit(["check-ref-format", "--branch", trimmed], in: directory)
+                guard validation.status != 0 else { return nil }
+                let detail = [validation.stderr, validation.stdout]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+                return detail ?? String(localized: "Enter a valid branch name")
+            },
+            completion: completion
+        )
+    }
+
+    func cherryPickCommit(
+        _ hash: String,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        guard AppSettings.shared.isCommandEnabled(.gitCherryPickCommit), !isBusy else {
+            completion?(false)
+            return
+        }
+        guard remoteEndpoint == nil else {
+            failImmediately(
+                String(localized: "Git actions on SSH projects aren’t supported yet."),
+                completion: completion
+            )
+            return
+        }
+        guard Self.isValidCommitHash(hash) else {
+            failImmediately(String(localized: "Invalid commit hash"), completion: completion)
+            return
+        }
+        let shortHash = String(hash.prefix(7))
+        perform(
+            label: String(
+                localized: "Cherry-pick \(shortHash)",
+                comment: "Label for a cherry-pick Git operation. The placeholder is the short commit hash."
+            ),
+            commands: [["cherry-pick", hash]],
+            precheck: { directory in
+                switch Self.commitParentCount(for: hash, in: directory) {
+                case .count(let parentCount) where parentCount > 1:
+                    // Never guess `-m 1`; merge replay semantics depend on which parent is the mainline.
+                    return String(
+                        localized:
+                            "Merge commits cannot be cherry-picked automatically. Cherry-pick from the terminal with an explicit mainline parent."
+                    )
+                case .count:
+                    return nil
+                case .failure(let message):
+                    return message
+                }
+            },
+            onFailure: { directory, _, _ in
+                let check = Self.runGit(["rev-parse", "--verify", "-q", "CHERRY_PICK_HEAD"], in: directory)
+                guard check.status == 0 else { return nil }
+                return String(
+                    localized:
+                        "Cherry-pick paused due to conflicts. Resolve the conflicted files and continue, or run `git cherry-pick --abort` from the terminal."
+                )
+            },
+            completion: completion
+        )
+    }
+
+    func revertCommit(
+        _ hash: String,
+        completion: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        guard AppSettings.shared.isCommandEnabled(.gitRevertCommit), !isBusy else {
+            completion?(false)
+            return
+        }
+        guard remoteEndpoint == nil else {
+            failImmediately(
+                String(localized: "Git actions on SSH projects aren’t supported yet."),
+                completion: completion
+            )
+            return
+        }
+        guard Self.isValidCommitHash(hash) else {
+            failImmediately(String(localized: "Invalid commit hash"), completion: completion)
+            return
+        }
+        let shortHash = String(hash.prefix(7))
+        perform(
+            label: String(
+                localized: "Revert \(shortHash)",
+                comment: "Label for a revert Git operation. The placeholder is the short commit hash."
+            ),
+            commands: [["revert", "--no-edit", hash]],
+            precheck: { directory in
+                switch Self.commitParentCount(for: hash, in: directory) {
+                case .count(let parentCount) where parentCount > 1:
+                    // Never guess `-m 1`; merge revert semantics depend on which parent is the mainline.
+                    return String(
+                        localized:
+                            "Merge commits cannot be reverted automatically. Revert from the terminal with an explicit mainline parent."
+                    )
+                case .count:
+                    return nil
+                case .failure(let message):
+                    return message
+                }
+            },
+            onFailure: { directory, _, _ in
+                let check = Self.runGit(["rev-parse", "--verify", "-q", "REVERT_HEAD"], in: directory)
+                guard check.status == 0 else { return nil }
+                return String(
+                    localized:
+                        "Revert paused due to conflicts. Resolve the conflicted files and continue, or run `git revert --abort` from the terminal."
+                )
+            },
+            completion: completion
+        )
+    }
+
     func createWorktree(
         at directory: String,
         forBranch branchName: String,
@@ -1142,6 +1324,8 @@ final class GitStatusModel: nonisolated ObservableObject {
         requiresStableHead: Bool = true,
         requiresStableUpstream: Bool = false,
         expectedStash: (reference: String, oid: String)? = nil,
+        precheck: (@Sendable (_ directory: String) -> String?)? = nil,
+        onFailure: (@Sendable (_ directory: String, _ exitCode: Int32, _ output: String) -> String?)? = nil,
         worktreeOperation: (@Sendable (String) async throws -> String)? = nil,
         completion: (@MainActor (Bool) -> Void)? = nil
     ) {
@@ -1244,6 +1428,12 @@ final class GitStatusModel: nonisolated ObservableObject {
                     }
                 }
 
+                if let precheck, let message = precheck(dir) {
+                    return CommandBatchResult(
+                        output: message, failureCode: -1, failureMessage: message
+                    )
+                }
+
                 if let worktreeOperation {
                     do {
                         return CommandBatchResult(output: try await worktreeOperation(dir), failureCode: nil, failureMessage: nil)
@@ -1263,7 +1453,12 @@ final class GitStatusModel: nonisolated ObservableObject {
                     if run.status != 0 {
                         let fallback = String(localized: "Git command failed")
                         failureCode = run.status
-                        failureMessage = text.isEmpty ? fallback : text
+                        if let custom = onFailure?(dir, run.status, text) {
+                            transcript.append(custom)
+                            failureMessage = custom
+                        } else {
+                            failureMessage = text.isEmpty ? fallback : text
+                        }
                         break
                     }
                 }

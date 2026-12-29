@@ -345,6 +345,9 @@ enum AppCommand: String, CaseIterable {
     case gitCopyChangedPaths = "git-copy-changed-paths"
     case gitCopyCommitHash = "git-copy-commit-hash"
     case gitCopyCommitMessage = "git-copy-commit-message"
+    case gitCreateBranchFromCommit = "git-create-branch-from-commit"
+    case gitCherryPickCommit = "git-cherry-pick-commit"
+    case gitRevertCommit = "git-revert-commit"
     case gitCopyRepositoryPath = "git-copy-repository-path"
     case gitRevealRepository = "git-reveal-repository"
     case gitOpenPullRequest = "git-open-pull-request"
@@ -407,7 +410,8 @@ enum AppCommand: String, CaseIterable {
             .gitCreateBranch, .gitSwitchBranch, .gitDeleteBranch, .gitCreateWorktree, .gitRemoveWorktree,
             .gitStash, .gitStashApply, .gitStashPop, .gitStashDrop, .gitCopyStashReference,
             .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
-            .gitCopyCommitHash, .gitCopyCommitMessage, .gitOpenPullRequest, .gitOpenPullRequestChecks,
+            .gitCopyCommitHash, .gitCopyCommitMessage, .gitCreateBranchFromCommit, .gitCherryPickCommit,
+            .gitRevertCommit, .gitOpenPullRequest, .gitOpenPullRequestChecks,
             .gitReviewChanges, .gitMarkReviewed, .gitLoadMoreCommits:
             .git
         case .sessionInfoRefresh, .sessionInfoPortOpen, .copyURL, .terminateProcess, .forceKillProcess,
@@ -600,6 +604,9 @@ enum AppCommand: String, CaseIterable {
         case .gitCopyChangedPaths: String(localized: "Copy Changed Paths")
         case .gitCopyCommitHash: String(localized: "Copy Commit Hash")
         case .gitCopyCommitMessage: String(localized: "Copy Commit Message")
+        case .gitCreateBranchFromCommit: String(localized: "Create Branch from Commit")
+        case .gitCherryPickCommit: String(localized: "Cherry-Pick Commit")
+        case .gitRevertCommit: String(localized: "Revert Commit")
         case .gitCopyRepositoryPath: String(localized: "Copy Repository Path")
         case .gitRevealRepository: String(localized: "Reveal Repository in Finder")
         case .gitOpenPullRequest: String(localized: "Open Pull Request")
