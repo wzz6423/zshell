@@ -20,6 +20,8 @@ final class PaneFocusRingView: NSView {
 
     private(set) var isFocused: Bool
     private(set) var isSplitLayout: Bool
+    private(set) var isBroadcasting = false
+    private(set) var showsBroadcastBadge = false
     private(set) var showsFocusedRing: Bool
     private(set) var focusedOpacity: Double
     private(set) var dimsUnfocusedSplits: Bool
@@ -27,6 +29,7 @@ final class PaneFocusRingView: NSView {
     let cornerRadius: CGFloat
     let drawsInactiveBorder: Bool
     let focusedLineWidth: CGFloat
+    private let broadcastBadge = PaneBroadcastBadgeView(frame: .zero)
 
     /// Defaults to macOS Reduce Motion; tests may override to exercise both
     /// animated and static highlight paths deterministically.
@@ -84,6 +87,8 @@ final class PaneFocusRingView: NSView {
         // Layer-backing keeps the overlay composited above sibling Metal surfaces
         // in pure AppKit split containers and hosts Core Animation flash pulses.
         wantsLayer = true
+        broadcastBadge.isHidden = true
+        addSubview(broadcastBadge)
         setAccessibilityElement(false)
         observeAppearance()
     }
@@ -108,7 +113,24 @@ final class PaneFocusRingView: NSView {
         guard isSplitLayout != split else { return }
         isSplitLayout = split
         if !split { cancelFlash() }
+        broadcastBadge.isHidden = !(split && showsBroadcastBadge)
+        needsLayout = true
         needsDisplay = true
+    }
+
+    func setBroadcasting(_ broadcasting: Bool, showsBadge: Bool = false) {
+        let badgeVisible = broadcasting && showsBadge
+        guard isBroadcasting != broadcasting || showsBroadcastBadge != badgeVisible else { return }
+        isBroadcasting = broadcasting
+        showsBroadcastBadge = badgeVisible
+        broadcastBadge.isHidden = !(isSplitLayout && badgeVisible)
+        if badgeVisible { broadcastBadge.refresh() }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    var isBroadcastBadgeVisible: Bool {
+        !broadcastBadge.isHidden
     }
 
     func triggerFlash() {
@@ -184,7 +206,15 @@ final class PaneFocusRingView: NSView {
         Theme.changes.objectWillChange
             .sink { [weak self] _ in
                 self?.refreshFlashColors()
+                self?.broadcastBadge.refresh()
                 self?.needsDisplay = true
+            }
+            .store(in: &observations)
+        NotificationCenter.default.publisher(for: AppLocalization.didChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.broadcastBadge.refresh()
+                self?.needsLayout = true
             }
             .store(in: &observations)
     }
@@ -207,6 +237,17 @@ final class PaneFocusRingView: NSView {
 
     override func layout() {
         super.layout()
+        let badgeSize = broadcastBadge.intrinsicContentSize
+        let inset: CGFloat = 8
+        let width = min(badgeSize.width, max(0, bounds.width - inset * 2))
+        let height = min(badgeSize.height, max(0, bounds.height - inset * 2))
+        // PaneFocusRingView uses AppKit's default bottom-left origin, so top-right sits at maxY.
+        broadcastBadge.frame = NSRect(
+            x: max(inset, bounds.width - width - inset),
+            y: max(inset, bounds.height - height - inset),
+            width: width,
+            height: height
+        )
         if let flashLayer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -229,8 +270,11 @@ final class PaneFocusRingView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard isSplitLayout else { return }
-        let drawsAccent = isFocused && showsFocusedRing
-        let lineWidth: CGFloat = drawsAccent ? focusedLineWidth : (drawsInactiveBorder ? 1 : 0)
+        let drawsAccent = isBroadcasting || (isFocused && showsFocusedRing)
+        let lineWidth: CGFloat =
+            isBroadcasting
+            ? max(focusedLineWidth, 1.5)
+            : (drawsAccent ? focusedLineWidth : (drawsInactiveBorder ? 1 : 0))
 
         if shouldDimUnfocusedPane {
             let scrimRect = bounds.insetBy(dx: lineWidth, dy: lineWidth)
@@ -253,27 +297,124 @@ final class PaneFocusRingView: NSView {
             ? NSBezierPath(roundedRect: strokeRect, xRadius: cornerRadius, yRadius: cornerRadius)
             : NSBezierPath(rect: strokeRect)
         path.lineWidth = lineWidth
-        (drawsAccent
-            ? Theme.accent.withAlphaComponent(focusedOpacity)
-            : NSColor.labelColor.withAlphaComponent(0.06)).setStroke()
+        let strokeColor: NSColor
+        if isBroadcasting {
+            strokeColor = NSColor.systemOrange.withAlphaComponent(isFocused ? 0.95 : 0.72)
+        } else if drawsAccent {
+            strokeColor = Theme.accent.withAlphaComponent(focusedOpacity)
+        } else {
+            strokeColor = NSColor.labelColor.withAlphaComponent(0.06)
+        }
+        strokeColor.setStroke()
         path.stroke()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         refreshFlashColors()
+        broadcastBadge.refresh()
         needsDisplay = true
+    }
+}
+
+/// Non-interactive pill shown in Quick Terminal panes (which lack pane header bars).
+@MainActor
+private final class PaneBroadcastBadgeView: NSView {
+    private let iconView = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        identifier = .init("terminal-broadcast-badge")
+        wantsLayer = true
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.setAccessibilityElement(false)
+        label.font = .systemFont(ofSize: 10.5, weight: .semibold)
+        label.maximumNumberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+        label.isSelectable = false
+        label.setAccessibilityElement(false)
+        addSubview(iconView)
+        addSubview(label)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        refresh()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let labelSize = label.intrinsicContentSize
+        return NSSize(width: ceil(8 + 12 + 4 + labelSize.width + 8), height: 20)
+    }
+
+    func refresh() {
+        let title = String(localized: "Broadcast")
+        label.stringValue = title
+        label.sizeToFit()
+        iconView.image = NSImage(systemSymbolName: "dot.radiowaves.left.and.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9.5, weight: .semibold))
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let foreground = isDark ? NSColor.systemOrange : NSColor(srgbRed: 0.72, green: 0.36, blue: 0.0, alpha: 1.0)
+        iconView.contentTintColor = foreground
+        label.textColor = foreground
+        setAccessibilityLabel(String(localized: "Broadcasting input to all panes"))
+        setAccessibilityValue(title)
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        iconView.frame = NSRect(x: 8, y: (bounds.height - 12) / 2, width: 12, height: 12)
+        let labelHeight = ceil(label.intrinsicContentSize.height)
+        label.frame = NSRect(
+            x: 24,
+            y: (bounds.height - labelHeight) / 2,
+            width: max(0, bounds.width - 32),
+            height: labelHeight
+        )
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let radius = bounds.height / 2
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        Theme.background.withAlphaComponent(0.92).setFill()
+        path.fill()
+        NSColor.systemOrange.withAlphaComponent(0.16).setFill()
+        path.fill()
+        NSColor.systemOrange.withAlphaComponent(0.8).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refresh()
     }
 }
 
 struct PaneFocusRing: NSViewRepresentable {
     let isFocused: Bool
+    var isBroadcasting = false
 
     func makeNSView(context: Context) -> NSView {
-        PaneFocusRingView(isFocused: isFocused)
+        let view = PaneFocusRingView(isFocused: isFocused)
+        view.setBroadcasting(isBroadcasting, showsBadge: false)
+        return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
-        (view as? PaneFocusRingView)?.setFocused(isFocused)
+        guard let ring = view as? PaneFocusRingView else { return }
+        ring.setFocused(isFocused)
+        ring.setBroadcasting(isBroadcasting, showsBadge: false)
     }
 }

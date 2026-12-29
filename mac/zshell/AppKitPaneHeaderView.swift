@@ -5,6 +5,7 @@ import SwiftUI
 struct PaneHeaderRepresentable: NSViewRepresentable {
     let content: PaneContent
     let isFocused: Bool
+    var isBroadcasting = false
     let allowsMove: Bool
     let focus: () -> Void
     let onMove: (CGPoint) -> Void
@@ -16,7 +17,7 @@ struct PaneHeaderRepresentable: NSViewRepresentable {
 
     func updateNSView(_ view: PaneHeaderNSView, context: Context) {
         view.configure(
-            content: content, isFocused: isFocused, allowsMove: allowsMove,
+            content: content, isFocused: isFocused, isBroadcasting: isBroadcasting, allowsMove: allowsMove,
             focus: focus, onMove: onMove, onMoveEnded: onMoveEnded, onSplit: onSplit, onClose: onClose)
     }
 }
@@ -31,6 +32,7 @@ final class PaneHeaderNSView: NSView {
     private var contentObservation: AnyCancellable?
     private var observations: [AnyCancellable] = []
     private var isFocused = false
+    private var isBroadcasting = false
     private var refreshScheduled = false
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 30) }
@@ -41,6 +43,8 @@ final class PaneHeaderNSView: NSView {
         for publisher in [
             Theme.changes.objectWillChange.eraseToAnyPublisher(),
             AppSettings.shared.objectWillChange.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: AppLocalization.didChange)
+                .map { _ in () }.eraseToAnyPublisher(),
         ] {
             publisher.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.scheduleRefresh() }
                 .store(in: &observations)
@@ -51,7 +55,7 @@ final class PaneHeaderNSView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(
-        content: PaneContent, isFocused: Bool, allowsMove: Bool,
+        content: PaneContent, isFocused: Bool, isBroadcasting: Bool = false, allowsMove: Bool,
         focus: @escaping () -> Void, onMove: @escaping (CGPoint) -> Void,
         onMoveEnded: @escaping () -> Void, onSplit: @escaping (PaneDropEdge) -> Void,
         onClose: @escaping () -> Void
@@ -69,6 +73,7 @@ final class PaneHeaderNSView: NSView {
                 .sink { [weak self] _ in self?.scheduleRefresh() }
         }
         self.isFocused = isFocused
+        self.isBroadcasting = isBroadcasting
         titleView.allowsMove = allowsMove
         titleView.onFocus = focus
         titleView.onMove = onMove
@@ -99,7 +104,8 @@ final class PaneHeaderNSView: NSView {
 
     private func refresh() {
         guard let content else { return }
-        titleView.apply(content: content, isFocused: isFocused, appearance: effectiveAppearance)
+        titleView.apply(
+            content: content, isFocused: isFocused, isBroadcasting: isBroadcasting, appearance: effectiveAppearance)
         let settings = AppSettings.shared
         splitRightButton.configure(symbol: "rectangle.split.2x1", label: AppCommand.splitRight.title, pointSize: 11)
         splitRightButton.toolTip = shortcutTooltip(for: .splitRight)
@@ -142,6 +148,7 @@ final class PaneHeaderNSView: NSView {
 private final class PaneHeaderTitleNSView: NSView {
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
+    private let broadcastIndicator = NSImageView()
     private let notificationIndicator = NSImageView()
     private let badge = AgentStatusBadgeView(frame: .zero)
     private var isDirty = false
@@ -168,18 +175,23 @@ private final class PaneHeaderTitleNSView: NSView {
         iconView.imageScaling = .scaleProportionallyDown
         iconView.setAccessibilityElement(false)
         badge.translatesAutoresizingMaskIntoConstraints = true
+        broadcastIndicator.identifier = .init("terminal-broadcast-indicator")
+        broadcastIndicator.imageScaling = .scaleProportionallyDown
+        broadcastIndicator.contentTintColor = .systemOrange
+        broadcastIndicator.isHidden = true
+        broadcastIndicator.setAccessibilityElement(false)
         notificationIndicator.identifier = .init("terminal-next-command-notification-indicator")
         notificationIndicator.imageScaling = .scaleProportionallyDown
         notificationIndicator.contentTintColor = .secondaryLabelColor
         notificationIndicator.setAccessibilityElement(false)
-        for view in [iconView, titleLabel, notificationIndicator, badge] { addSubview(view) }
+        for view in [iconView, broadcastIndicator, titleLabel, notificationIndicator, badge] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func apply(content: PaneContent, isFocused: Bool, appearance: NSAppearance) {
+    func apply(content: PaneContent, isFocused: Bool, isBroadcasting: Bool = false, appearance: NSAppearance) {
         titleLabel.stringValue = content.title
         titleLabel.textColor = isFocused ? .labelColor : .secondaryLabelColor
         let image: NSImage?
@@ -209,6 +221,11 @@ private final class PaneHeaderTitleNSView: NSView {
         } else {
             notificationArmed = false
         }
+        broadcastIndicator.isHidden = !isBroadcasting
+        broadcastIndicator.image = NSImage(systemSymbolName: "dot.radiowaves.left.and.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+        broadcastIndicator.contentTintColor = .systemOrange
+        broadcastIndicator.toolTip = String(localized: "Broadcasting input to all panes")
         notificationIndicator.isHidden = !notificationArmed
         notificationIndicator.image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
@@ -220,6 +237,7 @@ private final class PaneHeaderTitleNSView: NSView {
         setAccessibilityValue(
             [
                 isFocused ? String(localized: "Selected") : nil,
+                isBroadcasting ? String(localized: "Broadcast Input") : nil,
                 isDirty ? String(localized: "Modified") : nil,
                 notificationArmed ? String(localized: "Next command notification is armed") : nil,
                 rollup.map { $0.phase.statusDescription + "\n" + $0.detail },
@@ -231,14 +249,17 @@ private final class PaneHeaderTitleNSView: NSView {
     override func layout() {
         super.layout()
         iconView.frame = NSRect(x: 0, y: (bounds.height - 13) / 2, width: 13, height: 13)
+        let broadcastWidth: CGFloat = broadcastIndicator.isHidden ? 0 : 18
+        broadcastIndicator.frame = NSRect(x: 19, y: (bounds.height - 13) / 2, width: 12, height: 13)
         let notificationWidth: CGFloat = notificationIndicator.isHidden ? 0 : 18
-        notificationIndicator.frame = NSRect(x: 19, y: (bounds.height - 13) / 2, width: 12, height: 13)
-        let available = max(0, bounds.width - 19 - notificationWidth)
+        notificationIndicator.frame = NSRect(x: 19 + broadcastWidth, y: (bounds.height - 13) / 2, width: 12, height: 13)
+        let available = max(0, bounds.width - 19 - broadcastWidth - notificationWidth)
         let visibleBadgeWidth = min(badgeWidth, max(0, available - (isDirty ? 11 : 0)))
         badge.isHidden = visibleBadgeWidth == 0
         let titleWidth = max(0, available - (visibleBadgeWidth > 0 ? visibleBadgeWidth + 6 : 0) - (isDirty ? 11 : 0))
         let height = ceil((titleLabel.font?.ascender ?? 12) - (titleLabel.font?.descender ?? -3)) + 2
-        titleLabel.frame = NSRect(x: 19 + notificationWidth, y: (bounds.height - height) / 2, width: titleWidth, height: height)
+        titleLabel.frame = NSRect(
+            x: 19 + broadcastWidth + notificationWidth, y: (bounds.height - height) / 2, width: titleWidth, height: height)
         badge.frame = NSRect(
             x: titleLabel.frame.maxX + 6, y: (bounds.height - 15) / 2,
             width: visibleBadgeWidth, height: 15)

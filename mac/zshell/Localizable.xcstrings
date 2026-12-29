@@ -200069,6 +200069,111 @@
         "tr": { "stringUnit": { "state": "translated", "value": "Odaklanılmamış bölme karartma yoğunluğu" } }
       }
     },
+    "Broadcast": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Broadcast" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "广播" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "廣播" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブロードキャスト" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브로드캐스트" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Diffusion" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Übertragung" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Difusión" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Transmissão" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Trasmissione" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Uitzenden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Трансляция" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بث" } },
+        "th": { "stringUnit": { "state": "translated", "value": "บรอดแคสต์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Siaran" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Phát đồng bộ" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Yayın" } }
+      }
+    },
+    "Broadcast Input": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Broadcast Input" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "广播输入" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "廣播輸入" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "入力をブロードキャスト" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "입력 브로드캐스트" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Diffuser la saisie" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Eingabe übertragen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Difundir entrada" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Transmitir entrada" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Trasmetti input" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Invoer uitzenden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Транслировать ввод" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بث الإدخال" } },
+        "th": { "stringUnit": { "state": "translated", "value": "บรอดแคสต์อินพุต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Siarkan Input" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Phát đầu vào" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Girişi Yayınla" } }
+      }
+    },
+    "Broadcast Input to All Panes": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Broadcast Input to All Panes" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "向所有窗格广播输入" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "向所有窗格廣播輸入" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "すべてのペインに入力をブロードキャスト" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "모든 분할 창에 입력 브로드캐스트" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Diffuser la saisie vers tous les volets" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Eingabe an alle Bereiche übertragen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Difundir entrada a todos los paneles" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Transmitir entrada para todos os painéis" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Trasmetti input a tutti i riquadri" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Invoer naar alle deelvensters uitzenden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Транслировать ввод во все панели" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بث الإدخال إلى جميع الأجزاء" } },
+        "th": { "stringUnit": { "state": "translated", "value": "บรอดแคสต์อินพุตไปยังทุกพาเนล" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Siarkan Input ke Semua Panel" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Phát đầu vào tới tất cả khung" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Girişi Tüm Panellere Yayınla" } }
+      }
+    },
+    "Broadcasting input to all panes": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Broadcasting input to all panes" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在向所有窗格广播输入" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在向所有窗格廣播輸入" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "すべてのペインに入力をブロードキャスト中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "모든 분할 창에 입력 브로드캐스트 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Diffusion de la saisie vers tous les volets" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Eingabe wird an alle Bereiche übertragen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Difundiendo entrada a todos los paneles" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Transmitindo entrada para todos os painéis" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Trasmissione dell'input a tutti i riquadri" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Invoer wordt naar alle deelvensters uitgezonden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Трансляция ввода во все панели" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ بث الإدخال إلى جميع الأجزاء" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังบรอดแคสต์อินพุตไปยังทุกพาเนล" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Menyiarkan input ke semua panel" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang phát đầu vào tới tất cả khung" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Giriş tüm panellere yayınlanıyor" } }
+      }
+    },
+    "Stop Broadcasting Input": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Stop Broadcasting Input" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "停止广播输入" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "停止廣播輸入" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "入力のブロードキャストを停止" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "입력 브로드캐스트 중지" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Arrêter la diffusion de la saisie" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Eingabeübertragung beenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Detener difusión de entrada" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Parar transmissão de entrada" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Interrompi trasmissione input" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Uitzenden van invoer stoppen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Остановить трансляцию ввода" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إيقاف بث الإدخال" } },
+        "th": { "stringUnit": { "state": "translated", "value": "หยุดบรอดแคสต์อินพุต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Hentikan Penyiaran Input" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Dừng phát đầu vào" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Giriş Yayınını Durdur" } }
+      }
+    },
     "Flash Focused Pane": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Flash Focused Pane" } },

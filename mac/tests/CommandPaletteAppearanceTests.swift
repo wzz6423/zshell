@@ -136,9 +136,12 @@ struct CommandPaletteAppearanceTests {
 final class TerminalManager: ObservableObject {
     static var paneCommandTarget: PaneTab? { nil }
     static var canFlashFocusedPane: Bool { false }
+    static var isBroadcastInputEnabled: Bool { false }
+    static var canToggleBroadcastInput: Bool { false }
     static func swapPane(toward direction: PaneDirection) {}
     static func rotatePanes(forward: Bool) {}
     static func flashFocusedPane() {}
+    static func toggleBroadcastInput() {}
     var isFPSCounterVisible: Bool { false }
     var selectedProject: Project? { nil }
     var projects: [Project] { [] }
@@ -269,6 +272,7 @@ enum AppCommand: String {
     case rotatePanesBackward = "rotate-panes-backward"
     case toggleWindowAlwaysOnTop = "toggle-window-always-on-top"
     case flashFocusedPane = "flash-focused-pane"
+    case broadcastInput = "broadcast-input"
 
     var title: String { rawValue }
 

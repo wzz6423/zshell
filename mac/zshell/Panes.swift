@@ -456,6 +456,7 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
                 self.lastActivePaneID = nil
             }
             observeFilePaths()
+            reconcileBroadcastInputState()
             ZshellAutomationEventHub.shared.topologyChanged()
         }
     }
@@ -478,7 +479,28 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     /// focus change instead of hiding it. Cleared by focus navigation and by
     /// anything structural, so those commands always land on a visible layout.
     /// Deliberately not persisted.
-    @Published var isZoomed = false
+    @Published var isZoomed = false {
+        didSet {
+            if isZoomed { reconcileBroadcastInputState() }
+        }
+    }
+    /// Synchronizes typing, control keys, and approved pastes across live
+    /// writable terminal panes in this tab. Deliberately not persisted.
+    @Published var isBroadcastInputEnabled = false {
+        didSet {
+            guard isBroadcastInputEnabled != oldValue else { return }
+            if isBroadcastInputEnabled {
+                guard canEnableBroadcastInput, AppSettings.shared.isCommandEnabled(.broadcastInput) else {
+                    isBroadcastInputEnabled = false
+                    return
+                }
+                startObservingBroadcastEligibility()
+            } else {
+                stopObservingBroadcastEligibility()
+            }
+            ZshellAutomationEventHub.shared.topologyChanged()
+        }
+    }
 
     /// The terminal whose directory this tab is oriented around when it holds
     /// no terminal of its own — captured from the focused session when a file
@@ -491,6 +513,8 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
     private var isFilePreview = false
     private var filePreviewDirtyObservation: AnyCancellable?
     private var filePathObservations: [AnyCancellable] = []
+    private var broadcastObservations: [AnyCancellable] = []
+    private var lastBroadcastParticipantIDs: [UUID] = []
 
     /// A fresh single-pane tab wrapping one piece of content.
     init(content: PaneContent, isPinned: Bool = false, filePreview: Bool = false) {
@@ -538,6 +562,57 @@ final class PaneTab: nonisolated ObservableObject, nonisolated Identifiable {
         allContents.compactMap {
             if case .session(let session) = $0 { return session }; return nil
         }
+    }
+
+    /// Live writable terminal panes eligible for synchronized input.
+    var broadcastTargetSessions: [TerminalSession] {
+        sessions.filter(\.isBroadcastWritable)
+    }
+
+    var canEnableBroadcastInput: Bool {
+        !isZoomed && broadcastTargetSessions.count >= 2
+    }
+
+    func isBroadcastParticipant(_ session: TerminalSession) -> Bool {
+        isBroadcastInputEnabled && !isZoomed && session.isBroadcastWritable
+            && sessions.contains(where: { $0 === session })
+    }
+
+    func isBroadcastParticipant(content: PaneContent) -> Bool {
+        guard case .session(let session) = content else { return false }
+        return isBroadcastParticipant(session)
+    }
+
+    func reconcileBroadcastInputState() {
+        guard isBroadcastInputEnabled else { return }
+        let participantIDs = broadcastTargetSessions.map(\.id)
+        if isZoomed || participantIDs.count < 2 || !AppSettings.shared.isCommandEnabled(.broadcastInput) {
+            isBroadcastInputEnabled = false
+        } else if participantIDs != lastBroadcastParticipantIDs {
+            lastBroadcastParticipantIDs = participantIDs
+            objectWillChange.send()
+        }
+    }
+
+    private func startObservingBroadcastEligibility() {
+        lastBroadcastParticipantIDs = broadcastTargetSessions.map(\.id)
+        broadcastObservations = [
+            NotificationCenter.default.publisher(for: TerminalReadOnlyController.didChange)
+                .sink { [weak self] _ in self?.reconcileBroadcastInputState() },
+            NotificationCenter.default.publisher(for: TerminalBroadcastController.eligibilityDidChange)
+                .sink { [weak self] _ in self?.reconcileBroadcastInputState() },
+            AppSettings.shared.$disabledCommands.dropFirst()
+                .sink { [weak self] disabled in
+                    if disabled.contains(.broadcastInput) {
+                        self?.isBroadcastInputEnabled = false
+                    }
+                },
+        ]
+    }
+
+    private func stopObservingBroadcastEligibility() {
+        lastBroadcastParticipantIDs.removeAll()
+        broadcastObservations.removeAll()
     }
 
     var diffs: [DiffTab] {

@@ -280,6 +280,7 @@ enum AppCommand: String, CaseIterable {
     case copyMode = "terminal-copy-mode"
     case pasteSelection = "terminal-paste-selection"
     case readOnly = "terminal-read-only"
+    case broadcastInput = "broadcast-input"
     case nextCommandNotification = "terminal-next-command-notification"
     case saveTerminalOutput = "save-terminal-output"
     case saveRedactedOutput = "save-redacted-output"
@@ -542,6 +543,7 @@ enum AppCommand: String, CaseIterable {
         case .copyMode: String(localized: "Copy Mode")
         case .pasteSelection: String(localized: "Paste Selection")
         case .readOnly: String(localized: "Read Only")
+        case .broadcastInput: String(localized: "Broadcast Input to All Panes")
         case .nextCommandNotification: String(localized: "Notify When Next Command Finishes")
         case .saveTerminalOutput: String(localized: "Save Terminal Output…")
         case .saveRedactedOutput: String(localized: "Save Redacted Output")
