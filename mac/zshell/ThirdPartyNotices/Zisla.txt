@@ -1,9 +1,9 @@
 Zisla
 https://github.com/wzz6423/zisla
-Source revision: 199238ddc9edbae83eb35cb4d087572c4d83c937
+Source revision: 03df115aba0299cb115785e8f19631e2cad4eff5
 
-Zshell uses the LanguageLandmarks illustrations and adapts the thin scrollers,
-language transition and FullBleedBrushstroke update header from Zisla.
+Zshell uses the LanguageLandmarks and Transit illustrations and adapts the thin
+scrollers, language transition and FullBleedBrushstroke update header from Zisla.
 
 # PolyForm Noncommercial License 1.0.0
 
