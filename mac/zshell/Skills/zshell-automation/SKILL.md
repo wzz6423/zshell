@@ -108,6 +108,15 @@ Do not launch a second browser or inspect another application's windows.
    overwrites an existing file; use a unique path and reduce `--width` if
    needed. Clean up your captures after review.
 
+zshell +browser console --browser BROWSER_ID --level error --limit 50
+```
+
+`console` reads bounded main-frame console messages, runtime errors, and
+unhandled promise rejections captured since the last navigation (up to 200
+entries, 2 KiB per message). Filter with `--level` (`all`, `error`, `warn`,
+`info`, `log`, `debug`) and `--limit` (1–200, default 100); pass `--clear` to
+empty the buffer after reading. `--pane-id` is accepted as an alias for `--pane`.
+
 For a page-specific assertion, evaluate a script in the actual main frame:
 
 ```sh

@@ -23,7 +23,7 @@ enum ZshellBrowserAutomationCommandLine {
         }
         let commands: Set<String> = [
             "list", "open", "get", "navigate", "back", "forward", "reload", "stop", "snapshot", "click", "fill", "wait", "screenshot",
-            "eval", "state.save", "state.load",
+            "eval", "console", "state.save", "state.load",
         ]
         guard commands.contains(command) else {
             throw CLIError.message("Unknown +browser command \(command). Run `zshell +browser --help`.")
@@ -45,6 +45,7 @@ enum ZshellBrowserAutomationCommandLine {
         case "wait": allowed.formUnion(elementOptions.union(["--state"]))
         case "screenshot": allowed.formUnion(["--output", "--width"])
         case "eval": allowed.insert("--script")
+        case "console": allowed.formUnion(["--pane-id", "--level", "--limit", "--clear"])
         case "state.save": allowed.formUnion(["--output", "--format"])
         case "state.load": allowed.formUnion(["--input", "--format"])
         default: break
@@ -68,20 +69,25 @@ enum ZshellBrowserAutomationCommandLine {
             switch option {
             case "--tab": params["tab"] = .bool(true)
             case "--focus": params["focus"] = .bool(true)
+            case "--clear": params["clear"] = .bool(true)
             case "--wait": wait = true
             case "--left", "--right", "--up", "--down":
                 guard params["edge"] == nil else { throw CLIError.message("Choose one split direction.") }
                 let edges = ["--left": "left", "--right": "right", "--up": "top", "--down": "bottom"]
                 params["edge"] = .string(edges[option]!)
-            case "--timeout", "--max-elements", "--max-text", "--width":
+            case "--timeout", "--max-elements", "--max-text", "--width", "--limit":
                 let value = try ZshellAutomationCommandLine.integerValue(after: &index, in: arguments, option: option)
-                let keys = ["--timeout": "timeout_ms", "--max-elements": "max_elements", "--max-text": "max_text", "--width": "width"]
+                let keys = [
+                    "--timeout": "timeout_ms", "--max-elements": "max_elements", "--max-text": "max_text",
+                    "--width": "width", "--limit": "limit",
+                ]
                 params[keys[option]!] = .number(Double(value))
             default:
                 let value = try ZshellAutomationCommandLine.value(after: &index, in: arguments, option: option)
                 let keys = [
-                    "--browser": "browser_id", "--pane": "pane_id", "--url": "url", "--ref": "ref", "--selector": "selector",
-                    "--text": "value", "--value": "value", "--state": "state", "--script": "script", "--format": "format",
+                    "--browser": "browser_id", "--pane": "pane_id", "--pane-id": "pane_id", "--url": "url", "--ref": "ref",
+                    "--selector": "selector", "--text": "value", "--value": "value", "--state": "state", "--script": "script",
+                    "--format": "format", "--level": "level",
                 ]
                 if option == "--output" {
                     output = value
@@ -112,6 +118,17 @@ enum ZshellBrowserAutomationCommandLine {
                 script.utf8.count <= BrowserAutomation.maximumScriptBytes
             else {
                 throw CLIError.message("eval requires a non-empty --script of at most 64 KiB.")
+            }
+        }
+        if command == "console" {
+            if let level = params["level"]?.stringValue?.lowercased() {
+                guard ["all", "error", "warn", "info", "log", "debug"].contains(level) else {
+                    throw CLIError.message("--level must be one of all, error, warn, info, log, or debug.")
+                }
+                params["level"] = .string(level)
+            }
+            if let limit = params["limit"]?.intValue, !(1 ... BrowserConsoleLog.maximumEntries).contains(limit) {
+                throw CLIError.message("--limit must be between 1 and \(BrowserConsoleLog.maximumEntries).")
             }
         }
         if command == "state.save", output == nil { throw CLIError.message("state save requires --output PATH.") }
@@ -201,6 +218,7 @@ enum ZshellBrowserAutomationCommandLine {
               zshell +browser wait [--browser ID | --pane ID] [--selector CSS | --ref REF] [--state visible|attached]
               zshell +browser screenshot [--browser ID | --pane ID] --output PATH [--width N]
               zshell +browser eval [--browser ID | --pane ID] --script JAVASCRIPT
+              zshell +browser console [--browser ID | --pane ID] [--level all|error|warn|info|log|debug] [--limit N] [--clear]
               zshell +browser state save [--browser ID | --pane ID] --output PATH [--format storage-state|cookies]
               zshell +browser state load [--browser ID | --pane ID] --input PATH [--format storage-state|cookies]
 
@@ -235,6 +253,13 @@ enum ZshellBrowserAutomationCommandLine {
             Single expressions and IIFEs use native global Script injection.
             Multi-statement strings follow page CSP; wrap them in an IIFE if string
             evaluation is blocked. The page's CSP is never relaxed.
+
+            Console returns bounded main-frame console messages, runtime errors,
+            and unhandled promise rejections captured since the last navigation
+            (up to 200 entries, 2 KiB per message). Filter with --level
+            (default all) and --limit (1–200, default 100), or pass --clear to
+            empty the buffer after reading. --pane-id is accepted as an alias for
+            --pane.
 
             State save/load handles only the current HTTP(S) origin's localStorage
             and cookies applicable to its host (including HttpOnly and parent-domain

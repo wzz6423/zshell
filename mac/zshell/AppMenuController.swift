@@ -215,6 +215,19 @@ final class AppMenuController: NSObject, NSMenuDelegate {
             if pickBrowserElement.state != state { pickBrowserElement.state = state }
         }
         browser.addItem(.separator())
+        managed(browser, .browserZoomIn, enabled: { $0.canZoomInSelectedBrowser }) {
+            $0.zoomInSelectedBrowser()
+        }
+        managed(browser, .browserZoomOut, enabled: { $0.canZoomOutSelectedBrowser }) {
+            $0.zoomOutSelectedBrowser()
+        }
+        managed(browser, .browserResetZoom, enabled: { $0.canResetZoomInSelectedBrowser }) {
+            $0.resetZoomInSelectedBrowser()
+        }
+        managed(browser, .browserConsole, enabled: { $0.hasSelectedBrowser }) {
+            $0.toggleSelectedBrowserConsole()
+        }
+        browser.addItem(.separator())
         managed(browser, .openInDefaultBrowser, enabled: { $0.hasSelectedBrowser }) {
             $0.openSelectedPageInDefaultBrowser()
         }
