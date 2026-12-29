@@ -87,10 +87,15 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
         let fontScale: CGFloat
         let hasMoreCommits: Bool
         let isLoadingMore: Bool
+        let isRemote: Bool
+        let isBusy: Bool
     }
 
     var onToggleCommit: ((String) -> Void)?
     var onLoadMore: (() -> Bool)?
+    var onCreateBranch: ((GitStatusModel.RecentCommit) -> Void)?
+    var onCherryPick: ((GitStatusModel.RecentCommit) -> Void)?
+    var onRevert: ((GitStatusModel.RecentCommit) -> Void)?
     var onOpenDiff:
         (
             (
@@ -101,6 +106,11 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
     private var snapshot: Snapshot?
     private var selectedCommitID: String?
     private var selectedFilePath: String?
+
+    func resetSelection() {
+        selectedCommitID = nil
+        selectedFilePath = nil
+    }
 
     @discardableResult
     func performCommand(_ command: AppCommand) -> Bool {
@@ -113,6 +123,9 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
         switch command {
         case .gitCopyCommitHash: copyToPasteboard(commit.hash)
         case .gitCopyCommitMessage: copyToPasteboard(commit.subject)
+        case .gitCreateBranchFromCommit: onCreateBranch?(commit)
+        case .gitCherryPickCommit: onCherryPick?(commit)
+        case .gitRevertCommit: onRevert?(commit)
         case .openCommitDiff, .copyRelativePath:
             let path = (focused as? CommitFileRowView)?.change?.path ?? selectedFilePath
             guard let file = commit.files.first(where: { $0.path == path }) else { return false }
@@ -123,13 +136,14 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
     }
 
     func canPerformCommand(_ command: AppCommand) -> Bool {
-        guard AppSettings.shared.isCommandEnabled(command), let snapshot,
-            let focused = window?.firstResponder
-        else { return false }
+        guard AppSettings.shared.isCommandEnabled(command), let snapshot else { return false }
+        let focused = window?.firstResponder
         let commit = (focused as? CommitGraphRowView)?.commit ?? snapshot.commits.first { $0.id == selectedCommitID }
         guard let commit, snapshot.commits.contains(where: { $0.id == commit.id }) else { return false }
         switch command {
         case .gitCopyCommitHash, .gitCopyCommitMessage: return true
+        case .gitCreateBranchFromCommit, .gitCherryPickCommit, .gitRevertCommit:
+            return !snapshot.isRemote && !snapshot.isBusy && GitStatusModel.isValidCommitHash(commit.hash)
         case .openCommitDiff, .copyRelativePath:
             return commit.files.contains(where: { $0.path == ((focused as? CommitFileRowView)?.change?.path ?? selectedFilePath) })
         default: return false
@@ -170,14 +184,18 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
         expandedCommitIDs: Set<String>,
         fontScale: CGFloat,
         hasMoreCommits: Bool,
-        isLoadingMore: Bool
+        isLoadingMore: Bool,
+        isRemote: Bool = false,
+        isBusy: Bool = false
     ) {
         let next = Snapshot(
             commits: commits,
             expandedCommitIDs: expandedCommitIDs,
             fontScale: fontScale,
             hasMoreCommits: hasMoreCommits,
-            isLoadingMore: isLoadingMore
+            isLoadingMore: isLoadingMore,
+            isRemote: isRemote,
+            isBusy: isBusy
         )
         let language = AppLocalization.current.identifier
         guard snapshot != next || self.language != language else {
@@ -185,6 +203,10 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
             orderedRows.forEach { $0.needsDisplay = true }
             evaluateAutoLoadIfNeeded()
             return
+        }
+        if let selectedCommitID, !next.commits.contains(where: { $0.id == selectedCommitID }) {
+            self.selectedCommitID = nil
+            selectedFilePath = nil
         }
         if snapshot?.commits.count != next.commits.count
             || snapshot?.isLoadingMore != next.isLoadingMore
@@ -212,10 +234,33 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
                 isExpanded: isExpanded,
                 metrics: metrics
             )
+            row.isMutationAllowed = { [weak self] in
+                guard let current = self?.snapshot else { return false }
+                return !current.isRemote && !current.isBusy
+            }
+            row.onSelect = { [weak self] id in
+                self?.selectedCommitID = id
+                self?.selectedFilePath = nil
+            }
             row.onToggle = { [weak self] id in
                 self?.selectedCommitID = id
                 self?.selectedFilePath = nil
                 self?.onToggleCommit?(id)
+            }
+            row.onCreateBranch = { [weak self] commit in
+                self?.selectedCommitID = commit.id
+                self?.selectedFilePath = nil
+                self?.onCreateBranch?(commit)
+            }
+            row.onCherryPick = { [weak self] commit in
+                self?.selectedCommitID = commit.id
+                self?.selectedFilePath = nil
+                self?.onCherryPick?(commit)
+            }
+            row.onRevert = { [weak self] commit in
+                self?.selectedCommitID = commit.id
+                self?.selectedFilePath = nil
+                self?.onRevert?(commit)
             }
             addArrangedRow(row)
 
@@ -463,7 +508,12 @@ private final class CommitGraphRowView: NSView {
     let continuesBelow: Bool
     let isExpanded: Bool
     let metrics: CommitGraphMetrics
+    var isMutationAllowed: (() -> Bool)?
+    var onSelect: ((String) -> Void)?
     var onToggle: ((String) -> Void)?
+    var onCreateBranch: ((GitStatusModel.RecentCommit) -> Void)?
+    var onCherryPick: ((GitStatusModel.RecentCommit) -> Void)?
+    var onRevert: ((GitStatusModel.RecentCommit) -> Void)?
 
     private var trackingAreaReference: NSTrackingArea?
     private var isHovered = false
@@ -549,13 +599,43 @@ private final class CommitGraphRowView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        window?.makeFirstResponder(self)
+        onSelect?(commit.id)
         let menu = NSMenu()
-        menu.addItem(withTitle: String(localized: "Copy Commit Hash"), action: #selector(copyHash), keyEquivalent: "")
-        menu.addItem(withTitle: String(localized: "Copy Commit Message"), action: #selector(copyMessage), keyEquivalent: "")
-        menu.items.forEach { $0.target = self }
         menu.autoenablesItems = false
-        AppSettings.shared.configureCommandMenuItem(menu.items[0], for: .gitCopyCommitHash)
-        AppSettings.shared.configureCommandMenuItem(menu.items[1], for: .gitCopyCommitMessage)
+        let copyHashItem = menu.addItem(withTitle: String(localized: "Copy Commit Hash"), action: #selector(copyHash), keyEquivalent: "")
+        let copyMessageItem = menu.addItem(
+            withTitle: String(localized: "Copy Commit Message"), action: #selector(copyMessage), keyEquivalent: "")
+        menu.addItem(.separator())
+        let createBranchItem = menu.addItem(
+            withTitle: String(localized: "Create Branch from Commit"),
+            action: #selector(createBranchFromCommit),
+            keyEquivalent: ""
+        )
+        let cherryPickItem = menu.addItem(
+            withTitle: String(localized: "Cherry-Pick Commit"),
+            action: #selector(cherryPickCommit),
+            keyEquivalent: ""
+        )
+        let revertItem = menu.addItem(
+            withTitle: String(localized: "Revert Commit"),
+            action: #selector(revertCommit),
+            keyEquivalent: ""
+        )
+        for item in [copyHashItem, copyMessageItem, createBranchItem, cherryPickItem, revertItem] {
+            item.target = self
+        }
+        AppSettings.shared.configureCommandMenuItem(copyHashItem, for: .gitCopyCommitHash)
+        AppSettings.shared.configureCommandMenuItem(copyMessageItem, for: .gitCopyCommitMessage)
+        let mutationAllowed = (isMutationAllowed?() ?? false) && GitStatusModel.isValidCommitHash(commit.hash)
+        for (item, command) in [
+            (createBranchItem, AppCommand.gitCreateBranchFromCommit),
+            (cherryPickItem, AppCommand.gitCherryPickCommit),
+            (revertItem, AppCommand.gitRevertCommit),
+        ] {
+            AppSettings.shared.configureCommandMenuItem(item, for: command)
+            item.isEnabled = item.isEnabled && mutationAllowed
+        }
         return menu
     }
 
@@ -566,6 +646,27 @@ private final class CommitGraphRowView: NSView {
     @objc private func copyMessage() {
         guard AppSettings.shared.isCommandEnabled(.gitCopyCommitMessage) else { return }
         copyToPasteboard(commit.subject)
+    }
+    @objc private func createBranchFromCommit() {
+        guard AppSettings.shared.isCommandEnabled(.gitCreateBranchFromCommit),
+            isMutationAllowed?() == true,
+            GitStatusModel.isValidCommitHash(commit.hash)
+        else { return }
+        onCreateBranch?(commit)
+    }
+    @objc private func cherryPickCommit() {
+        guard AppSettings.shared.isCommandEnabled(.gitCherryPickCommit),
+            isMutationAllowed?() == true,
+            GitStatusModel.isValidCommitHash(commit.hash)
+        else { return }
+        onCherryPick?(commit)
+    }
+    @objc private func revertCommit() {
+        guard AppSettings.shared.isCommandEnabled(.gitRevertCommit),
+            isMutationAllowed?() == true,
+            GitStatusModel.isValidCommitHash(commit.hash)
+        else { return }
+        onRevert?(commit)
     }
 
     private func synchronizeHoverWithMouse() {

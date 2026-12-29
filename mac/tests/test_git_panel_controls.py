@@ -170,6 +170,21 @@ final class ProjectPullRequestModel: ObservableObject {
     func syncChanges() { calls.append("sync") }
     func switchBranch(to branch: String) { calls.append("switch:" + branch) }
     func createBranch(named branch: String) { calls.append("branch:" + branch) }
+    nonisolated static func isValidCommitHash(_ hash: String) -> Bool {
+        guard (7 ... 64).contains(hash.count) else { return false }
+        return hash.utf8.allSatisfy { byte in
+            (48 ... 57).contains(byte) || (65 ... 70).contains(byte) || (97 ... 102).contains(byte)
+        }
+    }
+    func createBranch(named branch: String, fromCommit hash: String, checkout: Bool = true, completion: ((Bool) -> Void)? = nil) {
+        calls.append("branchFromCommit:\(branch):\(hash):\(checkout)")
+    }
+    func cherryPickCommit(_ hash: String, completion: ((Bool) -> Void)? = nil) {
+        calls.append("cherryPick:" + hash)
+    }
+    func revertCommit(_ hash: String, completion: ((Bool) -> Void)? = nil) {
+        calls.append("revert:" + hash)
+    }
     func createWorktree(at path: String, forBranch branch: String) { calls.append("worktree:" + branch) }
     func removeWorktree(_ tree: Worktree) { calls.append("removeWorktree") }
     func deleteBranch(named branch: String) { calls.append("delete:" + branch) }

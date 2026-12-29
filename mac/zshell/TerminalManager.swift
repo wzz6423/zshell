@@ -2747,4 +2747,23 @@ extension PaletteCommand {
             }
         }
     }
+
+    @MainActor
+    static func gitCommitCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        let candidates: [(AppCommand, String)] = [
+            (.gitCreateBranchFromCommit, "arrow.triangle.branch"),
+            (.gitCherryPickCommit, "arrow.triangle.merge"),
+            (.gitRevertCommit, "arrow.uturn.backward"),
+        ]
+        return candidates.compactMap { command, symbol in
+            guard manager.canPerformPanelCommand(command) else { return nil }
+            return PaletteCommand(
+                id: command.rawValue,
+                verbatimTitle: command.title,
+                systemImage: symbol
+            ) {
+                manager.performPanelCommand(command)
+            }
+        }
+    }
 }

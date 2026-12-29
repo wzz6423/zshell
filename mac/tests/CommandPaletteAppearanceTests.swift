@@ -206,6 +206,7 @@ extension PaletteCommand {
     static func browserElementPickerCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func browserZoomAndConsoleCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func gitStashCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
+    static func gitCommitCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
 }
 
 enum TerminalFontZoomController {

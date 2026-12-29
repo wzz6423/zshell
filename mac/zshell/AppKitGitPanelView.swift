@@ -11,7 +11,7 @@ enum GitPanelEntryKind: Equatable { case merge, staged, unstaged }
 final class GitPanelNSView: NSView {
     private enum EntryOperation: Equatable { case stage, unstage, discard }
     private enum OperationTrigger: Equatable {
-        case branchMenu, moreMenu, primaryAction, commitMenu, syncButton
+        case branchMenu, moreMenu, primaryAction, commitMenu, syncButton, commitAction
         case stageAll, unstageAll, discardAll, initializeRepository, worktree
         case stashCreate
         case stash(oid: String, operation: GitStashRowOperation)
@@ -182,6 +182,15 @@ final class GitPanelNSView: NSView {
             guard let self, !self.isRemote, AppSettings.shared.isCommandEnabled(.openCommitDiff) else { return }
             self.openCommitDiff?(commit, file)
         }
+        history.onCreateBranch = { [weak self] commit in
+            self?.presentCreateBranchFromCommitDialog(for: commit)
+        }
+        history.onCherryPick = { [weak self] commit in
+            self?.requestCherryPickCommit(commit)
+        }
+        history.onRevert = { [weak self] commit in
+            self?.requestRevertCommit(commit)
+        }
         for publisher in [
             AppSettings.shared.objectWillChange.eraseToAnyPublisher(),
             Theme.changes.objectWillChange.eraseToAnyPublisher(),
@@ -207,6 +216,7 @@ final class GitPanelNSView: NSView {
         .openDiff, .openFile, .openFileToSide, .openWorktree, .gitMarkReviewed, .gitLoadMoreCommits,
         .copyPath, .copyRelativePath, .revealInFinder, .insertFilePathInTerminal,
         .openCommitDiff, .openStashDiff, .gitCopyCommitHash, .gitCopyCommitMessage,
+        .gitCreateBranchFromCommit, .gitCherryPickCommit, .gitRevertCommit,
         .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,
     ]
 
@@ -273,6 +283,8 @@ final class GitPanelNSView: NSView {
         case .gitStashPop: return panel.model.stashCount > 0
         case .gitStashDrop: return (panel.stashesView.selectedStash ?? panel.model.stashes.first) != nil
         case .gitLoadMoreCommits: return panel.model.hasMoreRecentCommits
+        case .gitCreateBranchFromCommit, .gitCherryPickCommit, .gitRevertCommit:
+            return model.isRepo && !history.isHidden && history.canPerformCommand(command)
         case .gitCopyChangedPaths: return panel.model.totalChangeCount > 0
         case .gitCopyRepositoryPath, .gitRevealRepository: return !panel.model.repoRoot.isEmpty
         case .gitStageFile: return selected.map { $0.1 != .staged && model.isCurrent($0.0) } == true
@@ -310,6 +322,9 @@ final class GitPanelNSView: NSView {
     private func performCommand(_ command: AppCommand) -> Bool {
         guard canPerformCommand(command) else { return false }
         if [.openCommitDiff, .gitCopyCommitHash, .gitCopyCommitMessage].contains(command) { return history.performCommand(command) }
+        if [.gitCreateBranchFromCommit, .gitCherryPickCommit, .gitRevertCommit].contains(command) {
+            return history.performCommand(command)
+        }
         if [.openStashDiff, .gitCopyStashReference].contains(command) {
             return stashesView.performCommand(command, isBusy: model.isBusy)
         }
@@ -783,7 +798,7 @@ final class GitPanelNSView: NSView {
                 history.configure(
                     commits: model.recentCommits, expandedCommitIDs: expandedCommitIDs,
                     fontScale: metrics.fontScale, hasMoreCommits: model.hasMoreRecentCommits,
-                    isLoadingMore: model.isLoadingMoreCommits)
+                    isLoadingMore: model.isLoadingMoreCommits, isRemote: isRemote, isBusy: model.isBusy)
                 addPageItem(history, inset: 6) { [weak history] _ in history?.requiredHeight ?? 0 }
             }
         }
@@ -886,6 +901,7 @@ final class GitPanelNSView: NSView {
         scrollView.contentView.scroll(to: .zero)
         for list in [mergeList, stagedList, changesList] { list.resetSelection() }
         stashesView.resetSelection()
+        history.resetSelection()
     }
 }
 
@@ -1239,6 +1255,94 @@ private extension GitPanelNSView {
             _ = validator
             guard let self, response == .alertFirstButtonReturn else { return }
             self.performOperation(.branchMenu, command: .gitCreateBranch) { self.model.createBranch(named: field.stringValue) }
+        }
+    }
+
+    func presentCreateBranchFromCommitDialog(for commit: GitStatusModel.RecentCommit) {
+        guard !model.isBusy, !isRemote, model.isRepo,
+            GitStatusModel.isValidCommitHash(commit.hash),
+            AppSettings.shared.isCommandEnabled(.gitCreateBranchFromCommit)
+        else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Create Branch from Commit")
+        alert.informativeText = String(
+            localized: "Create a new branch at \(commit.shortHash) (“\(commit.subject)”).",
+            comment: "Shown when creating a branch from a historical commit. The placeholders are the short commit hash and commit subject."
+        )
+        let accessory = GitPanelDocumentView(frame: NSRect(x: 0, y: 0, width: 280, height: 52))
+        let field = NSTextField(string: "")
+        field.placeholderString = String(localized: "Branch name")
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        let checkoutCheckbox = NSButton(
+            checkboxWithTitle: String(localized: "Switch to new branch"),
+            target: nil,
+            action: nil
+        )
+        checkoutCheckbox.state = .on
+        checkoutCheckbox.frame = NSRect(x: 0, y: 32, width: 280, height: 20)
+        accessory.addSubview(field)
+        accessory.addSubview(checkoutCheckbox)
+        alert.accessoryView = accessory
+        let create = alert.addButton(withTitle: String(localized: "Create Branch"))
+        create.keyEquivalent = "\r"
+        create.isEnabled = false
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        cancel.keyEquivalent = "\u{1b}"
+        let validator = GitPanelBranchNameValidator(button: create)
+        field.delegate = validator
+        alert.window.initialFirstResponder = field
+        presentAlert(alert) { [weak self] response in
+            _ = validator
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let branchName = field.stringValue
+            let shouldCheckout = checkoutCheckbox.state == .on
+            self.performOperation(.branchMenu, command: .gitCreateBranchFromCommit) {
+                self.model.createBranch(named: branchName, fromCommit: commit.hash, checkout: shouldCheckout)
+            }
+        }
+    }
+
+    func requestCherryPickCommit(_ commit: GitStatusModel.RecentCommit) {
+        guard !model.isBusy, !isRemote, model.isRepo,
+            GitStatusModel.isValidCommitHash(commit.hash),
+            AppSettings.shared.isCommandEnabled(.gitCherryPickCommit)
+        else { return }
+        let target = model.branch ?? String(localized: "Detached HEAD")
+        confirm(
+            title: String(localized: "Cherry-Pick Commit?"),
+            message: String(
+                localized: "Apply commit \(commit.shortHash) (“\(commit.subject)”) onto \(target)?",
+                comment:
+                    "Confirmation before cherry-picking a commit. The placeholders are the short commit hash, commit subject, and current branch name or Detached HEAD."
+            ),
+            actionTitle: String(localized: "Cherry-Pick")
+        ) { [weak self] in
+            guard let self else { return }
+            self.performOperation(.commitAction, command: .gitCherryPickCommit) {
+                self.model.cherryPickCommit(commit.hash)
+            }
+        }
+    }
+
+    func requestRevertCommit(_ commit: GitStatusModel.RecentCommit) {
+        guard !model.isBusy, !isRemote, model.isRepo,
+            GitStatusModel.isValidCommitHash(commit.hash),
+            AppSettings.shared.isCommandEnabled(.gitRevertCommit)
+        else { return }
+        let target = model.branch ?? String(localized: "Detached HEAD")
+        confirm(
+            title: String(localized: "Revert Commit?"),
+            message: String(
+                localized: "Create a new commit on \(target) that undoes \(commit.shortHash) (“\(commit.subject)”).",
+                comment:
+                    "Confirmation before reverting a commit. The placeholders are the current branch name or Detached HEAD, short commit hash, and commit subject."
+            ),
+            actionTitle: String(localized: "Revert")
+        ) { [weak self] in
+            guard let self else { return }
+            self.performOperation(.commitAction, command: .gitRevertCommit) {
+                self.model.revertCommit(commit.hash)
+            }
         }
     }
 
