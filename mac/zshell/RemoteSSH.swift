@@ -593,43 +593,80 @@ nonisolated struct BoundedProcessRunner {
         cancellable: Bool = true
     ) throws -> BoundedProcessResult {
         if cancellable { try Task.checkCancellation() }
-        let process = Process()
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
+
+        let resolvedEnvironment = environment ?? ProcessInfo.processInfo.environment
+        let argumentStrings = [executableURL.path] + arguments
+        let environmentStrings = resolvedEnvironment.map { "\($0.key)=\($0.value)" }
+        guard argumentStrings.allSatisfy({ !$0.utf8.contains(0) }),
+            environmentStrings.allSatisfy({ !$0.utf8.contains(0) })
+        else {
+            throw posixError(EINVAL)
+        }
+
+        let stdoutPipe = try SpawnPipe()
+        let stderrPipe = try SpawnPipe()
+        let hasInput = standardInput.map { !$0.isEmpty } ?? false
+        let stdinPipe = hasInput ? try SpawnPipe() : nil
+        var nullDescriptor: Int32 = -1
+        defer {
+            if nullDescriptor >= 0 { Darwin.close(nullDescriptor) }
+        }
+        if stdinPipe == nil {
+            let opened = Darwin.open("/dev/null", O_RDONLY)
+            try check(opened, errnoBased: true)
+            nullDescriptor = opened
+            nullDescriptor = try descriptorAboveStandard(nullDescriptor)
+        }
+
+        try makeNonblocking(stdoutPipe.readDescriptor)
+        try makeNonblocking(stderrPipe.readDescriptor)
+        if let stdinPipe {
+            try makeNonblocking(stdinPipe.writeDescriptor)
+            try check(fcntl(stdinPipe.writeDescriptor, F_SETNOSIGPIPE, 1), errnoBased: true)
+        }
+
+        let pid = try spawn(
+            executablePath: executableURL.path,
+            argumentStrings: argumentStrings,
+            environmentStrings: environmentStrings,
+            stdout: stdoutPipe,
+            stderr: stderrPipe,
+            stdin: stdinPipe,
+            nullDescriptor: nullDescriptor
+        )
+        stdoutPipe.closeWrite()
+        stderrPipe.closeWrite()
+        stdinPipe?.closeRead()
+        if nullDescriptor >= 0 {
+            Darwin.close(nullDescriptor)
+            nullDescriptor = -1
+        }
+
         let collector = BoundedOutputCollector(limit: max(0, outputLimit))
         let readers = DispatchGroup()
-        let termination = DispatchSemaphore(value: 0)
-        let inputPipe = standardInput.map { _ in Pipe() }
         let inputWriter = DispatchGroup()
+        let stdoutEnd = stdoutPipe.takeReadEnd()
+        let stderrEnd = stderrPipe.takeReadEnd()
+        let writeEnd = stdinPipe?.takeWriteEnd()
+        let deadline = DispatchTime.now() + max(0, timeout)
 
-        process.executableURL = executableURL
-        process.arguments = arguments
-        process.standardInput = inputPipe ?? FileHandle.nullDevice
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-        process.environment = environment
-        process.terminationHandler = { _ in termination.signal() }
-
-        try process.run()
-        inputPipe?.fileHandleForReading.closeFile()
-        if let inputPipe, let standardInput {
+        if let writeEnd, let standardInput {
             inputWriter.enter()
             DispatchQueue.global(qos: .utility).async {
-                defer { try? inputPipe.fileHandleForWriting.close(); inputWriter.leave() }
-                let descriptor = inputPipe.fileHandleForWriting.fileDescriptor
-                let flags = fcntl(descriptor, F_GETFL, 0)
-                guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0,
-                    fcntl(descriptor, F_SETNOSIGPIPE, 1) == 0
-                else { return }
-                let deadline = Date().addingTimeInterval(max(0, timeout))
+                defer {
+                    writeEnd.close()
+                    inputWriter.leave()
+                }
+                let descriptor = writeEnd.descriptor
                 standardInput.withUnsafeBytes { bytes in
+                    guard let baseAddress = bytes.baseAddress else { return }
                     var offset = 0
-                    while offset < bytes.count, process.isRunning, deadline.timeIntervalSinceNow > 0 {
+                    while offset < bytes.count, !writeEnd.isStopped, DispatchTime.now() < deadline {
                         var ready = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
-                        let status = Darwin.poll(&ready, 1, 100)
-                        if status == 0 || status < 0 && errno == EINTR { continue }
+                        let status = Darwin.poll(&ready, 1, 25)
+                        if status == 0 || (status < 0 && errno == EINTR) { continue }
                         guard status > 0, ready.revents & Int16(POLLERR | POLLHUP | POLLNVAL) == 0 else { return }
-                        let written = Darwin.write(descriptor, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+                        let written = Darwin.write(descriptor, baseAddress.advanced(by: offset), bytes.count - offset)
                         if written > 0 {
                             offset += written
                         } else if written < 0, errno == EINTR || errno == EAGAIN {
@@ -641,57 +678,299 @@ nonisolated struct BoundedProcessRunner {
                 }
             }
         }
-        drain(stdoutPipe.fileHandleForReading, stream: .stdout, into: collector, group: readers)
-        drain(stderrPipe.fileHandleForReading, stream: .stderr, into: collector, group: readers)
+        drain(stdoutEnd, stream: .stdout, into: collector, group: readers)
+        drain(stderrEnd, stream: .stderr, into: collector, group: readers)
 
-        let deadline = DispatchTime.now() + max(0, timeout)
         var cancelled = false
-        var finished = false
-        while DispatchTime.now() < deadline {
-            finished = termination.wait(timeout: min(deadline, .now() + 0.1)) == .success
-            if cancellable, Task.isCancelled { cancelled = true; break }
-            if finished { break }
-        }
-        let timedOut = !finished && !cancelled
-        if !finished, timedOut || cancelled {
-            process.terminate()
-            if termination.wait(timeout: .now() + 0.25) == .timedOut, process.isRunning {
-                Darwin.kill(process.processIdentifier, SIGKILL)
-                _ = termination.wait(timeout: .now() + 1)
+        var exited = false
+        var ownsChild = true
+        while true {
+            if cancellable, Task.isCancelled {
+                cancelled = true
+                break
             }
+            var info = siginfo_t()
+            let waitResult = waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT)
+            if waitResult == 0, info.si_pid == pid {
+                exited = true
+                break
+            }
+            if waitResult < 0 {
+                if errno == ECHILD {
+                    ownsChild = false
+                    exited = true
+                    break
+                }
+                if errno != EINTR {
+                    break
+                }
+            }
+            if DispatchTime.now() >= deadline {
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.01)
         }
-        if process.isRunning {
-            Darwin.kill(process.processIdentifier, SIGKILL)
-            _ = termination.wait(timeout: .now() + 1)
+
+        let timedOut = !exited && !cancelled
+        writeEnd?.requestStop()
+        if !exited || timedOut || cancelled, ownsChild {
+            signalSession(pid, SIGTERM)
+            let killDeadline = DispatchTime.now() + 0.25
+            while DispatchTime.now() < killDeadline {
+                var info = siginfo_t()
+                let waitResult = waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT)
+                if waitResult == 0, info.si_pid == pid {
+                    exited = true
+                    break
+                }
+                if waitResult < 0, errno == ECHILD {
+                    ownsChild = false
+                    exited = true
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            // WNOWAIT keeps pid reserved until waitpid below, so signaling
+            // the detached session cannot hit a reused PID and stops helpers
+            // still holding inherited stdout/stderr pipes.
+            signalSession(pid, SIGKILL)
         }
+
+        var rawStatus: Int32 = 0
+        var reaped: pid_t = -1
+        if ownsChild {
+            repeat {
+                reaped = waitpid(pid, &rawStatus, 0)
+            } while reaped < 0 && errno == EINTR
+        }
+        let terminationStatus: Int32
+        if ownsChild, reaped == pid {
+            terminationStatus = (rawStatus & 0x7f) == 0 ? ((rawStatus >> 8) & 0xff) : (rawStatus & 0x7f)
+        } else {
+            terminationStatus = -1
+        }
+
         if readers.wait(timeout: .now() + 1) == .timedOut {
-            stdoutPipe.fileHandleForReading.closeFile()
-            stderrPipe.fileHandleForReading.closeFile()
+            stdoutEnd.requestStop()
+            stderrEnd.requestStop()
             _ = readers.wait(timeout: .now() + 0.25)
         }
         _ = inputWriter.wait(timeout: .now() + 1)
         if cancelled || (cancellable && Task.isCancelled) { throw CancellationError() }
 
         return BoundedProcessResult(
-            terminationStatus: process.terminationStatus,
+            terminationStatus: terminationStatus,
             timedOut: timedOut,
             output: collector.output
         )
     }
 
+    private static func spawn(
+        executablePath: String,
+        argumentStrings: [String],
+        environmentStrings: [String],
+        stdout: SpawnPipe,
+        stderr: SpawnPipe,
+        stdin: SpawnPipe?,
+        nullDescriptor: Int32
+    ) throws -> pid_t {
+        var actions: posix_spawn_file_actions_t?
+        try check(posix_spawn_file_actions_init(&actions))
+        defer { posix_spawn_file_actions_destroy(&actions) }
+
+        let inputDescriptor = stdin?.readDescriptor ?? nullDescriptor
+        try check(posix_spawn_file_actions_adddup2(&actions, inputDescriptor, STDIN_FILENO))
+        try check(posix_spawn_file_actions_adddup2(&actions, stdout.writeDescriptor, STDOUT_FILENO))
+        try check(posix_spawn_file_actions_adddup2(&actions, stderr.writeDescriptor, STDERR_FILENO))
+        for pipe in [stdout, stderr] + (stdin.map { [$0] } ?? []) {
+            try check(posix_spawn_file_actions_addclose(&actions, pipe.readDescriptor))
+            try check(posix_spawn_file_actions_addclose(&actions, pipe.writeDescriptor))
+        }
+        if stdin == nil {
+            try check(posix_spawn_file_actions_addclose(&actions, nullDescriptor))
+        }
+
+        var attributes: posix_spawnattr_t?
+        try check(posix_spawnattr_init(&attributes))
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Start each child in a detached session without a controlling TTY so
+        // interactive login shells never stop on SIGTTIN during probes.
+        try check(
+            posix_spawnattr_setflags(
+                &attributes,
+                Int16(
+                    POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSID
+                        | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
+            ))
+        var emptyMask = sigset_t()
+        sigemptyset(&emptyMask)
+        try check(posix_spawnattr_setsigmask(&attributes, &emptyMask))
+        var defaultSignals = sigset_t()
+        sigemptyset(&defaultSignals)
+        for signal in [SIGPIPE, SIGHUP, SIGINT, SIGTERM, SIGQUIT, SIGCHLD, SIGTTIN, SIGTTOU, SIGTSTP] {
+            sigaddset(&defaultSignals, signal)
+        }
+        try check(posix_spawnattr_setsigdefault(&attributes, &defaultSignals))
+
+        let pointers = (argumentStrings + environmentStrings).map { strdup($0) }
+        defer { pointers.forEach { free($0) } }
+        guard pointers.allSatisfy({ $0 != nil }) else { throw posixError(ENOMEM) }
+        var argv = Array(pointers.prefix(argumentStrings.count)) + [nil]
+        var envp = Array(pointers.dropFirst(argumentStrings.count)) + [nil]
+        var pid: pid_t = 0
+        try check(posix_spawn(&pid, executablePath, &actions, &attributes, &argv, &envp))
+        return pid
+    }
+
+    private static func signalSession(_ pid: pid_t, _ signal: Int32) {
+        guard pid > 1, pid != getpid(), pid != getpgrp() else { return }
+        _ = Darwin.kill(-pid, signal)
+    }
+
     private static func drain(
-        _ handle: FileHandle,
+        _ readEnd: SpawnPipeEnd,
         stream: BoundedOutputCollector.Stream,
         into collector: BoundedOutputCollector,
         group: DispatchGroup
     ) {
         group.enter()
         DispatchQueue.global(qos: .utility).async {
-            defer { group.leave() }
-            while let data = try? handle.read(upToCount: 8_192), !data.isEmpty {
-                collector.append(data, to: stream)
+            defer {
+                readEnd.close()
+                group.leave()
+            }
+            let descriptor = readEnd.descriptor
+            var buffer = [UInt8](repeating: 0, count: 8_192)
+            while !readEnd.isStopped {
+                var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+                let status = Darwin.poll(&ready, 1, 50)
+                if status == 0 || (status < 0 && errno == EINTR) { continue }
+                guard status > 0, ready.revents & Int16(POLLNVAL) == 0 else { return }
+                while !readEnd.isStopped {
+                    let count = Darwin.read(descriptor, &buffer, buffer.count)
+                    if count > 0 {
+                        collector.append(Data(buffer.prefix(count)), to: stream)
+                    } else if count == 0 {
+                        return
+                    } else if errno == EINTR {
+                        continue
+                    } else if errno == EAGAIN {
+                        break
+                    } else {
+                        return
+                    }
+                }
             }
         }
+    }
+
+    private static func makeNonblocking(_ descriptor: Int32) throws {
+        let flags = fcntl(descriptor, F_GETFL, 0)
+        try check(flags, errnoBased: true)
+        try check(fcntl(descriptor, F_SETFL, flags | O_NONBLOCK), errnoBased: true)
+    }
+
+    fileprivate static func descriptorAboveStandard(_ descriptor: Int32) throws -> Int32 {
+        // Move spawn source descriptors above STDERR_FILENO so adddup2 cannot
+        // clobber another pipe when the parent starts with a closed std FD.
+        guard descriptor <= STDERR_FILENO else {
+            try check(fcntl(descriptor, F_SETFD, FD_CLOEXEC), errnoBased: true)
+            return descriptor
+        }
+        let replacement = fcntl(descriptor, F_DUPFD_CLOEXEC, STDERR_FILENO + 1)
+        try check(replacement, errnoBased: true)
+        Darwin.close(descriptor)
+        return replacement
+    }
+
+    fileprivate static func check(_ result: Int32, errnoBased: Bool = false) throws {
+        if errnoBased ? result < 0 : result != 0 {
+            throw posixError(errnoBased ? errno : result)
+        }
+    }
+
+    fileprivate static func posixError(_ code: Int32) -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+    }
+}
+
+private nonisolated final class SpawnPipeEnd: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var descriptor: Int32
+    private var stopRequested = false
+
+    init(descriptor: Int32) {
+        self.descriptor = descriptor
+    }
+
+    deinit {
+        close()
+    }
+
+    var isStopped: Bool {
+        lock.withLock { stopRequested }
+    }
+
+    func requestStop() {
+        lock.withLock { stopRequested = true }
+    }
+
+    func close() {
+        let toClose = lock.withLock { () -> Int32 in
+            let current = descriptor
+            descriptor = -1
+            return current
+        }
+        if toClose >= 0 { Darwin.close(toClose) }
+    }
+}
+
+private nonisolated final class SpawnPipe {
+    private(set) var readDescriptor: Int32 = -1
+    private(set) var writeDescriptor: Int32 = -1
+
+    init() throws {
+        var descriptors: [Int32] = [-1, -1]
+        try BoundedProcessRunner.check(Darwin.pipe(&descriptors), errnoBased: true)
+        readDescriptor = descriptors[0]
+        writeDescriptor = descriptors[1]
+        do {
+            readDescriptor = try BoundedProcessRunner.descriptorAboveStandard(readDescriptor)
+            writeDescriptor = try BoundedProcessRunner.descriptorAboveStandard(writeDescriptor)
+        } catch {
+            closeRead()
+            closeWrite()
+            throw error
+        }
+    }
+
+    deinit {
+        closeRead()
+        closeWrite()
+    }
+
+    func closeRead() {
+        guard readDescriptor >= 0 else { return }
+        Darwin.close(readDescriptor)
+        readDescriptor = -1
+    }
+
+    func closeWrite() {
+        guard writeDescriptor >= 0 else { return }
+        Darwin.close(writeDescriptor)
+        writeDescriptor = -1
+    }
+
+    func takeReadEnd() -> SpawnPipeEnd {
+        let end = SpawnPipeEnd(descriptor: readDescriptor)
+        readDescriptor = -1
+        return end
+    }
+
+    func takeWriteEnd() -> SpawnPipeEnd {
+        let end = SpawnPipeEnd(descriptor: writeDescriptor)
+        writeDescriptor = -1
+        return end
     }
 }
 

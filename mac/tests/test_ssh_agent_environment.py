@@ -3,12 +3,16 @@
 Run: python3 mac/tests/test_ssh_agent_environment.py
 """
 
+import fcntl
 import json
 import os
 from pathlib import Path
+import pty
 import socket
 import subprocess
 import tempfile
+import termios
+import time
 import unittest
 
 
@@ -233,6 +237,55 @@ class SSHAgentEnvironmentTests(unittest.TestCase):
         result = self.probe(mode="transport", shell=str(executable),
                             process_environment={"ZSHELL_SSH_AGENT_RESOLVED": "1", "SSH_AUTH_SOCK": self.selected})
         self.assertEqual(result["stdout"], self.selected + "\nnever\n")
+
+    def test_probe_does_not_hang_with_controlling_tty(self):
+        master_fd, slave_fd = pty.openpty()
+        slave_open = True
+        self.addCleanup(lambda: os.close(master_fd))
+        payload = {"environment": self.environment, "shell": "/bin/zsh", "timeout": 1, "mode": "resolve"}
+        env = {key: value for key, value in os.environ.items()
+               if key not in ("ZSHELL_CLI_STATE", "ZSHELL_CLI_TOKEN", "SSH_AUTH_SOCK")}
+        env["CFFIXED_USER_HOME"] = str(self.home)
+        payload_path = self.home / "tty-input.json"
+        output_path = self.home / "tty-output.json"
+        error_path = self.home / "tty-error.txt"
+        payload_path.write_text(json.dumps(payload))
+
+        def attach_controlling_tty():
+            os.setsid()
+            fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+            # Keep the slave descriptor open in the child while keeping
+            # stdin/stdout/stderr as files, matching a runner whose process
+            # retains an attached controlling terminal.
+
+        started = time.monotonic()
+        try:
+            with payload_path.open("rb") as stdin_file, output_path.open("wb") as stdout_file, error_path.open("wb") as stderr_file:
+                process = subprocess.Popen(
+                    [str(self.binary)],
+                    stdin=stdin_file,
+                    stdout=stdout_file,
+                    stderr=stderr_file,
+                    env=env,
+                    pass_fds=(slave_fd,),
+                    preexec_fn=attach_controlling_tty,
+                )
+                os.close(slave_fd)
+                slave_open = False
+                try:
+                    returncode = process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+                    raise
+        finally:
+            if slave_open:
+                os.close(slave_fd)
+        elapsed = time.monotonic() - started
+        self.assertEqual(returncode, 0, error_path.read_text(errors="replace"))
+        self.assertLess(elapsed, 5)
+        result = json.loads(output_path.read_text())
+        self.assert_socket(result, self.selected)
 
 
 if __name__ == "__main__":
