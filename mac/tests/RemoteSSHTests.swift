@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 @main
@@ -398,6 +399,47 @@ struct RemoteSSHTests {
         cleanupTask.cancel()
         expect(cleanupFinished.wait(timeout: .now() + 1) == .success, "pre-cancelled cleanup still launches a process")
         expect(cleanupTimedOut.wait(timeout: .now() + 1) == .success, "cleanup in a cancelled task remains timeout-bounded")
+
+        let detachedTTY = try BoundedProcessRunner.run(
+            executableURL: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "exec < /dev/tty"],
+            timeout: 1,
+            outputLimit: 128
+        )
+        expect(!detachedTTY.timedOut && detachedTTY.terminationStatus != 0, "child is detached from controlling TTY")
+
+        let emptyZdotdir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("zshell-empty-zdotdir-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptyZdotdir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: emptyZdotdir) }
+        let interactiveShell = try BoundedProcessRunner.run(
+            executableURL: URL(fileURLWithPath: "/bin/zsh"),
+            arguments: ["-l", "-i", "-c", "printf ok"],
+            timeout: 3,
+            outputLimit: 128,
+            environment: ["HOME": emptyZdotdir.path, "ZDOTDIR": emptyZdotdir.path, "PATH": "/usr/bin:/bin"]
+        )
+        expect(
+            !interactiveShell.timedOut && interactiveShell.terminationStatus == 0 && interactiveShell.output.stdout == "ok",
+            "interactive login shell completes without SIGTTIN"
+        )
+
+        let grandchildStarted = Date()
+        let grandchildResult = try BoundedProcessRunner.run(
+            executableURL: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", #"/bin/sleep 30 & printf "%s" "$!"; wait"#],
+            timeout: 0.15,
+            outputLimit: 128
+        )
+        let grandchildElapsed = Date().timeIntervalSince(grandchildStarted)
+        expect(grandchildResult.timedOut && grandchildElapsed < 2, "timeout stops a shell with a grandchild holding stdout")
+        let grandchildPID = Int32(grandchildResult.output.stdout.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        expect(grandchildPID > 1, "grandchild PID reported before timeout")
+        let grandchildDeadline = DispatchTime.now() + 0.5
+        while Darwin.kill(grandchildPID, 0) == 0, DispatchTime.now() < grandchildDeadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        expect(Darwin.kill(grandchildPID, 0) != 0, "timeout terminates grandchild holding inherited pipes")
 
         print("Remote SSH tests: \(passed) passed, 0 failed")
     }
