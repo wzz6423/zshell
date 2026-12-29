@@ -760,7 +760,9 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("lookup failed"));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        // Match the 5s upper bound used above so parallel macOS process startup
+        // does not flake while still catching any wait on the 20s sleep helper.
+        assert!(start.elapsed() < Duration::from_secs(5));
         assert_eq!(resources(), before);
         let fixture = LookupFixture::new(
             "/bin/sleep 20 &\nprintf '%s' \"$!\" > helper.pid\nexec /bin/sleep 20",

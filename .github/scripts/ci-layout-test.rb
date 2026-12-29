@@ -2,6 +2,8 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'open3'
+require 'tmpdir'
 require 'yaml'
 require 'json'
 
@@ -167,10 +169,101 @@ class CiLayoutTest < Minitest::Test
     assert_equal 'swift', init.fetch('with').fetch('languages')
     assert_equal 'manual', init.fetch('with').fetch('build-mode')
     assert_equal 'security-and-quality', init.fetch('with').fetch('queries')
-    build = codeql.fetch('steps').find { |step| step['name'] == 'Build for analysis' }.fetch('run')
+    build_step = codeql.fetch('steps').find { |step| step['name'] == 'Build for analysis' }
+    cleanup_step = codeql.fetch('steps').find { |step| step['name'] == 'Remove build artifacts' }
+    build = build_step.fetch('run')
     assert_includes build, '-project mac/zshell.xcodeproj'
     assert_includes build, '-scheme zshell'
     assert_includes build, '-configuration Debug'
+    assert_includes build, 'set -euo pipefail'
+    assert_includes build, 'tee "$BUILD_LOG"'
+    assert_includes build, 'The Xcode build system has crashed'
+    assert_includes build, '::warning::'
+    assert_includes build, 'exit "$status"'
+    refute_includes build, '${{'
+    assert_equal '${{ runner.temp }}/codeql-xcodebuild.log', build_step.fetch('env').fetch('BUILD_LOG')
+    assert_equal 3, build.scan(/\brun_xcodebuild\b/).length
+    assert_equal 'always()', cleanup_step.fetch('if')
+    assert_equal '${{ runner.temp }}/codeql-xcodebuild.log', cleanup_step.fetch('env').fetch('BUILD_LOG')
+    assert_includes cleanup_step.fetch('run'), '"$BUILD_LOG"'
+    refute_includes cleanup_step.fetch('run'), '${{'
+
+    Dir.mktmpdir do |dir|
+      bin_dir = File.join(dir, 'bin')
+      Dir.mkdir(bin_dir)
+      stub = File.join(bin_dir, 'xcodebuild')
+      calls_file = File.join(dir, 'calls')
+      derived_data = File.join(dir, 'derived')
+      build_log = File.join(dir, 'codeql-xcodebuild.log')
+      File.write(stub, <<~SH)
+        #!/bin/sh
+        count=0
+        [ -f "#{calls_file}" ] && count=$(cat "#{calls_file}")
+        count=$((count + 1))
+        printf '%s' "$count" > "#{calls_file}"
+        if [ "$FAKE_MODE" = "crash-then-pass" ] && [ "$count" -eq 1 ]; then
+          echo "error: unexpected service error: The Xcode build system has crashed. Build again to continue."
+          exit 65
+        fi
+        if [ "$FAKE_MODE" = "crash-twice" ]; then
+          echo "error: unexpected service error: The Xcode build system has crashed. Build again to continue."
+          exit 65
+        fi
+        if [ "$FAKE_MODE" = "other-failure" ]; then
+          echo "error: compile failed"
+          exit 42
+        fi
+        exit 0
+      SH
+      File.chmod(0o755, stub)
+
+      run_stub = lambda do |mode|
+        File.delete(calls_file) if File.exist?(calls_file)
+        File.delete(build_log) if File.exist?(build_log)
+        env = {
+          'PATH' => "#{bin_dir}:#{ENV.fetch('PATH')}",
+          'DERIVED_DATA' => derived_data,
+          'BUILD_LOG' => build_log,
+          'FAKE_MODE' => mode
+        }
+        out, err, status = Open3.capture3(env, 'bash', '-c', build)
+        calls = File.exist?(calls_file) ? File.read(calls_file).to_i : 0
+        [out, err, status.exitstatus, calls]
+      end
+
+      _out, _err, code, calls = run_stub.call('pass')
+      assert_equal 0, code
+      assert_equal 1, calls
+
+      out, _err, code, calls = run_stub.call('crash-then-pass')
+      assert_equal 0, code
+      assert_equal 2, calls
+      assert_includes out, '::warning::'
+
+      _out, _err, code, calls = run_stub.call('crash-twice')
+      assert_equal 65, code
+      assert_equal 2, calls
+
+      out, _err, code, calls = run_stub.call('other-failure')
+      assert_equal 42, code
+      assert_equal 1, calls
+      refute_includes out, '::warning::'
+    end
+  end
+
+  def test_javascript_codeql_ignores_vendored_sparkle_dsym_relocations
+    codeql = workflow_jobs('web-ci.yml').fetch('codeql')
+    init = codeql.fetch('steps').find { |step| step.fetch('uses', '').start_with?('github/codeql-action/init@') }
+
+    assert_equal 'javascript-typescript', init.fetch('with').fetch('languages')
+    assert_equal 'none', init.fetch('with').fetch('build-mode')
+    assert_equal 'security-and-quality', init.fetch('with').fetch('queries')
+    config_file = init.fetch('with').fetch('config-file')
+    assert_equal './.github/codeql/codeql-js-config.yml', config_file
+    full_path = File.join(ROOT, config_file)
+    assert File.file?(full_path), "Missing CodeQL config file: #{config_file}"
+    config = YAML.load_file(full_path)
+    assert_includes config.fetch('paths-ignore'), 'mac/Vendor/Sparkle/**/*.dSYM/**'
   end
 
   private
