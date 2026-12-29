@@ -228,13 +228,63 @@ def check_blocked_stdout_hup(app, home):
             relay.wait()
 
 
+def check_idle_stdout_hup(app, home):
+    """Ensure an idle relay exits promptly when stdout hangs up while stdin stays open."""
+    executable = str(app.resolve() / "Contents/MacOS/zshell")
+    relay_home = home / "idle-stdout-hup"
+    relay_home.mkdir()
+    env = dict(HOME=str(relay_home), CFFIXED_USER_HOME=str(relay_home), PATH="/usr/bin:/bin",
+               ZSHELL_PTY_MUX_DIRECTORY=str(relay_home))
+    session = str(uuid.uuid4()).upper()
+    master, slave = os.openpty()
+    out_r, out_w = os.pipe()
+    relay = None
+    attachment = None
+    try:
+        termios.tcsetwinsize(slave, (24, 90))
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(relay_home / "control.sock"))
+            listener.listen()
+            listener.settimeout(5)
+            relay = subprocess.Popen([executable, "--pty-mux-relay", session],
+                                     stdin=slave, stdout=out_w, env=env, cwd=relay_home)
+            os.close(out_w)
+            out_w = -1
+            attachment = listener.accept()[0]
+            attachment.sendall(reply_for(attachment, "attach", session, (24, 90)))
+            # Let the relay settle into poll() with an empty output buffer and open stdin/socket.
+            time.sleep(0.25)
+            if relay.poll() is not None:
+                raise RuntimeError(f"relay exited before stdout hangup: {relay.returncode}")
+            os.close(out_r)
+            out_r = -1
+            start = time.monotonic()
+            exit_code = relay.wait(timeout=3)
+            elapsed = time.monotonic() - start
+            if exit_code != 0:
+                raise RuntimeError(f"relay exited with status {exit_code} after idle stdout hangup")
+            return {"exit_code": exit_code, "elapsed_seconds": round(elapsed, 4)}
+    finally:
+        if attachment is not None:
+            attachment.close()
+        if out_w >= 0:
+            os.close(out_w)
+        if out_r >= 0:
+            os.close(out_r)
+        os.close(master)
+        os.close(slave)
+        if relay and relay.poll() is None:
+            relay.kill()
+            relay.wait()
+
+
 def check_posix_poll_fd_mask(home):
-    """Verify PTYMuxRelay passes fd=-1 whenever socket or stdin events are 0.
+    """Verify PTYMuxRelay passes fd=-1 whenever socket, stdin, or stdout events are 0.
 
     Some Darwin kernels omit POLLHUP when events == 0, unlike strict POSIX
     poll(2). Interposing poll(2) on a standalone production PTYMuxRelay binary
-    proves socket and stdin are ignored via fd=-1 across the >1 MiB blocked
-    stdout backlog and EOF drain paths.
+    proves idle descriptors are ignored via fd=-1 across the idle, >1 MiB
+    blocked stdout backlog, and EOF drain paths (kqueue monitors idle stdout).
     """
     root = Path(__file__).resolve().parents[2]
     probe_dir = home / "poll-fd-probe"
@@ -305,8 +355,10 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static size_t poll_calls = 0;
 static size_t socket_idle_violations = 0;
 static size_t stdin_idle_violations = 0;
+static size_t stdout_idle_violations = 0;
 static size_t socket_ignored_calls = 0;
 static size_t stdin_ignored_calls = 0;
+static size_t stdout_ignored_calls = 0;
 
 static int fixture_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
     if (fds && nfds == 4) {
@@ -319,6 +371,10 @@ static int fixture_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
         if (fds[1].events == 0) {
             if (fds[1].fd >= 0) stdin_idle_violations++;
             else stdin_ignored_calls++;
+        }
+        if (fds[2].events == 0) {
+            if (fds[2].fd >= 0) stdout_idle_violations++;
+            else stdout_ignored_calls++;
         }
         pthread_mutex_unlock(&lock);
     }
@@ -333,8 +389,11 @@ __attribute__((used)) static const struct {
 };
 
 __attribute__((destructor)) static void report_poll_stats(void) {
-    fprintf(stderr, "relay-poll-stats calls=%zu socket_violations=%zu stdin_violations=%zu socket_ignored=%zu stdin_ignored=%zu\n",
-            poll_calls, socket_idle_violations, stdin_idle_violations, socket_ignored_calls, stdin_ignored_calls);
+    fprintf(stderr,
+            "relay-poll-stats calls=%zu socket_violations=%zu stdin_violations=%zu stdout_violations=%zu "
+            "socket_ignored=%zu stdin_ignored=%zu stdout_ignored=%zu\n",
+            poll_calls, socket_idle_violations, stdin_idle_violations, stdout_idle_violations,
+            socket_ignored_calls, stdin_ignored_calls, stdout_ignored_calls);
 }
 ''')
     interposer = probe_dir / "poll_interpose.dylib"
@@ -395,6 +454,8 @@ __attribute__((destructor)) static void report_poll_stats(void) {
                     attachment.close()
                     sent_done.set()
 
+            # Pause briefly so poll() is observed while output is still empty.
+            time.sleep(0.05)
             threading.Thread(target=send_and_close, daemon=True).start()
             if not sent_done.wait(timeout=12):
                 raise TimeoutError("probe server sendall did not complete")
@@ -422,20 +483,22 @@ __attribute__((destructor)) static void report_poll_stats(void) {
                 raise AssertionError(f"relay probe payload mismatch: {len(received)} != {len(payload)}")
             matches = re.findall(
                 r"relay-poll-stats calls=(\d+) socket_violations=(\d+) stdin_violations=(\d+) "
-                r"socket_ignored=(\d+) stdin_ignored=(\d+)",
+                r"stdout_violations=(\d+) socket_ignored=(\d+) stdin_ignored=(\d+) stdout_ignored=(\d+)",
                 stderr_output,
             )
             if not matches:
                 raise AssertionError(f"missing relay-poll-stats: {stderr_output}")
-            calls, socket_violations, stdin_violations, socket_ignored, stdin_ignored = map(int, matches[-1])
-            if socket_violations != 0 or stdin_violations != 0:
+            (calls, socket_violations, stdin_violations, stdout_violations,
+             socket_ignored, stdin_ignored, stdout_ignored) = map(int, matches[-1])
+            if socket_violations != 0 or stdin_violations != 0 or stdout_violations != 0:
                 raise AssertionError(f"poll() received fd>=0 with events==0: {matches[-1]}")
-            if calls == 0 or socket_ignored == 0 or stdin_ignored == 0:
-                raise AssertionError(f"probe did not reach idle socket/stdin poll states: {matches[-1]}")
+            if calls == 0 or socket_ignored == 0 or stdin_ignored == 0 or stdout_ignored == 0:
+                raise AssertionError(f"probe did not reach idle socket/stdin/stdout poll states: {matches[-1]}")
             return {
                 "calls": calls,
                 "socket_ignored": socket_ignored,
                 "stdin_ignored": stdin_ignored,
+                "stdout_ignored": stdout_ignored,
             }
     finally:
         if out_w >= 0:
@@ -459,6 +522,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="zs-relay-", dir="/private/tmp") as directory:
         metrics = run(args.built_app, Path(directory), args.idle)
         metrics["blocked_hup"] = check_blocked_stdout_hup(args.built_app, Path(directory))
+        metrics["idle_stdout_hup"] = check_idle_stdout_hup(args.built_app, Path(directory))
         metrics["poll_fd_mask"] = check_posix_poll_fd_mask(Path(directory))
         print(json.dumps(metrics))
         if args.check_idle and metrics["unix_syscalls"] >= args.idle * 5:
