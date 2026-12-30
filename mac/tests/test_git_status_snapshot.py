@@ -403,6 +403,54 @@ import Darwin
             chunks.append(b"")
         return b"\0".join(chunks)
 
+    def test_history_retains_latin1_bytes_in_author_and_subject(self):
+        self.write("first.txt", "first\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "utf8 baseline")
+        baseline_hash = self.git("rev-parse", "HEAD").decode().strip()
+
+        self.write("latin.txt", "latin\n")
+        self.git("add", ".")
+        self.git("config", "i18n.commitEncoding", "ISO-8859-1")
+        self.git("config", "i18n.logOutputEncoding", "ISO-8859-1")
+        tree = self.git("write-tree").decode().strip()
+        env = dict(os.environ)
+        env.update({
+            "GIT_AUTHOR_NAME": b"Jos\xe9 Dev",
+            "GIT_AUTHOR_EMAIL": b"jose@example.invalid",
+            "GIT_COMMITTER_NAME": b"Jos\xe9 Dev",
+            "GIT_COMMITTER_EMAIL": b"jose@example.invalid",
+        })
+        commit = subprocess.run(
+            ["/usr/bin/git", "commit-tree", tree, "-p", baseline_hash],
+            cwd=self.repo,
+            env=env,
+            input=b"fix caf\xe9 header\n",
+            check=True,
+            capture_output=True,
+        ).stdout.decode().strip()
+        self.git("update-ref", "refs/heads/main", commit)
+
+        raw_log = self.git(
+            "log", "-n", "2", "--decorate=short", "--no-show-signature",
+            "--pretty=format:%H%x00%h%x00%s%x00%an%x00%ct%x00%P%x00%D%x00",
+            "--name-status", "-z",
+        )
+        self.assertIn(b"\xe9", raw_log)
+        with self.assertRaises(UnicodeDecodeError):
+            raw_log.decode("utf8")
+
+        snapshot = self.probe()
+        self.assertEqual(snapshot["commits"], 2)
+        latin, baseline = snapshot["history"]
+        self.assertEqual(latin["hash"], commit)
+        self.assertEqual(latin["author"], "Jos\ufffd Dev")
+        self.assertEqual(latin["subject"], "fix caf\ufffd header")
+        self.assertEqual(latin["files"], [{"status": "A", "path": "latin.txt"}])
+        self.assertEqual(baseline["hash"], baseline_hash)
+        self.assertEqual(baseline["subject"], "utf8 baseline")
+        self.assertNotIn("error", snapshot)
+
     def test_history_keeps_control_characters_in_paths_subjects_and_authors(self):
         original_path = "before\x1eafter.txt"
         self.write(original_path, "root\n")

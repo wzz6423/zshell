@@ -192,14 +192,18 @@ enum DiffReviewFingerprint {
         let records = raw.split(separator: "\u{0}", omittingEmptySubsequences: false)
         guard records.count.isMultiple(of: 2) else { return nil }
         var paths: [String] = []
-        var identities: [(before: String, after: String, beforeMode: String, afterMode: String)] = []
+        var identities: [(before: String, after: String, beforeMode: String, afterMode: String, blockCount: Int)] = []
+        var expectedBlocks = 0
         for index in stride(from: 0, to: records.count, by: 2) {
             let fields = records[index].split(separator: " ")
             guard fields.count == 5, fields[0].first == ":", !fields[0].hasPrefix("::"),
                 !["R", "C", "U"].contains(fields[4]), !records[index + 1].isEmpty
             else { return nil }
+            // Typechange (`T`) entries emit two `diff --git` blocks (delete + create).
+            let blockCount = fields[4] == "T" ? 2 : 1
             paths.append(String(records[index + 1]))
-            identities.append((String(fields[2]), String(fields[3]), String(fields[0].dropFirst()), String(fields[1])))
+            identities.append((String(fields[2]), String(fields[3]), String(fields[0].dropFirst()), String(fields[1]), blockCount))
+            expectedBlocks += blockCount
         }
         // Git can emit non-UTF-8 text patches. Decode only the raw path table
         // so one file's encoding cannot discard the other files in its batch.
@@ -211,41 +215,46 @@ enum DiffReviewFingerprint {
             guard let newline = patch[cursor...].firstIndex(of: 10) else { break }
             cursor = patch.index(after: newline)
         }
-        guard starts.first == patch.startIndex, starts.count == paths.count,
+        guard starts.first == patch.startIndex, starts.count == expectedBlocks,
             Set(paths).count == paths.count
         else { return nil }
-        return Dictionary(
-            uniqueKeysWithValues: paths.enumerated().map { index, path in
-                let end = index + 1 < starts.count ? starts[index + 1] : patch.endIndex
-                let data = Data(patch[starts[index] ..< end])
-                let identity = identities[index]
-                var after = identity.after
-                if after.allSatisfy({ $0 == "0" }), identity.afterMode != "000000" {
-                    // Worktree raw records omit the new OID. The patch header has
-                    // it, except for mode-only changes whose blob stays unchanged.
-                    after = identity.before
-                    var cursor = data.startIndex
-                    while cursor < data.endIndex {
-                        let end = data[cursor...].firstIndex(of: 10) ?? data.endIndex
-                        let line = data[cursor ..< end]
-                        cursor = end < data.endIndex ? data.index(after: end) : end
-                        if line.starts(with: "@@".utf8) || line.starts(with: "GIT binary patch".utf8) { break }
-                        guard line.starts(with: "index ".utf8),
-                            let header = String(data: line, encoding: .utf8),
-                            let objects = header.dropFirst(6).split(separator: " ").first
-                        else { continue }
-                        let pair = objects.components(separatedBy: "..")
-                        if pair.count == 2 { after = pair[1] }
-                        break
-                    }
+        var blockIndex = 0
+        var changes: [String: TrackedChange] = [:]
+        changes.reserveCapacity(paths.count)
+        for (index, path) in paths.enumerated() {
+            let identity = identities[index]
+            let start = starts[blockIndex]
+            let endBlockIndex = blockIndex + identity.blockCount
+            let end = endBlockIndex < starts.count ? starts[endBlockIndex] : patch.endIndex
+            let data = Data(patch[start ..< end])
+            var after = identity.after
+            if after.allSatisfy({ $0 == "0" }), identity.afterMode != "000000" {
+                // Worktree raw records omit the new OID. For typechanges, read
+                // the creation half so the deletion half's zero OID and hunks
+                // do not hide the replacement object ID.
+                let headerSlice = patch[starts[endBlockIndex - 1] ..< end]
+                after = identity.before
+                var cursor = headerSlice.startIndex
+                while cursor < headerSlice.endIndex {
+                    let lineEnd = headerSlice[cursor...].firstIndex(of: 10) ?? headerSlice.endIndex
+                    let line = headerSlice[cursor ..< lineEnd]
+                    cursor = lineEnd < headerSlice.endIndex ? headerSlice.index(after: lineEnd) : lineEnd
+                    if line.starts(with: "@@".utf8) || line.starts(with: "GIT binary patch".utf8) { break }
+                    guard line.starts(with: "index ".utf8),
+                        let header = String(data: line, encoding: .utf8),
+                        let objects = header.dropFirst(6).split(separator: " ").first
+                    else { continue }
+                    let pair = objects.components(separatedBy: "..")
+                    if pair.count == 2 { after = pair[1] }
+                    break
                 }
-                return (
-                    path,
-                    TrackedChange(
-                        patch: data, before: identity.before, after: after,
-                        beforeMode: identity.beforeMode, afterMode: identity.afterMode)
-                )
-            })
+            }
+            changes[path] = TrackedChange(
+                patch: data, before: identity.before, after: after,
+                beforeMode: identity.beforeMode, afterMode: identity.afterMode)
+            blockIndex = endBlockIndex
+        }
+        return changes
     }
 
     /// Untracked files have no index blob. Hash their bytes and Git mode

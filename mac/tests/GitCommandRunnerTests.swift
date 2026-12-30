@@ -219,6 +219,31 @@ private nonisolated func outputs(_ root: URL) throws {
     print("Large stdout/stderr, truncation/zero limit, and Unicode: passed")
 }
 
+private nonisolated func lossyUTF8Decoding(_ root: URL) async throws {
+    let fixture = try Fixture(
+        root, name: "lossy-utf8",
+        body: """
+            /usr/bin/perl -e 'print STDOUT "out-caf\\xe9-end"; print STDERR "err-caf\\xe9-end";'
+            """)
+    let dataResult = GitCommandRunner.runData(fixture.arguments, in: root.path, timeout: 2)
+    require(
+        dataResult.status == 0 && dataResult.stderr == "err-caf\u{FFFD}-end",
+        "GitCommandRunner.runData lost surrounding UTF-8 text on invalid stderr byte")
+    let asyncResult = await GitCommandRunner().run(fixture.arguments, in: root.path)
+    require(
+        asyncResult.status == 0
+            && asyncResult.stdout == "out-caf\u{FFFD}-end"
+            && asyncResult.stderr == "err-caf\u{FFFD}-end",
+        "GitCommandRunner.run discarded surrounding UTF-8 text on invalid byte")
+    let modelResult = GitStatusModel.runGit(fixture.arguments, in: root.path, timeout: 2)
+    require(
+        modelResult.status == 0
+            && modelResult.stdout == "out-caf\u{FFFD}-end"
+            && modelResult.stderr == "err-caf\u{FFFD}-end",
+        "GitStatusModel.runGit discarded surrounding UTF-8 text on invalid byte")
+    print("Lossy UTF-8 decoding in GitCommandRunner and GitStatusModel: passed")
+}
+
 private nonisolated func inputAndEnvironment(_ root: URL) throws {
     let echo = try Fixture(root, name: "stdin-echo", body: "/bin/cat")
     let input = Data(repeating: 53, count: 8 << 20)
@@ -364,6 +389,7 @@ struct GitCommandRunnerTests {
         try continuousOutput(root)
         try blockedInput(root)
         try outputs(root)
+        try await lossyUTF8Decoding(root)
         try inputAndEnvironment(root)
         try errorsAndExitCodes(root)
         try await cancelledBeforeLaunch(root)

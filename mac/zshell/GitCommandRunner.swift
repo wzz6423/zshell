@@ -80,7 +80,7 @@ private nonisolated final class GitProcessState: @unchecked Sendable {
         let result = runData(args, in: directory)
         return GitCommandResult(
             status: result.status,
-            stdout: String(data: result.stdout, encoding: .utf8) ?? "",
+            stdout: String(decoding: result.stdout, as: UTF8.self),
             stderr: result.stderr
         )
     }
@@ -239,7 +239,7 @@ private nonisolated final class GitProcessState: @unchecked Sendable {
             return GitCommandDataResult(
                 status: cancellationRequested ? -3 : (interruption ?? exitStatus ?? -1),
                 stdout: output,
-                stderr: failure ?? (String(data: errorOutput, encoding: .utf8) ?? ""),
+                stderr: failure ?? String(decoding: errorOutput, as: UTF8.self),
                 truncated: truncated
             )
         } catch {
