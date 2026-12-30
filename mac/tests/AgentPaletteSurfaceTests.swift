@@ -478,9 +478,102 @@ struct AgentPaletteSurfaceTests {
         }
         manager.toggleAgentPalette()
         settle()
+
+        // 6. Sibling overlayHeader must stay below AgentPaletteOverlayView and yield
+        // visibility and hit testing while Agent Palette, Command Palette, or Tab Switcher is presented.
+        let container = window.contentView!.superview!
+        guard let headerOverlay = container.subviews.first(where: { $0 is MainHeaderNSView }) else {
+            fatalError("Missing sibling overlayHeader in window container")
+        }
+        func isInside(_ view: NSView?, _ ancestor: NSView) -> Bool {
+            var current = view
+            while let node = current {
+                if node === ancestor { return true }
+                current = node.superview
+            }
+            return false
+        }
+        expect(!headerOverlay.isHidden, "overlayHeader should be visible while no modal overlay is presented")
+        let headerMidPoint = NSPoint(x: headerOverlay.frame.midX, y: headerOverlay.frame.midY)
+        expect(
+            headerOverlay.frame.width > 0 && headerOverlay.frame.height > 0,
+            "overlayHeader must have a non-empty frame")
+        expect(
+            isInside(container.hitTest(headerMidPoint), headerOverlay),
+            "overlayHeader should receive hits when no modal overlay is presented")
+
+        manager.toggleAgentPalette()
+        settle()
+        guard let paletteOverlay = container.subviews.first(where: { $0 is AgentPaletteOverlayView }) else {
+            fatalError("Missing AgentPaletteOverlayView while Agent Palette is presented")
+        }
+        expect(
+            container.subviews.firstIndex(of: headerOverlay)! < container.subviews.firstIndex(of: paletteOverlay)!,
+            "overlayHeader rose above AgentPaletteOverlayView")
+        expect(headerOverlay.isHidden, "overlayHeader stayed visible while Agent Palette was presented")
+        expect(
+            !isInside(container.hitTest(headerMidPoint), headerOverlay),
+            "overlayHeader intercepted hit testing while Agent Palette was presented")
+        NotificationCenter.default.post(name: NSWindow.didResizeNotification, object: window)
+        settle()
+        expect(
+            container.subviews.firstIndex(of: headerOverlay)! < container.subviews.firstIndex(of: paletteOverlay)!,
+            "syncWindowOverlay raised overlayHeader above AgentPaletteOverlayView")
+        expect(headerOverlay.isHidden, "syncWindowOverlay revealed overlayHeader while Agent Palette was presented")
+        manager.toggleAgentPalette()
+        settle()
+        expect(!headerOverlay.isHidden, "overlayHeader did not reappear after Agent Palette dismissed")
+
+        manager.toggleCommandPalette()
+        settle()
+        expect(headerOverlay.isHidden, "overlayHeader stayed visible while Command Palette was presented")
+        expect(
+            headerOverlay.hitTest(NSPoint(x: headerOverlay.bounds.midX, y: headerOverlay.bounds.midY)) == nil,
+            "hidden overlayHeader accepted hit testing while Command Palette was presented")
+        expect(
+            !isInside(container.hitTest(headerMidPoint), headerOverlay),
+            "overlayHeader intercepted hit testing while Command Palette was presented")
+        manager.dismissCommandPalette()
+        settle()
+        expect(!headerOverlay.isHidden, "overlayHeader did not reappear after Command Palette dismissed")
+
+        let switcherWindow = PaletteWindow(
+            contentRect: NSRect(x: -100000, y: -100000, width: 800, height: 120),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        let tabSwitcher = TabSwitcherController()
+        let standaloneHeader = MainHeaderNSView(
+            manager: manager, tabDrag: TabSplitDragCoordinator(), tabSwitcher: tabSwitcher)
+        switcherWindow.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 120))
+        standaloneHeader.frame = NSRect(x: 0, y: 82, width: 800, height: MainHeaderNSView.height)
+        switcherWindow.contentView!.addSubview(standaloneHeader)
+        standaloneHeader.layoutSubtreeIfNeeded()
+        settle()
+        let switcherOverlay = switcherWindow.contentView!.superview!.subviews.first { $0 is MainHeaderNSView }!
+        expect(!switcherOverlay.isHidden, "standalone overlayHeader should start visible")
+        if let project = manager.selectedProject {
+            if project.tabs.count < 2 {
+                project.append(PaneTab(content: .file(FileTab(path: "/tmp/switcher-tab.txt"))))
+            }
+            let shortcut = AppSettings.shared.resolvedCommandShortcut(for: .tabSwitcherForward)
+            let cycleEvent = NSEvent.keyEvent(
+                with: .keyDown, location: .zero,
+                modifierFlags: shortcut?.modifiers ?? .control,
+                timestamp: 0, windowNumber: switcherWindow.windowNumber, context: nil,
+                characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48)!
+            _ = tabSwitcher.handle(cycleEvent, manager: manager)
+            settle()
+            expect(tabSwitcher.isPresented, "tab switcher did not open for overlayHeader check")
+            expect(switcherOverlay.isHidden, "overlayHeader stayed visible while Tab Switcher was presented")
+            tabSwitcher.cancel()
+            settle()
+            expect(!switcherOverlay.isHidden, "overlayHeader did not reappear after Tab Switcher dismissed")
+        }
+        switcherWindow.contentView = nil
+        switcherWindow.close()
+
         precondition(regressions.isEmpty, regressions.joined(separator: "\n"))
         print(
-            "PASS \(CommandLine.arguments[1]): command priority, handoff, reorder, transfer, focus, stale results, click, Return, file search, zoomed parking, palette focus guards, cached filter and partial row selection"
+            "PASS \(CommandLine.arguments[1]): command priority, handoff, reorder, transfer, focus, stale results, click, Return, file search, zoomed parking, palette focus guards, cached filter, partial row selection, and overlayHeader z-order/visibility"
         )
     }
 

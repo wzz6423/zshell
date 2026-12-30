@@ -145,6 +145,9 @@ final class GitRepositorySectionNSView: NSView, NSTableViewDataSource, NSTableVi
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        // Promote the container before child rows enable their layers so
+        // AppKit does not reset initial scroll-edge transforms on the next flush.
+        wantsLayer = true
         header.isBordered = false
         header.alignment = .left
         header.imagePosition = .imageLeading

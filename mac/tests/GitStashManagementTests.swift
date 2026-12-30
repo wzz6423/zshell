@@ -628,6 +628,124 @@ struct GitStashManagementTests {
         check(model.stashes[0].files.map(\.path) == ["fresh.txt"], "newer generation result wins")
     }
 
+    private static func testSnapshotRestoreAndDeduplication(_ root: URL) {
+        let repo = repository(root, "snapshot-restore")
+        write(repo, "tracked.txt", "stashed tracked\n")
+        write(repo, "untracked-restore.txt", "restored from ^3\n")
+        _ = git(repo, "stash", "push", "-q", "-u", "-m", "restore stash")
+        let model = model(for: repo)
+        let stash = model.stashes[0]
+        model.loadStashFiles(for: stash)
+        wait("stash files loaded for snapshot restore") {
+            model.stashes.first?.filesLoaded == true && model.stashes.first?.isLoadingFiles == false
+        }
+        let loaded = model.stashes[0]
+        let trackedFile = loaded.files.first { $0.path == "tracked.txt" }!
+        let untrackedFile = loaded.files.first { $0.path == "untracked-restore.txt" }!
+
+        let manager = TerminalManager()
+        defer {
+            manager.projects.forEach { $0.terminateAll() }
+            manager.windowClosed()
+        }
+        let project = Project(fallbackName: "StashRestore", manager: manager, createInitialSession: false)
+        manager.projects = [project]
+        manager.selectedProjectID = project.id
+
+        // Open both tracked and untracked stash diffs via openStashDiff and round-trip via SessionSnapshot.
+        project.openStashDiff(
+            repoRoot: repo.path,
+            path: trackedFile.path,
+            stashOID: loaded.oid,
+            stashReference: loaded.reference,
+            parentOID: loaded.parentOID,
+            status: trackedFile.status,
+            untracked: false,
+            origPath: trackedFile.originalPath
+        )
+        project.openStashDiff(
+            repoRoot: repo.path,
+            path: untrackedFile.path,
+            stashOID: loaded.oid,
+            stashReference: loaded.reference,
+            parentOID: nil,
+            status: untrackedFile.status,
+            untracked: true,
+            origPath: nil
+        )
+        check(project.tabs.count == 2, "opened tracked and untracked stash diff tabs")
+
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        for (originalContent, expectedOld, expectedNew, expectedTitle, expectedUntracked) in [
+            (project.tabs[0].allPanes[0].content, "base\n", "stashed tracked\n", "tracked.txt (stash@{0})", false),
+            (
+                project.tabs[1].allPanes[0].content, "", "restored from ^3\n",
+                "untracked-restore.txt (stash@{0})", true
+            ),
+        ] {
+            let encoded = try! encoder.encode(TerminalManager.contentSnapshot(originalContent))
+            let decoded = try! decoder.decode(SessionSnapshot.ProjectSnapshot.PaneContentSnapshot.self, from: encoded)
+            let restored = project.makeContent(from: decoded, launchSettings: TerminalLaunchSettings())
+            guard case .diff(let restoredDiff) = restored else {
+                check(false, "restored stash snapshot produced non-diff content")
+                return
+            }
+            wait("restored stash diff loads for \(expectedTitle)") { !restoredDiff.isLoading }
+            check(
+                restoredDiff.untracked == expectedUntracked
+                    && restoredDiff.stashReference == loaded.reference
+                    && restoredDiff.title == expectedTitle
+                    && restoredDiff.web.oldContent == expectedOld
+                    && restoredDiff.web.newContent == expectedNew,
+                "stash diff snapshot round-trips metadata, title, and contents for \(expectedTitle)"
+            )
+            // Replace tab with restored content and verify openStashDiff deduplicates against it.
+            let targetTab = expectedUntracked ? project.tabs[1] : project.tabs[0]
+            targetTab.layout = .pane(Pane(content: restored))
+            let tabCountBefore = project.tabs.count
+            project.openStashDiff(
+                repoRoot: repo.path,
+                path: restoredDiff.path,
+                stashOID: loaded.oid,
+                stashReference: loaded.reference,
+                parentOID: expectedUntracked ? nil : loaded.parentOID,
+                status: expectedUntracked ? untrackedFile.status : trackedFile.status,
+                untracked: expectedUntracked,
+                origPath: nil
+            )
+            check(
+                project.tabs.count == tabCountBefore && project.selectedTabID == targetTab.id,
+                "openStashDiff deduplicates against restored tab for \(expectedTitle)"
+            )
+        }
+
+        // Legacy commitDiff snapshots without untracked or stashReference must decode cleanly.
+        let legacyJSON = """
+            {"commitDiff":{"repoRoot":"\(repo.path)","path":"tracked.txt","commitHash":"\(loaded.oid)","parentHash":"\(loaded.parentOID ?? "")","status":"M","origPath":null}}
+            """.data(using: .utf8)!
+        let legacyDecoded = try! decoder.decode(SessionSnapshot.ProjectSnapshot.PaneContentSnapshot.self, from: legacyJSON)
+        guard
+            case .commitDiff(_, _, _, _, _, _, let legacyUntracked, let legacyStashRef) = legacyDecoded
+        else {
+            check(false, "legacy commitDiff snapshot failed to decode")
+            return
+        }
+        check(
+            legacyUntracked == nil && legacyStashRef == nil,
+            "legacy commitDiff snapshot decodes missing optional stash fields as nil"
+        )
+        let legacyContent = project.makeContent(from: legacyDecoded, launchSettings: TerminalLaunchSettings())
+        guard case .diff(let legacyDiff) = legacyContent else {
+            check(false, "legacy commitDiff snapshot produced non-diff content")
+            return
+        }
+        check(
+            !legacyDiff.untracked && legacyDiff.stashReference == nil,
+            "legacy commitDiff restores with untracked=false and stashReference=nil"
+        )
+    }
+
     static func main() {
         setbuf(stdout, nil)
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -635,6 +753,7 @@ struct GitStashManagementTests {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         testParsingAndSpecialCharacters(root)
         testCreationFilesAndDiffs(root)
+        testSnapshotRestoreAndDeduplication(root)
         testTargetedOperationsAndStaleOIDRejection(root)
         testLoadStashFilesCancellationAndGenerationGuard(root)
         testAppKitPanelUIAndDialogs(root)

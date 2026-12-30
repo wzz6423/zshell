@@ -29,6 +29,18 @@ private final class ProjectSidebarDocumentView: NSView {
     var onContextMenu: ((NSEvent) -> Void)?
     override var isFlipped: Bool { true }
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Promote the container before child rows enable their layers so
+        // AppKit does not reset initial scroll-edge transforms on the next flush.
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event) } else if event.clickCount == 2 { onDoubleClick?(event) }
     }

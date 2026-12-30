@@ -37,6 +37,19 @@ final class GitStashesNSView: NSView, ScrollEdgeMotion.Container {
     private var selectedFileID: String?
     private(set) var requiredHeight: CGFloat = 0
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Promote the container before child rows enable their layers; otherwise
+        // AppKit's deferred ancestor layer build invokes _updateLayerGeometryFromView
+        // and resets newly assigned row layer.transform values back to identity.
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
     override var isFlipped: Bool { true }
 
     override var intrinsicContentSize: NSSize {

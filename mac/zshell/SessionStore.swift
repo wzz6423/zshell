@@ -30,7 +30,9 @@ struct SessionSnapshot: Codable {
                 commitHash: String,
                 parentHash: String?,
                 status: String,
-                origPath: String?
+                origPath: String?,
+                untracked: Bool? = nil,
+                stashReference: String? = nil
             )
         }
 

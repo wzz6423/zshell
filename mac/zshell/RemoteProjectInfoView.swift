@@ -49,6 +49,9 @@ final class RemoteProjectInfoNSView: NSView, ScrollEdgeMotion.Container {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        // Promote the container before child rows enable their layers so
+        // AppKit does not reset initial scroll-edge transforms on the next flush.
+        wantsLayer = true
 
         statusValue.font = .systemFont(ofSize: 12, weight: .medium)
         statusDetail.font = .systemFont(ofSize: 11)

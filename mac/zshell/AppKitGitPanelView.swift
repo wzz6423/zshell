@@ -908,6 +908,18 @@ final class GitPanelNSView: NSView {
 }
 
 private final class GitPanelDocumentView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Promote the container before child sections enable their layers so
+        // AppKit does not reset initial scroll-edge transforms on the next flush.
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
     override var isFlipped: Bool { true }
 }
 
