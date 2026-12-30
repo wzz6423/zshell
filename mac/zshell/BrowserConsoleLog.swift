@@ -658,7 +658,7 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    deinit {
+    isolated deinit {
         popover.delegate = nil
     }
 

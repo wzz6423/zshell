@@ -86,7 +86,8 @@ struct GitHunkStagingTests {
         mustGit(["add", "multi.txt"], in: repo)
         mustGit(["commit", "-m", "initial"], in: repo)
 
-        let modified = base
+        let modified =
+            base
             .replacingOccurrences(of: "line 2\n", with: "line 2 edited\n")
             .replacingOccurrences(of: "line 22\n", with: "line 22 edited\n")
         try writeText(modified, to: file)
@@ -155,7 +156,8 @@ struct GitHunkStagingTests {
         mustGit(["add", "stale.txt"], in: repo)
         mustGit(["commit", "-m", "initial"], in: repo)
 
-        let modified = base
+        let modified =
+            base
             .replacingOccurrences(of: "line 2\n", with: "line 2 v1\n")
             .replacingOccurrences(of: "line 22\n", with: "line 22 v1\n")
         try writeText(modified, to: file)
@@ -216,7 +218,8 @@ struct GitHunkStagingTests {
         mustGit(["add", "crlf.txt"], in: repo)
         mustGit(["commit", "-m", "initial crlf"], in: repo)
 
-        let modified = base
+        let modified =
+            base
             .replacingOccurrences(of: "line 2\r\n", with: "line 2 crlf\r\n")
             .replacingOccurrences(of: "line 25", with: "line 25 noeol")
         try writeData(Data(modified.utf8), to: file)
@@ -308,7 +311,8 @@ struct GitHunkStagingTests {
         let headOID = String(decoding: mustGit(["rev-parse", "HEAD"], in: repo), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let modified = base
+        let modified =
+            base
             .replacingOccurrences(of: "line 2\n", with: "line 2 mod\n")
             .replacingOccurrences(of: "line 22\n", with: "line 22 mod\n")
         try writeText(modified, to: file)
@@ -332,7 +336,9 @@ struct GitHunkStagingTests {
         let statusModel = GitStatusModel()
         statusModel.sync(root: repo.path)
         pump(until: { statusModel.hasResolvedStatus && statusModel.isRepo }, "GitStatusModel resolved guards repo")
-        check(statusModel.stagedEntries.isEmpty && statusModel.changedEntries.contains { $0.path == "guard.txt" }, "initial status sees guard.txt unstaged")
+        check(
+            statusModel.stagedEntries.isEmpty && statusModel.changedEntries.contains { $0.path == "guard.txt" },
+            "initial status sees guard.txt unstaged")
 
         let liveTab = DiffTab(repoRoot: repo.path, path: "guard.txt", staged: false, untracked: false, origPath: nil)
         waitForLoad(liveTab)
@@ -366,7 +372,7 @@ struct GitHunkStagingTests {
         project.openDiff(repoRoot: repo.path, path: "guard.txt", staged: false, untracked: false, origPath: nil)
         let routedDiff = project.selectedTab!.diffs.first!
         waitForLoad(routedDiff)
-        manager.panelTab = .files  // Hunk commands work even when Git sidebar is not active.
+        manager.panelTab = .files // Hunk commands work even when Git sidebar is not active.
         let paletteIDs = Set(PaletteCommand.gitHunkCommands(for: manager).map(\.id))
         check(
             paletteIDs == [AppCommand.gitStageHunk.rawValue, AppCommand.gitDiscardHunk.rawValue],
@@ -409,7 +415,9 @@ struct GitHunkStagingTests {
         check(mergeResult.status != 0, "created real merge conflict")
         let conflictTab = DiffTab(repoRoot: repo.path, path: "guard.txt", staged: false, untracked: false, origPath: nil)
         waitForLoad(conflictTab)
-        check(conflictTab.isUnmerged && conflictTab.hunks.isEmpty && !conflictTab.canUseHunkActions, "unmerged conflict disables hunk actions")
+        check(
+            conflictTab.isUnmerged && conflictTab.hunks.isEmpty && !conflictTab.canUseHunkActions, "unmerged conflict disables hunk actions"
+        )
     }
 
     @MainActor static func testAppKitControlsAndDiscardSheet(root: URL) throws {
@@ -432,7 +440,8 @@ struct GitHunkStagingTests {
         try writeText(base, to: file)
         mustGit(["add", "sample.txt"], in: repo)
         mustGit(["commit", "-m", "init"], in: repo)
-        let modified = base
+        let modified =
+            base
             .replacingOccurrences(of: "line 2\n", with: "line 2 ui\n")
             .replacingOccurrences(of: "line 22\n", with: "line 22 ui\n")
         try writeText(modified, to: file)

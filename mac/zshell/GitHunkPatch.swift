@@ -50,7 +50,7 @@ enum GitHunkPatch {
     private nonisolated static let hunkHeaderRegex = try! NSRegularExpression(
         pattern: #"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@"#
     )
-    private nonisolated static let hunkHeaderMarker = Data([0x40, 0x40, 0x20])  // "@@ "
+    private nonisolated static let hunkHeaderMarker = Data([0x40, 0x40, 0x20]) // "@@ "
 
     nonisolated static func loadHunks(
         path: String, staged: Bool, in repoRoot: String
