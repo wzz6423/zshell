@@ -92,7 +92,8 @@ impl Pty {
         }
         let child = launch.spawn()?;
         let pid = child.id() as i32;
-        let started = crate::agent_process::process(pid).map(|process| process.started);
+        // Capture start time even if the leader already exited into a zombie or is setuid.
+        let started = crate::agent_process::process_start_time(pid);
         let pty = Arc::new(Self {
             master: RwLock::new(Some(PtyIo { master, wake_rx })),
             wake_tx: Mutex::new(Some(wake_tx)),
@@ -820,5 +821,77 @@ mod tests {
             |pid| if pid == 103 { 200 } else { 100 },
         );
         assert_eq!(matching, vec![(101, 101, 550)]);
+    }
+
+    #[test]
+    fn spawn_captures_start_time_for_exiting_zombie_leader_and_reaps_members() {
+        let dir = TestDir::new();
+        let pidfile = dir.0.join("sleeper.pid");
+        let mut child = ChildGuard::spawn(
+            &[
+                "/bin/sh",
+                "-c",
+                "trap '' HUP; sleep 30 </dev/null >/dev/null 2>&1 & printf '%s' \"$!\" > \"$1\"; exit 0",
+                "sh",
+                pidfile.to_str().unwrap(),
+            ],
+            &dir.0,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let sleeper_pid = loop {
+            if let Ok(text) = std::fs::read_to_string(&pidfile) {
+                if let Ok(pid) = text.trim().parse::<i32>() {
+                    if pid > 1 {
+                        break pid;
+                    }
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Background sleeper did not record its PID"
+            );
+            thread::sleep(Duration::from_millis(10));
+        };
+        // Wait until the shell leader has exited into an unreaped zombie so
+        // process_start_time is exercised on the zombie leader path too.
+        while crate::agent_process::process(child.pty.pid()).is_some() {
+            assert!(
+                Instant::now() < deadline,
+                "Shell leader did not become a zombie before timeout"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(child.pty.started.is_some());
+        assert_eq!(
+            crate::agent_process::process_start_time(child.pty.pid()),
+            child.pty.started
+        );
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(
+                crate::agent_process::process_start_time_sysctl(child.pty.pid()),
+                child.pty.started
+            );
+            let self_pid = std::process::id() as i32;
+            assert_eq!(
+                crate::agent_process::process_start_time_sysctl(self_pid),
+                crate::agent_process::process(self_pid).map(|process| process.started)
+            );
+        }
+        assert!(child.pty.has_live_members());
+        child.pty.terminate(true);
+        let reap_deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let alive = unsafe { libc::kill(sleeper_pid, 0) };
+            if alive == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                break;
+            }
+            assert!(
+                Instant::now() < reap_deadline,
+                "Background sleeper {sleeper_pid} survived terminate(true)"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(child.wait(), 0);
     }
 }
