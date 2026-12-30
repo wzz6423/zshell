@@ -2155,8 +2155,42 @@ final class TerminalManager: nonisolated ObservableObject {
         selectedProject?.focusedContent?.save()
     }
 
+    private var focusedDiff: DiffTab? {
+        guard case .diff(let diff)? = selectedProject?.focusedContent else { return nil }
+        return diff
+    }
+
+    func canPerformDiffHunkCommand(_ command: AppCommand) -> Bool {
+        guard AppSettings.shared.isCommandEnabled(command), let diff = focusedDiff else { return false }
+        switch command {
+        case .gitStageHunk: return diff.canStageSelectedHunk
+        case .gitUnstageHunk: return diff.canUnstageSelectedHunk
+        case .gitDiscardHunk: return diff.canDiscardSelectedHunk
+        default: return false
+        }
+    }
+
+    func performDiffHunkCommand(_ command: AppCommand) {
+        guard canPerformDiffHunkCommand(command), let diff = focusedDiff else { return }
+        switch command {
+        case .gitStageHunk:
+            diff.stageSelectedHunk()
+        case .gitUnstageHunk:
+            diff.unstageSelectedHunk()
+        case .gitDiscardHunk:
+            guard let view = diffWorkspaceLayout.viewer(for: diff.id) else { return }
+            view.requestDiscardSelectedHunk()
+        default:
+            break
+        }
+    }
+
     func performPanelCommand(_ command: AppCommand) {
         guard canPerformPanelCommand(command) else { return }
+        if [.gitStageHunk, .gitUnstageHunk, .gitDiscardHunk].contains(command) {
+            performDiffHunkCommand(command)
+            return
+        }
         if panelTab == .info {
             _ = SessionInfoPanelView.performCommand(command, for: self)
         } else if panelTab == .git {
@@ -2168,6 +2202,9 @@ final class TerminalManager: nonisolated ObservableObject {
 
     func canPerformPanelCommand(_ command: AppCommand) -> Bool {
         guard AppSettings.shared.isCommandEnabled(command) else { return false }
+        if [.gitStageHunk, .gitUnstageHunk, .gitDiscardHunk].contains(command) {
+            return canPerformDiffHunkCommand(command)
+        }
         if panelTab == .info { return SessionInfoPanelView.canPerformCommand(command, for: self) }
         if panelTab == .git { return GitPanelNSView.canPerformCommand(command, for: self) }
         return AppKitFileTreePanel.canPerformCommand(command, for: self)
@@ -2766,6 +2803,25 @@ extension PaletteCommand {
             (.gitCreateBranchFromCommit, "arrow.triangle.branch"),
             (.gitCherryPickCommit, "arrow.triangle.merge"),
             (.gitRevertCommit, "arrow.uturn.backward"),
+        ]
+        return candidates.compactMap { command, symbol in
+            guard manager.canPerformPanelCommand(command) else { return nil }
+            return PaletteCommand(
+                id: command.rawValue,
+                verbatimTitle: command.title,
+                systemImage: symbol
+            ) {
+                manager.performPanelCommand(command)
+            }
+        }
+    }
+
+    @MainActor
+    static func gitHunkCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        let candidates: [(AppCommand, String)] = [
+            (.gitStageHunk, "plus.circle"),
+            (.gitUnstageHunk, "minus.circle"),
+            (.gitDiscardHunk, "arrow.uturn.backward"),
         ]
         return candidates.compactMap { command, symbol in
             guard manager.canPerformPanelCommand(command) else { return nil }

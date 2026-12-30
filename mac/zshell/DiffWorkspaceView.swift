@@ -25,6 +25,10 @@ final class DiffWorkspaceLayout {
         else { return nil }
         return view.convert(view.bounds, to: host)
     }
+
+    func viewer(for id: UUID) -> DiffViewerNSView? {
+        host?.viewer(for: id)
+    }
 }
 
 /// Native anchors report the actual pane content rectangle, including live
@@ -115,6 +119,10 @@ final class DiffWorkspaceNSView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard bounds.contains(point), let hit = super.hitTest(point), hit !== self else { return nil }
         return hit
+    }
+
+    func viewer(for id: UUID) -> DiffViewerNSView? {
+        views[id]
     }
 
     override func viewDidMoveToWindow() {

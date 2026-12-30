@@ -209,7 +209,9 @@ final class GitPanelNSView: NSView {
 
     static let commands: [AppCommand] = [
         .gitRefresh, .gitInitialize, .gitFetch, .gitPull, .gitPush, .gitSync, .gitCommit, .gitAmend,
-        .gitStageFile, .gitUnstageFile, .gitDiscardFile, .gitStageAll, .gitUnstageAll, .gitDiscardAll,
+        .gitStageFile, .gitUnstageFile, .gitDiscardFile,
+        .gitStageHunk, .gitUnstageHunk, .gitDiscardHunk,
+        .gitStageAll, .gitUnstageAll, .gitDiscardAll,
         .gitCreateBranch, .gitSwitchBranch, .gitDeleteBranch, .gitCreateWorktree, .gitRemoveWorktree,
         .gitStash, .gitStashApply, .gitStashPop, .gitStashDrop, .gitCopyStashReference,
         .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,

@@ -92,6 +92,7 @@ final class DiffWebModel: nonisolated ObservableObject {
 @MainActor
 final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     static let pullRequestReviewDidChange = Notification.Name("zshell.pullRequestReviewDidChange")
+    static let gitIndexDidChange = GitStatusModel.gitIndexDidChange
     nonisolated struct TreeComparison: Sendable {
         let before: String
         let after: String
@@ -127,6 +128,10 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     @Published private(set) var reviewSnapshot: DiffReviewSnapshot?
     @Published var saveError: String?
     @Published private(set) var imageComparison: ImageComparison?
+    @Published private(set) var hunks: [GitDiffHunk] = []
+    @Published var selectedHunkIndex = 0
+    @Published private(set) var isApplyingHunk = false
+    @Published var hunkActionError: String?
 
     let web = DiffWebModel()
     let pullRequest = ProjectPullRequestModel()
@@ -165,6 +170,8 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
     private var editedNewContent = ""
     var unsavedText: String? { isDirty ? editedNewContent : nil }
     private var reloadGeneration: UInt = 0
+    private var hunkReloadGeneration: UInt = 0
+    private var hunkSet: GitFileHunkSet?
     private var isSaving = false
     private(set) var draftID: UUID
     private var editorState: PierreEditorState?
@@ -269,7 +276,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             : name
     }
 
-    func reload(force: Bool = false, discarding draft: String? = nil) {
+    func reload(force: Bool = false, discarding draft: String? = nil, clearHunkError: Bool = true) {
         guard !isRestoringDraft else { return }
         // Keep the editor's document and undo history stable until the user
         // leaves edit mode, and never replace an unsaved buffer from disk.
@@ -279,6 +286,8 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         (webHostView as? DiffWebHostingView)?.clearReviewSelection()
         isLoading = true
         error = nil
+        if clearHunkError { hunkActionError = nil }
+        hunkSet = nil
         reviewSnapshot = nil
         imageComparison = nil
         let root = repoRoot
@@ -287,6 +296,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
         let staged = staged
         let untracked = untracked
         let commitHash = commitHash
+        let stashReference = stashReference
         let treeComparison = treeComparison
 
         Task { [weak self] in
@@ -355,6 +365,16 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 let editable =
                     commitHash == nil && treeComparison == nil && !staged
                     && Self.isEditableWorktreeFile(root: root, path: path)
+                let loadedHunkSet: GitFileHunkSet?
+                if commitHash == nil && treeComparison == nil && stashReference == nil
+                    && !untracked && !unmerged && failureVar == nil
+                    && old.isTextOrMissing && new.isTextOrMissing,
+                    case .success(let fileSet) = GitHunkPatch.loadHunks(path: path, staged: staged, in: root)
+                {
+                    loadedHunkSet = fileSet
+                } else {
+                    loadedHunkSet = nil
+                }
                 let reviewKey = DiffReviewKey(
                     repositoryRoot: root,
                     path: path,
@@ -380,8 +400,10 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                     fingerprint: fingerprint,
                     failure: failureVar,
                     unmerged: unmerged,
+                    untracked: untracked,
                     editable: editable,
-                    baseline: baseline
+                    baseline: baseline,
+                    hunkSet: loadedHunkSet
                 )
             }.value
             guard let self, self.reloadGeneration == generation else { return }
@@ -420,6 +442,16 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             self.error = failure
             self.isUnmerged = result.unmerged
             self.imageComparison = failure == nil ? comparison : nil
+            if failure == nil, comparison == nil, !result.untracked, let fileSet = result.hunkSet {
+                self.hunkSet = fileSet
+                self.hunks = fileSet.hunks
+                self.selectedHunkIndex =
+                    fileSet.hunks.isEmpty ? 0 : min(max(0, self.selectedHunkIndex), fileSet.hunks.count - 1)
+            } else {
+                self.hunkSet = nil
+                self.hunks = []
+                self.selectedHunkIndex = 0
+            }
             self.isEditable = result.editable && failure == nil && comparison == nil
             self.web.canEdit = self.isEditable
             self.web.oldFileName = result.oldPath == path ? nil : result.oldPath
@@ -455,6 +487,160 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
 
     // Git distinguishes canonically equivalent text, while Swift String equality folds it.
     var hasTextChanges: Bool { !(web.oldContent as NSString).isEqual(to: web.newContent) }
+
+    var selectedHunk: GitDiffHunk? {
+        hunks.indices.contains(selectedHunkIndex) ? hunks[selectedHunkIndex] : nil
+    }
+
+    var canUseHunkActions: Bool {
+        commitHash == nil
+            && treeComparison == nil
+            && stashReference == nil
+            && !untracked
+            && !isUnmerged
+            && !showsPullRequestComments
+            && imageComparison == nil
+            && error == nil
+            && !isLoading
+            && !isEditing
+            && !isDirty
+            && hunkSet != nil
+            && !hunks.isEmpty
+            && hunks.indices.contains(selectedHunkIndex)
+    }
+
+    var canStageSelectedHunk: Bool {
+        canUseHunkActions && !staged && !isApplyingHunk
+            && AppSettings.shared.isCommandEnabled(.gitStageHunk)
+    }
+
+    var canUnstageSelectedHunk: Bool {
+        canUseHunkActions && staged && !isApplyingHunk
+            && AppSettings.shared.isCommandEnabled(.gitUnstageHunk)
+    }
+
+    var canDiscardSelectedHunk: Bool {
+        canUseHunkActions && !staged && !isApplyingHunk
+            && AppSettings.shared.isCommandEnabled(.gitDiscardHunk)
+    }
+
+    func selectHunk(at index: Int) {
+        guard hunks.indices.contains(index) else { return }
+        selectedHunkIndex = index
+    }
+
+    func stageSelectedHunk() {
+        applySelectedHunk(action: .stage, command: .gitStageHunk, expectedHunkID: nil)
+    }
+
+    func unstageSelectedHunk() {
+        applySelectedHunk(action: .unstage, command: .gitUnstageHunk, expectedHunkID: nil)
+    }
+
+    func discardSelectedHunk(expectedHunkID: String? = nil) {
+        applySelectedHunk(action: .discard, command: .gitDiscardHunk, expectedHunkID: expectedHunkID)
+    }
+
+    private enum GitHunkAction: Sendable {
+        case stage
+        case unstage
+        case discard
+    }
+
+    private func applySelectedHunk(
+        action: GitHunkAction, command: AppCommand, expectedHunkID: String?
+    ) {
+        guard AppSettings.shared.isCommandEnabled(command) else { return }
+        guard !isApplyingHunk, canUseHunkActions, let targetHunk = selectedHunk else { return }
+        if action == .unstage {
+            guard staged else { return }
+        } else {
+            guard !staged else { return }
+        }
+        if let expectedHunkID, targetHunk.id != expectedHunkID {
+            hunkActionError = String(
+                localized: "The hunk changed before the action ran. Refresh and try again.",
+                comment: "Shown when a hunk changes before a queued or confirmed action executes."
+            )
+            return
+        }
+
+        let root = repoRoot
+        let filePath = path
+        let isStaged = staged
+        isApplyingHunk = true
+        hunkActionError = nil
+
+        Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) { () -> Result<Void, GitHunkError> in
+                // Re-read the live diff so stale worktree, index, or HEAD edits
+                // are caught even when `git apply` only checks one side.
+                let liveSet: GitFileHunkSet
+                switch GitHunkPatch.loadHunks(path: filePath, staged: isStaged, in: root) {
+                case .success(let loaded):
+                    liveSet = loaded
+                case .failure(let error):
+                    return .failure(error)
+                }
+                guard let liveIndex = liveSet.hunks.firstIndex(where: { $0.id == targetHunk.id }) else {
+                    return .failure(
+                        .staleHunk(
+                            String(
+                                localized: "The hunk changed before the action ran. Refresh and try again.",
+                                comment: "Shown when a hunk changes before a queued or confirmed action executes."
+                            )))
+                }
+                switch action {
+                case .stage:
+                    return GitHunkPatch.stageHunk(from: liveSet, at: liveIndex, in: root)
+                case .unstage:
+                    return GitHunkPatch.unstageHunk(from: liveSet, at: liveIndex, in: root)
+                case .discard:
+                    return GitHunkPatch.discardHunk(from: liveSet, at: liveIndex, in: root)
+                }
+            }.value
+
+            guard let self else { return }
+            self.isApplyingHunk = false
+            switch outcome {
+            case .success:
+                NotificationCenter.default.post(name: Self.gitIndexDidChange, object: root)
+                self.reload()
+            case .failure(let error):
+                self.hunkActionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func reloadHunksOnly() {
+        guard commitHash == nil, treeComparison == nil, stashReference == nil,
+            !untracked, !isUnmerged, imageComparison == nil, error == nil
+        else { return }
+        hunkReloadGeneration &+= 1
+        let generation = hunkReloadGeneration
+        let expectedReload = reloadGeneration
+        let root = repoRoot
+        let filePath = path
+        let isStaged = staged
+        Task { [weak self] in
+            let loaded = await Task.detached(priority: .userInitiated) {
+                GitHunkPatch.loadHunks(path: filePath, staged: isStaged, in: root)
+            }.value
+            guard let self, self.hunkReloadGeneration == generation,
+                self.reloadGeneration == expectedReload, !self.isDirty
+            else { return }
+            if case .success(let fileSet) = loaded {
+                self.hunkSet = fileSet
+                self.hunks = fileSet.hunks
+                self.selectedHunkIndex =
+                    fileSet.hunks.isEmpty ? 0 : min(max(0, self.selectedHunkIndex), fileSet.hunks.count - 1)
+            } else {
+                self.hunkSet = nil
+                self.hunks = []
+                self.selectedHunkIndex = 0
+            }
+        }
+    }
 
     /// Refreshes a live diff when navigation brings it back on screen.
     /// Historical blobs are immutable and already loaded by `init`; rerunning
@@ -658,6 +844,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 isDirty = !editedNewContent.matchesEditorText(draft)
                 if isDirty { EditorDraftStore.shared.schedule(draftID) } else { EditorDraftStore.shared.remove(draftID) }
                 saveError = nil
+                if !isDirty { reloadHunksOnly() }
                 return !isDirty
             case .reload:
                 reload(force: true, discarding: draft)
@@ -752,6 +939,13 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             case .content(_, let data): .some(data)
             case .binary(let data): .some(data)
             case .tooLarge: nil
+            }
+        }
+
+        var isTextOrMissing: Bool {
+            switch self {
+            case .missing, .content: true
+            case .binary, .tooLarge: false
             }
         }
     }
@@ -1322,6 +1516,7 @@ final class DiffViewerNSView: NSView {
     private let controls = DiffControlsNSView()
     private let conflict = NSTextField(labelWithString: "")
     private let saveError = NSTextField(labelWithString: "")
+    private let hunkErrorBanner = DiffHunkErrorBannerNSView()
     private let notice = NSTextField(wrappingLabelWithString: "")
     private let content = NSView()
     private let placeholder = NSTextField(wrappingLabelWithString: "")
@@ -1339,11 +1534,13 @@ final class DiffViewerNSView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        for view in [controls, conflict, saveError, notice, content] { addSubview(view) }
+        for view in [controls, conflict, saveError, hunkErrorBanner, notice, content] { addSubview(view) }
         conflict.font = .systemFont(ofSize: 11, weight: .medium)
         conflict.textColor = .systemOrange
         saveError.font = .systemFont(ofSize: 11)
         saveError.textColor = .systemOrange
+        hunkErrorBanner.isHidden = true
+        hunkErrorBanner.onDismiss = { [weak diff] in diff?.hunkActionError = nil }
         notice.font = .systemFont(ofSize: 11)
         notice.textColor = .secondaryLabelColor
         placeholder.font = .systemFont(ofSize: 11)
@@ -1391,10 +1588,20 @@ final class DiffViewerNSView: NSView {
     override func layout() {
         super.layout()
         var top: CGFloat = 0
-        for banner in [conflict, saveError, notice] where !banner.isHidden {
-            let height =
-                banner === notice ? max(28, banner.sizeThatFits(NSSize(width: max(0, bounds.width - 20), height: 200)).height + 12) : 28
-            banner.frame = NSRect(x: 10, y: top + 6, width: max(0, bounds.width - 20), height: height - 12)
+        for banner in [conflict, saveError, hunkErrorBanner, notice] where !banner.isHidden {
+            let height: CGFloat
+            if banner === notice {
+                height = max(28, notice.sizeThatFits(NSSize(width: max(0, bounds.width - 20), height: 200)).height + 12)
+            } else if banner === hunkErrorBanner {
+                height = hunkErrorBanner.preferredHeight(forWidth: bounds.width)
+            } else {
+                height = 28
+            }
+            if banner === hunkErrorBanner {
+                banner.frame = NSRect(x: 0, y: top, width: bounds.width, height: height)
+            } else {
+                banner.frame = NSRect(x: 10, y: top + 6, width: max(0, bounds.width - 20), height: height - 12)
+            }
             top += height
         }
         controls.frame = NSRect(x: 0, y: top, width: bounds.width, height: DiffViewerLayout.controlsHeight)
@@ -1440,6 +1647,14 @@ final class DiffViewerNSView: NSView {
             commentsAvailable: diff.canShowPullRequestComments,
             showsComments: prMode,
             reviewActionsAvailable: prMode && { if case .ready = diff.pullRequestReviewState { true } else { false } }(),
+            hunks: diff.hunks,
+            selectedHunkIndex: diff.selectedHunkIndex,
+            staged: diff.staged,
+            hunksAvailable: diff.canUseHunkActions,
+            isApplyingHunk: diff.isApplyingHunk,
+            canStageHunk: AppSettings.shared.isCommandEnabled(.gitStageHunk),
+            canUnstageHunk: AppSettings.shared.isCommandEnabled(.gitUnstageHunk),
+            canDiscardHunk: AppSettings.shared.isCommandEnabled(.gitDiscardHunk),
             onDiffStyleChange: { [weak diff] in diff?.setDiffStyle($0) },
             onWrapLinesChange: { AppSettings.shared.diffWrapLines = $0 },
             onEditingChange: { [weak diff] in diff?.setEditing($0) },
@@ -1454,7 +1669,11 @@ final class DiffViewerNSView: NSView {
                 if diff.showsPullRequestComments { diff.hidePullRequestComments() } else { diff.showPullRequestComments() }
             },
             onRefreshComments: { [weak diff] in diff?.showPullRequestComments(force: true) },
-            onPullRequestReview: { [weak diff] in diff?.showPullRequestReview() })
+            onPullRequestReview: { [weak diff] in diff?.showPullRequestReview() },
+            onSelectHunk: { [weak diff] in diff?.selectHunk(at: $0) },
+            onStageHunk: { [weak diff] in diff?.stageSelectedHunk() },
+            onUnstageHunk: { [weak diff] in diff?.unstageSelectedHunk() },
+            onDiscardHunk: { [weak self] in self?.requestDiscardSelectedHunk() })
         conflict.isHidden = prMode || !diff.isUnmerged
         conflict.stringValue = String(localized: "Unresolved merge conflict")
         saveError.isHidden = diff.saveError == nil
@@ -1462,6 +1681,7 @@ final class DiffViewerNSView: NSView {
             diff.saveError.map {
                 String(localized: "Could not save: \($0)", comment: "Diff save error with system details.")
             } ?? ""
+        hunkErrorBanner.update(message: prMode ? nil : diff.hunkActionError)
         notice.isHidden = true
         if prMode {
             switch diff.pullRequestReviewState {
@@ -1597,8 +1817,81 @@ final class DiffViewerNSView: NSView {
         if ready || view === skeleton { if view !== skeleton { skeleton.removeFromSuperview() } } else { content.addSubview(skeleton) }
     }
 
+    func requestDiscardSelectedHunk() {
+        guard diff.canDiscardSelectedHunk, let hunk = diff.selectedHunk else { return }
+        guard let hostWindow = AppWindowPresentation.hostWindow(relativeTo: window) else { return }
+        let fileName = diff.name
+        let summary = hunk.summary
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(
+            localized: "Discard hunk \(summary) in \(fileName)?",
+            comment: "Discard hunk confirmation title. Placeholders are the line range summary and file name."
+        )
+        alert.informativeText = String(
+            localized: "This restores the index lines for this hunk and keeps other changes in the file.",
+            comment: "Explains the scope of discarding a single Git diff hunk."
+        )
+        alert.addButton(withTitle: String(localized: "Discard Hunk"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.buttons.first?.hasDestructiveAction = true
+        alert.beginSheetModal(for: hostWindow) { [weak diff] response in
+            guard response == .alertFirstButtonReturn else { return }
+            diff?.discardSelectedHunk(expectedHunkID: hunk.id)
+        }
+    }
+
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = Theme.background.cgColor }
+    }
+}
+
+private final class DiffHunkErrorBannerNSView: NSView {
+    private let label = NSTextField(wrappingLabelWithString: "")
+    private let dismissButton = WorkspaceChromeButton(symbol: "xmark", label: "")
+    var onDismiss: (() -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .systemOrange
+        dismissButton.onAction = { [weak self] in self?.onDismiss?() }
+        for view in [label, dismissButton] as [NSView] {
+            addSubview(view)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var isFlipped: Bool { true }
+
+    func update(message: String?) {
+        isHidden = message == nil
+        label.stringValue = message ?? ""
+        dismissButton.configure(symbol: "xmark", label: String(localized: "Dismiss Error"))
+        needsLayout = true
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        let textWidth = max(40, width - 48)
+        let measured = label.sizeThatFits(NSSize(width: textWidth, height: 160)).height
+        return max(28, ceil(measured) + 12)
+    }
+
+    override func layout() {
+        super.layout()
+        let buttonSize: CGFloat = 20
+        dismissButton.frame = NSRect(
+            x: max(10, bounds.width - buttonSize - 8),
+            y: max(4, (bounds.height - buttonSize) / 2),
+            width: buttonSize, height: buttonSize
+        )
+        let textWidth = max(0, dismissButton.frame.minX - 16)
+        let textHeight = label.sizeThatFits(NSSize(width: textWidth, height: 160)).height
+        label.frame = NSRect(
+            x: 10, y: max(4, (bounds.height - textHeight) / 2),
+            width: textWidth, height: textHeight
+        )
     }
 }
 
@@ -1630,6 +1923,10 @@ private final class DiffControlsNSView: NSView {
     private let commentsButton = NSButton(title: "", target: nil, action: nil)
     private let refreshButton = WorkspaceChromeButton(symbol: "arrow.clockwise", label: "")
     private let pullRequestReviewButton = WorkspaceChromeButton(symbol: "checkmark.bubble", label: "")
+    private let hunkPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let stageHunkButton = NSButton(title: "", target: nil, action: nil)
+    private let unstageHunkButton = NSButton(title: "", target: nil, action: nil)
+    private let discardHunkButton = NSButton(title: "", target: nil, action: nil)
     private let previousChangeButton = WorkspaceChromeButton(symbol: "chevron.up", label: "")
     private let nextChangeButton = WorkspaceChromeButton(symbol: "chevron.down", label: "")
     private let wrapLinesButton = WorkspaceChromeButton(symbol: "arrow.turn.down.left", label: "")
@@ -1666,8 +1963,24 @@ private final class DiffControlsNSView: NSView {
     private var onComments: (() -> Void)?
     private var onRefreshComments: (() -> Void)?
     private var onPullRequestReview: (() -> Void)?
+    private var onSelectHunk: ((Int) -> Void)?
+    private var onStageHunk: (() -> Void)?
+    private var onUnstageHunk: (() -> Void)?
+    private var onDiscardHunk: (() -> Void)?
     private var reviewTitle = ""
     private var commentsTitle = ""
+    private var stageHunkTitle = ""
+    private var unstageHunkTitle = ""
+    private var discardHunkTitle = ""
+    private var hunkItemTitles: [String] = []
+    private var showsHunkControls = false
+    private var isHunkStaged = false
+    private var canStageHunk = false
+    private var canUnstageHunk = false
+    private var canDiscardHunk = false
+    private var isApplyingHunk = false
+    private var selectedHunkIndex = 0
+    private var hunkPopUpMaxWidthConstraint: NSLayoutConstraint?
     private var canEdit = false
     private var showsLayout = true
 
@@ -1680,7 +1993,10 @@ private final class DiffControlsNSView: NSView {
         leadingControls.spacing = 8
         leadingControls.translatesAutoresizingMaskIntoConstraints = false
         addSubview(leadingControls)
-        for button in [reviewButton, commentsButton, refreshButton, pullRequestReviewButton] { leadingControls.addArrangedSubview(button) }
+        for button in [
+            reviewButton, commentsButton, refreshButton, pullRequestReviewButton,
+            hunkPopUp, stageHunkButton, unstageHunkButton, discardHunkButton,
+        ] { leadingControls.addArrangedSubview(button) }
         reviewButton.onToggle = { [weak self] in self?.onReviewChange?($0) }
         commentsButton.bezelStyle = .accessoryBarAction
         commentsButton.controlSize = .small
@@ -1689,6 +2005,28 @@ private final class DiffControlsNSView: NSView {
         commentsButton.action = #selector(commentsClicked)
         refreshButton.onAction = { [weak self] in self?.onRefreshComments?() }
         pullRequestReviewButton.onAction = { [weak self] in self?.onPullRequestReview?() }
+        hunkPopUp.controlSize = .small
+        hunkPopUp.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hunkPopUp.lineBreakMode = .byTruncatingMiddle
+        hunkPopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        hunkPopUp.target = self
+        hunkPopUp.action = #selector(hunkSelected)
+        hunkPopUp.isHidden = true
+        for (button, action) in [
+            (stageHunkButton, #selector(stageHunkClicked)),
+            (unstageHunkButton, #selector(unstageHunkClicked)),
+            (discardHunkButton, #selector(discardHunkClicked)),
+        ] {
+            button.bezelStyle = .accessoryBarAction
+            button.controlSize = .small
+            button.imagePosition = .imageLeading
+            button.target = self
+            button.action = action
+            button.isHidden = true
+        }
+        let maxHunkWidth = hunkPopUp.widthAnchor.constraint(lessThanOrEqualToConstant: 190)
+        maxHunkWidth.isActive = true
+        hunkPopUpMaxWidthConstraint = maxHunkWidth
 
         trailingControls.orientation = .horizontal
         trailingControls.alignment = .centerY
@@ -1769,6 +2107,14 @@ private final class DiffControlsNSView: NSView {
         commentsAvailable: Bool,
         showsComments: Bool,
         reviewActionsAvailable: Bool,
+        hunks: [GitDiffHunk],
+        selectedHunkIndex: Int,
+        staged: Bool,
+        hunksAvailable: Bool,
+        isApplyingHunk: Bool,
+        canStageHunk: Bool,
+        canUnstageHunk: Bool,
+        canDiscardHunk: Bool,
         onDiffStyleChange: @escaping (DiffStyle) -> Void,
         onWrapLinesChange: @escaping (Bool) -> Void,
         onEditingChange: @escaping (Bool) -> Void,
@@ -1777,7 +2123,11 @@ private final class DiffControlsNSView: NSView {
         onReviewChange: @escaping (Bool) -> Void,
         onComments: @escaping () -> Void,
         onRefreshComments: @escaping () -> Void,
-        onPullRequestReview: @escaping () -> Void
+        onPullRequestReview: @escaping () -> Void,
+        onSelectHunk: @escaping (Int) -> Void,
+        onStageHunk: @escaping () -> Void,
+        onUnstageHunk: @escaping () -> Void,
+        onDiscardHunk: @escaping () -> Void
     ) {
         self.canEdit = canEdit
         self.showsLayout = showsLayout
@@ -1790,6 +2140,10 @@ private final class DiffControlsNSView: NSView {
         self.onComments = onComments
         self.onRefreshComments = onRefreshComments
         self.onPullRequestReview = onPullRequestReview
+        self.onSelectHunk = onSelectHunk
+        self.onStageHunk = onStageHunk
+        self.onUnstageHunk = onUnstageHunk
+        self.onDiscardHunk = onDiscardHunk
         updateAppearanceColors()
         reviewButton.update(reviewed: reviewed, available: reviewAvailable)
         reviewTitle = reviewButton.title
@@ -1805,6 +2159,58 @@ private final class DiffControlsNSView: NSView {
         pullRequestReviewButton.isHidden = !showsComments
         pullRequestReviewButton.isEnabled = reviewActionsAvailable
         pullRequestReviewButton.configure(symbol: "checkmark.bubble", label: String(localized: "Review Pull Request…"))
+
+        self.isHunkStaged = staged
+        self.canStageHunk = canStageHunk
+        self.canUnstageHunk = canUnstageHunk
+        self.canDiscardHunk = canDiscardHunk
+        self.isApplyingHunk = isApplyingHunk
+        self.selectedHunkIndex = selectedHunkIndex
+        let hasActionEnabled = staged ? canUnstageHunk : (canStageHunk || canDiscardHunk)
+        showsHunkControls = hunksAvailable && !showsComments && !hunks.isEmpty && hasActionEnabled
+        let titles = hunks.enumerated().map { index, hunk in
+            String(
+                localized: "Hunk \(index + 1)/\(hunks.count) · \(hunk.summary)",
+                comment: "Diff hunk selector label. Placeholders are 1-based hunk number, total hunks, and line range summary."
+            )
+        }
+        if hunkItemTitles != titles {
+            hunkItemTitles = titles
+            hunkPopUp.removeAllItems()
+            hunkPopUp.addItems(withTitles: titles)
+        }
+        if hunkPopUp.numberOfItems > 0 {
+            let clamped = min(max(0, selectedHunkIndex), hunkPopUp.numberOfItems - 1)
+            if hunkPopUp.indexOfSelectedItem != clamped { hunkPopUp.selectItem(at: clamped) }
+        }
+        hunkPopUp.setAccessibilityLabel(String(localized: "Select Hunk"))
+        hunkPopUp.toolTip = String(localized: "Select Hunk")
+        hunkPopUp.isHidden = !showsHunkControls
+        hunkPopUp.isEnabled = showsHunkControls && !isApplyingHunk
+
+        stageHunkTitle = String(localized: "Stage Hunk")
+        unstageHunkTitle = String(localized: "Unstage Hunk")
+        discardHunkTitle = String(localized: "Discard Hunk")
+        stageHunkButton.title = stageHunkTitle
+        stageHunkButton.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: stageHunkTitle)
+        stageHunkButton.setAccessibilityLabel(stageHunkTitle)
+        stageHunkButton.toolTip = stageHunkTitle
+        stageHunkButton.isHidden = !showsHunkControls || staged || !canStageHunk
+        stageHunkButton.isEnabled = showsHunkControls && !isApplyingHunk
+
+        unstageHunkButton.title = unstageHunkTitle
+        unstageHunkButton.image = NSImage(systemSymbolName: "minus.circle", accessibilityDescription: unstageHunkTitle)
+        unstageHunkButton.setAccessibilityLabel(unstageHunkTitle)
+        unstageHunkButton.toolTip = unstageHunkTitle
+        unstageHunkButton.isHidden = !showsHunkControls || !staged || !canUnstageHunk
+        unstageHunkButton.isEnabled = showsHunkControls && !isApplyingHunk
+
+        discardHunkButton.title = discardHunkTitle
+        discardHunkButton.image = NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: discardHunkTitle)
+        discardHunkButton.setAccessibilityLabel(discardHunkTitle)
+        discardHunkButton.toolTip = discardHunkTitle
+        discardHunkButton.isHidden = !showsHunkControls || staged || !canDiscardHunk
+        discardHunkButton.isEnabled = showsHunkControls && !isApplyingHunk
 
         modeControl.setLabel(String(localized: "Review", comment: "Read-only mode for a diff."), forSegment: 0)
         modeControl.setLabel(String(localized: "Edit", comment: "Editable mode for a diff."), forSegment: 1)
@@ -1861,18 +2267,37 @@ private final class DiffControlsNSView: NSView {
                 let available = entry.0 === modeControl ? canEdit : showsLayout
                 return total + (available ? entry.1.reduce(CGFloat(0)) { $0 + width($1, hidden: false) } + 8 : 0)
             } + fixedTrailingWidth
+        let hunkFullWidth: CGFloat =
+            showsHunkControls
+            ? 170 + width(stageHunkTitle, hidden: stageHunkButton.isHidden)
+                + width(unstageHunkTitle, hidden: unstageHunkButton.isHidden)
+                + width(discardHunkTitle, hidden: discardHunkButton.isHidden)
+            : 0
         let expandedWidth =
             width(reviewTitle, hidden: reviewButton.isHidden)
             + width(commentsTitle, hidden: commentsButton.isHidden)
             + (refreshButton.isHidden ? 0 : 32) + (pullRequestReviewButton.isHidden ? 0 : 32)
-            + trailingWidth + 36
+            + hunkFullWidth + trailingWidth + 36
         let compact = bounds.width < expandedWidth
         let review = compact ? "" : reviewTitle, comments = compact ? "" : commentsTitle
         if reviewButton.title != review { reviewButton.title = review }
         if commentsButton.title != comments { commentsButton.title = comments }
+        let stageLabel = compact ? "" : stageHunkTitle
+        let unstageLabel = compact ? "" : unstageHunkTitle
+        let discardLabel = compact ? "" : discardHunkTitle
+        if stageHunkButton.title != stageLabel { stageHunkButton.title = stageLabel }
+        if unstageHunkButton.title != unstageLabel { unstageHunkButton.title = unstageLabel }
+        if discardHunkButton.title != discardLabel { discardHunkButton.title = discardLabel }
+        hunkPopUpMaxWidthConstraint?.constant = compact ? 140 : 190
+        let compactHunkWidth: CGFloat =
+            showsHunkControls
+            ? 148 + (stageHunkButton.isHidden ? 0 : 32) + (unstageHunkButton.isHidden ? 0 : 32)
+                + (discardHunkButton.isHidden ? 0 : 32)
+            : 0
         let compactLeadingWidth: CGFloat =
             (reviewButton.isHidden ? 0 : 32) + (commentsButton.isHidden ? 0 : 32)
             + (refreshButton.isHidden ? 0 : 32) + (pullRequestReviewButton.isHidden ? 0 : 32)
+            + compactHunkWidth
         let compactSegments = bounds.width < compactLeadingWidth + trailingWidth + 36
         for (control, titles, symbols) in segments {
             for index in titles.indices {
@@ -1926,6 +2351,16 @@ private final class DiffControlsNSView: NSView {
 
     @objc private func commentsClicked() { onComments?() }
 
+    @objc private func hunkSelected() {
+        let index = hunkPopUp.indexOfSelectedItem
+        guard index >= 0 else { return }
+        onSelectHunk?(index)
+    }
+
+    @objc private func stageHunkClicked() { onStageHunk?() }
+    @objc private func unstageHunkClicked() { onUnstageHunk?() }
+    @objc private func discardHunkClicked() { onDiscardHunk?() }
+
     private func showOptions() {
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -1944,6 +2379,31 @@ private final class DiffControlsNSView: NSView {
         if !refreshButton.isHidden { item(String(localized: "Refresh PR Comments"), tag: 2) }
         if !pullRequestReviewButton.isHidden {
             item(String(localized: "Review Pull Request…"), tag: 3, enabled: pullRequestReviewButton.isEnabled)
+        }
+        if showsHunkControls {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let selectorItem = NSMenuItem(title: String(localized: "Select Hunk"), action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            submenu.autoenablesItems = false
+            for (index, title) in hunkItemTitles.enumerated() {
+                let entry = NSMenuItem(title: title, action: #selector(optionSelected(_:)), keyEquivalent: "")
+                entry.target = self
+                entry.tag = 100 + index
+                entry.state = index == selectedHunkIndex ? .on : .off
+                entry.isEnabled = !isApplyingHunk
+                submenu.addItem(entry)
+            }
+            selectorItem.submenu = submenu
+            menu.addItem(selectorItem)
+            if !isHunkStaged && canStageHunk {
+                item(stageHunkTitle, tag: 9, enabled: !isApplyingHunk)
+            }
+            if isHunkStaged && canUnstageHunk {
+                item(unstageHunkTitle, tag: 10, enabled: !isApplyingHunk)
+            }
+            if !isHunkStaged && canDiscardHunk {
+                item(discardHunkTitle, tag: 11, enabled: !isApplyingHunk)
+            }
         }
         if showsDraftAction {
             item(String(localized: "Add Selection to Agent Draft"), tag: 8, enabled: addSelectionButton.isEnabled)
@@ -1969,6 +2429,10 @@ private final class DiffControlsNSView: NSView {
         case 4, 5: onEditingChange?(item.tag == 5)
         case 6, 7: onDiffStyleChange?(item.tag == 7 ? .split : .unified)
         case 8: onAddSelection?()
+        case 9: onStageHunk?()
+        case 10: onUnstageHunk?()
+        case 11: onDiscardHunk?()
+        case 100...: onSelectHunk?(item.tag - 100)
         default: break
         }
     }
