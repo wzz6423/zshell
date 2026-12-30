@@ -38,11 +38,18 @@ final class AgentContextDraft {
 
     @discardableResult
     func append(_ text: String, source: Source) -> Bool {
+        append(text, comment: nil, source: source)
+    }
+
+    @discardableResult
+    func append(_ text: String, comment: String?, source: Source) -> Bool {
+        let trimmedComment = comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let entry = trimmedComment.isEmpty ? text : "Comment: \(trimmedComment)\n\n\(text)"
         let separator = self.text.isEmpty ? "" : "\n\n"
         guard !text.isEmpty, sources.count < Self.maximumSources,
-            text.utf8.count + separator.utf8.count <= Self.maximumBytes - self.text.utf8.count
+            entry.utf8.count + separator.utf8.count <= Self.maximumBytes - self.text.utf8.count
         else { return false }
-        self.text += separator + text
+        self.text += separator + entry
         sources.append(source)
         return true
     }
@@ -63,56 +70,156 @@ final class AgentContextDraft {
     }
 }
 
-/// A draft points at a process incarnation and conversation, never the pane's
-/// next occupant. Changing focus or moving tabs cannot silently retarget it.
+/// A draft points at a local process incarnation or remote session identity and
+/// conversation, never the pane's next occupant. Changing focus or moving tabs
+/// cannot silently retarget it.
 @MainActor
 struct AgentContextDraftTarget: Equatable {
+    enum Identity: Equatable {
+        case local(ZshellAgentProcessIdentity)
+        case remote(connectionID: ObjectIdentifier?, hostLabel: String)
+    }
+
     let projectID: UUID
     let terminalID: UUID
-    let process: ZshellAgentProcessIdentity
+    let identity: Identity
+    // Paired with ObjectIdentifier so an address reused after deallocation
+    // cannot match a new relay session or client.
+    private let remoteSessionID: UUID?
+    private let remoteClientID: UUID?
+    private let remotePasteTarget: RemotePasteTarget?
     let conversation: AgentConversationIdentity?
     let kind: ZshellAgentKind
     let recognitionID: String?
     let alias: String
-    let name: String
+    let agentName: String
+    let tabName: String
+
+    var process: ZshellAgentProcessIdentity? {
+        if case let .local(process) = identity { return process }
+        return nil
+    }
+
+    var isRemote: Bool {
+        if case .remote = identity { return true }
+        return false
+    }
+
+    var remoteHostLabel: String? {
+        if case let .remote(_, hostLabel) = identity { return hostLabel }
+        return nil
+    }
+
+    var name: String {
+        switch identity {
+        case .local:
+            let suffix = String(localized: "Local", comment: "Suffix identifying a local agent target in Agent Context Draft.")
+            return "\(agentName) · \(tabName) · \(suffix)"
+        case let .remote(_, hostLabel):
+            let suffix = String(
+                localized: "Remote (\(hostLabel))",
+                comment: "Suffix identifying a remote agent target and host label in Agent Context Draft.")
+            return "\(agentName) · \(tabName) · \(suffix)"
+        }
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.projectID == rhs.projectID && lhs.terminalID == rhs.terminalID
-            && lhs.process == rhs.process && lhs.conversation == rhs.conversation
+            && lhs.identity == rhs.identity
+            && lhs.remoteSessionID == rhs.remoteSessionID
+            && lhs.remoteClientID == rhs.remoteClientID
+            && lhs.remotePasteTarget == rhs.remotePasteTarget
+            && lhs.conversation == rhs.conversation
             && lhs.kind == rhs.kind && lhs.recognitionID == rhs.recognitionID && lhs.alias == rhs.alias
     }
 
     init?(context: ZshellAutomationRouter.PaneContext) {
-        guard let session = context.session, !session.hasExited,
-            session.remoteConnection == nil, session.remotePasteTarget == nil,
-            let status = session.agentStatus, let pid = session.surface.foregroundPid,
-            let process = ZshellAgentProcessIdentity(pid: pid),
-            session.isAutomationAgentRunning(kind: status.kind)
+        guard let session = context.session, !session.hasExited, !session.isTerminating,
+            let status = session.agentStatus
         else { return nil }
+        let isRemoteSession = session.remoteConnection != nil || session.remotePasteTarget != nil
+        if isRemoteSession {
+            if let connection = session.remoteConnection {
+                guard (session.remoteStatus ?? connection.status).state != .exited else { return nil }
+                guard let hostLabel = Self.remoteHostLabel(for: session), !hostLabel.isEmpty else { return nil }
+                identity = .remote(connectionID: ObjectIdentifier(connection), hostLabel: hostLabel)
+                remoteSessionID = connection.sessionID
+                remoteClientID = connection.clientID
+                remotePasteTarget = session.remotePasteTarget
+            } else {
+                guard let pasteTarget = session.remotePasteTarget, pasteTarget != .unavailable,
+                    let hostLabel = Self.remoteHostLabel(for: session), !hostLabel.isEmpty
+                else { return nil }
+                identity = .remote(connectionID: nil, hostLabel: hostLabel)
+                remoteSessionID = nil
+                remoteClientID = nil
+                remotePasteTarget = pasteTarget
+            }
+        } else {
+            guard let pid = session.surface.foregroundPid,
+                let process = ZshellAgentProcessIdentity(pid: pid),
+                session.isAutomationAgentRunning(kind: status.kind)
+            else { return nil }
+            identity = .local(process)
+            remoteSessionID = nil
+            remoteClientID = nil
+            remotePasteTarget = nil
+        }
         projectID = context.project.id
         terminalID = session.id
-        self.process = process
         conversation = session.agentResume
         kind = status.kind
         recognitionID = status.recognitionID
         alias = status.alias
-        let agent = AgentConversationHistoryRecord.normalizedText(status.displayName, maximumBytes: 320) ?? status.kind.displayName
-        let tab = AgentConversationHistoryRecord.normalizedText(context.tab.displayTitle ?? session.title, maximumBytes: 320) ?? ""
-        name = "\(agent) · \(tab)"
+        agentName = AgentConversationHistoryRecord.normalizedText(status.displayName, maximumBytes: 320) ?? status.kind.displayName
+        tabName = AgentConversationHistoryRecord.normalizedText(context.tab.displayTitle ?? session.title, maximumBytes: 320) ?? ""
     }
 
     func context(in project: Project) -> ZshellAutomationRouter.PaneContext? {
-        guard project.id == projectID, process.isAlive,
+        guard project.id == projectID,
             let context = ZshellAutomationRouter.context(forSession: terminalID),
             context.project === project, context.manager.projects.contains(where: { $0 === project }),
-            let session = context.session, !session.hasExited,
-            session.surface.foregroundPid == process.pid,
+            let session = context.session, !session.hasExited, !session.isTerminating,
             session.agentResume == conversation,
             let status = session.agentStatus, status.kind == kind,
-            status.alias == alias, status.recognitionID == recognitionID,
-            session.isAutomationAgentRunning(kind: kind)
+            status.alias == alias, status.recognitionID == recognitionID
         else { return nil }
+        switch identity {
+        case let .local(process):
+            guard process.isAlive,
+                session.remoteConnection == nil, session.remotePasteTarget == nil,
+                session.surface.foregroundPid == process.pid,
+                session.isAutomationAgentRunning(kind: kind)
+            else { return nil }
+        case let .remote(connectionID, hostLabel):
+            guard session.remoteConnection != nil || session.remotePasteTarget != nil,
+                session.remoteConnection.map(ObjectIdentifier.init) == connectionID,
+                session.remoteConnection?.sessionID == remoteSessionID,
+                session.remoteConnection?.clientID == remoteClientID,
+                session.remotePasteTarget == remotePasteTarget,
+                Self.remoteHostLabel(for: session) == hostLabel
+            else { return nil }
+            if let connection = session.remoteConnection {
+                guard (session.remoteStatus ?? connection.status).state != .exited else { return nil }
+            } else {
+                guard session.remotePasteTarget != .unavailable else { return nil }
+            }
+        }
         return context
+    }
+
+    private static func remoteHostLabel(for session: TerminalSession) -> String? {
+        if let connection = session.remoteConnection {
+            let name = connection.host.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty {
+                return AgentConversationHistoryRecord.normalizedText(name, maximumBytes: 120)
+            }
+            return AgentConversationHistoryRecord.normalizedText(connection.host.address, maximumBytes: 120)
+        }
+        if case let .ssh(endpoint, _, _) = session.remotePasteTarget {
+            return AgentConversationHistoryRecord.normalizedText(endpoint.destination, maximumBytes: 120)
+        }
+        return nil
     }
 }
 

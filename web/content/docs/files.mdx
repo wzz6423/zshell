@@ -104,9 +104,12 @@ text and works in read-only source files too. Cancel keeps the selection.
 Change the shortcut in **Settings → Shortcuts**.
 
 Select a passage in a local source file under the project directory. Right-click
-and choose **Add Selection to Agent Draft**. The [project's draft](/en/docs/terminal#agent-context-draft)
-opens with the relative path, line numbers, and selected text, including unsaved edits.
-You can edit the draft or add more excerpts before copying it. Sending is manual.
+and choose **Add Selection to Agent Draft** or **Add Selection with Comment**. The
+[project's draft](/en/docs/automation#agent-context-draft) opens with the relative
+path, line numbers, selected text (including unsaved edits), and any optional
+review note prefixed as `Comment: <note>`. You can edit the draft, add more
+excerpts or notes, copy it, insert it into a local or remote agent without
+submitting, or send it directly with confirmation for multiline or remote targets.
 
 Closing a file, diff, project, or workspace window, or quitting Zshell, asks
 whether to save unsaved edits. **Cancel** or a failed save keeps the affected

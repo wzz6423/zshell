@@ -154,6 +154,21 @@ terminal text or an OSC sequence cannot impersonate a native lifecycle report.
 Native state takes priority over program reports; inferred screen state is
 lower priority and never counts as a result or approval.
 
+## Agent context draft [#agent-context-draft]
+
+Collect terminal selections, command output, diff hunks, editor excerpts, browser elements, page selections, or browser console entries into a project-owned draft (**Terminal → Agent Context Draft**). Each excerpt stays inside the owning project, with a limit of 256 KiB and 64 sources.
+
+Add an optional review note inline using **Add Note**, or right-click a selection in the source editor (or use the comment action in the diff viewer toolbar) and choose **Add Selection with Comment** to prepend `Comment: <note>` above the excerpt.
+
+The **Target Agent** picker lists active agents in the current project and labels them explicitly as **Local** or **Remote (`<host>`)**:
+
+- **Copy Draft** copies the draft to the clipboard without sending terminal input.
+- **Focus Agent** switches to the selected agent pane without sending input.
+- **Insert into Agent** pastes the draft into the selected local or remote agent pane without submitting it, then focuses the pane for manual review.
+- **Send to Agent** pastes and submits the draft to the selected agent and displays an inline confirmation message. Multiline drafts and all remote targets ask for confirmation first, showing the agent, project, host (when remote), and line/byte counts; cancelling leaves the target untouched.
+
+Direct insert and send are controlled independently by **Send Agent Context Draft** (`agent-draft-send`) in **Settings → Shortcuts**. Read-only panes, exited or identity-changed agents, and shared remote sessions without connected active input control are always refused, including when state changes while the confirmation sheet is open.
+
 ## A typical workflow
 
 1. Start your usual coding agent in a Zshell terminal.

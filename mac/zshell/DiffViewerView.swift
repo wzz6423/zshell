@@ -1659,7 +1659,8 @@ final class DiffViewerNSView: NSView {
             onWrapLinesChange: { AppSettings.shared.diffWrapLines = $0 },
             onEditingChange: { [weak diff] in diff?.setEditing($0) },
             onNavigateChange: { [weak self] forward in self?.navigateChange(forward: forward) },
-            onAddSelection: { [weak self] in self?.addSelectionToDraft() },
+            onAddSelection: { [weak self] in self?.addSelectionToDraft(promptsForComment: false) },
+            onAddSelectionWithComment: { [weak self] in self?.addSelectionToDraft(promptsForComment: true) },
             onReviewChange: { reviewed in
                 guard let snapshot else { return }
                 DiffReviewStore.shared.setReviewed(reviewed, for: snapshot)
@@ -1779,7 +1780,7 @@ final class DiffViewerNSView: NSView {
         controls.setDraftAction(available: available, enabled: available && diff.web.reviewSelectionAvailable && !isAddingSelection)
     }
 
-    private func addSelectionToDraft() {
+    private func addSelectionToDraft(promptsForComment: Bool) {
         guard !isAddingSelection, diff.web.reviewSelectionAvailable,
             let manager, let project = draftProject, let host = draftHost
         else { return }
@@ -1796,7 +1797,19 @@ final class DiffViewerNSView: NSView {
                 host.reviewSelectionRevision == revision,
                 let selection, let source = self.diff.draftSource(for: selection)
             else { return }
-            if AgentContextDraftController.shared.append(source.text, source: source.source, for: project, manager: manager) {
+            if promptsForComment {
+                AgentContextDraftController.shared.promptForCommentAndAppend(
+                    source.text, source: source.source, for: project, manager: manager,
+                    hostWindow: self.window,
+                    revalidate: { [weak self, weak project, weak host] in
+                        guard let self, let project, let host else { return false }
+                        return self.draftProject === project && self.draftHost === host
+                            && host.reviewSelectionRevision == revision
+                    },
+                    onAppended: { [weak host] in host?.clearReviewSelection() })
+            } else if AgentContextDraftController.shared.append(
+                source.text, source: source.source, for: project, manager: manager)
+            {
                 host.clearReviewSelection()
             }
         }
@@ -1931,6 +1944,7 @@ private final class DiffControlsNSView: NSView {
     private let nextChangeButton = WorkspaceChromeButton(symbol: "chevron.down", label: "")
     private let wrapLinesButton = WorkspaceChromeButton(symbol: "arrow.turn.down.left", label: "")
     private let addSelectionButton = WorkspaceChromeButton(symbol: "text.badge.plus", label: "")
+    private let addCommentButton = WorkspaceChromeButton(symbol: "text.bubble", label: "")
     private let optionsButton = WorkspaceChromeButton(symbol: "ellipsis", label: "")
     private let leadingControls = NSStackView()
     private let trailingControls = NSStackView()
@@ -1958,6 +1972,7 @@ private final class DiffControlsNSView: NSView {
     private var onEditingChange: ((Bool) -> Void)?
     private var onNavigateChange: ((Bool) -> Void)?
     private var onAddSelection: (() -> Void)?
+    private var onAddSelectionWithComment: (() -> Void)?
     private var showsDraftAction = false
     private var onReviewChange: ((Bool) -> Void)?
     private var onComments: (() -> Void)?
@@ -2042,8 +2057,11 @@ private final class DiffControlsNSView: NSView {
         trailingControls.addArrangedSubview(nextChangeButton)
         trailingControls.addArrangedSubview(wrapLinesButton)
         trailingControls.addArrangedSubview(addSelectionButton)
+        trailingControls.addArrangedSubview(addCommentButton)
         addSelectionButton.isHidden = true
+        addCommentButton.isHidden = true
         addSelectionButton.onAction = { [weak self] in self?.onAddSelection?() }
+        addCommentButton.onAction = { [weak self] in self?.onAddSelectionWithComment?() }
         previousChangeButton.onAction = { [weak self] in self?.onNavigateChange?(false) }
         nextChangeButton.onAction = { [weak self] in self?.onNavigateChange?(true) }
         optionsButton.isHidden = true
@@ -2080,6 +2098,8 @@ private final class DiffControlsNSView: NSView {
             wrapLinesButton.heightAnchor.constraint(equalToConstant: 24),
             addSelectionButton.widthAnchor.constraint(equalToConstant: 24),
             addSelectionButton.heightAnchor.constraint(equalToConstant: 24),
+            addCommentButton.widthAnchor.constraint(equalToConstant: 24),
+            addCommentButton.heightAnchor.constraint(equalToConstant: 24),
             optionsButton.widthAnchor.constraint(equalToConstant: 24),
             optionsButton.heightAnchor.constraint(equalToConstant: 24),
             trailingControls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -2120,6 +2140,7 @@ private final class DiffControlsNSView: NSView {
         onEditingChange: @escaping (Bool) -> Void,
         onNavigateChange: @escaping (Bool) -> Void,
         onAddSelection: @escaping () -> Void,
+        onAddSelectionWithComment: @escaping () -> Void,
         onReviewChange: @escaping (Bool) -> Void,
         onComments: @escaping () -> Void,
         onRefreshComments: @escaping () -> Void,
@@ -2136,6 +2157,7 @@ private final class DiffControlsNSView: NSView {
         self.onEditingChange = onEditingChange
         self.onNavigateChange = onNavigateChange
         self.onAddSelection = onAddSelection
+        self.onAddSelectionWithComment = onAddSelectionWithComment
         self.onReviewChange = onReviewChange
         self.onComments = onComments
         self.onRefreshComments = onRefreshComments
@@ -2233,6 +2255,8 @@ private final class DiffControlsNSView: NSView {
         wrapLinesButton.contentTintColor = wrapsLines ? .controlAccentColor : .secondaryLabelColor
         wrapLinesButton.setAccessibilityValue(wrapsLines ? 1 : 0)
         addSelectionButton.configure(symbol: "text.badge.plus", label: String(localized: "Add Selection to Agent Draft"))
+        addCommentButton.configure(symbol: "text.bubble", label: String(localized: "Add Selection with Comment"))
+        addCommentButton.identifier = .init("diff-add-selection-comment")
         optionsButton.configure(symbol: "ellipsis", label: String(localized: "Diff Options"))
         modeControl.setEnabled(canEdit, forSegment: 1)
         modeControl.selectedSegment = canEdit && isEditing ? 1 : 0
@@ -2250,6 +2274,7 @@ private final class DiffControlsNSView: NSView {
             needsLayout = true
         }
         addSelectionButton.isEnabled = enabled
+        addCommentButton.isEnabled = enabled
     }
 
     override func layout() {
@@ -2261,7 +2286,7 @@ private final class DiffControlsNSView: NSView {
             (modeControl, [String(localized: "Review"), String(localized: "Edit")], ["eye", "pencil"]),
             (layoutControl, [String(localized: "Unified"), String(localized: "Split")], ["rectangle", "rectangle.split.2x1"]),
         ]
-        let fixedTrailingWidth: CGFloat = (showsLayout ? 96 : 0) + (showsDraftAction ? 32 : 0)
+        let fixedTrailingWidth: CGFloat = (showsLayout ? 96 : 0) + (showsDraftAction ? 64 : 0)
         let trailingWidth =
             segments.reduce(CGFloat(0)) { total, entry in
                 let available = entry.0 === modeControl ? canEdit : showsLayout
@@ -2319,6 +2344,7 @@ private final class DiffControlsNSView: NSView {
         layoutControl.isHidden = !showsLayout || usesMenu
         optionsButton.isHidden = !usesMenu
         addSelectionButton.isHidden = !showsDraftAction || usesMenu
+        addCommentButton.isHidden = !showsDraftAction || usesMenu
         super.layout()
     }
 
@@ -2407,6 +2433,7 @@ private final class DiffControlsNSView: NSView {
         }
         if showsDraftAction {
             item(String(localized: "Add Selection to Agent Draft"), tag: 8, enabled: addSelectionButton.isEnabled)
+            item(String(localized: "Add Selection with Comment"), tag: 12, enabled: addCommentButton.isEnabled)
         }
         if !menu.items.isEmpty && (canEdit || showsLayout) { menu.addItem(.separator()) }
         if canEdit {
@@ -2432,6 +2459,7 @@ private final class DiffControlsNSView: NSView {
         case 9: onStageHunk?()
         case 10: onUnstageHunk?()
         case 11: onDiscardHunk?()
+        case 12: onAddSelectionWithComment?()
         case 100...: onSelectHunk?(item.tag - 100)
         default: break
         }
