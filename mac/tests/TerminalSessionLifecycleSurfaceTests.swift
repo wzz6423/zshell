@@ -202,6 +202,88 @@ struct TerminalSessionLifecycleSurfaceTests {
             "reattach keeps the same persistent shell")
         reattached.terminate()
         try wait("preserved PTY is explicitly stopped") { !preservedJob.isAlive }
+
+        let parkingWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parkingWindow.isReleasedWhenClosed = false
+        let parking = TerminalParkingContainerView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        parkingWindow.contentView = parking
+        parkingWindow.orderFront(nil)
+        let exitGate = root.appendingPathComponent("parked-natural.exit")
+        let projectID = UUID()
+        let paneID = UUID()
+        var exitedFired = false
+        var activeTaskAtExit = true
+        var taskStateAtExit: TerminalCommandTask.State?
+        weak var weakParkedSession: TerminalSession?
+        weak var weakSentinel: NSObject?
+        var parkedSessionID: UUID?
+        var parkedTaskID: UUID?
+        func makeParkedSession() throws {
+            let initCommand =
+                "while [ ! -f \(TerminalSession.shellQuote(exitGate.path)) ]; do /bin/sleep 0.02; done; exit 0"
+            let session = TerminalSession(
+                initialDirectory: root.path,
+                launchSettings: .init(initializationCommand: initCommand))
+            let sentinel = NSObject()
+            session.retainForSessionLifetime(sentinel)
+            weakParkedSession = session
+            weakSentinel = sentinel
+            parkedSessionID = session.id
+            parking.mount([session])
+            try wait("parked persistent shell starts") {
+                session.shellPid.flatMap(ZshellAgentProcessIdentity.init(pid:)) != nil
+            }
+            try check(session.persistentSessionID == session.id, "parked natural-exit fixture uses a persistent PTY")
+            try check(session.supportsCommandTaskShellIntegration, "parked natural-exit fixture enables command-task integration")
+            try check(session.surface.superview === parking, "parked natural-exit fixture is mounted in parking container")
+            // Mirror the strong retain cycle PaneView -> TerminalHostView keeps while parked.
+            session.surface.onBecomeFirstResponder = { _ = session }
+            session.surface.splitTarget.onSplit = { _ in _ = session }
+            session.surface.splitTarget.onNewBrowserTab = { _ in _ = session }
+            session.surface.splitTarget.onNewBrowserPane = { _ in _ = session }
+            session.surface.splitTarget.onNewFileTab = { _ in _ = session }
+            session.surface.splitTarget.onNewFilePane = { _ in _ = session }
+            let task = TerminalCommandTaskStore.shared.submit(
+                argv: ["/bin/sleep", "30"], projectID: projectID, paneID: paneID,
+                session: session, afterShellStartup: true)
+            parkedTaskID = task.id
+            try check(
+                TerminalCommandTaskStore.shared.hasActiveTask(terminalID: session.id),
+                "parked persistent session starts with an active command task")
+            let expectedSessionID = session.id
+            let expectedTaskID = task.id
+            session.onExited = { _ in
+                activeTaskAtExit = TerminalCommandTaskStore.shared.hasActiveTask(terminalID: expectedSessionID)
+                taskStateAtExit = TerminalCommandTaskStore.shared.task(id: expectedTaskID, projectID: projectID)?.state
+                exitedFired = true
+            }
+        }
+        defer {
+            weakParkedSession?.terminate()
+            parking.unmountAll()
+            parkingWindow.close()
+        }
+        try autoreleasepool { try makeParkedSession() }
+        try Data().write(to: exitGate)
+        try wait("parked persistent natural exit invokes onExited") { exitedFired }
+        try check(!activeTaskAtExit && taskStateAtExit == .closed, "active command task is finalized before onExited fires")
+        let releaseDeadline = Date().addingTimeInterval(8)
+        while !autoreleasepool(invoking: { weakParkedSession == nil && weakSentinel == nil }) {
+            guard Date() < releaseDeadline else {
+                throw LifecycleFailure(
+                    description: "Timed out: parked persistent session release "
+                        + "(sessionNil=\(weakParkedSession == nil), sentinelNil=\(weakSentinel == nil))")
+            }
+            pump(0.01)
+        }
+        try check(
+            parkedSessionID != nil && parkedTaskID != nil && weakParkedSession == nil && weakSentinel == nil,
+            "parked persistent session breaks splitTarget retain cycle on natural exit")
+        parking.unmountAll()
+        parkingWindow.close()
+
         settings.preserveTerminalSessions = false
 
         let remoteDirectory = ProcessInfo.processInfo.environment["ZSHELL_LIFECYCLE_REMOTE_DIRECTORY"]!

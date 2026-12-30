@@ -425,6 +425,12 @@ struct PTYMuxSessionLifecycleTests {
                 return
             }
         #endif
+        #if !PTY_MUX_STANDALONE
+            if CommandLine.arguments[1] == "shell-liveness" {
+                try shellLiveness(root)
+                return
+            }
+        #endif
         let fixture = try Fixture(root)
         defer { fixture.cleanup() }
         switch CommandLine.arguments[1] {
@@ -443,6 +449,94 @@ struct PTYMuxSessionLifecycleTests {
         default: throw TestFailure(description: "Unknown lifecycle test")
         }
     }
+
+    #if !PTY_MUX_STANDALONE
+        private static func shellLiveness(_ root: URL) throws {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let gate = root.appendingPathComponent("shell-liveness.exit")
+            try check(!PersistentPTY.isShellAlive(pid: 0, expectedIdentity: nil), "invalid PID 0 is not alive")
+            try check(!PersistentPTY.isShellAlive(pid: -1, expectedIdentity: nil), "invalid PID -1 is not alive")
+
+            let script = "while [ ! -f '\(gate.path)' ]; do /bin/sleep 0.01; done; exit 0"
+            let command = ["/bin/sh", "-c", script]
+            let argv = command.map { strdup($0) }
+            defer { for pointer in argv { free(pointer) } }
+            var arguments = argv + [nil]
+            var pid: pid_t = 0
+            guard posix_spawn(&pid, command[0], nil, nil, &arguments, nil) == 0 else {
+                throw PTYMuxWire.errnoError("posix_spawn")
+            }
+            var reaped = false
+            defer {
+                if !reaped {
+                    _ = Darwin.kill(pid, SIGKILL)
+                    var status: Int32 = 0
+                    var result: pid_t
+                    repeat { result = waitpid(pid, &status, 0) } while result < 0 && errno == EINTR
+                }
+            }
+
+            try wait("spawned child identity is observable") { ZshellAgentProcessIdentity(pid: pid) != nil }
+            let identity = ZshellAgentProcessIdentity(pid: pid)!
+            try check(
+                PersistentPTY.isShellAlive(pid: pid, expectedIdentity: identity),
+                "live child with matching identity is reported alive")
+            try check(
+                PersistentPTY.isShellAlive(pid: pid, expectedIdentity: nil),
+                "live child without expected identity is reported alive")
+            let otherGate = root.appendingPathComponent("shell-liveness-other.exit")
+            let otherCommand = ["/bin/sh", "-c", "while [ ! -f '\(otherGate.path)' ]; do /bin/sleep 0.01; done; exit 0"]
+            let otherArgv = otherCommand.map { strdup($0) }
+            defer { for pointer in otherArgv { free(pointer) } }
+            var otherArguments = otherArgv + [nil]
+            var otherPID: pid_t = 0
+            guard posix_spawn(&otherPID, otherCommand[0], nil, nil, &otherArguments, nil) == 0 else {
+                throw PTYMuxWire.errnoError("posix_spawn(other)")
+            }
+            defer {
+                try? Data().write(to: otherGate)
+                _ = Darwin.kill(otherPID, SIGKILL)
+                var otherStatus: Int32 = 0
+                var otherResult: pid_t
+                repeat { otherResult = waitpid(otherPID, &otherStatus, 0) } while otherResult < 0 && errno == EINTR
+            }
+            try wait("second child identity is observable") { ZshellAgentProcessIdentity(pid: otherPID) != nil }
+            let otherIdentity = ZshellAgentProcessIdentity(pid: otherPID)!
+            try check(
+                !PersistentPTY.isShellAlive(pid: pid, expectedIdentity: otherIdentity),
+                "live child with mismatched process identity is reported exited")
+
+            try Data().write(to: gate)
+            try wait("child becomes an unreaped zombie") {
+                var siginfo = siginfo_t()
+                guard waitid(P_PID, id_t(pid), &siginfo, WEXITED | WNOWAIT) == 0 else { return false }
+                var info = proc_bsdinfo()
+                let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+                return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) != size
+                    || info.pbi_status == UInt32(SZOMB)
+            }
+            try check(Darwin.kill(pid, 0) == 0, "kill(pid, 0) still succeeds for an unreaped zombie")
+            try check(
+                !PersistentPTY.isShellAlive(pid: pid, expectedIdentity: identity),
+                "unreaped zombie is reported exited with expected identity")
+            try check(
+                !PersistentPTY.isShellAlive(pid: pid, expectedIdentity: nil),
+                "unreaped zombie is reported exited without expected identity")
+
+            var status: Int32 = 0
+            var result: pid_t
+            repeat { result = waitpid(pid, &status, 0) } while result < 0 && errno == EINTR
+            try check(result == pid, "zombie child is reaped")
+            reaped = true
+            try check(Darwin.kill(pid, 0) != 0 && errno == ESRCH, "reaped child returns ESRCH")
+            try check(
+                !PersistentPTY.isShellAlive(pid: pid, expectedIdentity: identity),
+                "reaped child is reported exited with expected identity")
+            try check(
+                !PersistentPTY.isShellAlive(pid: pid, expectedIdentity: nil),
+                "reaped child is reported exited without expected identity")
+        }
+    #endif
 
     private static func exited(_ fixture: Fixture) throws {
         let (session, job) = try fixture.create("exited", exits: true)

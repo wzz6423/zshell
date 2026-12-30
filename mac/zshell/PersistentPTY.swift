@@ -36,6 +36,25 @@ final class PersistentPTY: @unchecked Sendable {
 
     var daemonIsAlive: Bool? { daemonIdentity?.isAlive }
 
+    /// Checks whether the shell process incarnation is still alive. Unlike
+    /// `kill(pid, 0)`, this treats unreaped zombies (`SZOMB`) and reused PIDs
+    /// whose start time no longer matches as exited.
+    nonisolated static func isShellAlive(
+        pid: pid_t, expectedIdentity: ZshellAgentProcessIdentity?
+    ) -> Bool {
+        guard let current = ZshellAgentProcessIdentity(pid: pid) else { return false }
+        if let expectedIdentity {
+            return current.pid == expectedIdentity.pid
+                && current.startedSeconds == expectedIdentity.startedSeconds
+                && current.startedMicroseconds == expectedIdentity.startedMicroseconds
+        }
+        return true
+    }
+
+    nonisolated var isShellAlive: Bool {
+        Self.isShellAlive(pid: shellPID, expectedIdentity: shellIdentity)
+    }
+
     var workingDirectory: String {
         get { lock.withLock { lastWorkingDirectory } }
         set { lock.withLock { lastWorkingDirectory = newValue } }
