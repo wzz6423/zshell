@@ -228,6 +228,7 @@ enum AppCommand: String, CaseIterable {
     case newSSHProject = "new-ssh-project"
     case newBrowserTab = "new-browser-tab"
     case newBrowserPane = "new-browser-pane"
+    case devServerPreview = "dev-server-preview"
     case saveFile = "save-file"
     case recoverDrafts = "recover-drafts"
     case importFiles = "import-files"
@@ -424,7 +425,7 @@ enum AppCommand: String, CaseIterable {
         case .sessionInfoRefresh, .sessionInfoPortOpen, .copyURL, .terminateProcess, .forceKillProcess,
             .copyProcessID, .copyExecutablePath:
             .info
-        case .newBrowserTab, .newBrowserPane, .focusBrowserAddressBar, .reloadBrowser, .stopBrowserLoading,
+        case .newBrowserTab, .newBrowserPane, .devServerPreview, .focusBrowserAddressBar, .reloadBrowser, .stopBrowserLoading,
             .navigateBrowser, .browserBack, .browserForward, .openInDefaultBrowser, .browserPickElementForAgentDraft,
             .browserZoomIn, .browserZoomOut, .browserResetZoom, .browserConsole,
             .importBrowserData, .importedBrowserHistory:
@@ -497,6 +498,7 @@ enum AppCommand: String, CaseIterable {
         case .newSSHProject: String(localized: "New SSH Project…")
         case .newBrowserTab: String(localized: "New Browser Tab")
         case .newBrowserPane: String(localized: "New Browser Pane")
+        case .devServerPreview: String(localized: "Preview Dev Server")
         case .saveFile: String(localized: "Save")
         case .recoverDrafts: String(localized: "Recover Drafts…")
         case .importFiles: String(localized: "Import Files…")
