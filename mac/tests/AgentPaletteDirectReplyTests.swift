@@ -334,7 +334,9 @@ struct AgentPaletteDirectReplyTests {
         settle()
         precondition(replyInput.string.isEmpty, "Reopening palette retained old draft")
 
-        print("PASS \(backend.rawValue): preview, local+remote scope, drafts, escape, insert, send, localization, read-only, exited guard, setting toggle")
+        print(
+            "PASS \(backend.rawValue): preview, local+remote scope, drafts, escape, insert, send, localization, read-only, exited guard, setting toggle"
+        )
     }
 
     private static func repr(_ text: String) -> String {
