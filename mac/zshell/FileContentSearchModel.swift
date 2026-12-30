@@ -9,10 +9,11 @@ import Darwin
 import Foundation
 
 /// File-content search over the Files panel's project directory: BSD grep
-/// (`/usr/bin/grep -r -n -I -F`) streamed through `Process` + `Pipe`, so
-/// results appear on a ~200 ms cadence instead of after the whole tree is
-/// scanned. One search runs at a time; reaching the match cap terminates
-/// grep, and re-rooting the panel cancels it.
+/// (`/usr/bin/grep -r -n -I`) in literal (`-F`) or extended-regex (`-E`)
+/// mode, with optional whole-word (`-w`) and include/exclude glob filters,
+/// streamed through `Process` + `Pipe` so results appear on a ~200 ms cadence
+/// instead of after the whole tree is scanned. One search runs at a time;
+/// reaching the match cap terminates grep, and re-rooting the panel cancels it.
 @MainActor
 final class FileContentSearchModel: ObservableObject {
 
@@ -33,6 +34,8 @@ final class FileContentSearchModel: ObservableObject {
     ]
     /// Hard cap on collected matches; grep is terminated once it is reached.
     static let maxMatches = 2000
+    /// Hard cap on parsed glob patterns per filter field so `ARG_MAX` stays bounded.
+    nonisolated static let maxGlobsPerField = 32
     /// Cadence between UI flushes of streamed matches.
     private static let flushInterval: TimeInterval = 0.2
     /// Line content is capped in characters for display (bytes are capped
@@ -51,6 +54,20 @@ final class FileContentSearchModel: ObservableObject {
     @Published var query = ""
     /// Off by default, mapping to grep's `-i`.
     @Published var isCaseSensitive = false
+    /// Off by default; when true, passes `-w` to match whole words only.
+    @Published var isWholeWord = false
+    /// Off by default (`-F`); when true, passes `-E` for POSIX extended regex.
+    @Published var isRegularExpression = false
+    /// Comma-separated file basename globs passed via `--include=`.
+    @Published var includeGlobs = ""
+    /// Comma-separated file basename globs (`--exclude=`) or trailing-slash
+    /// directory names (`--exclude-dir=`).
+    @Published var excludeGlobs = ""
+    /// Whether either glob filter contains at least one usable pattern.
+    var hasActiveFileFilters: Bool {
+        !Self.parsedGlobs(from: includeGlobs).isEmpty
+            || !Self.parsedGlobs(from: excludeGlobs).isEmpty
+    }
     @Published private(set) var isActive = false
     /// One-shot focus request, set by `activate()` and consumed by the
     /// mounting search panel — so returning to the Files tab while a search
@@ -148,7 +165,7 @@ final class FileContentSearchModel: ObservableObject {
     /// Re-anchors the search to the Files panel's root. A root change — a
     /// project switch, or the panels following the terminal elsewhere —
     /// cancels a running grep and drops the results, which belong to the
-    /// root they ran in. The query and case-sensitivity survive.
+    /// root they ran in. The query and search options survive.
     func sync(root: String) {
         guard root != rootPath else { return }
         rootPath = root
@@ -173,7 +190,25 @@ final class FileContentSearchModel: ObservableObject {
         return true
     }
 
-    /// BSD grep treats newlines in `-e` as separate fixed patterns, so a
+    /// Parses a comma-separated glob list into safe, bounded patterns.
+    /// Entries containing NUL or embedded line breaks are dropped so control
+    /// characters cannot reach grep arguments, and each field is capped at
+    /// `maxGlobsPerField` patterns to stay well below `ARG_MAX`.
+    nonisolated static func parsedGlobs(from raw: String) -> [String] {
+        var result: [String] = []
+        result.reserveCapacity(min(8, maxGlobsPerField))
+        for part in raw.split(separator: ",", omittingEmptySubsequences: true) {
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                !trimmed.unicodeScalars.contains(where: { $0 == "\0" || $0 == "\n" || $0 == "\r" })
+            else { continue }
+            result.append(trimmed)
+            if result.count == maxGlobsPerField { break }
+        }
+        return result
+    }
+
+    /// BSD grep treats newlines in `-e` as separate patterns, so a
     /// trailing newline becomes an empty pattern matching every line.
     private static func sanitizedPattern(from query: String) -> String {
         query.unicodeScalars
@@ -245,17 +280,36 @@ final class FileContentSearchModel: ObservableObject {
 
         let process = Process()
         process.executableURL = grepExecutableURL
-        // -F keeps the query literal; -I skips binary files, which the
-        // editor could not show a hit in anyway. -D skip avoids blocking
-        // on FIFOs and reading devices during recursive traversal.
-        var arguments = ["-r", "-n", "-I", "-F", "-H", "--null", "-D", "skip"]
+        // -F keeps the query literal while -E enables POSIX extended regex;
+        // -I skips binary files, which the editor could not show a hit in
+        // anyway. -D skip avoids blocking on FIFOs and reading devices during
+        // recursive traversal.
+        var arguments = [
+            "-r", "-n", "-I", isRegularExpression ? "-E" : "-F",
+            "-H", "--null", "-D", "skip",
+        ]
         // BSD grep -r defaults to -p (follows no symlinks, not even root).
         // -O follows a symlinked project root while leaving subtree links untouched.
         // Scoped folder searches already validated real directories via O_NOFOLLOW_ANY.
         if folderPath == nil { arguments.append("-O") }
         if !isCaseSensitive { arguments.append("-i") }
+        if isWholeWord { arguments.append("-w") }
         for directory in Self.excludedDirectories {
             arguments.append("--exclude-dir=\(directory)")
+        }
+        for glob in Self.parsedGlobs(from: includeGlobs) {
+            arguments.append("--include=\(glob)")
+        }
+        for glob in Self.parsedGlobs(from: excludeGlobs) {
+            if glob.hasSuffix("/") {
+                var directory = glob
+                while directory.hasSuffix("/") { directory.removeLast() }
+                if !directory.isEmpty {
+                    arguments.append("--exclude-dir=\(directory)")
+                }
+            } else {
+                arguments.append("--exclude=\(glob)")
+            }
         }
         // -e keeps a query that starts with "-" a pattern, not an option.
         arguments += ["-e", pattern, root]

@@ -200871,6 +200871,111 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Hoàn tác đã tạm dừng do xung đột. Hãy giải quyết các tệp xung đột rồi tiếp tục, hoặc chạy `git revert --abort` trong terminal." } },
         "tr": { "stringUnit": { "state": "translated", "value": "Geri alma çakışmalar nedeniyle duraklatıldı. Çakışan dosyaları çözüp devam edin veya terminalden `git revert --abort` çalıştırın." } }
       }
+    },
+    "Match Whole Word": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Match Whole Word" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "全字匹配" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "全字相符" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "単語単位で一致" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "단어 단위로 일치" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Mot entier" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Ganzes Wort" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Palabra completa" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Palavra inteira" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Parola intera" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Heel woord" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Слово целиком" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "مطابقة الكلمة بالكامل" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ตรงทั้งคำ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Cocokkan Seluruh Kata" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Khớp toàn bộ từ" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tam Sözcüğü Eşleştir" } }
+      }
+    },
+    "Use Regular Expression": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Use Regular Expression" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "使用正则表达式" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "使用正規表示式" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "正規表現を使用" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "정규 표현식 사용" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utiliser une expression régulière" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Regulären Ausdruck verwenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usar expresión regular" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Usar expressão regular" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Usa espressione regolare" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Reguliere expressie gebruiken" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Использовать регулярное выражение" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "استخدام تعبير نمطي" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ใช้นิพจน์ทั่วไป" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gunakan Ekspresi Reguler" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Dùng biểu thức chính quy" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Düzenli İfade Kullan" } }
+      }
+    },
+    "Filter Files": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Filter Files" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "筛选文件" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "篩選檔案" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ファイルを絞り込み" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "파일 필터링" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Filtrer les fichiers" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Dateien filtern" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Filtrar archivos" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Filtrar arquivos" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Filtra file" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Bestanden filteren" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Фильтровать файлы" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تصفية الملفات" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กรองไฟล์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Filter File" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Lọc tệp" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dosyaları Filtrele" } }
+      }
+    },
+    "Files to include (e.g. *.swift, *.ts)": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Files to include (e.g. *.swift, *.ts)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "包含的文件（如 *.swift, *.ts）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "包含的檔案（如 *.swift, *.ts）" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "含めるファイル（例: *.swift, *.ts）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "포함할 파일 (예: *.swift, *.ts)" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Fichiers à inclure (ex. *.swift, *.ts)" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Einzuschließende Dateien (z. B. *.swift, *.ts)" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Archivos a incluir (p. ej., *.swift, *.ts)" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Arquivos a incluir (ex.: *.swift, *.ts)" } },
+        "it": { "stringUnit": { "state": "translated", "value": "File da includere (es. *.swift, *.ts)" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Op te nemen bestanden (bijv. *.swift, *.ts)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Включаемые файлы (напр., *.swift, *.ts)" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الملفات المضمّنة (مثل *.swift, *.ts)" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไฟล์ที่จะรวม (เช่น *.swift, *.ts)" } },
+        "id": { "stringUnit": { "state": "translated", "value": "File yang disertakan (mis. *.swift, *.ts)" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tệp cần bao gồm (vd: *.swift, *.ts)" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dahil edilecek dosyalar (ör. *.swift, *.ts)" } }
+      }
+    },
+    "Files to exclude (e.g. *.lock, dist/)": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Files to exclude (e.g. *.lock, dist/)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "排除的文件（如 *.lock, dist/）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "排除的檔案（如 *.lock, dist/）" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "除外するファイル（例: *.lock, dist/）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "제외할 파일 (예: *.lock, dist/)" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Fichiers à exclure (ex. *.lock, dist/)" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Auszuschließende Dateien (z. B. *.lock, dist/)" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Archivos a excluir (p. ej., *.lock, dist/)" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Arquivos a excluir (ex.: *.lock, dist/)" } },
+        "it": { "stringUnit": { "state": "translated", "value": "File da escludere (es. *.lock, dist/)" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Uit te sluiten bestanden (bijv. *.lock, dist/)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Исключаемые файлы (напр., *.lock, dist/)" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الملفات المستبعدة (مثل *.lock, dist/)" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไฟล์ที่จะยกเว้น (เช่น *.lock, dist/)" } },
+        "id": { "stringUnit": { "state": "translated", "value": "File yang dikecualikan (mis. *.lock, dist/)" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tệp cần loại trừ (vd: *.lock, dist/)" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Hariç tutulacak dosyalar (ör. *.lock, dist/)" } }
+      }
     }
   },
   "version": "1.0"

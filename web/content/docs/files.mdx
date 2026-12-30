@@ -62,17 +62,26 @@ open sessions. Selecting a file switches to its project and opens it there.
 To search the text inside files, click the magnifying glass in the Files panel,
 or choose **Search File Contents** in the command palette. Enter text and press
 <kbd>Return</kbd> to search the current local project directory. Use **Aa** to
-match case, and open a result to jump to its matching line in the editor.
+match case, **ab** to match whole words, and **.\*** to use POSIX extended
+regular expressions. Open a result to jump to its matching line in the editor.
+
+Click the filter button on the option bar to show **Files to include** and
+**Files to exclude**. Enter comma-separated file-name globs such as
+`*.swift, *.ts` or `*.lock`. Add a trailing slash (such as `dist/`) in **Files
+to exclude** to skip directories by name. Globs match basenames rather than
+nested paths, and each field accepts up to 32 patterns. Press <kbd>Return</kbd>
+in either filter field to run the search.
 
 Right-click a local folder and choose **Find in Folder** to limit the search.
 The path below the search field shows the selected folder. Results still show
 paths relative to the project. Close search and click the magnifying glass to
 search the whole project again.
 
-Content search matches literal text, skips binary files and common dependency
-and build folders, and stops at 2,000 matches. You can stop a running search
-while keeping its results, or close search to return to the file tree. SSH
-projects are excluded from these local file searches.
+Content search matches literal text by default (or extended regular expressions
+when **.\*** is enabled), skips binary files and common dependency and build
+folders, and stops at 2,000 matches. You can stop a running search while keeping
+its results, or close search to return to the file tree. SSH projects are
+excluded from these local file searches.
 
 ## The editor
 
