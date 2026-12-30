@@ -161,10 +161,17 @@ final class SyntaxHighlightCoordinator {
         }
 
         // Empty fonts table (see SyntaxHighlighting.theme) → this keeps zshell's
-        // own editor font instead of resetting to the theme's.
-        textView.font = theme.font(forToken: "plain") ?? textView.font
+        // own editor font instead of resetting to the theme's. Guard the
+        // assignment because STTextView's font setter restyles the whole document.
+        let resolvedFont = theme.font(forToken: "plain") ?? textView.font
+        if resolvedFont != textView.font {
+            textView.font = resolvedFont
+        }
 
-        let textInterface = SyntaxHighlightTextInterface(textView: textView) { [weak textView] neonToken in
+        let textInterface = SyntaxHighlightTextInterface(
+            textView: textView,
+            hasCustomTokenFonts: !theme.fonts.fonts.isEmpty
+        ) { [weak textView] neonToken in
             // Metadata captures aren't colors — skip them so they don't repaint
             // a real capture on the same range. Swift captures comments as
             // `@comment @spell`; letting `spell` through (it resolves to the
@@ -173,11 +180,13 @@ final class SyntaxHighlightCoordinator {
                 return nil
             }
             var attributes: [NSAttributedString.Key: Any] = [:]
-            attributes[.font] = textView.font
             if let color = Self.themeColor(for: neonToken.name, theme: theme) {
                 attributes[.foregroundColor] = color
             }
-            if let font = theme.font(forToken: TokenName(neonToken.name)) {
+            // Only include `.font` when the theme specifies a font distinct from
+            // the editor's base font; otherwise STTextView mutates text storage
+            // and invalidates layout on every token.
+            if let font = theme.font(forToken: TokenName(neonToken.name)), font != textView.font {
                 attributes[.font] = font
             }
             return attributes.isEmpty ? nil : attributes
@@ -547,19 +556,25 @@ private final class UTF16LineIndex {
 
 /// Bridges Neon's token styling onto an STTextView. Colors are applied as
 /// rendering (temporary) attributes so they layer over the base text color;
-/// any other attributes (currently none, since the theme carries no per-token
-/// fonts) go into the text storage.
-private final class SyntaxHighlightTextInterface: TextSystemInterface {
+/// any other attributes (such as distinct per-token fonts, when a theme
+/// provides them) are batched into a single text-storage edit per token.
+final class SyntaxHighlightTextInterface: TextSystemInterface {
     typealias AttributeProvider = (Neon.Token) -> [NSAttributedString.Key: Any]?
 
     /// Weak: the text view owns this interface transitively (view → plugins →
     /// events → coordinator → highlighter → here), so a strong reference back
     /// would keep every editor — and its whole document — alive forever.
     private weak var textView: STTextView?
+    private let hasCustomTokenFonts: Bool
     private let attributeProvider: AttributeProvider
 
-    init(textView: STTextView, attributeProvider: @escaping AttributeProvider) {
+    init(
+        textView: STTextView,
+        hasCustomTokenFonts: Bool,
+        attributeProvider: @escaping AttributeProvider
+    ) {
         self.textView = textView
+        self.hasCustomTokenFonts = hasCustomTokenFonts
         self.attributeProvider = attributeProvider
     }
 
@@ -568,7 +583,11 @@ private final class SyntaxHighlightTextInterface: TextSystemInterface {
             let textRange = NSTextRange(range, in: textView.textContentManager)
         else { return }
         textView.textLayoutManager.removeRenderingAttribute(.foregroundColor, for: textRange)
-        textView.addAttributes([.font: textView.font], range: range)
+        // Skip resetting `.font` in text storage when the theme carries no
+        // per-token font overrides, avoiding attribute edits and layout churn.
+        if hasCustomTokenFonts {
+            textView.addAttributes([.font: textView.font], range: range)
+        }
     }
 
     func applyStyle(to token: Neon.Token) {
@@ -583,12 +602,18 @@ private final class SyntaxHighlightTextInterface: TextSystemInterface {
             return
         }
 
-        for attribute in attributes {
-            if attribute.key == .foregroundColor {
-                textView.textLayoutManager.addRenderingAttribute(.foregroundColor, value: attribute.value, for: textRange)
+        var storageAttributes: [NSAttributedString.Key: Any] = [:]
+        for (key, value) in attributes {
+            if key == .foregroundColor {
+                textView.textLayoutManager.addRenderingAttribute(.foregroundColor, value: value, for: textRange)
+            } else if key == .font, let font = value as? NSFont, font == textView.font {
+                continue
             } else {
-                textView.addAttributes([attribute.key: attribute.value], range: token.range)
+                storageAttributes[key] = value
             }
+        }
+        if !storageAttributes.isEmpty {
+            textView.addAttributes(storageAttributes, range: token.range)
         }
     }
 
