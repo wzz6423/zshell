@@ -57,11 +57,39 @@ enum FeatureCommandSettingsTests {
         _ = reveal(.workspaceTemplates)
         window.contentViewController = nil
         window.contentViewController = pane
-        for width in [650, 480, 650] {
+        for width in [650, 480, 650, 420, 650] {
             window.setContentSize(NSSize(width: width, height: 640))
             _ = reveal(.workspaceTemplates)
             checkRowLayout()
         }
+        // Check synchronous reveal stability in a narrow window without waiting for async resize turns.
+        window.setContentSize(NSSize(width: 480, height: 640))
+        let orderedCommands = AppCommand.Category.allCases.flatMap { category in
+            AppCommand.allCases.filter { $0.category == category }
+        }
+        func checkImmediateReveal(_ command: AppCommand) {
+            let row = reveal(command)
+            let rowIndex = table.row(for: row)
+            check(
+                rowIndex >= 0 && table.visibleRect.contains(table.rect(ofRow: rowIndex)),
+                "revealed row rect stays inside the viewport immediately for \(command.rawValue)")
+            let visible = table.rows(in: table.visibleRect)
+            check(
+                visible.length > 0
+                    && (visible.location ..< visible.upperBound).allSatisfy { index in
+                        guard let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) else { return false }
+                        let frame = table.rect(ofRow: index)
+                        return abs(cell.fittingSize.height - frame.height) < 1
+                    },
+                "visible shortcut cell heights match row rects immediately after revealing \(command.rawValue)")
+        }
+        check(
+            table.view(atColumn: 0, row: orderedCommands.count, makeIfNecessary: false) == nil,
+            "the last command row is unrealized before jumping across the narrow shortcuts table")
+        checkImmediateReveal(orderedCommands.first!)
+        checkImmediateReveal(orderedCommands.last!)
+        checkImmediateReveal(.workspaceTemplates)
+        window.setContentSize(NSSize(width: 650, height: 640))
         for modifiers: NSEvent.ModifierFlags in [.control, [.control, .shift]] {
             let binding = CommandShortcut(character: "\t", modifiers: modifiers)
             for characters in ["\t", "\u{19}", ""] {
