@@ -13,6 +13,10 @@ The [website changelog](../../web/src/routes/changelog.tsx) shows merged, unrele
 
 The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.22) removed installer packages and checksums before v0.1.22 because of repository size limits. Older packages remain on [GitHub Releases](https://github.com/wzz6423/zshell/releases). Editing a historical Gitee release note can change the REST `releases/latest` result without changing the permanent Sparkle feed; verify both after editing notices.
 
+## Stable release 0.1.24
+
+Release 0.1.24 uses Sparkle build 27 with the existing signing certificate and update key. The [release notes](../../CHANGELOG.md#0124) cover cross-project agent replies, annotated drafts, turn review, hunk and stash actions, filtered search, browser previews and inspection, broadcast input, pane focus, and background terminal sleep.
+
 ## Stable release 0.1.23
 
 Release 0.1.23 uses Sparkle build 26 and preserves the existing code-signing identity and update key. Its [release notes](../../CHANGELOG.md#0123) include process sorting, source selections in agent context drafts, terminal close confirmation, the sidebar update notice, and release-note and Git-history rendering fixes. The release follows the same three-architecture, dual-host contract above.

@@ -14,6 +14,38 @@ Write release notes for the final product users receive, not the development
 history. When a feature is still unreleased, fold its fixes and refinements into
 the original feature bullet instead of adding separate entries for them.
 
+## [0.1.24]
+
+### Added
+
+- Find agent sessions across projects in the current window. Preview recent terminal output and insert or send a reply to a local or remote agent without leaving the agent list.
+- Add review notes to an Agent Context Draft, comment on selected code or diff lines, and insert or send the draft to a local or remote agent.
+- Review individual agent turns in a local repository. Revert the remaining changes from one turn while keeping later edits where the original context still matches.
+- Stage, unstage, or discard individual hunks in the diff viewer.
+- Create named stashes with optional untracked files, inspect their diffs, and apply, pop, or drop a selected stash.
+- Create a branch from a past commit, cherry-pick a commit, or revert it from local Git history.
+- Search local file contents with regular expressions, whole words, and file name patterns that include or exclude results.
+- Open a local development server from the project header when Zshell detects its port.
+- Zoom individual browser tabs, open Web Inspector, and filter console messages. Add page elements, selected text, or console logs to an agent draft, or read the console with `zshell +browser console`.
+- Broadcast typing, control keys, and approved pastes to writable terminal panes in the same tab.
+- Keep a workspace window on top, dim inactive splits, or briefly highlight the focused pane.
+
+### Changed
+
+- Hidden terminals pause drawing after five minutes while their shells keep running and collecting output.
+- Load large remote session lists and agent histories in pages on compatible hosts.
+- Drag the selector to preview themes and Dock icons. Settings now shows illustrated language transitions and an animated update header, with slimmer scrollbars across the workspace.
+- Keep file search responsive in large projects and reduce the work needed to highlight code and refresh terminal hints.
+
+### Fixed
+
+- Keep the configured `TERM` in Ghostty and restore terminal history with the current background color.
+- Handle pasted escape sequences safely in Alacritty and prevent crashes when reading selections.
+- Keep saved SSH authentication active in the file tree and Git panel, and refresh remote image previews when files change.
+- Detect exited terminal sessions and release their resources even when their panes are hidden.
+- Open the correct file from expanded commits and keep Git history aligned during fast scrolling.
+- Stop recording shortcuts when the recorder loses focus and scroll to the correct shortcut in Settings search results.
+
 ## [0.1.23]
 
 ### Added
