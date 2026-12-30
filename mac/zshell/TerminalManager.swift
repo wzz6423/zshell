@@ -2731,7 +2731,7 @@ final class TerminalManager: nonisolated ObservableObject {
         }
     }
 
-    private static func contentSnapshot(
+    static func contentSnapshot(
         _ content: PaneContent
     ) -> SessionSnapshot.ProjectSnapshot.PaneContentSnapshot {
         switch content {
@@ -2749,7 +2749,9 @@ final class TerminalManager: nonisolated ObservableObject {
                     commitHash: commitHash,
                     parentHash: diff.commitParentHash,
                     status: diff.commitStatus.map(String.init) ?? "M",
-                    origPath: diff.origPath
+                    origPath: diff.origPath,
+                    untracked: diff.untracked,
+                    stashReference: diff.stashReference
                 )
             }
             return .diff(

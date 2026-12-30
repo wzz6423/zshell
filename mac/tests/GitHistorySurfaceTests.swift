@@ -379,11 +379,57 @@ struct GitHistorySurfaceTests {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 130))
         scroll.reflectScrolledClipView(scroll.contentView)
         RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         check(
-            descendants(scroll.documentView!).contains { ($0.layer?.opacity ?? 1) < 1 }
-                == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Project sidebar shares edge fading")
+            descendants(scroll.documentView!).contains { ($0.layer?.opacity ?? 1) < 1 } == !reduced,
+            "Project sidebar shares edge fading")
+        check(
+            descendants(scroll.documentView!).contains {
+                abs(($0.layer?.transform.m11 ?? 1) - 1) > 0.001
+            } == !reduced,
+            "Project sidebar rows scale on the first pass unless motion is reduced")
         projects.detach()
+
+        let stashesView = GitStashesNSView(frame: .zero)
+        check(stashesView.wantsLayer, "GitStashesNSView enables layer backing at init")
+        let stashEntries = (0 ..< 25).map { index in
+            GitStatusModel.StashEntry(
+                index: index,
+                reference: "stash@{\(index)}",
+                oid: String(format: "%040d", index),
+                parentOID: nil,
+                untrackedParentOID: nil,
+                branch: "main",
+                message: "Fixture stash \(index)",
+                date: Date(),
+                repositoryRoot: root
+            )
+        }
+        let stashScroll = SidebarListScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
+        stashScroll.drawsBackground = false
+        stashScroll.documentView = stashesView
+        stashScroll.applyMotion = { stashesView.applyScrollMotion($0) }
+        stashesView.configure(
+            stashes: stashEntries, totalCount: stashEntries.count, expandedStashIDs: [],
+            fontScale: 1, isBusy: false)
+        stashesView.frame = NSRect(x: 0, y: 0, width: 320, height: stashesView.requiredHeight)
+        window.setContentSize(NSSize(width: 320, height: 180))
+        window.contentView = stashScroll
+        stashesView.layoutSubtreeIfNeeded()
+        check(stashesView.frame.height > stashScroll.contentSize.height, "Git stashes fixture scrolls")
+        stashScroll.contentView.scroll(to: NSPoint(x: 0, y: 120))
+        stashScroll.reflectScrolledClipView(stashScroll.contentView)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        check(
+            descendants(stashesView).contains { ($0.layer?.opacity ?? 1) < 1 } == !reduced,
+            "Git stashes rows fade on the first pass unless motion is reduced")
+        check(
+            descendants(stashesView).contains {
+                abs(($0.layer?.transform.m11 ?? 1) - 1) > 0.001
+            } == !reduced,
+            "Git stashes rows scale on the first pass unless motion is reduced")
+
         panel.stopPolling()
-        print("Sidebar scroll motion: local Info, remote Info, file search and project rows")
+        print("Sidebar scroll motion: local Info, remote Info, file search, project rows and stashes")
     }
 }

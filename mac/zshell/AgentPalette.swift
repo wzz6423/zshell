@@ -9,6 +9,8 @@ import FuzzyMatch
 
 @MainActor
 final class AgentPaletteController: NSObject {
+    static let presentationDidChange = Notification.Name("AgentPaletteController.presentationDidChange")
+
     private struct Entry {
         let sessionID: UUID
         let alias: String
@@ -185,7 +187,14 @@ final class AgentPaletteController: NSObject {
 
         overlay.translatesAutoresizingMaskIntoConstraints = false
         // NSHostingView replaces its managed layers during a workspace refresh.
-        container.addSubview(overlay, positioned: .above, relativeTo: contentView)
+        // Insert above the sibling header overlay and transient transition views
+        // so the header cannot cover the palette or steal clicks, while staying
+        // below the system title-bar controls.
+        let anchor =
+            container.subviews.last {
+                $0 === contentView || $0 is MainHeaderNSView || $0 is TabFadeView
+            } ?? contentView
+        container.addSubview(overlay, positioned: .above, relativeTo: anchor)
         NSLayoutConstraint.activate([
             overlay.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
@@ -193,6 +202,7 @@ final class AgentPaletteController: NSObject {
             overlay.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
         ])
         overlay.onDismiss = { [weak self] in self?.dismiss(restoreFocus: true) }
+        NotificationCenter.default.post(name: Self.presentationDidChange, object: window)
 
         managerObservation = manager.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in self?.scheduleRefresh() }
@@ -222,6 +232,7 @@ final class AgentPaletteController: NSObject {
         self.window = nil
         previousResponder = nil
         manager = nil
+        NotificationCenter.default.post(name: Self.presentationDidChange, object: window)
 
         guard restoreFocus, let window, let responder else { return }
         DispatchQueue.main.async { [weak ownerManager] in
@@ -995,7 +1006,7 @@ private final class AgentPaletteReplyTextView: NSTextView {
     }
 }
 
-private final class AgentPaletteOverlayView: NSView {
+final class AgentPaletteOverlayView: NSView {
     var onDismiss: (() -> Void)?
 
     override init(frame frameRect: NSRect) {

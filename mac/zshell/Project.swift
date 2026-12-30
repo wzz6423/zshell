@@ -1910,7 +1910,7 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
         }
     }
 
-    private func makeContent(
+    func makeContent(
         from snap: SessionSnapshot.ProjectSnapshot.PaneContentSnapshot,
         restoredHistory: String? = nil,
         launchSettings: TerminalLaunchSettings,
@@ -1947,18 +1947,20 @@ final class Project: nonisolated ObservableObject, nonisolated Identifiable {
                     draftID: draftID ?? UUID(), recoveringDraft: draftID != nil
                 ))
         case .commitDiff(
-            let repoRoot, let path, let commitHash, let parentHash, let status, let origPath
+            let repoRoot, let path, let commitHash, let parentHash, let status, let origPath,
+            let untracked, let stashReference
         ):
             return .diff(
                 DiffTab(
                     repoRoot: repoRoot,
                     path: path,
                     staged: false,
-                    untracked: false,
+                    untracked: untracked ?? false,
                     origPath: origPath,
                     commitHash: commitHash,
                     commitParentHash: parentHash,
-                    commitStatus: status.first
+                    commitStatus: status.first,
+                    stashReference: stashReference
                 ))
         }
     }

@@ -743,7 +743,7 @@ struct ContentView: View {
     }
 
     private var mainHeader: some View {
-        MainHeaderView(manager: manager, tabSplitDrag: tabSplitDrag)
+        MainHeaderView(manager: manager, tabSplitDrag: tabSplitDrag, tabSwitcher: tabSwitcher)
             .frame(maxWidth: .infinity)
             .frame(height: MainHeaderNSView.height)
             .zIndex(1)

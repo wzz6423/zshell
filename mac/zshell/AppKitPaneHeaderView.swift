@@ -10,6 +10,7 @@ struct PaneHeaderRepresentable: NSViewRepresentable {
     let focus: () -> Void
     let onMove: (CGPoint) -> Void
     let onMoveEnded: () -> Void
+    var onMoveCancelled: () -> Void = {}
     let onSplit: (PaneDropEdge) -> Void
     let onClose: () -> Void
 
@@ -18,7 +19,8 @@ struct PaneHeaderRepresentable: NSViewRepresentable {
     func updateNSView(_ view: PaneHeaderNSView, context: Context) {
         view.configure(
             content: content, isFocused: isFocused, isBroadcasting: isBroadcasting, allowsMove: allowsMove,
-            focus: focus, onMove: onMove, onMoveEnded: onMoveEnded, onSplit: onSplit, onClose: onClose)
+            focus: focus, onMove: onMove, onMoveEnded: onMoveEnded, onMoveCancelled: onMoveCancelled,
+            onSplit: onSplit, onClose: onClose)
     }
 }
 
@@ -57,8 +59,8 @@ final class PaneHeaderNSView: NSView {
     func configure(
         content: PaneContent, isFocused: Bool, isBroadcasting: Bool = false, allowsMove: Bool,
         focus: @escaping () -> Void, onMove: @escaping (CGPoint) -> Void,
-        onMoveEnded: @escaping () -> Void, onSplit: @escaping (PaneDropEdge) -> Void,
-        onClose: @escaping () -> Void
+        onMoveEnded: @escaping () -> Void, onMoveCancelled: (() -> Void)? = nil,
+        onSplit: @escaping (PaneDropEdge) -> Void, onClose: @escaping () -> Void
     ) {
         if self.content?.id != content.id {
             self.content = content
@@ -78,6 +80,7 @@ final class PaneHeaderNSView: NSView {
         titleView.onFocus = focus
         titleView.onMove = onMove
         titleView.onMoveEnded = onMoveEnded
+        titleView.onMoveCancelled = onMoveCancelled
         splitRightButton.onAction = {
             guard AppSettings.shared.isCommandEnabled(.splitRight), !content.isDiff else { return }
             focus(); onSplit(.right)
@@ -156,10 +159,13 @@ private final class PaneHeaderTitleNSView: NSView {
     private var isHovered = false
     private var mouseOrigin: NSPoint?
     private var isDragging = false
+    private var dragCancelMonitor: Any?
+    private var dragCancelObservers: [NSObjectProtocol] = []
     var allowsMove = false { didSet { if oldValue != allowsMove { window?.invalidateCursorRects(for: self) } } }
     var onFocus: (() -> Void)?
     var onMove: ((CGPoint) -> Void)?
     var onMoveEnded: (() -> Void)?
+    var onMoveCancelled: (() -> Void)?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -306,6 +312,7 @@ private final class PaneHeaderTitleNSView: NSView {
         if !isDragging {
             guard hypot(event.locationInWindow.x - mouseOrigin.x, event.locationInWindow.y - mouseOrigin.y) >= 4 else { return }
             isDragging = true
+            installDragCancelMonitors()
         }
         NSCursor.closedHand.set()
         onMove?(workspaceGlobalPoint(event))
@@ -313,20 +320,103 @@ private final class PaneHeaderTitleNSView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard mouseOrigin != nil else { return }
+        let wasDragging = isDragging
         mouseOrigin = nil
-        if isDragging { onMoveEnded?() } else if bounds.contains(convert(event.locationInWindow, from: nil)) { onFocus?() }
         isDragging = false
+        removeDragCancelMonitors()
+        if wasDragging { onMoveEnded?() } else if bounds.contains(convert(event.locationInWindow, from: nil)) { onFocus?() }
         (isHovered && allowsMove ? NSCursor.openHand : NSCursor.arrow).set()
     }
 
     override func accessibilityPerformPress() -> Bool { onFocus?(); return onFocus != nil }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36 || event.keyCode == 49 { onFocus?() } else { super.keyDown(with: event) }
+        if event.keyCode == 53, isDragging || mouseOrigin != nil {
+            cancelDrag()
+        } else if event.keyCode == 36 || event.keyCode == 49 {
+            onFocus?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        isHovered = false
+        alphaValue = 0.9
+        if hasActiveDragTracking { cancelDrag() }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== window, hasActiveDragTracking { cancelDrag() }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { mouseOrigin = nil; isDragging = false }
+        if window == nil, hasActiveDragTracking { cancelDrag() }
     }
+
+    private var hasActiveDragTracking: Bool {
+        mouseOrigin != nil || isDragging || dragCancelMonitor != nil || !dragCancelObservers.isEmpty
+    }
+
+    private func installDragCancelMonitors() {
+        removeDragCancelMonitors()
+        dragCancelMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let input = PaneHeaderEvent(event)
+            let output = MainActor.assumeIsolated {
+                guard let self, let event = input.value, event.window === self.window, event.keyCode == 53 else {
+                    return input
+                }
+                self.cancelDrag()
+                return PaneHeaderEvent(nil)
+            }
+            return output.value
+        }
+        let center = NotificationCenter.default
+        if let window {
+            dragCancelObservers.append(
+                center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) {
+                    [weak self] _ in
+                    MainActor.assumeIsolated { self?.cancelDrag() }
+                })
+        }
+        dragCancelObservers.append(
+            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.cancelDrag() }
+            })
+    }
+
+    private func removeDragCancelMonitors() {
+        if let dragCancelMonitor {
+            NSEvent.removeMonitor(dragCancelMonitor)
+            self.dragCancelMonitor = nil
+        }
+        dragCancelObservers.forEach(NotificationCenter.default.removeObserver)
+        dragCancelObservers.removeAll()
+    }
+
+    private func cancelDrag() {
+        let wasDragging = isDragging
+        mouseOrigin = nil
+        isDragging = false
+        removeDragCancelMonitors()
+        // Only notify callers and reset the cursor when a drag had actually begun.
+        if wasDragging {
+            onMoveCancelled?()
+            NSCursor.arrow.set()
+        }
+    }
+
+    deinit {
+        if let dragCancelMonitor { NSEvent.removeMonitor(dragCancelMonitor) }
+        dragCancelObservers.forEach(NotificationCenter.default.removeObserver)
+    }
+}
+
+private struct PaneHeaderEvent: @unchecked Sendable {
+    let value: NSEvent?
+    init(_ value: NSEvent?) { self.value = value }
 }

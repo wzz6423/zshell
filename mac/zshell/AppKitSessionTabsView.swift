@@ -12,9 +12,10 @@ import SwiftUI
 struct MainHeaderView: NSViewRepresentable {
     let manager: TerminalManager
     let tabSplitDrag: TabSplitDragCoordinator
+    var tabSwitcher: TabSwitcherController?
 
     func makeNSView(context: Context) -> MainHeaderNSView {
-        MainHeaderNSView(manager: manager, tabDrag: tabSplitDrag)
+        MainHeaderNSView(manager: manager, tabDrag: tabSplitDrag, tabSwitcher: tabSwitcher)
     }
 
     func updateNSView(_ view: MainHeaderNSView, context: Context) { view.refresh() }
@@ -29,6 +30,7 @@ final class MainHeaderNSView: NSView {
 
     private let manager: TerminalManager
     private let tabDrag: TabSplitDragCoordinator
+    private weak var tabSwitcher: TabSwitcherController?
     private let strip = SessionTabsNSView(frame: .zero)
     private let windowDrag = WorkspaceWindowDragView()
     private let leftButton = WorkspaceChromeButton(symbol: "sidebar.left", label: AppCommand.toggleLeftSidebar.title)
@@ -50,9 +52,15 @@ final class MainHeaderNSView: NSView {
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: Self.height) }
 
-    init(manager: TerminalManager, tabDrag: TabSplitDragCoordinator, presentsWindowOverlay: Bool = true) {
+    init(
+        manager: TerminalManager,
+        tabDrag: TabSplitDragCoordinator,
+        tabSwitcher: TabSwitcherController? = nil,
+        presentsWindowOverlay: Bool = true
+    ) {
         self.manager = manager
         self.tabDrag = tabDrag
+        self.tabSwitcher = tabSwitcher
         self.presentsWindowOverlay = presentsWindowOverlay
         super.init(frame: .zero)
         addSubview(windowDrag)
@@ -81,6 +89,20 @@ final class MainHeaderNSView: NSView {
                 .removeDuplicates()
                 .dropFirst()
                 .sink { [weak self] id in self?.fadeOutgoingTab(switchingTo: id) }
+                .store(in: &observations)
+            // @Published emits on willSet; pass the incoming value so the sibling
+            // overlay header yields visibility and hit testing synchronously.
+            manager.$isCommandPaletteVisible
+                .removeDuplicates()
+                .sink { [weak self] isVisible in
+                    self?.updateWindowOverlayVisibility(commandPaletteVisible: isVisible)
+                }
+                .store(in: &observations)
+            tabSwitcher?.$isPresented
+                .removeDuplicates()
+                .sink { [weak self] isPresented in
+                    self?.updateWindowOverlayVisibility(tabSwitcherPresented: isPresented)
+                }
                 .store(in: &observations)
         }
         for publisher in [
@@ -140,8 +162,13 @@ final class MainHeaderNSView: NSView {
         )
         header.windowDrag.dragWindow = window
         // NSHostingView skips manually added children during hit testing. Keep
-        // the native header beside it, below the system title-bar controls.
-        container.addSubview(header, positioned: .above, relativeTo: contentView)
+        // the native header beside it, below system title-bar controls and any
+        // active modal palette overlay.
+        if let paletteOverlay = container.subviews.first(where: { $0 is AgentPaletteOverlayView }) {
+            container.addSubview(header, positioned: .below, relativeTo: paletteOverlay)
+        } else {
+            container.addSubview(header, positioned: .above, relativeTo: contentView)
+        }
         overlayHeader = header
 
         let names: [Notification.Name] = [
@@ -162,7 +189,31 @@ final class MainHeaderNSView: NSView {
                     }
                 })
         }
+        overlayObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: AgentPaletteController.presentationDidChange, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.syncWindowOverlay()
+                }
+            })
         syncWindowOverlay()
+    }
+
+    private func updateWindowOverlayVisibility(
+        commandPaletteVisible: Bool? = nil,
+        tabSwitcherPresented: Bool? = nil
+    ) {
+        guard presentsWindowOverlay, let header = overlayHeader else { return }
+        let container = window?.contentView?.superview
+        let agentPaletteVisible =
+            container?.subviews.contains(where: { $0 is AgentPaletteOverlayView }) == true
+        let paletteVisible =
+            (commandPaletteVisible ?? manager.isCommandPaletteVisible)
+            || agentPaletteVisible
+            || (commandPaletteVisible == nil && manager.isWorkspacePaletteVisible)
+        let switcherVisible = tabSwitcherPresented ?? (tabSwitcher?.isPresented == true)
+        header.isHidden = paletteVisible || switcherVisible
     }
 
     private func syncWindowOverlay() {
@@ -174,10 +225,22 @@ final class MainHeaderNSView: NSView {
             let container = contentView.superview
         else { return }
 
+        updateWindowOverlayVisibility()
         let frame = host.convert(host.bounds, to: container)
         guard frame.width > 0, frame.height > 0 else { return }
+        let paletteOverlay = container.subviews.first { $0 is AgentPaletteOverlayView }
         if header.superview !== container {
-            container.addSubview(header, positioned: .above, relativeTo: contentView)
+            if let paletteOverlay {
+                container.addSubview(header, positioned: .below, relativeTo: paletteOverlay)
+            } else {
+                container.addSubview(header, positioned: .above, relativeTo: contentView)
+            }
+        } else if let paletteOverlay,
+            let headerIndex = container.subviews.firstIndex(of: header),
+            let paletteIndex = container.subviews.firstIndex(of: paletteOverlay),
+            headerIndex > paletteIndex
+        {
+            container.addSubview(header, positioned: .below, relativeTo: paletteOverlay)
         }
         header.frame = frame
     }

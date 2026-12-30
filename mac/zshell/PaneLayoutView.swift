@@ -83,6 +83,7 @@ struct PaneLayoutView: View {
                     dropEdge: nil,
                     onMove: { _ in },
                     onMoveEnded: {},
+                    onMoveCancelled: {},
                     onSplit: onSplit,
                     onNewBrowserTab: onNewBrowserTab,
                     onNewBrowserPane: onNewBrowserPane,
@@ -143,6 +144,7 @@ struct PaneLayoutView: View {
                             )
                         },
                         onMoveEnded: { commitPaneMove() },
+                        onMoveCancelled: { cancelPaneMove() },
                         onSplit: onSplit,
                         onNewBrowserTab: onNewBrowserTab,
                         onNewBrowserPane: onNewBrowserPane,
@@ -290,6 +292,13 @@ struct PaneLayoutView: View {
         paneDrag = nil
         dragThumbnail = nil
         // Clear the drag cursor; the next hover/move asserts the right one.
+        NSCursor.arrow.set()
+    }
+
+    private func cancelPaneMove() {
+        paneDrag = nil
+        dragThumbnail = nil
+        tabSplitDrag.cancelPaneDrag()
         NSCursor.arrow.set()
     }
 
@@ -459,6 +468,7 @@ private struct PaneView: View {
     /// Reports the pointer (global space) as the header title is dragged.
     let onMove: (CGPoint) -> Void
     let onMoveEnded: () -> Void
+    let onMoveCancelled: () -> Void
     /// Splits the focused pane on the given edge (from the content's context
     /// menu).
     let onSplit: (PaneDropEdge) -> Void
@@ -489,6 +499,7 @@ private struct PaneView: View {
                         focus: focus,
                         onMove: onMove,
                         onMoveEnded: onMoveEnded,
+                        onMoveCancelled: onMoveCancelled,
                         onSplit: splitFromMenu,
                         onClose: { project.closePane(pane.content) }
                     )
