@@ -299,6 +299,10 @@ protocol TerminalBackendSurface: NSView {
     /// of query edits. This includes parked panes whose PTY keeps draining.
     var logContentRevision: UInt64 { get }
 
+    /// Lightweight revision and viewport geometry key used to skip redundant
+    /// visible-grid snapshots during idle hint refreshes. Nil disables caching.
+    func visibleSnapshotKey() -> TerminalViewportSnapshotKey?
+
     /// Native find indices need not follow the exported buffer's order.
     var findMatchesNewestFirst: Bool { get }
 
@@ -337,6 +341,7 @@ extension TerminalBackendSurface {
     }
     func historyTail(maxLines: Int) -> (text: String, truncated: Bool)? { nil }
     var logContentRevision: UInt64 { 0 }
+    func visibleSnapshotKey() -> TerminalViewportSnapshotKey? { nil }
     var findMatchesNewestFirst: Bool { false }
     func revealLogMatch(needle: String, occurrence: Int, total: Int) -> Bool? { nil }
     func receiveBroadcastKeyDown(_ event: NSEvent) {}
@@ -515,6 +520,19 @@ struct TerminalCommandLifecycle: Equatable, Sendable {
     /// Monotonic signal for consumers that need to react to every completed
     /// command, including consecutive commands with identical result metadata.
     var completionSequence: UInt64 = 0
+}
+
+/// Revision and viewport geometry identifying a surface's visible grid state.
+struct TerminalViewportSnapshotKey: Equatable, Sendable {
+    let contentRevision: UInt64
+    let scrollRevision: UInt64
+    let textRevision: UInt64
+    let boundsSize: CGSize
+    let backingScale: CGFloat
+    let gridColumns: Int
+    let gridRows: Int
+    let cellSize: CGSize
+    let scrollPosition: TerminalScrollPosition?
 }
 
 /// Where the viewport sits within a surface's total content. Kept as raw row

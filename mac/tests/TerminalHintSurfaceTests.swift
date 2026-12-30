@@ -13,6 +13,7 @@ private final class HintTestApplication: NSApplication {
 @MainActor
 private final class HintTestWindow: NSWindow {
     override var isKeyWindow: Bool { true }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 @MainActor
@@ -251,24 +252,92 @@ struct TerminalHintSurfaceTests {
             resized.origin.x + CGFloat(resized.columns) * resized.cellSize.width <= view.bounds.width + 1, "labels stay within resized grid"
         )
         try present()
+        pump(0.15)
+        let idleReads = mode.snapshotReadCount
+        pump(0.65)
+        mode.refreshSnapshot()
+        try check(
+            mode.snapshotReadCount == idleReads,
+            "idle 250ms hint refreshes skip reading unchanged surface (reads=\(mode.snapshotReadCount))")
+        let revBeforeChange = view.logContentRevision
         control("\u{15}")
-        try wait("changed output replaces stale labels") { mode.hints.contains { $0.value == "https://changed.example/new" } }
+        let changeDeadline = Date().addingTimeInterval(5)
+        while !(mode.snapshotReadCount > idleReads && mode.hints.contains { $0.value == "https://changed.example/new" }),
+            Date() < changeDeadline
+        {
+            pump()
+        }
+        try check(
+            mode.snapshotReadCount > idleReads && mode.hints.contains { $0.value == "https://changed.example/new" },
+            "changed output replaces stale labels (reads=\(mode.snapshotReadCount)/\(idleReads) rev=\(view.logContentRevision)/\(revBeforeChange) hasNew=\(mode.hints.contains { $0.value == "https://changed.example/new" }) snapHasNew=\(view.readVisibleSnapshot()?.rows.contains { $0.text.contains("https://changed.example/new") } == true))"
+        )
         key("\u{1b}", code: 53)
         control("\u{13}")
         try wait("scrollback fixture finishes writing") {
             view.readVisibleSnapshot()?.rows.contains { $0.text.contains("READY_HISTORY") } == true
         }
         try wait("scrollback generated") { events.lastScroll?.isScrollable == true }
+        window.makeFirstResponder(view)
+        mode.present(action: .copy)
+        try wait("scrollback bottom snapshot loads") { mode.snapshot != nil }
+        pump(0.15)
+        let readsBeforeScroll = mode.snapshotReadCount
         view.scroll(toFraction: 0)
-        try wait("scrollback viewport reaches old URL") {
-            view.readVisibleSnapshot()?.rows.contains { $0.text.contains("https://history.example/old") } == true
+        try wait("scrolling while hints are active refreshes labels to visible history") {
+            mode.snapshotReadCount > readsBeforeScroll && mode.hints.contains { $0.value == "https://history.example/old" }
         }
-        try present()
         try choose("https://history.example/old")
         try check(
             pasteboard.string(forType: .string) == "https://history.example/old", "only currently visible scrollback is labelled and copied"
         )
         view.scroll(toFraction: 1)
+        let wideSize = NSSize(
+            width: max(1600, ceil(resized.cellSize.width * 164) + 32),
+            height: max(440, ceil(resized.cellSize.height * 22) + 32))
+        view.setFrameSize(wideSize)
+        window.setContentSize(wideSize)
+        try wait("surface widens to at least 160 columns") {
+            ((try? snapshot())?.columns ?? 0) >= 160
+        }
+        try? FileManager.default.removeItem(at: cursorReport)
+        control("\u{16}")
+        try wait("160-column rule and Unicode fixture reaches visible grid") {
+            view.readVisibleSnapshot()?.rows.contains { $0.text.contains("READY_PERF") } == true
+        }
+        try wait("perf fixture reports cursor position") { FileManager.default.fileExists(atPath: cursorReport.path) }
+        let perfStart = CFAbsoluteTimeGetCurrent()
+        let perfSnapshot = try snapshot()
+        let perfElapsed = CFAbsoluteTimeGetCurrent() - perfStart
+        let perfMatches = TerminalHintMatcher.matches(in: perfSnapshot)
+        let expectedRuleColumn = Int(try String(contentsOf: cursorReport, encoding: .utf8).split(separator: ";")[1])! - 1
+        let rulePrefix = String(repeating: "─", count: 160)
+        let widePrefix = String(repeating: "好", count: 80)
+        try check(
+            perfSnapshot.rows.contains { $0.text.hasPrefix(rulePrefix) },
+            "160-column horizontal rule preserves every narrow box-drawing cell")
+        try check(
+            perfSnapshot.rows.contains { $0.text.hasPrefix(widePrefix) && $0.text.dropFirst(80).allSatisfy { $0 == " " } },
+            "80 repeated wide CJK glyphs stay 2 cells each without truncation or duplication")
+        try check(
+            perfMatches.first { $0.value == "https://example.com/rule-check" }?.fragments.first?.columns.lowerBound == expectedRuleColumn,
+            "URL after CJK, combining marks, ZWJ emoji, and 20 rule chars aligns to cursor column \(expectedRuleColumn)")
+        try check(
+            perfMatches.contains { $0.value == "https://example.com/trailing" },
+            "wide CJK prefix URL before trailing blank cells matches")
+        try check(
+            perfMatches.first { $0.value == "https://example.com/gap" }?.fragments.first?.columns.lowerBound == 6,
+            "internal erased gap preserves column index for following URL")
+        if let ghostty = view as? ZshellTerminalView {
+            let stats = ghostty.lastVisibleSnapshotReadStats
+            let linearBudget = perfSnapshot.rows.count * perfSnapshot.columns * 6
+            print(
+                String(
+                    format: "INFO ghostty 160-col perf: %dx%d calls=%d requestedColumns=%d budget=%d elapsed=%.3fs",
+                    perfSnapshot.rows.count, perfSnapshot.columns, stats.calls, stats.columns, linearBudget, perfElapsed))
+            try check(
+                stats.columns > 0 && stats.columns <= linearBudget && perfElapsed < 0.25,
+                "Ghostty snapshot stays linear and responsive on 160-col rules")
+        }
         control("\u{14}")
         try wait("alternate screen fixture ready") { view.readVisibleSnapshot()?.rows.contains { $0.text.contains("READY_HINTS") } == true }
         try present()

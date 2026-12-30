@@ -61,9 +61,47 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     var ghosttyController: TerminalController?
     var scrollSettingsObservation: AnyCancellable?
     private(set) var logContentRevision: UInt64 = 0
+    private var viewportScrollRevision: UInt64 = 0
+    var cachedViewportText: (text: String, revision: UInt64)?
+    private(set) var lastVisibleSnapshotReadStats: (calls: Int, columns: Int) = (0, 0)
     var findMatchesNewestFirst: Bool { true }
 
     func invalidateLogContents() { logContentRevision &+= 1 }
+
+    func visibleSnapshotKey() -> TerminalViewportSnapshotKey? {
+        guard let size = viewportGridMetrics,
+            size.columns > 0, size.rows > 0,
+            Int(size.columns) * Int(size.rows) <= TerminalViewportSnapshot.maximumCells,
+            // Ghostty's renderer updates cells without always firing wakeup_cb
+            // (onBufferMayChange). Probe the viewport in one bounded read so
+            // idle 250ms hint refreshes skip per-cell Unicode scans without
+            // missing in-place PTY output.
+            let rawText = readViewportText(
+                fromRow: 0, column: 0,
+                toRow: Int(size.rows) - 1, column: Int(size.columns))
+        else { return nil }
+        let textRevision: UInt64
+        if let cachedViewportText, cachedViewportText.text == rawText {
+            textRevision = cachedViewportText.revision
+        } else {
+            textRevision = (cachedViewportText?.revision ?? 0) &+ 1
+            cachedViewportText = (rawText, textRevision)
+        }
+        let scale = window?.backingScaleFactor ?? 1
+        return TerminalViewportSnapshotKey(
+            contentRevision: logContentRevision,
+            scrollRevision: viewportScrollRevision,
+            textRevision: textRevision,
+            boundsSize: bounds.size,
+            backingScale: scale,
+            gridColumns: Int(size.columns),
+            gridRows: Int(size.rows),
+            cellSize: CGSize(
+                width: CGFloat(size.cellWidthPixels) / scale,
+                height: CGFloat(size.cellHeightPixels) / scale),
+            scrollPosition: lastScroll
+        )
+    }
     /// The `/bin/sh -c …` line this surface launched, kept so a live
     /// re-configure can restate it rather than start a second shell.
     var launchCommand = ""
@@ -315,11 +353,14 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     func scroll(toFraction fraction: Double) {
         events?.terminalWillChangeViewport()
         guard let lastScroll else { return }
-        scrollToRow(UInt(clamping: lastScroll.row(atDragFraction: fraction)))
+        if scrollToRow(UInt(clamping: lastScroll.row(atDragFraction: fraction))) {
+            viewportScrollRevision &+= 1
+        }
     }
 
     func beginFind(_ needle: String) {
         events?.terminalWillChangeViewport()
+        viewportScrollRevision &+= 1
         search(needle)
     }
 
@@ -327,11 +368,13 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
 
     func stepFind(forward: Bool) {
         events?.terminalWillChangeViewport()
+        viewportScrollRevision &+= 1
         navigateSearch(forward: forward)
     }
 
     func findSelection() {
         events?.terminalWillChangeViewport()
+        viewportScrollRevision &+= 1
         searchSelection()
     }
 
@@ -351,9 +394,13 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         let cellSize = CGSize(
             width: CGFloat(size.cellWidthPixels) / scale,
             height: CGFloat(size.cellHeightPixels) / scale)
+        var readCalls = 0
+        var requestedColumns = 0
         guard cellSize.width > 0, cellSize.height > 0,
             let first = readViewportText(row: 0, columns: 0 ..< 1)
         else { return nil }
+        readCalls += 1
+        requestedColumns += 1
         // Ghostty balances the padding and the fractional cell remainder.
         // Its read_text origin is a baseline; the centered grid stays valid
         // even when scrolling hides the live cursor from imePoint.
@@ -363,6 +410,8 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         var rows: [TerminalViewportRow] = []
         for row in 0 ..< Int(size.rows) {
             guard let full = readViewportText(row: row, columns: 0 ..< columns) else { return nil }
+            readCalls += 1
+            requestedColumns += columns
             var cells: [TerminalViewportCell] = []
             var column = 0
             for character in full.text {
@@ -376,20 +425,52 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
                 }
             }
             if column < full.text.utf16.count {
+                // Allow at most one suffix emptiness probe per row so internal
+                // erased gaps never reintroduce quadratic row scans.
+                var checkedTrailingBlank = false
                 while column < columns {
                     guard let cell = readViewportText(row: row, columns: column ..< (column + 1)) else { return nil }
-                    var width = 1
-                    if !cell.text.isEmpty, !cell.text.unicodeScalars.allSatisfy({ $0.isASCII }), column + 1 < columns,
-                        let next = readViewportText(row: row, columns: (column + 1) ..< (column + 2)), next.text == cell.text,
-                        let prefix = readViewportText(row: row, columns: 0 ..< (column + 1)),
-                        let withNext = readViewportText(row: row, columns: 0 ..< (column + 2)), prefix.text == withNext.text
-                    {
-                        // Selecting a wide tail returns its head's text too.
-                        // Equal prefixes prove it is one glyph, rather than
-                        // two adjacent identical narrow Unicode characters.
-                        width = 2
+                    readCalls += 1
+                    requestedColumns += 1
+                    if cell.text.isEmpty {
+                        if !checkedTrailingBlank {
+                            guard let rest = readViewportText(row: row, columns: column ..< columns) else { return nil }
+                            readCalls += 1
+                            requestedColumns += columns - column
+                            if rest.text.isEmpty {
+                                while column < columns {
+                                    cells.append(.init(text: " ", column: column, width: 1))
+                                    column += 1
+                                }
+                                break
+                            }
+                            checkedTrailingBlank = true
+                        }
+                        cells.append(.init(text: " ", column: column, width: 1))
+                        column += 1
+                        continue
                     }
-                    cells.append(.init(text: cell.text.isEmpty ? " " : cell.text, column: column, width: width))
+                    var width = 1
+                    if !cell.text.unicodeScalars.allSatisfy({ $0.isASCII }), column + 1 < columns,
+                        let next = readViewportText(row: row, columns: (column + 1) ..< (column + 2))
+                    {
+                        readCalls += 1
+                        requestedColumns += 1
+                        if next.text == cell.text,
+                            let pair = readViewportText(row: row, columns: column ..< (column + 2))
+                        {
+                            readCalls += 1
+                            requestedColumns += 2
+                            // Selecting a wide tail returns its head's text too.
+                            // Matching `next` excludes a trailing erased cell,
+                            // and the bounded 2-cell slice distinguishes one
+                            // wide glyph from two identical narrow ones in O(1).
+                            if pair.text == cell.text {
+                                width = 2
+                            }
+                        }
+                    }
+                    cells.append(.init(text: cell.text, column: column, width: width))
                     column += width
                 }
             } else {
@@ -404,10 +485,13 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             if row + 1 < Int(size.rows),
                 let edge = readViewportText(fromRow: row, column: columns - 1, toRow: row + 1, column: 1)
             {
+                readCalls += 1
+                requestedColumns += 2
                 wraps = !edge.contains("\n")
             }
             rows.append(TerminalViewportRow(cells: cells, wraps: wraps))
         }
+        lastVisibleSnapshotReadStats = (calls: readCalls, columns: requestedColumns)
         return TerminalViewportSnapshot(rows: rows, columns: columns, origin: origin, cellSize: cellSize)
     }
 
@@ -426,7 +510,9 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             )
             let lastTop = lastScroll.totalRows > lastScroll.viewportRows ? lastScroll.totalRows - lastScroll.viewportRows : 0
             let row = min(max(Int64(clamping: lastScroll.topRow) - Int64(lines), 0), Int64(clamping: lastTop))
-            _ = scrollToRow(UInt(clamping: row))
+            if scrollToRow(UInt(clamping: row)) {
+                viewportScrollRevision &+= 1
+            }
             return
         }
         guard let grid = viewportGridMetrics, grid.cellHeightPixels > 0, grid.cellWidthPixels > 0 else { return }
