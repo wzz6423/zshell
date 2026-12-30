@@ -77,6 +77,7 @@ extension ZshellTerminalView {
     /// never pulls a pane out from under SwiftUI mid-frame.
     func detach() {
         invalidateLogContents()
+        cachedViewportText = nil
         resetPaddingBackground()
         ghosttyController?.onBufferMayChange = nil
         hintMode.dismiss(restoringFocus: false)

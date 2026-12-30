@@ -146,6 +146,27 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     private(set) var logContentRevision: UInt64 = 0
     private var hoveredURL: URLHit?
 
+    func visibleSnapshotKey() -> TerminalViewportSnapshotKey? {
+        guard let handle, gridGeometry.columns > 0, gridGeometry.rows > 0 else { return nil }
+        let scroll = zshell_alacritty_scroll_metrics(handle)
+        let position = TerminalScrollPosition(
+            totalRows: UInt64(scroll.history_lines + scroll.screen_lines),
+            viewportRows: UInt64(scroll.screen_lines),
+            topRow: UInt64(max(0, scroll.history_lines - scroll.display_offset))
+        )
+        return TerminalViewportSnapshotKey(
+            contentRevision: logContentRevision,
+            scrollRevision: 0,
+            textRevision: 0,
+            boundsSize: bounds.size,
+            backingScale: window?.backingScaleFactor ?? 1,
+            gridColumns: gridGeometry.columns,
+            gridRows: gridGeometry.rows,
+            cellSize: CGSize(width: metrics.cellWidth, height: metrics.cellHeight),
+            scrollPosition: position
+        )
+    }
+
     private struct URLHit: Equatable {
         let value: String
         let startLine: Int

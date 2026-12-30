@@ -21,6 +21,22 @@ def draw(*_):
             ("https://history.example/old" if index == 5 else f"history row {index}") + "\r\n"
             for index in range(90)
         ) + "READY_HISTORY\r\n"
+    elif state == "perf":
+        cursor_query = "\x1b[6n" if needs_cursor_report else ""
+        needs_cursor_report = False
+        rule = "─" * 160
+        wide = "好" * 80
+        output = "\x1b[?1049l\x1b[2J\x1b[H" + "\r\n".join(
+            [
+                rule,
+                wide,
+                "中中 éé e\u0301 👩🏽‍💻 😀 " + ("─" * 20) + " " + cursor_query + "https://example.com/rule-check",
+                "中文 https://example.com/trailing",
+                "甲\x1b[4Chttps://example.com/gap",
+            ]
+            + [rule] * 9
+            + ["READY_PERF"]
+        ) + "\r\n"
     else:
         cursor_query = "\x1b[6n" if needs_cursor_report else ""
         needs_cursor_report = False
@@ -65,6 +81,10 @@ try:
             draw()
         elif b"\x15" in data:
             state = "changed"
+            draw()
+        elif b"\x16" in data:
+            state = "perf"
+            needs_cursor_report = True
             draw()
 finally:
     termios.tcsetattr(0, termios.TCSANOW, saved)

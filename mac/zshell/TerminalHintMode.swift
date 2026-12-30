@@ -17,6 +17,8 @@ final class TerminalHintMode: NSObject {
     private var scanGeneration = 0
     private var scanning = false
     private var statusOverride: String?
+    private var lastSnapshotKey: TerminalViewportSnapshotKey?
+    private(set) var snapshotReadCount = 0
 
     init(surface: any TerminalBackendSurface, pasteboard: NSPasteboard = .general) {
         self.surface = surface
@@ -52,6 +54,7 @@ final class TerminalHintMode: NSObject {
         prefix = ""
         hints = []
         snapshot = nil
+        lastSnapshotKey = nil
         statusOverride = nil
         isPresented = true
         if let event { suppressedKeyUps.insert(event.keyCode) }
@@ -62,7 +65,7 @@ final class TerminalHintMode: NSObject {
         window.makeFirstResponder(overlay)
         installInputMonitor()
         NotificationCenter.default.addObserver(self, selector: #selector(localize), name: AppLocalization.didChange, object: nil)
-        refreshSnapshot()
+        refreshSnapshot(force: true)
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshSnapshot() }
         }
@@ -82,13 +85,14 @@ final class TerminalHintMode: NSObject {
         overlay.removeFromSuperview()
         hints = []
         snapshot = nil
+        lastSnapshotKey = nil
         prefix = ""
         removeInputMonitorIfIdle()
     }
 
     @objc private func localize() { overlay.needsDisplay = true }
 
-    func refreshSnapshot() {
+    func refreshSnapshot(force: Bool = false) {
         guard AppSettings.shared.terminalTextHints else {
             dismiss()
             return
@@ -99,15 +103,25 @@ final class TerminalHintMode: NSObject {
             dismiss(restoringFocus: false)
             return
         }
+        // Capture revision and viewport geometry before reading so an idle
+        // 250ms tick skips full grid reads without stamping a newer key onto
+        // an older snapshot.
+        let key = surface.visibleSnapshotKey()
+        if !force, snapshot != nil, let key, key == lastSnapshotKey {
+            return
+        }
+        snapshotReadCount &+= 1
         guard let fresh = surface.readVisibleSnapshot() else {
             scanGeneration &+= 1
             scanning = false
             snapshot = nil
+            lastSnapshotKey = nil
             hints = []
             statusOverride = String(localized: "Terminal hints are unavailable at this size.")
             overlay.needsDisplay = true
             return
         }
+        lastSnapshotKey = key
         guard fresh != snapshot else { return }
         scanGeneration &+= 1
         let generation = scanGeneration
@@ -139,7 +153,7 @@ final class TerminalHintMode: NSObject {
             dismiss()
             return
         }
-        if surface?.readVisibleSnapshot() != snapshot { refreshSnapshot(); return }
+        if surface?.readVisibleSnapshot() != snapshot { refreshSnapshot(force: true); return }
         if event.keyCode == 48 {
             action = action == .copy ? .open : .copy
             statusOverride = nil
@@ -172,7 +186,7 @@ final class TerminalHintMode: NSObject {
 
     private func select(_ hint: TerminalHint) {
         guard let surface, let fresh = surface.readVisibleSnapshot(), fresh == snapshot else {
-            refreshSnapshot()
+            refreshSnapshot(force: true)
             return
         }
         if action == .open {
