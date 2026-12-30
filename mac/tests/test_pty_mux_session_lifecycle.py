@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--source-ref")
 parser.add_argument("--built-app", type=Path)
-parser.add_argument("--case", choices=("exited", "terminate", "detach", "fork", "fork-live", "recreate", "fd-lifecycle", "identity", "stress", "signals",
+parser.add_argument("--case", choices=("exited", "terminate", "detach", "fork", "fork-live", "recreate", "fd-lifecycle", "identity", "stress", "signals", "shell-liveness",
                                      "local-terminate", "local-fork", "local-fork-exit", "local-exited", "local-identity"), action="append")
 options = parser.parse_args()
 if options.source_ref and options.built_app:
@@ -33,6 +33,10 @@ if not options.source_ref and options.case is None:
     cases += ("fd-lifecycle", "identity", "stress", "signals")
     if not options.built_app:
         cases += ("local-terminate", "local-fork", "local-fork-exit", "local-exited", "local-identity")
+    else:
+        cases += ("shell-liveness",)
+if options.built_app is None and "shell-liveness" in cases:
+    raise SystemExit("shell-liveness requires --built-app to test PersistentPTY.isShellAlive")
 if options.source_ref and any(case in ("identity", "stress", "signals") for case in cases):
     raise SystemExit("Earlier lifecycle implementations do not provide the process identity guard or child signal reset")
 if options.source_ref and "local-identity" in cases:
@@ -105,6 +109,7 @@ import Foundation
     }
     func clearAutomationAgentStatus() {}
     func removeLaunchArtifacts() {}
+    func releaseSessionResources() {}
 """ + teardown + "}\n")
         sources.append(local_support)
     binary = temporary / "lifecycle-tests"

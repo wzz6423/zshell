@@ -123,6 +123,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     private var teardownTask: Task<Void, Never>?
     private let persistentPTY: PersistentPTY?
     private var preservesLaunchArtifacts = false
+    private var didReleaseSessionResources = false
     private var commandExecutionStartedAtNanos: UInt64?
     private var bashInputPromptSequence: UInt64?
     /// Session-scoped material such as SSH askpass files must survive pane
@@ -641,31 +642,10 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     /// synchronously for a process that ignored SIGHUP.
     private func beginTeardown(processAlive: Bool, notifyExit: Bool) {
         cancelNextCommandNotification()
-        commandBookmarks.close()
-        cancelPromptQueueDispatch()
-        promptQueueBar.setPaneVisible(false)
         AgentAutomationMonitor.shared.unregister(self)
         TerminalNotificationService.shared.terminalClosed(self)
-        terminalProfileObservation = nil
-        promptQueueSettingsObservation = nil
-        surface.splitTarget.profileMenuTarget.session = nil
-        cancelClipboardPaste()
         recordAgentConversation(nil, processID: nil)
-        AgentTurnReviewStore.shared.abort(sessionID: id)
-        TerminalCommandTaskStore.shared.terminalClosed(in: self)
-        // TerminalHostView normally clears these while dismantling, but close
-        // teardown must not depend on a later SwiftUI reconciliation pass.
-        // These callbacks originate on PaneView and capture this session.
-        surface.setSurfaceVisible(false)
-        surface.onBecomeFirstResponder = nil
-        surface.splitTarget.onSplit = nil
-        surface.splitTarget.onNewBrowserTab = nil
-        surface.splitTarget.onNewBrowserPane = nil
-        surface.splitTarget.onNewFileTab = nil
-        surface.splitTarget.onNewFilePane = nil
-        surface.splitTarget.onInsertQuickCommand = nil
-        surface.splitTarget.onRunQuickCommand = nil
-        surface.splitTarget.onManageQuickCommands = nil
+        releaseSessionResources()
 
         // A backend can close its PTY before the delayed kill; its raw file
         // descriptor may already belong to a newly opened terminal by then.
@@ -699,6 +679,39 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
         retainedSessionResources.removeAll()
         guard let launchDirectoryURL else { return }
         try? FileManager.default.removeItem(at: launchDirectoryURL)
+    }
+
+    /// Idempotently releases observers, active command tasks, retained
+    /// resources, and PaneView-owned callbacks. Call before `surface.detach()`
+    /// so command tasks can still read viewport output, and on natural exits
+    /// so parked surfaces cannot retain the session in a cycle.
+    private func releaseSessionResources() {
+        guard !didReleaseSessionResources else { return }
+        didReleaseSessionResources = true
+        commandBookmarks.close()
+        cancelPromptQueueDispatch()
+        promptQueueBar.setPaneVisible(false)
+        terminalProfileObservation = nil
+        promptQueueSettingsObservation = nil
+        surface.splitTarget.profileMenuTarget.session = nil
+        cancelClipboardPaste()
+        AgentTurnReviewStore.shared.abort(sessionID: id)
+        TerminalCommandTaskStore.shared.terminalClosed(in: self)
+        // TerminalHostView normally clears these while dismantling, but close
+        // teardown and parked natural exits must not depend on a later SwiftUI
+        // reconciliation pass. These callbacks originate on PaneView and
+        // capture this session.
+        surface.setSurfaceVisible(false)
+        surface.onBecomeFirstResponder = nil
+        surface.splitTarget.onSplit = nil
+        surface.splitTarget.onNewBrowserTab = nil
+        surface.splitTarget.onNewBrowserPane = nil
+        surface.splitTarget.onNewFileTab = nil
+        surface.splitTarget.onNewFilePane = nil
+        surface.splitTarget.onInsertQuickCommand = nil
+        surface.splitTarget.onRunQuickCommand = nil
+        surface.splitTarget.onManageQuickCommands = nil
+        retainedSessionResources.removeAll()
     }
 
     /// Short label for the sidebar: the tail of the current directory, if known.
@@ -1697,14 +1710,20 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
             preservesLaunchArtifacts = true
             Task { @MainActor [self] in
                 await Task.yield()
+                guard !isTerminating else { return }
                 surface.events = nil
-                surface.detach()
-                hasExited = true
-                let shellExited = Darwin.kill(persistentPTY.shellPID, 0) != 0 && errno == ESRCH
+                let shellExited = !persistentPTY.isShellAlive
                 let daemonIsAlive = persistentPTY.daemonIsAlive
                 if shellExited {
                     recordAgentConversation(nil, processID: nil)
                 }
+                if shellExited, daemonIsAlive == true {
+                    // Release callbacks and finalize command tasks while the
+                    // surface is still attached so viewport output can be read.
+                    releaseSessionResources()
+                }
+                surface.detach()
+                hasExited = true
                 // Keep tabs after daemon loss so relaunch can rebuild them.
                 // Dead launch files would block recreating a shell with the same ID.
                 if shellExited, daemonIsAlive == false {
@@ -1712,7 +1731,10 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
                     return
                 }
                 ZshellCLIService.shared.revokeTerminal(id: id)
-                if shellExited, daemonIsAlive == true { onExited?(self) }
+                if shellExited, daemonIsAlive == true {
+                    clearAutomationAgentStatus()
+                    onExited?(self)
+                }
             }
             return
         }
