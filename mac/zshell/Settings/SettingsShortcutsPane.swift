@@ -102,19 +102,56 @@ final class SettingsShortcutsPane: SettingsPaneViewController, NSTableViewDataSo
         return cell
     }
 
+    @discardableResult
+    private func syncMountedRowHeights() -> Bool {
+        if let width = table.tableColumns.first?.width, width > 0 {
+            for cell in cells.values where cell.view.superview != nil && cell.width.constant != width {
+                cell.width.constant = width
+                cell.view.needsLayout = true
+            }
+        }
+        table.layoutSubtreeIfNeeded()
+        let visibleRows = table.rows(in: table.visibleRect)
+        guard visibleRows.length > 0 else { return false }
+        var grown = IndexSet()
+        var shrank = false
+        for index in visibleRows.location ..< visibleRows.upperBound {
+            guard let cell = cells[index],
+                cell.view.superview != nil,
+                table.view(atColumn: 0, row: index, makeIfNecessary: false) === cell.view
+            else { continue }
+            cell.view.layoutSubtreeIfNeeded()
+            let delta = cell.view.fittingSize.height - table.rect(ofRow: index).height
+            if delta > 0.5 {
+                grown.insert(index)
+            } else if delta < -0.5 {
+                shrank = true
+            }
+        }
+        if shrank {
+            // AppKit keeps cached automatic row heights when rows shrink back to inline layout.
+            table.reloadData()
+            table.layoutSubtreeIfNeeded()
+            return true
+        }
+        if !grown.isEmpty {
+            table.noteHeightOfRows(withIndexesChanged: grown)
+            table.layoutSubtreeIfNeeded()
+            return true
+        }
+        return false
+    }
+
     func tableViewColumnDidResize(_ notification: Notification) {
         guard let width = table.tableColumns.first?.width, width > 0, !cells.isEmpty else { return }
-        for cell in cells.values where cell.view.superview != nil { cell.width.constant = width }
+        for cell in cells.values where cell.view.superview != nil && cell.width.constant != width {
+            cell.width.constant = width
+            cell.view.needsLayout = true
+        }
         // A row can switch back to one line during layout, after the table cached its height.
         DispatchQueue.main.async { [weak self] in
             guard let self, table.tableColumns.first?.width == width else { return }
-            table.layoutSubtreeIfNeeded()
-            for (index, cell) in cells where cell.view.superview != nil {
-                if abs(cell.view.fittingSize.height - table.rect(ofRow: index).height) > 0.5 {
-                    table.reloadData()
-                    break
-                }
-            }
+            syncMountedRowHeights()
         }
     }
 
@@ -131,8 +168,21 @@ final class SettingsShortcutsPane: SettingsPaneViewController, NSTableViewDataSo
             return false
         }
         view.superview?.layoutSubtreeIfNeeded()
-        table.scrollRowToVisible(index)
-        table.layoutSubtreeIfNeeded()
+        // SettingsRow.layout() can toggle inline/compact orientation during layout,
+        // shifting automatic row heights and moving the target row out of the viewport
+        // after scrollRowToVisible(_:) ran against stale rects.
+        for _ in 0 ..< 4 {
+            _ = syncMountedRowHeights()
+            table.scrollRowToVisible(index)
+            let heightsChanged = syncMountedRowHeights()
+            if table.visibleRect.isEmpty { break }
+            if !heightsChanged,
+                table.view(atColumn: 0, row: index, makeIfNecessary: false) != nil,
+                table.visibleRect.contains(table.rect(ofRow: index))
+            {
+                break
+            }
+        }
         return true
     }
 
