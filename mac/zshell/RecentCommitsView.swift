@@ -172,10 +172,19 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
         wantsLayer = true
     }
 
+    // Rail drawing depends on live scroll-edge row transforms and must stay
+    // synchronized with clip-view scrolling instead of sliding overdraw tiles.
+    override class var isCompatibleWithResponsiveScrolling: Bool { false }
+
     override var isFlipped: Bool { true }
 
     func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        motion.register(self)
         motion.applyRows(orderedRows, as: .sidebar, includingAdjacentRows: true)
+        needsDisplay = true
+    }
+
+    func didResetScrollMotion() {
         needsDisplay = true
     }
 
@@ -339,7 +348,7 @@ final class RecentCommitsNSView: NSView, ScrollEdgeMotion.Container {
         }
         updateScrollObservation()
         evaluateAutoLoadIfNeeded()
-        (enclosingScrollView as? SidebarListScrollView)?.scheduleMotion()
+        (enclosingScrollView as? SidebarListScrollView)?.updateMotion()
         needsDisplay = true
     }
 

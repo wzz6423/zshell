@@ -24,6 +24,24 @@ private struct ExpectedHistoryCommit: Decodable {
     let files: [ExpectedHistoryFile]
 }
 
+private final class FlippedProbeDocument: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class ScrollMotionResetProbe: NSView, ScrollEdgeMotion.Container {
+    override var isFlipped: Bool { true }
+    var applyCount = 0
+    var resetCount = 0
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        applyCount += 1
+    }
+
+    func didResetScrollMotion() {
+        resetCount += 1
+    }
+}
+
 @main @MainActor
 struct GitHistorySurfaceTests {
     private static var checks = 0
@@ -209,6 +227,10 @@ struct GitHistorySurfaceTests {
         window.contentView = scroll
         defer { window.contentView = nil; window.close() }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        check(
+            !SidebarListScrollView.isCompatibleWithResponsiveScrolling
+                && !RecentCommitsNSView.isCompatibleWithResponsiveScrolling,
+            "Sidebar scroll view and commit graph disable responsive scrolling")
         for scale: CGFloat in [0.8, 1, 1.5] {
             for expanded in [false, true] {
                 graph.configure(
@@ -302,6 +324,137 @@ struct GitHistorySurfaceTests {
                     "Returning to the viewport center restores row content")
             }
         }
+        // Fast jumps must update row transforms, opacity, and rail geometry
+        // synchronously in reflectScrolledClipView without draining RunLoop.
+        window.setContentSize(NSSize(width: 320, height: 480))
+        scroll.frame = NSRect(x: 0, y: 0, width: 320, height: 480)
+        scroll.layoutSubtreeIfNeeded()
+        graph.configure(
+            commits: commits, expandedCommitIDs: [], fontScale: 1,
+            hasMoreCommits: false, isLoadingMore: false)
+        graph.frame = NSRect(x: 0, y: 0, width: 320, height: graph.requiredHeight)
+        graph.layoutSubtreeIfNeeded()
+        check(graph.requiredHeight > 480 && graph.subviews.count > 25, "Fast-scroll fixture overflows 480pt viewport")
+        let railX = 14 * SidebarLayoutMetrics(fontScale: 1).growthScale
+        func renderRailCenters(visible: NSRect, rows indices: ClosedRange<Int>) -> [CGFloat] {
+            let pixelScale = 4
+            let width = Int(visible.width)
+            let height = Int(visible.height)
+            let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width * pixelScale, pixelsHigh: height * pixelScale,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            context.cgContext.clear(NSRect(x: 0, y: 0, width: width * pixelScale, height: height * pixelScale))
+            context.cgContext.translateBy(x: 0, y: CGFloat(height * pixelScale))
+            context.cgContext.scaleBy(x: CGFloat(pixelScale), y: -CGFloat(pixelScale))
+            let translation = NSAffineTransform()
+            translation.translateX(by: 0, yBy: -visible.minY)
+            translation.concat()
+            graph.draw(visible)
+            context.flushGraphics()
+            NSGraphicsContext.restoreGraphicsState()
+            let railLimit = Int(ceil(railX + 20)) * pixelScale
+            return indices.map { index in
+                let pixelY = Int((graph.subviews[index].frame.midY - visible.minY) * CGFloat(pixelScale))
+                let samples = (0 ..< railLimit).filter { bitmap.colorAt(x: $0, y: pixelY)!.alphaComponent > 0.3 }
+                check(!samples.isEmpty, "Fast-scroll rail pixel remains visible for row \(index)")
+                return CGFloat(samples.first! + samples.last! + 1) / CGFloat(2 * pixelScale)
+            }
+        }
+        let offset1 = graph.subviews[10].frame.minY
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset1))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let row10 = graph.subviews[10]
+        check(
+            ((row10.layer?.transform.m11 ?? 1) < 1) == !reduceMotion
+                && ((row10.layer?.opacity ?? 1) < 1) == !reduceMotion,
+            "Top-edge row scales and fades synchronously on scroll")
+        check(
+            ((graph.subviews[27].layer?.transform.m11 ?? 1) > 1) == !reduceMotion,
+            "Bottom-edge row grows synchronously on scroll")
+        // Jump UP by 5 rows without draining RunLoop: previously scaled rows 9...12 enter the middle.
+        let offset2 = graph.subviews[5].frame.minY
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset2))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let visibleUp = graph.convert(scroll.contentView.bounds, from: scroll.contentView)
+        let middleUp = graph.subviews.filter {
+            $0.frame.minY >= visibleUp.minY + 64 && $0.frame.maxY <= visibleUp.maxY - 68
+        }
+        check(
+            (9 ... 12).allSatisfy { index in middleUp.contains { $0 === graph.subviews[index] } },
+            "Fast jump up moves previously scaled top rows into the unscaled middle band")
+        check(
+            middleUp.allSatisfy {
+                CATransform3DIsIdentity($0.layer?.transform ?? CATransform3DIdentity)
+                    && ($0.layer?.opacity ?? 1) == 1
+            },
+            "Fast jump up immediately resets middle rows to full scale and opacity")
+        check(
+            ((graph.subviews[5].layer?.transform.m11 ?? 1) < 1) == !reduceMotion
+                && ((graph.subviews[5].layer?.opacity ?? 1) < 1) == !reduceMotion,
+            "Fast jump up immediately scales and fades the new top-edge row")
+        check(
+            renderRailCenters(visible: visibleUp, rows: 9 ... 12).allSatisfy { abs($0 - railX) < 0.4 },
+            "Fast jump up immediately straightens rails across previously scaled rows")
+        // Mirror jump DOWN by 5 rows without draining RunLoop: previously scaled bottom rows 20...23 enter the middle.
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset1))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let visibleDown = graph.convert(scroll.contentView.bounds, from: scroll.contentView)
+        let middleDown = graph.subviews.filter {
+            $0.frame.minY >= visibleDown.minY + 64 && $0.frame.maxY <= visibleDown.maxY - 68
+        }
+        check(
+            (20 ... 23).allSatisfy { index in middleDown.contains { $0 === graph.subviews[index] } },
+            "Fast jump down moves previously scaled bottom rows into the unscaled middle band")
+        check(
+            middleDown.allSatisfy {
+                CATransform3DIsIdentity($0.layer?.transform ?? CATransform3DIdentity)
+                    && ($0.layer?.opacity ?? 1) == 1
+            },
+            "Fast jump down immediately resets middle rows to full scale and opacity")
+        check(
+            renderRailCenters(visible: visibleDown, rows: 20 ... 23).allSatisfy { abs($0 - railX) < 0.4 },
+            "Fast jump down immediately straightens rails across previously scaled rows")
+        // Hiding the scroll view must immediately reset scaled edge rows.
+        scroll.isHidden = true
+        scroll.updateMotion()
+        for index in [10, 27] {
+            let row = graph.subviews[index]
+            check(
+                CATransform3DIsIdentity(row.layer?.transform ?? CATransform3DIdentity)
+                    && (row.layer?.opacity ?? 1) == 1,
+                "Disabling scroll motion immediately resets row \(index)")
+        }
+        scroll.isHidden = false
+        window.setContentSize(NSSize(width: 320, height: 240))
+        scroll.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+        // Verify didResetScrollMotion fires when a registered container leaves edge zones or motion is disabled.
+        let probeDoc = FlippedProbeDocument(frame: NSRect(x: 0, y: 0, width: 320, height: 900))
+        let probe = ScrollMotionResetProbe(frame: NSRect(x: 0, y: 200, width: 320, height: 40))
+        probeDoc.addSubview(probe)
+        let probeScroll = SidebarListScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 480))
+        probeScroll.documentView = probeDoc
+        probeScroll.layoutSubtreeIfNeeded()
+        let probeMotion = ScrollEdgeMotion(fadesRows: true)
+        probeScroll.contentView.scroll(to: NSPoint(x: 0, y: 180))
+        probeMotion.update(in: probeScroll) { $0.apply(probe) }
+        check(
+            probe.applyCount == (reduceMotion ? 0 : 1) && probe.resetCount == 0,
+            "Container receives applyScrollMotion when entering edge zone")
+        probeScroll.contentView.scroll(to: .zero)
+        probeMotion.update(in: probeScroll) { $0.apply(probe) }
+        check(
+            probe.resetCount == (reduceMotion ? 0 : 1),
+            "Container receives didResetScrollMotion when leaving edge zone")
+        probeScroll.contentView.scroll(to: NSPoint(x: 0, y: 180))
+        probeMotion.update(in: probeScroll) { $0.apply(probe) }
+        probeMotion.update(in: probeScroll, enabled: false) { $0.apply(probe) }
+        check(
+            probe.resetCount == (reduceMotion ? 0 : 2),
+            "Container receives didResetScrollMotion when motion is disabled")
         print("History scroll motion: connected scaled nodes and rails, expanded files, three font scales; reduceMotion=\(reduceMotion)")
     }
 
