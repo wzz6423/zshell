@@ -1,9 +1,10 @@
+import AppKit
 import Darwin
 import Foundation
 
 @main
 struct RemoteRelayBackpressureTests {
-    static func main() throws {
+    @MainActor static func main() throws {
         var passed = 0
         func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
             guard condition() else {
@@ -278,6 +279,200 @@ struct RemoteRelayBackpressureTests {
         try check(finalDone && exitCode == 0, "relay exited unexpectedly: code=\(String(describing: exitCode))")
         try check(finalReceived == payload, "received \(finalReceived.count) bytes, expected \(payloadSize) matching bytes")
         try check(finalKinds.contains("claim") && finalKinds.contains("ping"), "control frames missing: \(finalKinds)")
+
+        // 6. Ordered control action queue in control.json.
+        func makeNonblockingPair() throws -> (stdin: [Int32], stdout: [Int32], transport: [Int32]) {
+            var inPipe: [Int32] = [-1, -1]
+            var outPipe: [Int32] = [-1, -1]
+            var pair: [Int32] = [-1, -1]
+            guard pipe(&inPipe) == 0, pipe(&outPipe) == 0, socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+                throw PTYMuxWire.errnoError("pipe/socketpair")
+            }
+            for fd in [inPipe[0], outPipe[1], pair[0], pair[1]] {
+                let flags = fcntl(fd, F_GETFL, 0)
+                guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else {
+                    throw PTYMuxWire.errnoError("fcntl")
+                }
+            }
+            return (inPipe, outPipe, pair)
+        }
+
+        func runQueuedPump(
+            controlURL: URL, controls: inout RemoteSessionRelay.Controls,
+            status: inout RemoteRelayStatus, expectedKinds: [String]
+        ) throws -> (exitCode: Int32?, receivedKinds: [String]) {
+            let fds = try makeNonblockingPair()
+            defer {
+                for fd in fds.stdin + fds.stdout + fds.transport where fd >= 0 { Darwin.close(fd) }
+            }
+            let serverLock = NSLock()
+            var receivedKinds: [String] = []
+            var serverErr: Error?
+            let done = DispatchSemaphore(value: 0)
+            let serverFD = fds.transport[1]
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { done.signal() }
+                var incoming = Data()
+                var readBuffer = [UInt8](repeating: 0, count: 4 * 1024)
+                var sentExit = false
+                do {
+                    let deadline = Date().addingTimeInterval(5)
+                    while Date() < deadline && !sentExit {
+                        var descriptor = pollfd(fd: serverFD, events: Int16(POLLIN), revents: 0)
+                        if Darwin.poll(&descriptor, 1, 20) <= 0 { continue }
+                        let count = Darwin.read(serverFD, &readBuffer, readBuffer.count)
+                        if count <= 0 { break }
+                        incoming.append(contentsOf: readBuffer.prefix(count))
+                        while let frame = try RemoteSessionRelay.takeFrame(from: &incoming) {
+                            if frame.kind == "ping" {
+                                let pong = RemoteFrame(kind: "pong", result: sessionInfo)
+                                let wire = try JSONEncoder().encode(pong)
+                                var length = UInt32(wire.count).bigEndian
+                                var bytes = withUnsafeBytes(of: &length) { Data($0) }
+                                bytes.append(wire)
+                                _ = bytes.withUnsafeBytes { Darwin.write(serverFD, $0.baseAddress, $0.count) }
+                                continue
+                            }
+                            serverLock.lock()
+                            receivedKinds.append(frame.kind)
+                            let enough = expectedKinds.allSatisfy { receivedKinds.contains($0) }
+                            serverLock.unlock()
+                            if !expectedKinds.isEmpty && enough && !sentExit {
+                                sentExit = true
+                                let exited = RemoteFrame(kind: "exited", exitCode: 0)
+                                let wire = try JSONEncoder().encode(exited)
+                                var length = UInt32(wire.count).bigEndian
+                                var bytes = withUnsafeBytes(of: &length) { Data($0) }
+                                bytes.append(wire)
+                                _ = bytes.withUnsafeBytes { Darwin.write(serverFD, $0.baseAddress, $0.count) }
+                            }
+                        }
+                    }
+                } catch {
+                    serverLock.lock()
+                    serverErr = error
+                    serverLock.unlock()
+                }
+            }
+            var pumpOutput = Data()
+            let code = try RemoteSessionRelay.pump(
+                transportInput: fds.transport[0], transportOutput: fds.transport[0],
+                stdinFD: fds.stdin[0], stdoutFD: fds.stdout[1],
+                output: &pumpOutput, status: &status, statusURL: statusURL,
+                controlURL: controlURL, controls: &controls)
+            if expectedKinds.isEmpty {
+                Darwin.close(fds.transport[0])
+            }
+            _ = done.wait(timeout: .now() + 5)
+            serverLock.lock()
+            let finalErr = serverErr
+            let kinds = receivedKinds
+            serverLock.unlock()
+            try check(finalErr == nil, "queued control fake server failed: \(String(describing: finalErr))")
+            return (code, kinds)
+        }
+
+        // (a) Back-to-back takeControl() + markAgentSeen() delivers both frames in order.
+        let host = try RemoteHost(name: "Queue fixture", address: "ssh://example.com", serverPath: "/usr/local/bin/zshell-server")
+        let connection = try RemoteSessionConnection(
+            host: host, directory: "/srv/project", sessionID: UUID(),
+            createIfMissing: false, command: nil, launchSettings: TerminalLaunchSettings())
+        defer { connection.stopMonitoring() }
+        let queueControlURL = connection.directoryURL.appendingPathComponent("control.json")
+
+        connection.takeControl()
+        connection.markAgentSeen()
+        let claimAndSeen = try JSONDecoder().decode(RemoteRelayControl.self, from: Data(contentsOf: queueControlURL))
+        try check(
+            claimAndSeen.actions?.map(\.action) == ["claim", "agentSeen"]
+                && claimAndSeen.sequence == 2 && claimAndSeen.action == "agentSeen",
+            "control.json records both back-to-back actions while retaining latest compatibility fields")
+        var queueControls = RemoteSessionRelay.Controls()
+        var queueStatus = RemoteRelayStatus(state: .connected, relayPID: getpid(), remotePID: 42, clients: 1)
+        let firstPump = try runQueuedPump(
+            controlURL: queueControlURL, controls: &queueControls,
+            status: &queueStatus, expectedKinds: ["claim", "agentSeen"])
+        try check(
+            firstPump.exitCode == 0 && firstPump.receivedKinds == ["claim", "agentSeen"],
+            "back-to-back takeControl + markAgentSeen delivered \(firstPump.receivedKinds)")
+
+        // (b) detach() -> paused -> back-to-back reconnect() + takeControl() exits pause and sends claim.
+        connection.detach()
+        var idleStdin: [Int32] = [-1, -1]
+        var idleStdout: [Int32] = [-1, -1]
+        guard pipe(&idleStdin) == 0, pipe(&idleStdout) == 0 else { throw PTYMuxWire.errnoError("pipe") }
+        defer {
+            for fd in idleStdin + idleStdout where fd >= 0 { Darwin.close(fd) }
+        }
+        let pausedPump = try runQueuedPump(
+            controlURL: queueControlURL, controls: &queueControls,
+            status: &queueStatus, expectedKinds: [])
+        try check(
+            pausedPump.exitCode == nil && queueControls.paused && queueStatus.state == .detached,
+            "detach pauses relay pump")
+        var idleOutput = Data()
+        let stayedAlive = try RemoteSessionRelay.idle(
+            until: Date().addingTimeInterval(0.05), stdinFD: idleStdin[0], stdoutFD: idleStdout[1],
+            output: &idleOutput, controlURL: queueControlURL, controls: &queueControls)
+        try check(stayedAlive && queueControls.paused && !queueControls.reconnect, "relay stays paused while detached")
+        connection.reconnect()
+        connection.takeControl()
+        let wokeFromPause = try RemoteSessionRelay.idle(
+            until: Date().addingTimeInterval(1.0), stdinFD: idleStdin[0], stdoutFD: idleStdout[1],
+            output: &idleOutput, controlURL: queueControlURL, controls: &queueControls)
+        try check(
+            wokeFromPause && !queueControls.paused && queueControls.reconnect && queueControls.claim,
+            "back-to-back reconnect + takeControl exits paused state with claim queued")
+        queueControls.reconnect = false
+        let reconnectedPump = try runQueuedPump(
+            controlURL: queueControlURL, controls: &queueControls,
+            status: &queueStatus, expectedKinds: ["claim"])
+        try check(
+            reconnectedPump.exitCode == 0 && reconnectedPump.receivedKinds == ["claim"],
+            "reconnected relay delivered queued claim frame: \(reconnectedPump.receivedKinds)")
+
+        // (c) Queue is capped to the last 32 entries.
+        for index in 0 ..< 40 {
+            if index % 2 == 0 { connection.takeControl() } else { connection.markAgentSeen() }
+        }
+        let capped = try JSONDecoder().decode(RemoteRelayControl.self, from: Data(contentsOf: queueControlURL))
+        try check(
+            capped.actions?.count == RemoteRelayControl.maximumActions
+                && capped.actions?.first?.sequence == 14
+                && capped.actions?.last?.sequence == 45
+                && capped.sequence == 45 && capped.action == "agentSeen",
+            "control queue stays capped at last \(RemoteRelayControl.maximumActions) actions")
+
+        // (d) Legacy single-slot, queue-only, unsorted/duplicate, and reconnect->detach decoding.
+        let legacyURL = directory.appendingPathComponent("legacy-control.json")
+        try Data(#"{"sequence":1,"action":"claim","wakeSequence":2}"#.utf8).write(to: legacyURL, options: .atomic)
+        var compatControls = RemoteSessionRelay.Controls()
+        RemoteSessionRelay.readControls(legacyURL, into: &compatControls)
+        try check(
+            compatControls.lastSequence == 1 && compatControls.claim
+                && compatControls.wakeSequence == 2 && compatControls.wake,
+            "legacy single-slot control.json still decodes")
+        compatControls.claim = false
+        compatControls.wake = false
+        try Data(
+            #"{"actions":[{"sequence":3,"action":"agentSeen"},{"sequence":2,"action":"claim"},{"sequence":2,"action":"claim"}],"wakeSequence":2}"#
+                .utf8
+        ).write(to: legacyURL, options: .atomic)
+        RemoteSessionRelay.readControls(legacyURL, into: &compatControls)
+        try check(
+            compatControls.lastSequence == 3 && compatControls.claim && compatControls.agentSeen && !compatControls.wake,
+            "queue-only unsorted control.json replays newer entries in sequence order")
+        compatControls.claim = false
+        compatControls.agentSeen = false
+        RemoteSessionRelay.readControls(legacyURL, into: &compatControls)
+        try check(!compatControls.claim && !compatControls.agentSeen, "already-consumed sequences are not replayed")
+        try Data(
+            #"{"actions":[{"sequence":4,"action":"reconnect"},{"sequence":5,"action":"detach"}]}"#.utf8
+        ).write(to: legacyURL, options: .atomic)
+        RemoteSessionRelay.readControls(legacyURL, into: &compatControls)
+        try check(
+            compatControls.lastSequence == 5 && compatControls.paused && !compatControls.reconnect && !compatControls.wake,
+            "queued reconnect followed by detach clears reconnect and stays paused")
 
         print("Remote relay backpressure tests: \(passed) passed, 0 failed")
     }

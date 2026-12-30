@@ -13,7 +13,7 @@ nonisolated enum RemoteSessionRelay {
     static var shouldRun: Bool { CommandLine.arguments.dropFirst().first == argument }
 
     struct Controls {
-        var sequence: UInt64 = 0
+        var lastSequence: UInt64 = 0
         var wakeSequence: UInt64 = 0
         var paused = false
         var reconnect = false
@@ -316,25 +316,28 @@ nonisolated enum RemoteSessionRelay {
         return exited
     }
 
-    private static func idle(until deadline: Date, output: inout Data, controlURL: URL, controls: inout Controls) throws -> Bool {
+    static func idle(
+        until deadline: Date, stdinFD: Int32 = STDIN_FILENO, stdoutFD: Int32 = STDOUT_FILENO,
+        output: inout Data, controlURL: URL, controls: inout Controls
+    ) throws -> Bool {
         var buffer = [UInt8](repeating: 0, count: 4096)
         repeat {
             readControls(controlURL, into: &controls)
             if controls.reconnect || controls.wake && !controls.paused { return true }
             var descriptors = [
-                pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0),
-                pollfd(fd: STDOUT_FILENO, events: Int16(!output.isEmpty ? POLLOUT : 0), revents: 0),
+                pollfd(fd: stdinFD, events: Int16(POLLIN), revents: 0),
+                pollfd(fd: stdoutFD, events: Int16(!output.isEmpty ? POLLOUT : 0), revents: 0),
             ]
             let ready = Darwin.poll(&descriptors, 2, 100)
             if ready < 0, errno != EINTR { throw PTYMuxWire.errnoError("poll") }
             if descriptors[0].revents & Int16(POLLIN | POLLHUP) != 0 {
-                let count = Darwin.read(STDIN_FILENO, &buffer, buffer.count)
+                let count = Darwin.read(stdinFD, &buffer, buffer.count)
                 if count == 0 { return false }
                 // Disconnected input is discarded instead of executing later
                 // against a prompt the user has not seen.
                 if count < 0, errno != EINTR && errno != EAGAIN { return false }
             }
-            if descriptors[1].revents & Int16(POLLOUT) != 0 { try flush(&output, to: STDOUT_FILENO) }
+            if descriptors[1].revents & Int16(POLLOUT) != 0 { try flush(&output, to: stdoutFD) }
             if descriptors[0].revents & Int16(POLLERR | POLLNVAL) != 0
                 || descriptors[1].revents & Int16(POLLHUP | POLLERR | POLLNVAL) != 0
             {
@@ -344,15 +347,24 @@ nonisolated enum RemoteSessionRelay {
         return true
     }
 
-    private static func readControls(_ url: URL, into controls: inout Controls) {
+    static func readControls(_ url: URL, into controls: inout Controls) {
         guard let bytes = try? Data(contentsOf: url), bytes.count < 8192,
             let command = try? JSONDecoder().decode(RemoteRelayControl.self, from: bytes)
         else { return }
-        if command.sequence > controls.sequence {
-            controls.sequence = command.sequence
-            switch command.action {
-            case "detach": controls.paused = true; controls.wake = false
-            case "reconnect": controls.paused = false; controls.reconnect = true; controls.wake = false
+        // Replay every queued action newer than lastSequence in order so
+        // back-to-back commands (e.g. claim + agentSeen, reconnect + claim)
+        // cannot overwrite each other before the next poll.
+        for entry in command.orderedActions where entry.sequence > controls.lastSequence {
+            controls.lastSequence = entry.sequence
+            switch entry.action {
+            case "detach":
+                controls.paused = true
+                controls.reconnect = false
+                controls.wake = false
+            case "reconnect":
+                controls.paused = false
+                controls.reconnect = true
+                controls.wake = false
             case "claim": controls.claim = true
             case "agentSeen": controls.agentSeen = true
             default: break

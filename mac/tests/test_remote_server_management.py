@@ -39,7 +39,16 @@ with tempfile.TemporaryDirectory(prefix="zshell-host-management-", dir="/tmp") a
                   "-Xlinker", "-rpath", "-Xlinker", str(library.parent),
                   "-o", str(probe), str(ROOT / "mac/tests/RemoteServerManagementTests.swift")]
     subprocess.run(arguments, cwd=ROOT, check=True)
+    fake_bin = temporary / "fake-bin"
+    fake_bin.mkdir()
+    tailscale = fake_bin / "tailscale"
+    tailscale.write_text(
+        "#!/bin/sh\n"
+        'printf \'%s\\n\' \'{"BackendState":"Running","Self":{"TailscaleIPs":["100.64.0.1"]}}\'\n'
+    )
+    tailscale.chmod(0o755)
     environment = {**os.environ, "ZSHELL_SSH_CONFIG_FILE": str(options.ssh_config.resolve()),
-                   "CFFIXED_USER_HOME": str(temporary / "home")}
+                   "CFFIXED_USER_HOME": str(temporary / "home"),
+                   "PATH": str(fake_bin) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
     subprocess.run([str(probe), str(executable), str(temporary), options.address], cwd=ROOT,
                    check=True, timeout=180, env=environment)

@@ -113,6 +113,7 @@ final class LocalRemoteSharing: ObservableObject {
         let executable = process.executableURL
         let processID = process.processIdentifier
         return Task.detached(priority: .utility) {
+            var stopSucceeded = false
             if let executable {
                 let status = try? BoundedProcessRunner.run(
                     executableURL: executable, arguments: ["status", "--state", state.path], timeout: 1, outputLimit: 4096)
@@ -120,12 +121,25 @@ final class LocalRemoteSharing: ObservableObject {
                     let value = try? JSONSerialization.jsonObject(with: Data(status.output.stdout.utf8)) as? [String: Any],
                     (value["daemonPID"] as? NSNumber)?.int32Value == processID
                 {
-                    _ = try? BoundedProcessRunner.run(
+                    let stopped = try? BoundedProcessRunner.run(
                         executableURL: executable, arguments: ["stop", "--state", state.path], timeout: 2, outputLimit: 4096)
+                    stopSucceeded = stopped.map { !$0.timedOut && $0.terminationStatus == 0 } ?? false
+                }
+            }
+            let clock = ContinuousClock()
+            // Wait past the daemon's 600 ms shutdown grace window so its 500 ms
+            // SIGHUP -> SIGKILL session escalation finishes before we signal it.
+            if stopSucceeded {
+                let deadline = clock.now.advanced(by: .milliseconds(1_200))
+                while process.isRunning && clock.now < deadline {
+                    try? await Task.sleep(for: .milliseconds(25))
                 }
             }
             if process.isRunning { process.terminate() }
-            try? await Task.sleep(for: .milliseconds(250))
+            let killDeadline = clock.now.advanced(by: .milliseconds(250))
+            while process.isRunning && clock.now < killDeadline {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
             if process.isRunning { _ = Darwin.kill(process.processIdentifier, SIGKILL) }
         }
     }

@@ -117,6 +117,79 @@ struct RemoteServerManagementTests {
         expect(share.endpoint == nil && !share.isRunning, "invalid sharing authorization starts no process")
         share.stop()
         expect(!share.isRunning, "stopping inactive sharing is harmless")
+
+        // Verify LocalRemoteSharing.stop() waits for the daemon's shutdown grace period
+        // so Session::terminate()'s SIGHUP -> SIGKILL escalation kills HUP-ignoring sessions.
+        let shareState = root.appendingPathComponent("sharing-grace-state", isDirectory: true)
+        let shareProject = root.appendingPathComponent("sharing-grace-project", isDirectory: true)
+        try FileManager.default.createDirectory(at: shareProject, withIntermediateDirectories: true)
+        let pidFile = root.appendingPathComponent("sleeper.pid")
+        let wrapper = root.appendingPathComponent("zshell-server-sharing-wrapper")
+        let pathEncoder = JSONEncoder()
+        pathEncoder.outputFormatting = [.withoutEscapingSlashes]
+        let escapedExecutable = String(decoding: try pathEncoder.encode(executable.path), as: UTF8.self)
+        let wrapperScript = """
+            #!/usr/bin/python3
+            import os, sys
+            real = \(escapedExecutable)
+            args = sys.argv[1:]
+            if args and args[0] == "serve":
+                filtered = ["serve"]
+                index = 1
+                while index < len(args):
+                    if args[index] in ("--listen", "--allow-user"):
+                        index += 2
+                    else:
+                        filtered.append(args[index])
+                        index += 1
+                args = filtered
+            os.execv(real, [real, *args])
+            """
+        try Data(wrapperScript.utf8).write(to: wrapper)
+        chmod(wrapper.path, 0o755)
+        let graceShare = LocalRemoteSharing(stateURL: shareState)
+        var sleeperPID: pid_t = 0
+        defer {
+            if sleeperPID > 0 { _ = Darwin.kill(sleeperPID, SIGKILL) }
+            _ = graceShare.stop()
+        }
+        do {
+            try await graceShare.start(port: 7373, allowedUsers: ["alice@example.com"], executable: wrapper)
+        } catch {
+            let logURL = shareState.appendingPathComponent("sharing.log")
+            let logText = (try? String(contentsOf: logURL, encoding: .utf8)) ?? "<no sharing.log>"
+            fputs("sharing.log:\n\(logText)\n", stderr)
+            throw error
+        }
+        expect(graceShare.isRunning && graceShare.endpoint != nil, "local sharing starts with fake tailscale and daemon wrapper")
+        let created = try BoundedProcessRunner.run(
+            executableURL: executable,
+            arguments: [
+                "create", "--state", shareState.path, "--project", shareProject.path,
+                "--", "/bin/sh", "-c", "trap \"\" HUP; echo $$ > \"$1\"; exec sleep 60", "sh", pidFile.path,
+            ],
+            timeout: 5, outputLimit: 4096)
+        expect(created.terminationStatus == 0 && !created.timedOut, "created HUP-ignoring remote session")
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if let text = try? String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+                let parsed = pid_t(text), parsed > 0, Darwin.kill(parsed, 0) == 0
+            {
+                sleeperPID = parsed
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        expect(sleeperPID > 0, "HUP-ignoring sleeper process started")
+        let stopTask = graceShare.stop()
+        await stopTask?.value
+        let aliveResult = Darwin.kill(sleeperPID, 0)
+        let aliveErrno = errno
+        expect(
+            aliveResult != 0 && aliveErrno == ESRCH,
+            "sharing stop waits for daemon grace window so HUP-ignoring session exits (errno=\(aliveErrno))")
+        sleeperPID = 0
+
         print("\(checks) host management checks passed")
     }
 }

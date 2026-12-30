@@ -16,9 +16,53 @@ nonisolated struct RemoteRelayConfiguration: Codable {
 }
 
 nonisolated struct RemoteRelayControl: Codable {
+    static let maximumActions = 32
+
+    nonisolated struct ControlAction: Codable, Equatable {
+        let sequence: UInt64
+        let action: String
+    }
+
     let sequence: UInt64
     let action: String
+    var actions: [ControlAction]? = nil
     var wakeSequence: UInt64? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case sequence, action, actions, wakeSequence
+    }
+
+    init(
+        sequence: UInt64, action: String,
+        actions: [ControlAction]? = nil, wakeSequence: UInt64? = nil
+    ) {
+        self.sequence = sequence
+        self.action = action
+        self.actions = actions
+        self.wakeSequence = wakeSequence
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedActions = try container.decodeIfPresent([ControlAction].self, forKey: .actions)
+        actions = decodedActions
+        wakeSequence = try container.decodeIfPresent(UInt64.self, forKey: .wakeSequence)
+        // Accept queue-only payloads and legacy single-slot payloads alike.
+        sequence = try container.decodeIfPresent(UInt64.self, forKey: .sequence) ?? decodedActions?.last?.sequence ?? 0
+        action = try container.decodeIfPresent(String.self, forKey: .action) ?? decodedActions?.last?.action ?? ""
+    }
+
+    var orderedActions: [ControlAction] {
+        let entries: [ControlAction]
+        if let actions, !actions.isEmpty {
+            entries = actions
+        } else if sequence > 0, !action.isEmpty {
+            entries = [ControlAction(sequence: sequence, action: action)]
+        } else {
+            return []
+        }
+        return entries.sorted { $0.sequence < $1.sequence }
+    }
 }
 
 nonisolated struct RemoteRelayStatus: Codable, Equatable, Sendable {
@@ -66,7 +110,7 @@ final class RemoteSessionConnection: ObservableObject {
     private let controlURL: URL
     private var configuration: RemoteRelayConfiguration
     private var controlSequence: UInt64 = 0
-    private var controlAction = ""
+    private var controlActions: [RemoteRelayControl.ControlAction] = []
     private var wakeSequence: UInt64 = 0
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
@@ -155,7 +199,10 @@ final class RemoteSessionConnection: ObservableObject {
 
     private func sendControl(_ action: String) {
         controlSequence &+= 1
-        controlAction = action
+        controlActions.append(.init(sequence: controlSequence, action: action))
+        if controlActions.count > RemoteRelayControl.maximumActions {
+            controlActions.removeFirst(controlActions.count - RemoteRelayControl.maximumActions)
+        }
         writeControl()
     }
 
@@ -163,7 +210,9 @@ final class RemoteSessionConnection: ObservableObject {
         do {
             try Self.writePrivate(
                 RemoteRelayControl(
-                    sequence: controlSequence, action: controlAction,
+                    sequence: controlSequence,
+                    action: controlActions.last?.action ?? "",
+                    actions: controlActions.isEmpty ? nil : controlActions,
                     wakeSequence: wakeSequence), to: controlURL)
         } catch { status = RemoteRelayStatus(state: .failed, message: error.localizedDescription) }
     }
