@@ -15,7 +15,7 @@ The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.22) remove
 
 ## Stable release 0.1.24
 
-Release 0.1.24 uses Sparkle build 27 with the existing signing certificate and update key. The [release notes](../../CHANGELOG.md#0124) cover cross-project agent replies, annotated drafts, turn review, hunk and stash actions, filtered search, browser previews and inspection, broadcast input, pane focus, and background terminal sleep.
+Release 0.1.24 uses Sparkle build 27 with the existing signing certificate and update key. The [release notes](../../CHANGELOG.md#0124) cover cross-project agent replies, annotated drafts, turn review, hunk and stash actions, filtered search, browser previews and inspection, broadcast input, pane focus, and background terminal sleep. Gitee rejects the Universal package when bundled artwork exceeds its attachment limit; the 391 locale illustrations keep their aspect ratio and shrink to a 384-pixel long side because the AppKit card renders them within 142 by 96 points.
 
 ## Stable release 0.1.23
 
