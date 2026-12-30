@@ -24,7 +24,7 @@ SHARED_TEXT = {
     "%lld fps", "%lld pt", "%lld ports", "%lld sessions", "AI", "Agents", "Arguments", "Backend", "Block",
     "Branches", "Browser", "Camera", "Cookies", "Cookies: %lld", "Conflict", "Cursor", "Detached HEAD", "Editor", "Error", "File", "Font",
     "General", "Git", "Git (⇧⌘G)", "Help", "Host", "Info", "Info (⇧⌘I)",
-    "Interface", "Microphone", "Name", "Normal", "OK", "Optional", "Options", "PORTS",
+    "Interface", "Local", "Microphone", "Name", "Normal", "OK", "Optional", "Options", "PORTS",
     "Password", "Port", "Program", "Project", "Services", "Session", "Sessions", "Status", "Parameters",
     "Stop", "System", "Tab", "Tab %lld", "Tab %lld, %@", "Tabs", "Terminal", "Trackpad",
     "Type", "Updates", "Version", "Version %@", "Visual", "STASHES", "WORKTREES", "Zoom", "detached HEAD",

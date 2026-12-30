@@ -287,6 +287,7 @@ enum AppCommand: String, CaseIterable {
     case saveTerminalOutput = "save-terminal-output"
     case saveRedactedOutput = "save-redacted-output"
     case agentContextDraft = "agent-context-draft"
+    case agentDraftSend = "agent-draft-send"
     case togglePromptQueue = "toggle-prompt-queue"
     case terminalTextHints = "terminal-text-hints"
     case terminalOutputTriggers = "terminal-output-triggers"
@@ -431,7 +432,7 @@ enum AppCommand: String, CaseIterable {
             .importBrowserData, .importedBrowserHistory:
             .browser
         case .agentPalette, .agentDirectReply, .agentConversationHistory, .searchAgentConversations, .agentAttention,
-            .agentRecognitionRules, .agentContextDraft:
+            .agentRecognitionRules, .agentContextDraft, .agentDraftSend:
             .agents
         case .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind, .commandPalette, .quickLaunch,
             .searchWorkspace, .searchTerminalLogs, .searchFileContents:
@@ -557,6 +558,7 @@ enum AppCommand: String, CaseIterable {
         case .saveTerminalOutput: String(localized: "Save Terminal Output…")
         case .saveRedactedOutput: String(localized: "Save Redacted Output")
         case .agentContextDraft: String(localized: "Agent Context Draft")
+        case .agentDraftSend: String(localized: "Send Agent Context Draft")
         case .togglePromptQueue: String(localized: "Toggle Prompt Queue")
         case .terminalTextHints: String(localized: "Show terminal text hints")
         case .terminalOutputTriggers: String(localized: "Terminal Output Triggers")

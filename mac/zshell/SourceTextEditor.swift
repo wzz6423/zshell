@@ -560,9 +560,12 @@ final class FocusReportingTextView: STTextView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
-        if let item = EditorDraftMenuItem(editor: self) {
+        if let item = EditorDraftMenuItem(editor: self, promptsForComment: false) {
             if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
             menu.addItem(item)
+            if let commentItem = EditorDraftMenuItem(editor: self, promptsForComment: true) {
+                menu.addItem(commentItem)
+            }
         }
         menu.addItem(.separator())
         for item in splitTarget.menuItems() { menu.addItem(item) }
@@ -589,8 +592,9 @@ private final class EditorDraftMenuItem: NSMenuItem {
     private let reloadRevision: UInt
     private let path: String
     private let relativePath: String
+    private let promptsForComment: Bool
 
-    init?(editor: FocusReportingTextView) {
+    init?(editor: FocusReportingTextView, promptsForComment: Bool) {
         guard let selection = editor.draftSelection, let manager = TerminalManager.activeWindowManager,
             let source = EditorCommandTarget(manager: manager, command: .agentContextDraft),
             let current = source.current, current.textView === editor,
@@ -602,8 +606,13 @@ private final class EditorDraftMenuItem: NSMenuItem {
         reloadRevision = current.file.reloadRevision
         path = current.file.path
         self.relativePath = relativePath
-        super.init(title: String(localized: "Add Selection to Agent Draft"), action: #selector(addSelection), keyEquivalent: "")
-        identifier = .init("zshell-draft-selection")
+        self.promptsForComment = promptsForComment
+        super.init(
+            title: promptsForComment
+                ? String(localized: "Add Selection with Comment")
+                : String(localized: "Add Selection to Agent Draft"),
+            action: #selector(addSelection), keyEquivalent: "")
+        identifier = .init(promptsForComment ? "zshell-draft-selection-comment" : "zshell-draft-selection")
         target = self
     }
 
@@ -618,13 +627,22 @@ private final class EditorDraftMenuItem: NSMenuItem {
         return FileTreeModel.relativePath(for: file.path, under: root)
     }
 
-    @objc private func addSelection() {
+    private func isStillValid(
+        allowAttachedSheet: Bool
+    ) -> (manager: TerminalManager, project: Project, file: FileTab, textView: STTextView, window: NSWindow)? {
         guard let current = source.current, current.manager === TerminalManager.activeWindowManager,
-            NSApp.modalWindow == nil, current.window.attachedSheet == nil,
+            NSApp.modalWindow == nil, allowAttachedSheet || current.window.attachedSheet == nil,
             let editor = current.textView as? FocusReportingTextView,
             editor.draftSelection == selection, editor.textSnapshotRevision == revision,
             current.file.reloadRevision == reloadRevision, current.file.path.matchesEditorText(path),
             relativePath.matchesEditorText(Self.relativePath(for: current.file, in: current.project))
+        else { return nil }
+        return current
+    }
+
+    @objc private func addSelection() {
+        guard let current = isStillValid(allowAttachedSheet: false),
+            let editor = current.textView as? FocusReportingTextView
         else { return }
         let text = editor.textSnapshot
         let start = EditorLineLocation.lineNumber(at: selection.location, in: text)
@@ -638,8 +656,16 @@ private final class EditorDraftMenuItem: NSMenuItem {
             guard selectedText.utf8.count <= budget else { return nil }
             return "\(location)\n\(selectedText)"
         }()
-        AgentContextDraftController.shared.append(
-            excerpt, source: .init(kind: .selection, title: location, command: nil), for: current.project, manager: current.manager)
+        let draftSource = AgentContextDraft.Source(kind: .selection, title: location, command: nil)
+        if promptsForComment {
+            AgentContextDraftController.shared.promptForCommentAndAppend(
+                excerpt, source: draftSource, for: current.project, manager: current.manager,
+                hostWindow: current.window,
+                revalidate: { [self] in self.isStillValid(allowAttachedSheet: true) != nil })
+        } else {
+            AgentContextDraftController.shared.append(
+                excerpt, source: draftSource, for: current.project, manager: current.manager)
+        }
     }
 }
 

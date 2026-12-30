@@ -157,8 +157,8 @@ struct AgentContextDraftSurfaceTests {
         try check(try button("draft-focus").isEnabled == false, "no agent disables focus")
         try check(try button("draft-copy").isEnabled, "copy works without a target")
         try check(
-            !descendants(controller.panel?.contentView).contains { $0.identifier?.rawValue == "draft-insert" },
-            "no unchecked terminal insert action")
+            try button("draft-insert").isEnabled == false && button("draft-send").isEnabled == false,
+            "no agent disables direct insert and send")
         controller.close()
         try check(project.agentContextDraft.text == output, "closing retains draft")
         try check(source.surface.selectCommand(at: record.outputLocation!), "native command selection")
@@ -242,8 +242,9 @@ struct AgentContextDraftSurfaceTests {
         agent.surface.isReadOnly = true
         controller.reload()
         try check(
-            try button("draft-copy").isEnabled && button("draft-focus").isEnabled,
-            "read-only blocked target keeps manual copy and navigation")
+            try button("draft-copy").isEnabled && button("draft-focus").isEnabled
+                && button("draft-insert").isEnabled == false && button("draft-send").isEnabled == false,
+            "read-only blocked target keeps manual copy and navigation while disabling direct send")
         controller.focusAgent(nil)
         try wait("focus selects original agent project") { manager.selectedProjectID == project.id && project.selectedSession === agent }
         try check(try Data(contentsOf: capture) == before, "copy and focus send no PTY bytes and no Enter")
@@ -291,7 +292,7 @@ struct AgentContextDraftSurfaceTests {
         } else {
             agent.sendCommand("\u{03}")
         }
-        try wait("agent process exits") { !current.process.isAlive }
+        try wait("agent process exits") { current.process?.isAlive == false }
         controller.reload()
         try check(try button("draft-focus").isEnabled == false, "exited target disables focus")
         try check(project.agentContextDraft.text == edited, "exit preserves draft")
