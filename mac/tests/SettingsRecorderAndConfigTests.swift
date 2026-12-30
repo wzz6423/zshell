@@ -123,8 +123,9 @@ struct SettingsRecorderAndConfigTests {
             window.contentView?.addSubview(fixture.view)
             let baselineRefreshes = overlay.hotkeyRegistrationRefreshCount
             check(window.makeFirstResponder(fixture.view), "\(fixture.name) enters first responder for resign-key")
-            check(fixture.view.title == recordingPrompt && overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 1,
-                  "\(fixture.name) arms on becomeFirstResponder")
+            check(
+                fixture.view.title == recordingPrompt && overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 1,
+                "\(fixture.name) arms on becomeFirstResponder")
             NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
             assertDisarmed(fixture, "didResignKeyNotification", baselineRefreshes: baselineRefreshes)
             check(window.firstResponder !== fixture.view, "\(fixture.name) resigns first responder on didResignKeyNotification")
@@ -132,12 +133,14 @@ struct SettingsRecorderAndConfigTests {
             check(fixture.callbackCount() == 0, "\(fixture.name) ignores keyDown after didResignKeyNotification")
             // Duplicate resign notifications must not decrement below zero or re-refresh.
             NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-            check(overlay.hotkeyRegistrationRefreshCount == baselineRefreshes + 1 && overlay.hotkeyRecordingCount == 0,
-                  "\(fixture.name) stop is idempotent")
+            check(
+                overlay.hotkeyRegistrationRefreshCount == baselineRefreshes + 1 && overlay.hotkeyRecordingCount == 0,
+                "\(fixture.name) stop is idempotent")
             // Clicking again re-arms cleanly.
             fixture.view.sendAction(fixture.view.action, to: fixture.view.target)
-            check(fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
-                  "\(fixture.name) re-arms after didResignKeyNotification")
+            check(
+                fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
+                "\(fixture.name) re-arms after didResignKeyNotification")
             _ = window.makeFirstResponder(nil)
             assertDisarmed(fixture, "makeFirstResponder(nil)", baselineRefreshes: baselineRefreshes + 1)
             window.close()
@@ -150,20 +153,23 @@ struct SettingsRecorderAndConfigTests {
             window.contentView?.addSubview(fixture.view)
             let baselineRefreshes = overlay.hotkeyRegistrationRefreshCount
             check(window.makeFirstResponder(fixture.view), "\(fixture.name) arms before window.close()")
-            check(fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
-                  "\(fixture.name) is armed before window.close()")
+            check(
+                fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
+                "\(fixture.name) is armed before window.close()")
             window.close()
             assertDisarmed(fixture, "window.close()", baselineRefreshes: baselineRefreshes)
             fixture.view.keyDown(with: keyEvent(in: window, character: "p", keyCode: kVK_ANSI_P, modifiers: [.command]))
             check(fixture.callbackCount() == 0, "\(fixture.name) ignores keyDown after window.close()")
             _ = fixture.view.resignFirstResponder()
-            check(overlay.hotkeyRecordingCount == 0 && overlay.hotkeyRegistrationRefreshCount == baselineRefreshes + 1,
-                  "\(fixture.name) resign after close is balanced")
+            check(
+                overlay.hotkeyRecordingCount == 0 && overlay.hotkeyRegistrationRefreshCount == baselineRefreshes + 1,
+                "\(fixture.name) resign after close is balanced")
             // Re-opening a reused window where AppKit kept firstResponder must re-arm when clicked.
             window.orderBack(nil)
             fixture.view.sendAction(fixture.view.action, to: fixture.view.target)
-            check(fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
-                  "\(fixture.name) re-arms when clicked after window.close()")
+            check(
+                fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
+                "\(fixture.name) re-arms when clicked after window.close()")
             window.close()
             assertDisarmed(fixture, "second window.close()", baselineRefreshes: baselineRefreshes + 1)
         }
@@ -229,13 +235,16 @@ struct SettingsRecorderAndConfigTests {
                 let fixture = makeFixture()
                 fixtureName = fixture.name
                 check(fixture.view.becomeFirstResponder(), "\(fixture.name) becomes responder standalone")
-                check(fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
-                      "\(fixture.name) arms before deinit")
+                check(
+                    fixture.view.title == recordingPrompt && overlay.hotkeyRecordingCount == 1,
+                    "\(fixture.name) arms before deinit")
             }
-            check(!overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 0,
-                  "\(fixtureName) deinit clears suppression")
-            check(overlay.hotkeyRegistrationRefreshCount == baselineRefreshes + 1,
-                  "\(fixtureName) deinit refreshes hotkey registration once")
+            check(
+                !overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 0,
+                "\(fixtureName) deinit clears suppression")
+            check(
+                overlay.hotkeyRegistrationRefreshCount == baselineRefreshes + 1,
+                "\(fixtureName) deinit refreshes hotkey registration once")
         }
     }
 
@@ -267,20 +276,25 @@ struct SettingsRecorderAndConfigTests {
         check(quick.view.becomeFirstResponder(), "B arms before A resigns")
         check(overlay.hotkeyRecordingCount == 2, "count is 2 while both armed")
         check(command.view.resignFirstResponder(), "A resigns while B stays armed")
-        check(overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 1,
-              "suppression stays active until B stops")
-        check(overlay.hotkeyRegistrationRefreshCount == overlappingBaseline,
-              "hotkey does not re-register while B is still recording")
+        check(
+            overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 1,
+            "suppression stays active until B stops")
+        check(
+            overlay.hotkeyRegistrationRefreshCount == overlappingBaseline,
+            "hotkey does not re-register while B is still recording")
         check(quick.view.resignFirstResponder(), "B resigns")
-        check(!overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 0,
-              "suppression clears when last recorder stops")
-        check(overlay.hotkeyRegistrationRefreshCount == overlappingBaseline + 1,
-              "hotkey re-registers once when last recorder stops")
+        check(
+            !overlay.isRecordingHotkey && overlay.hotkeyRecordingCount == 0,
+            "suppression clears when last recorder stops")
+        check(
+            overlay.hotkeyRegistrationRefreshCount == overlappingBaseline + 1,
+            "hotkey re-registers once when last recorder stops")
 
         // Guarded underflow check.
         overlay.endHotkeyRecording()
-        check(overlay.hotkeyRecordingCount == 0 && overlay.hotkeyRegistrationRefreshCount == overlappingBaseline + 1,
-              "extra endHotkeyRecording does not underflow or refresh")
+        check(
+            overlay.hotkeyRecordingCount == 0 && overlay.hotkeyRegistrationRefreshCount == overlappingBaseline + 1,
+            "extra endHotkeyRecording does not underflow or refresh")
     }
 
     @MainActor static func testConfigMonitorCoalescing(in root: URL) throws {
@@ -350,8 +364,9 @@ struct SettingsRecorderAndConfigTests {
         let saveDelta = settings.configSaveCount - savesBefore
         check(saveDelta == 1, "resetToDefaults must invoke save() once, got \(saveDelta)")
         check(settings.isAtDefaults, "resetToDefaults restores defaults")
-        check(settings.quickTerminalEnabled && settings.cursorShape == .bar && settings.theme == .system,
-              "resetToDefaults clears seeded overrides")
+        check(
+            settings.quickTerminalEnabled && settings.cursorShape == .bar && settings.theme == .system,
+            "resetToDefaults clears seeded overrides")
         NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
         let persisted = try SettingsConfigFile.read(at: configURL)
         check(persisted == settings.serializedConfig(), "flushed config matches reset settings")
