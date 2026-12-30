@@ -570,6 +570,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     }
 
     func setRenderingAsleep(_ asleep: Bool) {
+        let changed = asleep != renderingAsleep
         renderingAsleep = asleep
         if asleep {
             cancelFrozenFrame()
@@ -579,6 +580,9 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             refreshFrozenFrame()
         } else {
             updateBackingLayerActivity()
+        }
+        if changed, !asleep, isSurfaceVisible {
+            reportScroll()
         }
         updateActiveTimers()
     }
@@ -1307,8 +1311,8 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             if hasMarkedText() {
                 inputContext?.invalidateCharacterCoordinates()
             }
-            if isSurfaceVisible {
-                if !renderingAsleep { scheduleOutputFrame() }
+            if isSurfaceVisible, !renderingAsleep {
+                scheduleOutputFrame()
                 reportScroll()
             }
         case ZSHELL_EVENT_TITLE:
@@ -3011,12 +3015,13 @@ extension AlacrittyTerminalView: NSTextInputClient {
 /// The context handed to Rust is an integer token, not a pointer, so a surface
 /// released while the PTY thread still holds a reference resolves to nothing
 /// instead of a dangling object.
-final class AlacrittyRegistry: @unchecked Sendable {
+nonisolated final class AlacrittyRegistry: @unchecked Sendable {
     static let shared = AlacrittyRegistry()
 
     private let lock = NSLock()
     private var next: UInt64 = 1
     private var views: [UInt64: WeakView] = [:]
+    private var pendingWakeups: Set<UInt64> = []
 
     private struct WeakView {
         weak var view: AlacrittyTerminalView?
@@ -3039,15 +3044,48 @@ final class AlacrittyRegistry: @unchecked Sendable {
     func unregister(_ token: UInt64) {
         lock.lock()
         views.removeValue(forKey: token)
+        pendingWakeups.remove(token)
         lock.unlock()
     }
 
-    fileprivate func view(for token: UInt64) -> AlacrittyTerminalView? {
+    func view(for token: UInt64) -> AlacrittyTerminalView? {
         lock.lock()
         defer { lock.unlock() }
         return views[token]?.view
     }
 
+    /// Coalesces `ZSHELL_EVENT_WAKEUP` callbacks so sustained PTY output queues
+    /// at most one pending main-thread delivery per registered handle.
+    func enqueueWakeup(
+        token: UInt64,
+        dispatch: (@escaping @Sendable () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
+    ) {
+        lock.lock()
+        let shouldDispatch = views[token]?.view != nil && pendingWakeups.insert(token).inserted
+        lock.unlock()
+        guard shouldDispatch else { return }
+        dispatch { [weak self] in
+            MainActor.assumeIsolated {
+                self?.deliverWakeup(token: token)
+            }
+        }
+    }
+
+    private func takePendingWakeupView(token: UInt64) -> AlacrittyTerminalView? {
+        lock.lock()
+        defer { lock.unlock() }
+        // Clear before handling so PTY output arriving during the drain
+        // schedules a follow-up wakeup instead of being dropped.
+        pendingWakeups.remove(token)
+        return views[token]?.view
+    }
+
+    @MainActor
+    private func deliverWakeup(token: UInt64) {
+        takePendingWakeupView(token: token)?.handleEvent(kind: ZSHELL_EVENT_WAKEUP, payload: Data())
+    }
+
+    @MainActor
     fileprivate func deliver(token: UInt64, kind: UInt32, payload: Data) {
         view(for: token)?.handleEvent(kind: kind, payload: payload)
     }
@@ -3062,6 +3100,10 @@ private nonisolated func alacrittyEventCallback(
 ) {
     let token = UInt64(UInt(bitPattern: context))
     guard token != 0 else { return }
+    if kind == ZSHELL_EVENT_WAKEUP {
+        AlacrittyRegistry.shared.enqueueWakeup(token: token)
+        return
+    }
     // Copied here: the buffer belongs to Rust and does not outlive this call.
     let payload = (data != nil && length > 0) ? Data(bytes: data!, count: length) : Data()
     DispatchQueue.main.async {
