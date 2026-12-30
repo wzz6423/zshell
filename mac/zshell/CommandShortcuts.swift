@@ -213,6 +213,7 @@ enum AppCommand: String, CaseIterable {
     case goToLine = "go-to-line"
     case quickLaunch = "quick-launch"
     case agentPalette = "agent-palette"
+    case agentDirectReply = "agent-direct-reply"
     case tabSwitcherForward = "tab-switcher-forward"
     case tabSwitcherBackward = "tab-switcher-backward"
     case searchWorkspace = "search-workspace"
@@ -423,7 +424,7 @@ enum AppCommand: String, CaseIterable {
             .browserZoomIn, .browserZoomOut, .browserResetZoom, .browserConsole,
             .importBrowserData, .importedBrowserHistory:
             .browser
-        case .agentPalette, .agentConversationHistory, .searchAgentConversations, .agentAttention,
+        case .agentPalette, .agentDirectReply, .agentConversationHistory, .searchAgentConversations, .agentAttention,
             .agentRecognitionRules, .agentContextDraft:
             .agents
         case .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind, .commandPalette, .quickLaunch,
@@ -476,6 +477,7 @@ enum AppCommand: String, CaseIterable {
         case .goToLine: String(localized: "Go to Line")
         case .quickLaunch: String(localized: "Quick Launch…")
         case .agentPalette: String(localized: "Agents")
+        case .agentDirectReply: String(localized: "Reply in Agent Palette")
         case .tabSwitcherForward: String(localized: "Switch Tabs Forward")
         case .tabSwitcherBackward: String(localized: "Switch Tabs Backward")
         case .searchWorkspace: String(localized: "Search")
@@ -638,11 +640,13 @@ enum AppCommand: String, CaseIterable {
     /// The shortcut the menu ships with, which also serves as the value a
     /// restored binding returns to.
     var supportsShortcut: Bool {
-        ![.terminalTextHints, .terminalOutputTriggers, .switchProject, .switchTab].contains(self)
+        ![.agentDirectReply, .terminalTextHints, .terminalOutputTriggers, .switchProject, .switchTab].contains(self)
     }
 
     var usageDescription: String? {
         switch self {
+        case .agentDirectReply:
+            String(localized: "Show the output preview and reply composer for the selected local or remote agent inside the agent palette.")
         case .commandPalette:
             String(localized: "Search commands, files, and sessions. Use the shortcut below to open the command palette.")
         case .tabSwitcherForward, .tabSwitcherBackward:

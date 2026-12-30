@@ -81,6 +81,14 @@ agent's pane and tab:
 
 Press <kbd>Cmd</kbd>+<kbd>P</kbd> and choose **Agent Sessions** to see agents across all projects in this window. Blocked sessions come first, followed by unseen completions. Search by project or agent name, then click a row or press Return to focus its pane. You can also search for blocked or finished agents directly in the command palette under **Sessions**.
 
+When **Reply in Agent Palette** is enabled in **Settings → Shortcuts → Agents**, selecting a running local or remote agent expands the palette with an explicit target scope header (`Alias · Project · Tab · Local` or `Remote (host)`), its current phase and **Read Only** indicator, a non-editable preview of the last five non-empty visible output lines, and a multiline reply composer (up to 32 KiB UTF-8):
+
+- **Jump** (<kbd>Return</kbd> when search is focused) focuses the agent's pane.
+- **Insert** (<kbd>Option</kbd>+<kbd>Return</kbd> in the reply box) pastes the draft into the agent's terminal without submitting Return.
+- **Send Reply** (<kbd>Cmd</kbd>+<kbd>Return</kbd> in the reply box) pastes the draft, submits Return, clears that session's draft, displays confirmation, and keeps the palette open so you can answer the next waiting agent.
+
+Drafts are kept per session while the palette stays open and cleared when you dismiss it. Pressing <kbd>Escape</kbd> in the reply box returns focus to search without discarding your draft. Direct reply checks the live session right before delivery and refuses read-only, unavailable remote, or exited sessions instead of retargeting another pane.
+
 Zshell prefers native lifecycle events from Codex, Claude Code, Pi, OpenCode, and Grok, followed by explicit program reports. Hover the status badge or open **Agents** to see the source, waiting reason, percentage, and child tasks. Codex hooks must first be reviewed and trusted in its `/hooks` menu; Zshell does not bypass that review.
 
 For recognized agent processes without a native report, Zshell can inspect a bounded live screen footer. **Screen inference** is labelled, never reports completion, never sends a notification, and cannot satisfy `zshell +agent wait`. It never grants an approval. Read the pane and verify the actual result before treating work as complete.

@@ -47,17 +47,40 @@ final class AgentStatusBadgeView: NSView {
     let id = UUID()
     var hasExited = false
     var title = "Fixture"
+    var isTerminating = false
+    var isReadOnly = false
     var agentStatus: AgentStatus? = AgentStatus()
     var foregroundDirectoryPath: String? = "/tmp"
     var currentDirectoryPath = "/tmp"
-    let surface = NSView()
+    let surface = FixtureSurface()
     var remoteConnection: RemoteConnection?
+    var remoteStatus: RemoteRelayStatus?
+    var remotePasteTarget: RemotePasteTarget?
     var agentConversationForkSource: ConversationIdentity?
+    @discardableResult func sendCommand(_ text: String, asPaste: Bool = false) -> Bool { true }
+    @discardableResult func sendEnter() -> Bool { true }
     func markAutomationAgentSeen() {}
     static func shellQuote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 }
+final class FixtureSurface: NSView {
+    func readVisibleText(maxLines: Int, maxColumns: Int) -> String? { nil }
+}
+enum RemotePasteTarget: Equatable {
+    case ssh(endpoint: SSHEndpoint, authentication: String, credentialID: UUID?)
+}
+enum ProjectLocation {
+    case local
+    case shared(host: RemoteHost, directory: String)
+    case ssh(endpoint: SSHEndpoint, remoteDirectory: String?, authentication: String, credentialID: UUID?)
+}
+struct FixtureTab {
+    var displayTitle: String?
+    var sessions: [TerminalSession]
+}
 @MainActor final class Project {
     let name = "Fixture project"
+    var location: ProjectLocation = .local
+    var tabs: [FixtureTab] = []
     var sessions = [TerminalSession()]
     var sharedHost: RemoteHost?
     var remoteDirectory = "/tmp"
@@ -77,15 +100,19 @@ final class AgentStatusBadgeView: NSView {
     static let background = NSColor.windowBackgroundColor
     static let divider = NSColor.separatorColor
 }
-struct SSHEndpoint {
+struct SSHEndpoint: Equatable {
     let host: String
     let user: String?
     let port: Int?
+    var destination: String { user.map { "\($0)@\(host)" } ?? host }
     init(host: String, user: String?, port: Int?) throws {
         self.host = host
         self.user = user
         self.port = port
     }
+}
+@MainActor enum TerminalReadOnlyController {
+    static let didChange = Notification.Name("FixtureReadOnly")
 }
 @MainActor enum AppLocalization {
     static let didChange = Notification.Name("FixtureLocalization")
@@ -118,9 +145,21 @@ nonisolated struct AgentConversationHistoryRecord: Sendable {
     var projectName = "Fixture project"
     var updatedAt = Date()
 }
-nonisolated struct RemoteHost: Sendable { let id = UUID() }
+nonisolated struct RemoteHost: Sendable {
+    let id = UUID()
+    var name = "fixture-host"
+    var address = "fixture-host"
+}
 nonisolated struct RemoteSessionInfo: Sendable { let project: String; let sessionId: String }
-struct RemoteConnection { let sessionID: UUID }
+nonisolated struct RemoteRelayStatus: Equatable, Sendable {
+    enum State: String, Sendable { case connecting, connected, detached, failed, exited }
+    var state: State = .connected
+}
+struct RemoteConnection {
+    let sessionID: UUID
+    var host = RemoteHost()
+    var status = RemoteRelayStatus()
+}
 @MainActor final class RemoteHostStore {
     static let shared = RemoteHostStore()
     let hosts = [RemoteHost()]
@@ -232,6 +271,7 @@ __AGENT_MONITOR__
 __AGENT_TOGGLE__
     func dismissCommandPalette() { isCommandPaletteVisible = false }
     static func isStableWorkspaceResponder(_ responder: NSResponder) -> Bool { true }
+    static func canRestoreWorkspaceResponder(_ responder: NSResponder, in window: NSWindow) -> Bool { true }
     func revealAgentSession(id: UUID) -> Bool { false }
     func runQuickLaunchEntry(_ entry: QuickLaunchEntry) { quickLaunches += 1 }
     func showConversationHistory(all: Bool = false) {
