@@ -427,6 +427,12 @@ enum SettingsSearchIndex {
             var entry = item(
                 .shortcuts, command.title, section: command.category.title,
                 description: command.usageDescription ?? "", keywords: command.rawValue)
+            if command == .agentDirectReply {
+                entry = item(
+                    .shortcuts, command.title, section: command.category.title,
+                    description: command.usageDescription ?? "",
+                    keywords: "agent-direct-reply direct reply insert send palette remote local")
+            }
             if command == .commandPalette {
                 entry = item(
                     .shortcuts, command.title, section: command.category.title,
