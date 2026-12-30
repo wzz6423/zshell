@@ -1,10 +1,12 @@
 # Why zshell vendors STTextView
 
 This is upstream [STTextView](https://github.com/krzyzanowskim/STTextView)
-tag `2.4.1`, commit `bbdcfd9d413ad3055dafd23a223be9bd39742f89`, with Zshell's
-source patches. Xcode references it as a **root package**. Keep that registration:
-it lets this fork override the `sttextview` identity used by the plugin graph.
-All package dependencies remain local paths.
+tag `2.4.1`, commit `bbdcfd9d413ad3055dafd23a223be9bd39742f89`, plus upstream
+`main` fixes through commit `c7d519318b` (`9086c4e04e`, `6dbdaecc38`,
+`c7d519318b`), with Zshell's source patches. Xcode references it as a
+**root package**. Keep that registration: it lets this fork override the
+`sttextview` identity used by the plugin graph. All package dependencies remain
+local paths.
 
 ## Local patches
 
