@@ -33,6 +33,14 @@ fi
 exec /bin/sh -c "$command"
 """)
         ssh.chmod(0o700)
+        pid_file = temporary / "capability.pid"
+        sleeping_ssh = temporary / "sleeping-ssh"
+        sleeping_ssh.write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$$\" > '{pid_file}.tmp' && mv '{pid_file}.tmp' '{pid_file}'\n"
+            "exec sleep 30\n"
+        )
+        sleeping_ssh.chmod(0o700)
         configuration = temporary / "ssh_config"
         configuration.write_text("Host fixture.invalid\n    HostName fixture.invalid\n")
         environment = dict(os.environ)

@@ -172,9 +172,14 @@ final class FileTreeModel: nonisolated ObservableObject {
         let generation = remoteGeneration
         let probe = remoteCapabilitiesProbe
         capabilityTask = Task { [weak self] in
-            let result = await Task.detached(priority: .utility) {
+            let task = Task.detached(priority: .utility) {
                 Result { try probe(source) }
-            }.value
+            }
+            let result = await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+            }
             guard let self, !Task.isCancelled, generation == self.remoteGeneration else { return }
             switch result {
             case .success(let capabilities):
