@@ -169,6 +169,18 @@ final class SessionInfoModel: nonisolated ObservableObject {
         from psOutput: String,
         shellPid: pid_t
     ) -> (processes: [ProcessItem], itemsByPid: [pid_t: ProcessItem]) {
+        let table = parseProcessTable(from: psOutput)
+        let processes = descendants(
+            of: shellPid,
+            itemsByPid: table.itemsByPid,
+            childPids: table.childPids
+        )
+        return (processes, table.itemsByPid)
+    }
+
+    private nonisolated static func parseProcessTable(
+        from psOutput: String
+    ) -> (itemsByPid: [pid_t: ProcessItem], childPids: [pid_t: [pid_t]]) {
         var itemsByPid: [pid_t: ProcessItem] = [:]
         var childPids: [pid_t: [pid_t]] = [:]
         for line in psOutput.split(separator: "\n") {
@@ -193,7 +205,14 @@ final class SessionInfoModel: nonisolated ObservableObject {
                 memoryKB: Int(fields[4]) ?? 0
             )
         }
+        return (itemsByPid, childPids)
+    }
 
+    private nonisolated static func descendants(
+        of shellPid: pid_t,
+        itemsByPid: [pid_t: ProcessItem],
+        childPids: [pid_t: [pid_t]]
+    ) -> [ProcessItem] {
         // Descendants breadth-first: the commands the user ran come before
         // the workers they spawned.
         var processes: [ProcessItem] = []
@@ -213,7 +232,33 @@ final class SessionInfoModel: nonisolated ObservableObject {
                 queue.append(contentsOf: children)
             }
         }
-        return (processes, itemsByPid)
+        return processes
+    }
+
+    /// Scans TCP LISTEN sockets owned by descendant processes of the supplied
+    /// shell PIDs using one `ps` snapshot and one scoped `lsof` call.
+    nonisolated static func listeningPorts(forShellPids shellPids: [pid_t]) -> [PortItem] {
+        let uniqueShellPids = Array(Set(shellPids.filter { $0 > 0 })).sorted()
+        guard !uniqueShellPids.isEmpty else { return [] }
+        // `comm` is the executable path with no arguments, so the only
+        // free-form field is the last one and column parsing stays safe.
+        let psOut = run("/bin/ps", ["-axo", "pid=,ppid=,stat=,pcpu=,rss=,comm="])
+        let table = parseProcessTable(from: psOut)
+        var descendantPids = Set<pid_t>()
+        for shellPid in uniqueShellPids {
+            for process in descendants(
+                of: shellPid,
+                itemsByPid: table.itemsByPid,
+                childPids: table.childPids
+            ) {
+                descendantPids.insert(process.pid)
+            }
+        }
+        guard !descendantPids.isEmpty else { return [] }
+        return listeningPorts(
+            pids: Array(descendantPids).sorted(),
+            itemsByPid: table.itemsByPid
+        )
     }
 
     private nonisolated static func snapshot(
@@ -255,7 +300,8 @@ final class SessionInfoModel: nonisolated ObservableObject {
             case "n":
                 // Addresses look like "*:3000", "127.0.0.1:3000", "[::1]:3000".
                 guard let colon = value.lastIndex(of: ":"),
-                    let port = Int(value[value.index(after: colon)...])
+                    let port = Int(value[value.index(after: colon)...]),
+                    (1 ... 65535).contains(port)
                 else { continue }
                 let item = PortItem(
                     port: port,
@@ -270,7 +316,7 @@ final class SessionInfoModel: nonisolated ObservableObject {
                 break
             }
         }
-        return ports.sorted { $0.port < $1.port }
+        return ports.sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
     }
 
     nonisolated static func run(_ executable: String, _ args: [String]) -> String {

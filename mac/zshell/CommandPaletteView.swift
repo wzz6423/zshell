@@ -43,6 +43,7 @@ struct PaletteCommand: Identifiable {
 
     var appCommand: AppCommand? {
         if id.hasPrefix("switch-project-") { return .switchProject }
+        if id.hasPrefix("dev-server-preview-") { return .devServerPreview }
         return AppCommand.identified(by: id)
     }
 
@@ -519,6 +520,7 @@ struct CommandPaletteView: View {
         items += PaletteCommand.editorLineNavigationCommands(for: manager)
         items += PaletteCommand.browserElementPickerCommands(for: manager)
         items += PaletteCommand.browserZoomAndConsoleCommands(for: manager)
+        items += PaletteCommand.devServerCommands(for: manager)
         items += PaletteCommand.gitStashCommands(for: manager)
         items += PaletteCommand.gitCommitCommands(for: manager)
         items += PaletteCommand.gitHunkCommands(for: manager)

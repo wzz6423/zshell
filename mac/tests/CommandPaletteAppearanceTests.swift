@@ -208,6 +208,7 @@ extension PaletteCommand {
     static func editorLineNavigationCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func browserElementPickerCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func browserZoomAndConsoleCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
+    static func devServerCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func gitStashCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func gitCommitCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func gitHunkCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
@@ -274,6 +275,7 @@ enum AppCommand: String {
     case toggleWindowAlwaysOnTop = "toggle-window-always-on-top"
     case flashFocusedPane = "flash-focused-pane"
     case broadcastInput = "broadcast-input"
+    case devServerPreview = "dev-server-preview"
 
     var title: String { rawValue }
 

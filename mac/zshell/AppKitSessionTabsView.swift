@@ -37,9 +37,12 @@ final class MainHeaderNSView: NSView {
         symbol: "arrow.down.forward.and.arrow.up.backward", label: String(localized: "Exit Pane Zoom (⇧⌘↩)"))
     private let broadcastButton = WorkspaceChromeButton(
         symbol: "dot.radiowaves.left.and.right", label: String(localized: "Stop Broadcasting Input"))
+    let devServerButton = DevServerPillButton()
     private let dropTarget = HeaderDropTargetView(frame: .zero)
     private var observations: [AnyCancellable] = []
     private var refreshScheduled = false
+    private var showsDevServerButton = false
+    private var activeDevServerPorts: [SessionInfoModel.PortItem] = []
     private let presentsWindowOverlay: Bool
     private weak var outgoingTab: TabFadeView?
     private weak var overlayHeader: MainHeaderNSView?
@@ -53,9 +56,11 @@ final class MainHeaderNSView: NSView {
         self.presentsWindowOverlay = presentsWindowOverlay
         super.init(frame: .zero)
         addSubview(windowDrag)
-        for view in [strip, leftButton, rightButton, zoomButton, broadcastButton] { addSubview(view) }
+        for view in [strip, leftButton, rightButton, zoomButton, broadcastButton, devServerButton] { addSubview(view) }
         addSubview(dropTarget)
         broadcastButton.identifier = .init("main-header-broadcast-button")
+        devServerButton.identifier = .init("main-header-dev-server-button")
+        devServerButton.isHidden = true
         leftButton.onAction = { [weak manager] in manager?.toggleLeftSidebar() }
         rightButton.onAction = { [weak manager] in manager?.toggleSidebar() }
         zoomButton.onAction = { [weak manager] in manager?.exitPaneZoom() }
@@ -63,6 +68,7 @@ final class MainHeaderNSView: NSView {
             guard let tab = manager?.selectedProject?.selectedTab, tab.isBroadcastInputEnabled else { return }
             tab.isBroadcastInputEnabled = false
         }
+        devServerButton.onAction = { [weak self] in self?.showDevServerMenu() }
         strip.onWidthChange = { [weak self] in self?.needsLayout = true }
         if presentsWindowOverlay {
             // Published emits before the old panes move into the parking host and release their drawables.
@@ -79,6 +85,7 @@ final class MainHeaderNSView: NSView {
         }
         for publisher in [
             manager.objectWillChange.eraseToAnyPublisher(),
+            manager.devServerMonitor.$ports.map { _ in () }.eraseToAnyPublisher(),
             AppSettings.shared.objectWillChange.eraseToAnyPublisher(),
             Theme.changes.objectWillChange.eraseToAnyPublisher(),
             NotificationCenter.default.publisher(for: AppLocalization.didChange)
@@ -239,6 +246,19 @@ final class MainHeaderNSView: NSView {
             symbol: "dot.radiowaves.left.and.right", label: broadcastLabel, pointSize: 12 * scale)
         broadcastButton.toolTip = broadcastLabel
         broadcastButton.contentTintColor = .systemOrange
+        let devServerPorts = manager.devServerMonitor.ports
+        let devServerEligible =
+            project != nil
+            && project?.isRemote == false
+            && AppSettings.shared.isCommandEnabled(.devServerPreview)
+            && !devServerPorts.isEmpty
+        activeDevServerPorts = devServerEligible ? devServerPorts : []
+        showsDevServerButton = devServerEligible
+        if devServerEligible {
+            devServerButton.configure(ports: devServerPorts, scale: scale)
+        } else {
+            devServerButton.isHidden = true
+        }
         strip.configure(manager: manager, project: project, tabDrag: tabDrag)
         strip.isHidden = project == nil
         needsLayout = true
@@ -265,6 +285,24 @@ final class MainHeaderNSView: NSView {
             right -= buttonSide
             button.frame = NSRect(x: right, y: y, width: buttonSide, height: buttonSide)
             right -= 6
+        }
+        if showsDevServerButton {
+            // Preserve room for at least one tab and the add button at narrow widths.
+            let minStripWidth = 120 * scale
+            let maxPillWidth = max(0, right - left - minStripWidth - 6)
+            let pillWidth = devServerButton.preferredWidth
+            if pillWidth <= maxPillWidth {
+                devServerButton.isHidden = false
+                right -= pillWidth
+                devServerButton.frame = NSRect(x: right, y: y, width: pillWidth, height: buttonSide)
+                right -= 6
+            } else {
+                devServerButton.isHidden = true
+                devServerButton.frame = .zero
+            }
+        } else {
+            devServerButton.isHidden = true
+            devServerButton.frame = .zero
         }
         let available = max(0, right - left)
         let stripWidth = min(strip.preferredWidth, available)
@@ -308,7 +346,182 @@ final class MainHeaderNSView: NSView {
         dropTarget.setActive(isTarget, animated: animated)
     }
 
+    func buildDevServerMenu(for ports: [SessionInfoModel.PortItem]? = nil) -> NSMenu {
+        DevServerPreviewMenu.makeMenu(for: ports ?? activeDevServerPorts, manager: manager)
+    }
+
+    private func showDevServerMenu() {
+        guard showsDevServerButton, !activeDevServerPorts.isEmpty,
+            AppSettings.shared.isCommandEnabled(.devServerPreview)
+        else { return }
+        let menu = buildDevServerMenu()
+        guard !menu.items.isEmpty else { return }
+        menu.popUp(
+            positioning: nil,
+            at: NSPoint(x: devServerButton.frame.minX, y: devServerButton.frame.maxY + 4),
+            in: self
+        )
+    }
+
     deinit { removeWindowOverlay() }
+}
+
+final class DevServerPillButton: NSButton {
+    var onAction: (() -> Void)?
+    private(set) var preferredWidth: CGFloat = 0
+    private var displayTitle = ""
+    private var scale: CGFloat = 1
+    private var isHovered = false
+    private var iconImage: NSImage?
+    private var configuredIconSize: CGFloat = 0
+    private var configuredIconColor: NSColor?
+
+    override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        isBordered = false
+        setButtonType(.momentaryChange)
+        target = self
+        action = #selector(invokeAction)
+        setAccessibilityRole(.menuButton)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func configure(ports: [SessionInfoModel.PortItem], scale: CGFloat) {
+        self.scale = scale
+        let titleText = DevServerPreviewMenu.pillTitle(for: ports)
+        let description = DevServerPreviewMenu.accessibilityDescription(for: ports)
+        displayTitle = titleText
+        title = titleText
+        toolTip = description
+        setAccessibilityLabel(description)
+        let iconSize = 10.5 * scale
+        let iconColor = Theme.accent
+        if configuredIconSize != iconSize || configuredIconColor != iconColor || iconImage == nil {
+            let config = NSImage.SymbolConfiguration(pointSize: iconSize, weight: .medium)
+                .applying(.init(paletteColors: [iconColor]))
+            iconImage = NSImage(systemSymbolName: "network", accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
+            configuredIconSize = iconSize
+            configuredIconColor = iconColor
+        }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11 * scale, weight: .medium)
+        let textWidth = (titleText as NSString).size(withAttributes: [.font: font]).width
+        let horizontalPadding = 7 * scale
+        let iconSpacing = 4 * scale
+        let iconWidth = ceil(iconImage?.size.width ?? iconSize)
+        preferredWidth = ceil(horizontalPadding * 2 + iconWidth + iconSpacing + textWidth)
+        needsDisplay = true
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: preferredWidth, height: max(20, 24 * scale))
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: NSIntersectionRect(bounds, visibleRect),
+                options: [.activeAlways, .mouseEnteredAndExited],
+                owner: self
+            ))
+        synchronizeHoverWithMouse()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        synchronizeHoverWithMouse()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        setHovered(false)
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        synchronizeHoverWithMouse()
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+    private func synchronizeHoverWithMouse() {
+        guard let window, !isHiddenOrHasHiddenAncestor else {
+            setHovered(false)
+            return
+        }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        setHovered(NSIntersectionRect(bounds, visibleRect).contains(point))
+    }
+
+    private func setHovered(_ hovered: Bool) {
+        guard isHovered != hovered else { return }
+        isHovered = hovered
+        needsDisplay = true
+    }
+
+    private var pillBounds: NSRect {
+        bounds.insetBy(dx: 0.5, dy: 2)
+    }
+
+    override var focusRingMaskBounds: NSRect { pillBounds }
+
+    override func drawFocusRingMask() {
+        let rect = pillBounds
+        guard !rect.isEmpty else { return }
+        NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = pillBounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        let active = isHovered || isHighlighted
+        let radius = rect.height / 2
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        Theme.accent.withAlphaComponent(active ? 0.22 : 0.12).setFill()
+        path.fill()
+        Theme.accent.withAlphaComponent(active ? 0.48 : 0.28).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+
+        let horizontalPadding = 7 * scale
+        let iconSpacing = 4 * scale
+        var x = rect.minX + horizontalPadding
+        if let iconImage {
+            let iconSize = iconImage.size
+            let iconRect = NSRect(
+                x: x,
+                y: rect.midY - iconSize.height / 2,
+                width: iconSize.width,
+                height: iconSize.height
+            )
+            iconImage.draw(in: iconRect)
+            x += ceil(iconSize.width) + iconSpacing
+        }
+
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11 * scale, weight: .medium)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.labelColor,
+        ]
+        let textSize = (displayTitle as NSString).size(withAttributes: attributes)
+        let textRect = NSRect(
+            x: x,
+            y: rect.midY - textSize.height / 2,
+            width: max(0, rect.maxX - horizontalPadding - x),
+            height: textSize.height
+        )
+        (displayTitle as NSString).draw(in: textRect, withAttributes: attributes)
+    }
+
+    @objc private func invokeAction() { onAction?() }
 }
 
 /// Keep only the outgoing images. The new tab owns input and its live surfaces immediately.

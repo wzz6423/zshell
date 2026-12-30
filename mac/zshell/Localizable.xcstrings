@@ -201969,6 +201969,325 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Không thể áp dụng đoạn này: %@" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Değişiklik bloğu uygulanamadı: %@" } }
       }
+    },
+    "Preview Dev Server": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Preview Dev Server" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "预览开发服务器" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "預覽開發伺服器" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開発サーバーをプレビュー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "개발 서버 미리보기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aperçu du serveur de développement" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Entwicklungsserver in Vorschau öffnen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Vista previa del servidor de desarrollo" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pré-visualizar servidor de desenvolvimento" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Anteprima server di sviluppo" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Ontwikkelserver weergeven" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предпросмотр сервера разработки" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "معاينة خادم التطوير" } },
+        "th": { "stringUnit": { "state": "translated", "value": "แสดงตัวอย่างเซิร์ฟเวอร์พัฒนา" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pratinjau Server Pengembangan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xem trước máy chủ phát triển" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Geliştirme Sunucusunu Önizle" } }
+      }
+    },
+    "Preview in Browser Pane": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Preview in Browser Pane" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在浏览器窗格中预览" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在瀏覽器窗格中預覽" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザペインでプレビュー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 창에서 미리보기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aperçu dans un panneau de navigateur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Im Browser-Bereich anzeigen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Vista previa en panel del navegador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pré-visualizar no painel do navegador" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Anteprima nel riquadro browser" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voorbeeld in browserdeelvenster" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предпросмотр на панели браузера" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "معاينة في جزء المتصفح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "แสดงตัวอย่างในบานหน้าต่างเบราว์เซอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pratinjau di Panel Browser" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xem trước trong ô trình duyệt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcı Bölmesinde Önizle" } }
+      }
+    },
+    "Preview in Browser Tab": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Preview in Browser Tab" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在浏览器标签页中预览" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在瀏覽器分頁中預覽" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザタブでプレビュー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 탭에서 미리보기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aperçu dans un onglet de navigateur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Im Browser-Tab anzeigen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Vista previa en pestaña del navegador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pré-visualizar em aba do navegador" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Anteprima in scheda browser" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voorbeeld in browsertabblad" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предпросмотр во вкладке браузера" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "معاينة في علامة تبويب المتصفح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "แสดงตัวอย่างในแท็บเบราว์เซอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pratinjau di Tab Browser" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xem trước trong thẻ trình duyệt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tarayıcı Sekmesinde Önizle" } }
+      }
+    },
+    "%lld ports": {
+      "comment": "Compact header pill showing the number of detected local dev server ports.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld port" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld ports" } }
+            }
+          }
+        },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 个端口" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 個連接埠" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%lld ポート" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%lld개 포트" } },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld port" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld ports" } }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld Port" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld Ports" } }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld puerto" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld puertos" } }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld porta" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld portas" } }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld porta" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld porte" } }
+            }
+          }
+        },
+        "nl": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld poort" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld poorten" } }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld порт" } },
+              "few": { "stringUnit": { "state": "translated", "value": "%lld порта" } },
+              "many": { "stringUnit": { "state": "translated", "value": "%lld портов" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld порта" } }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": { "stringUnit": { "state": "translated", "value": "%lld منافذ" } },
+              "one": { "stringUnit": { "state": "translated", "value": "منفذ واحد (%lld)" } },
+              "two": { "stringUnit": { "state": "translated", "value": "منفذان (%lld)" } },
+              "few": { "stringUnit": { "state": "translated", "value": "%lld منافذ" } },
+              "many": { "stringUnit": { "state": "translated", "value": "%lld منفذًا" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld منفذ" } }
+            }
+          }
+        },
+        "th": { "stringUnit": { "state": "translated", "value": "%lld พอร์ต" } },
+        "id": { "stringUnit": { "state": "translated", "value": "%lld port" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "%lld cổng" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%lld bağlantı noktası" } }
+      }
+    },
+    "Local dev server on port %@ (%@)": {
+      "comment": "Accessibility label and tooltip for one detected local dev server.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Local dev server on port %@ (%@)" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "端口 %@ 上的本地开发服务器（%@）" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "連接埠 %@ 上的本機開發伺服器（%@）" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ポート %@ のローカル開発サーバー（%@）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "포트 %@의 로컬 개발 서버 (%@)" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Serveur de développement local sur le port %@ (%@)" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Lokaler Entwicklungsserver auf Port %@ (%@)" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Servidor de desarrollo local en el puerto %@ (%@)" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Servidor de desenvolvimento local na porta %@ (%@)" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Server di sviluppo locale sulla porta %@ (%@)" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Lokale ontwikkelserver op poort %@ (%@)" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Локальный сервер разработки на порту %@ (%@)" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "خادم التطوير المحلي على المنفذ %@ (%@)" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เซิร์ฟเวอร์พัฒนาในเครื่องบนพอร์ต %@ (%@)" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Server pengembangan lokal di port %@ (%@)" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Máy chủ phát triển cục bộ trên cổng %@ (%@)" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ bağlantı noktasındaki yerel geliştirme sunucusu (%@)" } }
+      }
+    },
+    "Local dev servers (%lld): %@": {
+      "comment": "Accessibility label and tooltip listing multiple detected local dev servers.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Local dev server (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Local dev servers (%lld): %@" } }
+            }
+          }
+        },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "本地开发服务器（%lld 个）：%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "本機開發伺服器（%lld 個）：%@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ローカル開発サーバー（%lld 件）: %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "로컬 개발 서버 (%lld개): %@" } },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Serveur de développement local (%lld) : %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Serveurs de développement locaux (%lld) : %@" } }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Lokaler Entwicklungsserver (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Lokale Entwicklungsserver (%lld): %@" } }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Servidor de desarrollo local (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Servidores de desarrollo locales (%lld): %@" } }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Servidor de desenvolvimento local (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Servidores de desenvolvimento locais (%lld): %@" } }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Server di sviluppo locale (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Server di sviluppo locali (%lld): %@" } }
+            }
+          }
+        },
+        "nl": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Lokale ontwikkelserver (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Lokale ontwikkelservers (%lld): %@" } }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Локальный сервер разработки (%lld): %@" } },
+              "few": { "stringUnit": { "state": "translated", "value": "Локальных сервера разработки (%lld): %@" } },
+              "many": { "stringUnit": { "state": "translated", "value": "Локальных серверов разработки (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Локальных сервера разработки (%lld): %@" } }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": { "stringUnit": { "state": "translated", "value": "خوادم التطوير المحلية (%lld): %@" } },
+              "one": { "stringUnit": { "state": "translated", "value": "خادم تطوير محلي واحد (%lld): %@" } },
+              "two": { "stringUnit": { "state": "translated", "value": "خادما تطوير محليان (%lld): %@" } },
+              "few": { "stringUnit": { "state": "translated", "value": "خوادم تطوير محلية (%lld): %@" } },
+              "many": { "stringUnit": { "state": "translated", "value": "خادم تطوير محلي (%lld): %@" } },
+              "other": { "stringUnit": { "state": "translated", "value": "خادم تطوير محلي (%lld): %@" } }
+            }
+          }
+        },
+        "th": { "stringUnit": { "state": "translated", "value": "เซิร์ฟเวอร์พัฒนาในเครื่อง (%lld): %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Server pengembangan lokal (%lld): %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Máy chủ phát triển cục bộ (%lld): %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Yerel geliştirme sunucuları (%lld): %@" } }
+      }
+    },
+    "Preview localhost:%@ in Browser Pane": {
+      "comment": "Command palette action to open a detected local dev server in a split browser pane.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Preview localhost:%@ in Browser Pane" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在浏览器窗格中预览 localhost:%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在瀏覽器窗格中預覽 localhost:%@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザペインで localhost:%@ をプレビュー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 창에서 localhost:%@ 미리보기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aperçu de localhost:%@ dans un panneau de navigateur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "localhost:%@ im Browser-Bereich anzeigen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Vista previa de localhost:%@ en panel del navegador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pré-visualizar localhost:%@ no painel do navegador" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Anteprima di localhost:%@ nel riquadro browser" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voorbeeld van localhost:%@ in browserdeelvenster" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предпросмотр localhost:%@ на панели браузера" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "معاينة localhost:%@ في جزء المتصفح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "แสดงตัวอย่าง localhost:%@ ในบานหน้าต่างเบราว์เซอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pratinjau localhost:%@ di Panel Browser" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xem trước localhost:%@ trong ô trình duyệt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "localhost:%@ adresini Tarayıcı Bölmesinde Önizle" } }
+      }
+    },
+    "Preview localhost:%@ in Browser Tab": {
+      "comment": "Command palette action to open a detected local dev server in a new browser tab.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Preview localhost:%@ in Browser Tab" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在浏览器标签页中预览 localhost:%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在瀏覽器分頁中預覽 localhost:%@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザタブで localhost:%@ をプレビュー" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브라우저 탭에서 localhost:%@ 미리보기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aperçu de localhost:%@ dans un onglet de navigateur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "localhost:%@ im Browser-Tab anzeigen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Vista previa de localhost:%@ en pestaña del navegador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pré-visualizar localhost:%@ em aba do navegador" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Anteprima di localhost:%@ in scheda browser" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voorbeeld van localhost:%@ in browsertabblad" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предпросмотр localhost:%@ во вкладке браузера" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "معاينة localhost:%@ في علامة تبويب المتصفح" } },
+        "th": { "stringUnit": { "state": "translated", "value": "แสดงตัวอย่าง localhost:%@ ในแท็บเบราว์เซอร์" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pratinjau localhost:%@ di Tab Browser" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Xem trước localhost:%@ trong thẻ trình duyệt" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "localhost:%@ adresini Tarayıcı Sekmesinde Önizle" } }
+      }
     }
   },
   "version": "1.0"

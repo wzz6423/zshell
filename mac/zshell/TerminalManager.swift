@@ -84,6 +84,7 @@ final class TerminalManager: nonisolated ObservableObject {
             if oldValue != selectedProjectID, fileContentSearch.folderPath != nil { fileContentSearch.sync(root: "") }
             projectCycle = nil
             ZshellAutomationEventHub.shared.topologyChanged()
+            devServerMonitor.reconcile()
             guard !isRestoringProjects, let project = selectedProject else { return }
             if oldValue != project.id { project.resetTabSelectionCycle() }
             // Startup and the fallback after closing a project are automatic selections.
@@ -124,6 +125,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// observe the model directly.
     let fileContentSearch = FileContentSearchModel()
     let fileTree = FileTreeModel()
+    let devServerMonitor: DevServerMonitor
     var fileTreeImportDirectory: String?
 
     /// Projects publish their own changes (session list, session selection);
@@ -278,7 +280,8 @@ final class TerminalManager: nonisolated ObservableObject {
     private static var quitEndsAllSessions = false
     private static var didReopenWindows = false
 
-    init() {
+    init(devServerMonitor: DevServerMonitor? = nil) {
+        self.devServerMonitor = devServerMonitor ?? DevServerMonitor()
         _ = AgentConversationHistoryStore.shared
         if !Self.hasLoadedStore {
             Self.hasLoadedStore = true
@@ -406,6 +409,7 @@ final class TerminalManager: nonisolated ObservableObject {
                 guard !TerminalManager.isQuitting else { return }
                 TerminalManager.prepareForApplicationQuit()
             }
+        self.devServerMonitor.bind(to: self)
     }
 
     deinit {
@@ -747,6 +751,7 @@ final class TerminalManager: nonisolated ObservableObject {
     /// launch-time Finder request may have been queued before that happened.
     func attach(to window: NSWindow) {
         self.window = window
+        devServerMonitor.attach(to: window)
         ApplicationPresenceController.shared.attach(to: window)
         refreshTranslucency()
         if agentPaletteKeyMonitor == nil {
@@ -1931,6 +1936,58 @@ final class TerminalManager: nonisolated ObservableObject {
     func openSelectedPageInDefaultBrowser() {
         guard AppSettings.shared.isCommandEnabled(.openInDefaultBrowser) else { return }
         selectedBrowser?.openInDefaultBrowser()
+    }
+
+    /// Only allow HTTP/HTTPS loopback URLs without embedded credentials for
+    /// local dev server quick previews.
+    static func isValidLocalDevServerURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+            url.host?.isEmpty == false,
+            BrowserRemoteRouting.isLoopback(url),
+            url.user == nil, url.password == nil
+        else { return false }
+        if let port = url.port, !(1 ... 65535).contains(port) { return false }
+        return true
+    }
+
+    var canPreviewDevServer: Bool {
+        AppSettings.shared.isCommandEnabled(.devServerPreview)
+            && selectedProject?.isRemote == false
+            && !devServerMonitor.ports.isEmpty
+            && (AppSettings.shared.isCommandEnabled(.newBrowserPane)
+                || AppSettings.shared.isCommandEnabled(.newBrowserTab))
+    }
+
+    @discardableResult
+    func openDevServerPreview(url: URL, asTab: Bool = false) -> BrowserTab? {
+        guard AppSettings.shared.isCommandEnabled(.devServerPreview),
+            let project = selectedProject, !project.isRemote,
+            Self.isValidLocalDevServerURL(url)
+        else { return nil }
+        let requiredCommand: AppCommand = asTab ? .newBrowserTab : .newBrowserPane
+        guard AppSettings.shared.isCommandEnabled(requiredCommand) else { return nil }
+        let urlString = url.absoluteString
+        if asTab {
+            return project.newBrowserTab(initialURL: urlString, initialFocus: .webContent)
+        }
+        if let pane = project.newBrowserPane(initialURL: urlString, initialFocus: .webContent) {
+            return pane
+        }
+        // Focused diff panes reject split browser panes; fall back to a tab when allowed.
+        guard AppSettings.shared.isCommandEnabled(.newBrowserTab) else { return nil }
+        return project.newBrowserTab(initialURL: urlString, initialFocus: .webContent)
+    }
+
+    func openSelectedDevServerPreview() {
+        guard canPreviewDevServer else { return }
+        let ports = devServerMonitor.ports
+        if ports.count == 1, let url = ports[0].url {
+            let openAsTab = !AppSettings.shared.isCommandEnabled(.newBrowserPane)
+            openDevServerPreview(url: url, asTab: openAsTab)
+            return
+        }
+        let menu = DevServerPreviewMenu.makeMenu(for: ports, manager: self)
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
     var canPickBrowserElementForAgentDraft: Bool {

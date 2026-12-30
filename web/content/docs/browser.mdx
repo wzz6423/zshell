@@ -20,6 +20,12 @@ and pane layout. If no project is open, Zshell creates one to hold the browser.
 
 In an SSH or shared remote project, open `http://localhost:3000` to preview the development server on that host. Zshell uses SSH forwarding; if the connection drops, reconnect and reload the page. Site data is shared by browser panes in that remote project and kept separate from local and other remote projects. Development servers that print an address such as `http://[::]:8000/` also open through SSH in a remote project.
 
+## Dev server quick preview [#dev-server-quick-preview]
+
+For local projects, Zshell automatically polls listening TCP ports owned by descendant processes across every live local terminal session in the selected project while the window is visible, key, and not miniaturized—even when the right Info panel is hidden. Polling pauses and clears stale entries immediately when you switch projects, open a remote project, hide/minimize/unfocus the window, or disable **Preview Dev Server** in **Settings → Shortcuts → Browser**.
+
+When one or more local servers are detected (and the header has room alongside the tab strip), a compact pill appears in the window header showing `:port` (for a single server) or the port count (for multiple servers). Click the pill to open **Preview in Browser Pane**, **Preview in Browser Tab**, **Open in Default Browser**, or **Copy URL**. Detected servers also appear in **View → Browser → Preview Dev Server** and the command palette (<kbd>Cmd</kbd>+<kbd>P</kbd>). At narrow window widths, the pill collapses automatically to keep tabs usable.
+
 ## Address and search
 
 The field at the top accepts a full URL, a hostname, or search terms:
