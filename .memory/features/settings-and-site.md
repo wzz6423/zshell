@@ -1,5 +1,9 @@
 # Settings, localization and website
 
+## Stable release 0.1.24
+
+Release 0.1.24 adds localized homepage coverage for Git commit and hunk review, browser inspection and local previews, agent turn recovery and cross-project replies, and terminal pane focus controls. The installation guide and download fallback advertise macOS 15.6+, all three architectures, and Gitee packages from v0.1.24.
+
 See [configuration](../../web/content/docs/configuration.mdx), [shortcuts](../../web/content/docs/shortcuts.mdx) and [installation](../../web/content/docs/installation.mdx) for current options and setup.
 
 ## Native settings and commands

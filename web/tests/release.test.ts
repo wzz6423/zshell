@@ -10,9 +10,9 @@ import {
 
 const originalFetch = globalThis.fetch
 const expectedFallback = {
-  version: '0.1.23',
+  version: '0.1.24',
   minSystem: '15.6',
-  dmg: `${GITHUB_URL}/releases/download/v0.1.23/zshell-v0.1.23-macOS-universal.dmg`,
+  dmg: `${GITHUB_URL}/releases/download/v0.1.24/zshell-v0.1.24-macOS-universal.dmg`,
   architecturePackages: true,
 }
 

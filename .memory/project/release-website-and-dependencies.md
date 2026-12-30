@@ -11,11 +11,13 @@
 
 The [website changelog](../../web/src/routes/changelog.tsx) shows merged, unreleased changes separately from published versions. Keep upcoming features under `[Unreleased]` in the [product changelog](../../CHANGELOG.md); they must not affect the latest release, download links, or Sparkle notes for a tagged version.
 
-The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.22) removed installer packages and checksums before v0.1.22 because of repository size limits. Older packages remain on [GitHub Releases](https://github.com/wzz6423/zshell/releases). Editing a historical Gitee release note can change the REST `releases/latest` result without changing the permanent Sparkle feed; verify both after editing notices.
+The [Gitee mirror](https://gitee.com/wzz6423/zshell/releases/tag/v0.1.24) removes installer packages and checksums before v0.1.24 because of repository size limits. Older packages remain on [GitHub Releases](https://github.com/wzz6423/zshell/releases). Editing a historical Gitee release note can change the REST `releases/latest` result without changing the permanent Sparkle feed; verify both after editing notices.
 
 ## Stable release 0.1.24
 
 Release 0.1.24 uses Sparkle build 27 with the existing signing certificate and update key. The [release notes](../../CHANGELOG.md#0124) cover cross-project agent replies, annotated drafts, turn review, hunk and stash actions, filtered search, browser previews and inspection, broadcast input, pane focus, and background terminal sleep. Gitee rejects the Universal package when bundled artwork exceeds its attachment limit; the 391 locale illustrations keep their aspect ratio and shrink to a 384-pixel long side because the AppKit card renders them within 142 by 96 points.
+
+The package source is [cbe982a](https://github.com/wzz6423/zshell/commit/cbe982a67e4e06bda854bb112a480620c888e599). Later website and cask commits leave that source record intact. All 17 [homepage translations](../../web/src/lib/home-copy/) describe Git history and hunks, browser inspection and local previews, agent turn recovery, cross-project agent replies, and pane focus with broadcast input. The [installation guides](../../web/content/docs/installation.mdx) and [release fallback](../../web/src/lib/release.ts) point to 0.1.24, and Gitee retains installer packages from v0.1.24.
 
 ## Stable release 0.1.23
 

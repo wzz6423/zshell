@@ -77,6 +77,8 @@ const copy: HomeCopy = {
           { name: 'Find in Folder', detail: 'Right-click a local folder to search file contents in that folder and its subfolders. Open a result to go to the matching line.' },
           { name: 'Go to Line', detail: 'Press Ctrl+G in the source editor and enter a line number. Navigation works with unsaved changes and read-only files.' },
           { name: 'Find on page', detail: 'Press Cmd+F in a browser pane to search the page. Use Return or Shift+Return to move between matches.' },
+          { name: 'Git history and hunks', detail: 'Stage, unstage, or discard individual hunks in the diff viewer. Create named stashes, inspect their diffs, and create a branch, cherry-pick, or revert from local Git history.' },
+          { name: 'Browser inspection and local previews', detail: 'Open a detected local development server from the project header. Zoom browser tabs, open Web Inspector, filter console messages, and add page elements, selected text, or console logs to an agent draft.' },
         ],
       },
       {
@@ -94,6 +96,8 @@ const copy: HomeCopy = {
           { name: "Read-only project MCP", detail: "Expose the launching pane, project panes, and recognized agents through the local, read-only zshell +mcp stdio server without sharing terminal or file contents." },
           { name: "Output-trigger notifications", detail: "Configure regex rules in config.toml to send a labeled notification when completed local command output matches." },
           { name: "Jump to unread notifications", detail: "Jump straight to the newest unread terminal notification whose pane is available and mark it read, or open unread history when none are reachable." },
+          { name: 'Agent turn recovery', detail: 'Review individual agent turns in a local repository. Revert the remaining changes from one turn while keeping later edits where the original context still matches.' },
+          { name: 'Cross-project agent replies', detail: 'Find agent sessions across projects in the current window. Preview recent terminal output and insert or send a reply without leaving the list, or add review notes to an Agent Context Draft.' },
         ],
       },
       {
@@ -117,6 +121,7 @@ const copy: HomeCopy = {
           { name: 'Secure Keyboard Entry', detail: 'Protect keyboard input from other apps while a terminal has focus. Protection pauses outside terminal focus and starts off on the next app launch.' },
           { name: 'Per-pane terminal font size', detail: 'Use Cmd+=, Cmd+- and Cmd+0 to enlarge, reduce or reset the focused terminal font on either backend, including Quick Terminal. Other panes and the configured font size stay unchanged.' },
           { name: 'Feature and shortcut controls', detail: 'Search the categorized command catalog in Settings. Enable or disable features and the command palette; record, clear or reset shortcuts while retaining saved bindings and user data when a feature is disabled.' },
+          { name: 'Pane focus and broadcast input', detail: 'Keep a workspace window on top, dim inactive splits, or briefly highlight the focused pane. Broadcast typing, control keys, and approved pastes to writable terminal panes in the same tab.' },
         ],
       },
     ],
