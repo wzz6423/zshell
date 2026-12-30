@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Darwin
 import Foundation
 @testable import zshell
@@ -357,9 +358,110 @@ struct AgentConversationHistoryTests {
         return try JSONDecoder().decode(ZshellAutomationResponse.self, from: Data(result.output.utf8))
     }
 
+    private static func remoteImportBatching(manager: TerminalManager) throws {
+        let url = fixtureRoot.appendingPathComponent("batch/records.json")
+        let batchStore = AgentConversationHistoryStore(url: url)
+        let remoteHost = try RemoteHost(
+            name: "Batch host", address: "ssh://example.com", serverPath: "/usr/local/bin/zshell-server")
+        let batchProject = Project(
+            fallbackName: "Batch project", manager: manager,
+            location: .shared(host: remoteHost, directory: "/srv/batch"),
+            createInitialSession: false)
+        let baseTime: Double = 1_790_000_000
+        let specs = (0 ..< AgentConversationHistoryStore.maximumRecords).map { index in
+            (
+                index: index,
+                sessionID: UUID().uuidString,
+                remoteSessionID: UUID().uuidString
+            )
+        }
+        func makeConversations(updatedOffset: Double) -> [RemoteAgentConversation] {
+            specs.map { spec in
+                let started = baseTime + Double(spec.index)
+                return RemoteAgentConversation(
+                    identity: .object([
+                        "provider": .string("claude"),
+                        "sessionID": .string(spec.sessionID),
+                        "workingDirectory": .string("/srv/batch"),
+                    ]),
+                    project: "/srv/batch",
+                    remoteSessionID: spec.remoteSessionID,
+                    startedAt: started,
+                    updatedAt: started + updatedOffset,
+                    endedAt: nil,
+                    title: "Batch \(spec.index)")
+            }
+        }
+        func inode(of path: String) -> ino_t? {
+            var metadata = stat()
+            return lstat(path, &metadata) == 0 ? metadata.st_ino : nil
+        }
+
+        var emissions = 0
+        let subscription = batchStore.objectWillChange.sink { _ in emissions += 1 }
+        defer { subscription.cancel() }
+
+        batchStore.importRemote([], host: remoteHost, project: batchProject)
+        let emptyEmissions = emissions
+        batchStore.flush()
+        try check(
+            emptyEmissions == 0 && !fileManager.fileExists(atPath: url.path),
+            "empty importRemote emits no changes and skips disk writes")
+
+        let initial = makeConversations(updatedOffset: 0)
+        batchStore.importRemote(initial, host: remoteHost, project: batchProject)
+        let initialEmissions = emissions
+        batchStore.flush()
+        let initialInode = inode(of: url.path)
+        try check(
+            batchStore.records.count == AgentConversationHistoryStore.maximumRecords && initialEmissions == 1
+                && initialInode != nil,
+            "initial importRemote of 200 conversations publishes once (\(initialEmissions))")
+
+        emissions = 0
+        batchStore.importRemote(initial, host: remoteHost, project: batchProject)
+        let identicalEmissions = emissions
+        batchStore.flush()
+        try check(
+            identicalEmissions == 0 && inode(of: url.path) == initialInode,
+            "identical re-import of 200 conversations emits 0 changes and skips disk rewrite")
+
+        let evicted = RemoteAgentConversation(
+            identity: .object([
+                "provider": .string("claude"),
+                "sessionID": .string(UUID().uuidString),
+                "workingDirectory": .string("/srv/batch"),
+            ]),
+            project: "/srv/batch",
+            remoteSessionID: UUID().uuidString,
+            startedAt: 100,
+            updatedAt: 100,
+            endedAt: nil,
+            title: "Too old")
+        emissions = 0
+        batchStore.importRemote([evicted], host: remoteHost, project: batchProject)
+        let evictedEmissions = emissions
+        batchStore.flush()
+        try check(
+            evictedEmissions == 0 && inode(of: url.path) == initialInode,
+            "importRemote evicted by top-200 cap emits 0 changes and skips disk rewrite")
+
+        let updated = makeConversations(updatedOffset: 1_000)
+        emissions = 0
+        batchStore.importRemote(updated, host: remoteHost, project: batchProject)
+        let updatedEmissions = emissions
+        batchStore.flush()
+        try check(
+            updatedEmissions == 1 && inode(of: url.path) != initialInode
+                && batchStore.records.first?.updatedAt
+                    == Date(timeIntervalSince1970: baseTime + Double(AgentConversationHistoryStore.maximumRecords - 1) + 1_000),
+            "timestamp update across 200 conversations emits once (\(updatedEmissions)) and persists")
+    }
+
     private static func terminals(providerBin: URL) throws {
         let (manager, project) = newManager()
         let (otherManager, otherProject) = newManager()
+        try remoteImportBatching(manager: manager)
         let store = AgentConversationHistoryStore.shared
         let descriptorURL = AgentConversationHistoryPaths.connectionsURL.appendingPathComponent("\(getpid()).json")
         let connection = try AgentConversationHistoryConnection.load(from: descriptorURL)

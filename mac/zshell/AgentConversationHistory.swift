@@ -293,6 +293,10 @@ final class AgentConversationHistoryStore: ObservableObject {
 
     func importRemote(_ conversations: [RemoteAgentConversation], host: RemoteHost, project: Project) {
         guard project.sharedHost?.id == host.id, conversations.count <= Self.maximumRecords else { return }
+        var next = records
+        let projectName = host.name + ": " + project.name
+        let normalizedProjectName = AgentConversationHistoryRecord.normalizedText(projectName)
+        var changed = false
         for conversation in conversations {
             guard conversation.project == project.remoteDirectory,
                 let terminalID = UUID(uuidString: conversation.remoteSessionID),
@@ -305,25 +309,38 @@ final class AgentConversationHistoryStore: ObservableObject {
             else { continue }
             let started = Date(timeIntervalSince1970: conversation.startedAt)
             let updated = Date(timeIntervalSince1970: conversation.updatedAt)
-            if let index = records.firstIndex(where: { $0.matches(identity) }) {
-                records[index].projectID = project.conversationHistoryProjectID
-                records[index].projectName = host.name + ": " + project.name
-                records[index].terminalID = terminalID
-                records[index].updatedAt = max(records[index].startedAt, updated)
-                records[index].endedAt = conversation.endedAt.map { max(records[index].startedAt, Date(timeIntervalSince1970: $0)) }
-                records[index].title = AgentConversationHistoryRecord.normalizedText(conversation.title) ?? records[index].title
+            if let index = next.firstIndex(where: { $0.matches(identity) }) {
+                var candidate = next[index]
+                candidate.projectID = project.conversationHistoryProjectID
+                // Match record initialization normalization so re-importing an
+                // unchanged conversation never looks like a mutation.
+                candidate.projectName = normalizedProjectName ?? candidate.projectName
+                candidate.terminalID = terminalID
+                candidate.updatedAt = max(candidate.startedAt, updated)
+                candidate.endedAt = conversation.endedAt.map { max(candidate.startedAt, Date(timeIntervalSince1970: $0)) }
+                candidate.title = AgentConversationHistoryRecord.normalizedText(conversation.title) ?? candidate.title
+                if candidate != next[index] {
+                    next[index] = candidate
+                    changed = true
+                }
             } else {
                 var record = AgentConversationHistoryRecord(
                     identity: identity,
-                    projectID: project.conversationHistoryProjectID, projectName: host.name + ": " + project.name,
+                    projectID: project.conversationHistoryProjectID, projectName: projectName,
                     title: conversation.title, terminalID: terminalID, at: started)
                 record.updatedAt = updated
                 record.endedAt = conversation.endedAt.map { Date(timeIntervalSince1970: $0) }
-                records.append(record)
+                next.append(record)
+                changed = true
             }
         }
-        records.sort(by: Self.ranksBefore)
-        records = Array(records.prefix(Self.maximumRecords))
+        guard changed else { return }
+        next.sort(by: Self.ranksBefore)
+        if next.count > Self.maximumRecords {
+            next = Array(next.prefix(Self.maximumRecords))
+        }
+        guard next != records else { return }
+        records = next
         persistObservedRecords()
     }
 
