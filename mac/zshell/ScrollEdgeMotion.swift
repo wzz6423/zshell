@@ -8,8 +8,14 @@ import QuartzCore
 
 /// Only the layers at the two edges change. Keep layout, scrolling and hit testing in document coordinates.
 final class ScrollEdgeMotion {
-    protocol Container {
+    protocol Container: AnyObject {
         func applyScrollMotion(_ motion: ScrollEdgeMotion)
+        func didResetScrollMotion()
+    }
+
+    private final class WeakContainer {
+        weak var value: Container?
+        init(value: Container) { self.value = value }
     }
 
     enum Item {
@@ -17,6 +23,8 @@ final class ScrollEdgeMotion {
     }
 
     private var scaled: [CALayer: ReferenceWritableKeyPath<CALayer, CATransform3D>] = [:]
+    private var activeContainers: [ObjectIdentifier: WeakContainer] = [:]
+    private(set) var needsDeferredUpdate = false
     private weak var document: NSView?
     private var viewport = NSRect.zero
     private let fadesRows: Bool
@@ -25,12 +33,19 @@ final class ScrollEdgeMotion {
         self.fadesRows = fadesRows
     }
 
+    func register(_ container: Container) {
+        activeContainers[ObjectIdentifier(container)] = WeakContainer(value: container)
+    }
+
     func update(in scroll: NSScrollView, enabled: Bool = true, items: (ScrollEdgeMotion) -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         let previous = scaled
+        let previousContainers = activeContainers
         scaled = [:]
+        activeContainers = [:]
+        needsDeferredUpdate = false
         if enabled, let document = scroll.documentView, !scroll.contentView.bounds.isEmpty,
             document.frame.height + scroll.contentInsets.top + scroll.contentInsets.bottom > scroll.contentView.bounds.height,
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -42,6 +57,9 @@ final class ScrollEdgeMotion {
         for (layer, transform) in previous where scaled[layer] == nil {
             layer[keyPath: transform] = CATransform3DIdentity
             if fadesRows { layer.opacity = 1 }
+        }
+        for (id, container) in previousContainers where activeContainers[id] == nil {
+            container.value?.didResetScrollMotion()
         }
     }
 
@@ -64,6 +82,8 @@ final class ScrollEdgeMotion {
             for row in rows.location ..< NSMaxRange(rows) {
                 if let rowView = table.rowView(atRow: row, makeIfNecessary: false) {
                     apply(rowView, as: .sidebar)
+                } else {
+                    needsDeferredUpdate = true
                 }
             }
         }
@@ -95,12 +115,15 @@ final class ScrollEdgeMotion {
     func apply(_ view: NSView, as item: Item = .content, includingOffscreen: Bool = false) {
         guard !view.isHidden, let document else { return }
         if let container = view as? Container {
-            if intersectsEdge(view) { container.applyScrollMotion(self) }
+            if intersectsEdge(view) {
+                register(container)
+                container.applyScrollMotion(self)
+            }
             return
         }
         let frame = view.superview === document ? view.frame : view.convert(view.bounds, to: document)
         // Long editors and previews can span both edges at once.
-        guard includingOffscreen || viewport.intersects(frame), frame.height < viewport.height / 2 else { return }
+        guard includingOffscreen || viewport.intersects(frame), frame.height > 0, frame.height < viewport.height / 2 else { return }
         let sidebar = item == .sidebar || item == .section
         let top: CGFloat = sidebar ? (viewport.minY > 0.5 ? 64 : 0) : (item == .title ? 24 : 76)
         let bottom: CGFloat = sidebar ? 68 : 76
@@ -123,14 +146,18 @@ final class ScrollEdgeMotion {
         guard let layer = view.layer else { return }
         let anchor: CGFloat = item == .title || item == .section ? 0 : 0.5
         var transform = CATransform3DMakeScale(scale, scale, 1)
-        transform.m41 = (1 - scale) * layer.bounds.width * (anchor - layer.anchorPoint.x)
-        transform.m42 = (1 - scale) * layer.bounds.height * (0.5 - layer.anchorPoint.y)
+        transform.m41 = (1 - scale) * view.bounds.width * (anchor - layer.anchorPoint.x)
+        transform.m42 = (1 - scale) * view.bounds.height * (0.5 - layer.anchorPoint.y)
         // NSTableView resets cell transforms during layout. Scale the row's contents without changing its geometry.
         let key = view is NSTableRowView ? \CALayer.sublayerTransform : \CALayer.transform
         if !CATransform3DEqualToTransform(layer[keyPath: key], transform) { layer[keyPath: key] = transform }
         if fadesRows { layer.opacity = Float(1 - 0.42 * progress * progress) }
         scaled[layer] = key
     }
+}
+
+extension ScrollEdgeMotion.Container {
+    func didResetScrollMotion() {}
 }
 
 extension NSScrollView {
@@ -321,14 +348,25 @@ final class SidebarListScrollView: NSScrollView {
     private var pending = false
     var applyMotion: ((ScrollEdgeMotion) -> Void)?
 
+    // Keep row transforms and history rail geometry locked to the same frame
+    // and transaction as clip-view scrolling; concurrent responsive scrolling
+    // can shift pre-rendered overdraw ahead of main-thread ScrollEdgeMotion updates.
+    override class var isCompatibleWithResponsiveScrolling: Bool { false }
+
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
-        if clipView === contentView { scheduleMotion() }
+        if clipView === contentView { updateMotion() }
     }
 
     override func layout() {
         super.layout()
         scheduleMotion()
+    }
+
+    func updateMotion(scheduleIfDeferred: Bool = true) {
+        guard let applyMotion else { return }
+        motion.update(in: self, enabled: window != nil && !isHiddenOrHasHiddenAncestor, items: applyMotion)
+        if scheduleIfDeferred, motion.needsDeferredUpdate { scheduleMotion() }
     }
 
     // Wait for AppKit to finish recycling table cells and laying out expanded commits.
@@ -338,9 +376,8 @@ final class SidebarListScrollView: NSScrollView {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             defer { pending = false }
-            guard let applyMotion else { return }
             documentView?.layoutSubtreeIfNeeded()
-            motion.update(in: self, enabled: window != nil && !isHiddenOrHasHiddenAncestor, items: applyMotion)
+            updateMotion(scheduleIfDeferred: false)
         }
     }
 }
