@@ -12,6 +12,10 @@ import Foundation
 /// source-control operations without blocking the UI.
 @MainActor
 final class GitStatusModel: nonisolated ObservableObject {
+    /// Posted with the repository root path (`String`) whenever an external
+    /// diff action mutates the index or worktree so sidebars refresh counts.
+    nonisolated static let gitIndexDidChange = Notification.Name("zshell.gitIndexDidChange")
+
     nonisolated struct Entry: Identifiable, Equatable, Sendable {
         var id: String { path }
         /// Relative to the repository root, as porcelain v2 reports it.
@@ -307,6 +311,22 @@ final class GitStatusModel: nonisolated ObservableObject {
     /// Keeps a mutation globally exclusive even if the terminal changes cwd
     /// while its Git process is still running.
     private var runningOperationID: UUID?
+    private var indexChangeObservation: AnyCancellable?
+
+    init() {
+        indexChangeObservation = NotificationCenter.default.publisher(for: Self.gitIndexDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self, self.isRepo, self.remoteEndpoint == nil, !self.rootPath.isEmpty,
+                    let changedRoot = notification.object as? String
+                else { return }
+                let changed = URL(fileURLWithPath: changedRoot).resolvingSymlinksInPath().path
+                let currentRepo = URL(fileURLWithPath: self.repoRoot).resolvingSymlinksInPath().path
+                let currentRoot = URL(fileURLWithPath: self.rootPath).resolvingSymlinksInPath().path
+                guard changed == currentRepo || changed == currentRoot else { return }
+                self.refresh()
+            }
+    }
 
     deinit {
         statusTask?.cancel()

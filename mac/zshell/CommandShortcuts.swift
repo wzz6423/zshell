@@ -330,6 +330,9 @@ enum AppCommand: String, CaseIterable {
     case gitStageFile = "git-stage-file"
     case gitUnstageFile = "git-unstage-file"
     case gitDiscardFile = "git-discard-file"
+    case gitStageHunk = "git-stage-hunk"
+    case gitUnstageHunk = "git-unstage-hunk"
+    case gitDiscardHunk = "git-discard-hunk"
     case gitStageAll = "git-stage-all"
     case gitUnstageAll = "git-unstage-all"
     case gitDiscardAll = "git-discard-all"
@@ -407,7 +410,9 @@ enum AppCommand: String, CaseIterable {
             .insertFilePathInTerminal, .openDiff, .openCommitDiff, .openStashDiff, .openWorktree:
             .files
         case .gitRefresh, .gitInitialize, .gitFetch, .gitPull, .gitPush, .gitSync, .gitCommit, .gitAmend,
-            .gitStageFile, .gitUnstageFile, .gitDiscardFile, .gitStageAll, .gitUnstageAll, .gitDiscardAll,
+            .gitStageFile, .gitUnstageFile, .gitDiscardFile,
+            .gitStageHunk, .gitUnstageHunk, .gitDiscardHunk,
+            .gitStageAll, .gitUnstageAll, .gitDiscardAll,
             .gitCreateBranch, .gitSwitchBranch, .gitDeleteBranch, .gitCreateWorktree, .gitRemoveWorktree,
             .gitStash, .gitStashApply, .gitStashPop, .gitStashDrop, .gitCopyStashReference,
             .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
@@ -590,6 +595,9 @@ enum AppCommand: String, CaseIterable {
         case .gitStageFile: String(localized: "Stage Changes")
         case .gitUnstageFile: String(localized: "Unstage Changes")
         case .gitDiscardFile: String(localized: "Discard Changes")
+        case .gitStageHunk: String(localized: "Stage Hunk")
+        case .gitUnstageHunk: String(localized: "Unstage Hunk")
+        case .gitDiscardHunk: String(localized: "Discard Hunk")
         case .gitStageAll: String(localized: "Stage All Changes")
         case .gitUnstageAll: String(localized: "Unstage All Changes")
         case .gitDiscardAll: String(localized: "Discard All Changes")

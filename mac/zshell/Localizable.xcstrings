@@ -201081,6 +201081,300 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Tệp cần loại trừ (vd: *.lock, dist/)" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Hariç tutulacak dosyalar (ör. *.lock, dist/)" } }
       }
+    },
+    "Stage Hunk": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Stage Hunk" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂存此段" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "暫存此段" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更ブロックをステージ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록 스테이징" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Indexer le bloc" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Änderungsblock vormerken" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Preparar bloque" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Preparar bloco" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiungi blocco allo staging" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Wijzigingsblok klaarzetten" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Добавить блок в индекс" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تجهيز المقطع" } },
+        "th": { "stringUnit": { "state": "translated", "value": "จัดเตรียมส่วนนี้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Stage Bagian" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đưa đoạn vào vùng chờ" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklik Bloğunu Hazırla" } }
+      }
+    },
+    "Unstage Hunk": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Unstage Hunk" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "取消暂存此段" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "取消暫存此段" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更ブロックのステージを解除" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록 스테이징 해제" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Désindexer le bloc" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Vormerkung für Block aufheben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Quitar bloque de preparados" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Retirar bloco da preparação" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Rimuovi blocco dallo staging" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Wijzigingsblok uit staging halen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Убрать блок из индекса" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إلغاء تجهيز المقطع" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ยกเลิกการจัดเตรียมส่วนนี้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Unstage Bagian" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bỏ đoạn khỏi vùng chờ" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bloğun Hazırlamasını Geri Al" } }
+      }
+    },
+    "Discard Hunk": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Discard Hunk" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "丢弃此段" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "丟棄此段" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更ブロックを破棄" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록 버리기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Abandonner le bloc" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Änderungsblock verwerfen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Descartar bloque" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descartar bloco" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scarta blocco" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Wijzigingsblok verwerpen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отменить блок" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تجاهل المقطع" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ละทิ้งส่วนนี้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Buang Bagian" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hủy bỏ đoạn này" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklik Bloğunu At" } }
+      }
+    },
+    "Select Hunk": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Select Hunk" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "选择变更段" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "選擇變更段" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更ブロックを選択" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록 선택" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Sélectionner un bloc" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Änderungsblock auswählen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Seleccionar bloque" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Selecionar bloco" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Seleziona blocco" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Wijzigingsblok selecteren" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выбрать блок" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تحديد المقطع" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เลือกส่วนการเปลี่ยนแปลง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pilih Bagian" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chọn đoạn thay đổi" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklik Bloğunu Seç" } }
+      }
+    },
+    "Dismiss Error": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dismiss Error" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "关闭错误提示" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "關閉錯誤提示" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "エラーを閉じる" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "오류 닫기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Fermer l'erreur" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Fehler schließen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cerrar error" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Dispensar erro" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Chiudi errore" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Fout sluiten" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Закрыть ошибку" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إغلاق الخطأ" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ปิดข้อความข้อผิดพลาด" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tutup Kesalahan" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đóng thông báo lỗi" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Hatayı Kapat" } }
+      }
+    },
+    "Hunk %lld/%lld · %@": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Hunk %lld/%lld · %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "变更段 %lld/%lld · %@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "變更段 %lld/%lld · %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブロック %lld/%lld · %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "블록 %lld/%lld · %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Bloc %lld/%lld · %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Block %lld/%lld · %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Bloque %lld/%lld · %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Bloco %lld/%lld · %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Blocco %lld/%lld · %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Blok %lld/%lld · %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Блок %lld/%lld · %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "المقطع %lld/%lld · %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ส่วน %lld/%lld · %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Bagian %lld/%lld · %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đoạn %lld/%lld · %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Blok %lld/%lld · %@" } }
+      }
+    },
+    "Discard hunk %@ in %@?": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Discard hunk %@ in %@?" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "要丢弃 %2$@ 中的变更段 %1$@ 吗？" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "要丟棄 %2$@ 中的變更段 %1$@ 嗎？" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%2$@ の変更ブロック %1$@ を破棄しますか？" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%2$@의 변경 블록 %1$@을(를) 버리시겠습니까?" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Abandonner le bloc %@ dans %@ ?" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Änderungsblock %@ in %@ verwerfen?" } },
+        "es": { "stringUnit": { "state": "translated", "value": "¿Descartar el bloque %@ en %@?" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descartar o bloco %@ em %@?" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scartare il blocco %@ in %@?" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Wijzigingsblok %@ in %@ verwerpen?" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отменить блок %@ в %@?" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "هل تريد تجاهل المقطع %@ في %@؟" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ละทิ้งส่วน %@ ใน %@ หรือไม่?" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Buang bagian %@ di %@?" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Hủy bỏ đoạn %@ trong %@?" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%2$@ içindeki %1$@ bloğu atılsın mı?" } }
+      }
+    },
+    "This restores the index lines for this hunk and keeps other changes in the file.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This restores the index lines for this hunk and keeps other changes in the file." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "这会仅恢复该变更段对应的暂存区内容，并保留文件中的其他更改。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "這會僅還原該變更段對應的暫存區內容，並保留檔案中的其他變更。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "この変更ブロックのインデックス行のみを復元し、ファイル内の他の変更はそのまま保持します。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 변경 블록의 인덱스 줄만 복원하고 파일의 다른 변경 사항은 유지합니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cette action restaure les lignes de l’index pour ce bloc et conserve les autres modifications du fichier." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Dies stellt die Index-Zeilen für diesen Änderungsblock wieder her und behält andere Änderungen in der Datei bei." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Esto restaura las líneas del índice para este bloque y conserva los demás cambios del archivo." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Isso restaura as linhas do índice para este bloco e mantém as outras alterações no arquivo." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Questo ripristina le righe dell’indice per questo blocco e mantiene le altre modifiche nel file." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Hiermee worden de indexregels voor dit wijzigingsblok hersteld en blijven andere wijzigingen in het bestand behouden." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Это восстановит строки индекса для этого блока и сохранит остальные изменения в файле." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "سيؤدي هذا إلى استعادة أسطر الفهرس لهذا المقطع مع الاحتفاظ بالتغييرات الأخرى في الملف." } },
+        "th": { "stringUnit": { "state": "translated", "value": "การดำเนินการนี้จะคืนค่าบรรทัดจาก index สำหรับส่วนนี้เท่านั้น และเก็บการเปลี่ยนแปลงอื่นในไฟล์ไว้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tindakan ini memulihkan baris indeks untuk bagian ini dan menyimpan perubahan lain dalam file." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Thao tác này sẽ khôi phục các dòng trong vùng chờ cho đoạn này và giữ nguyên các thay đổi khác trong tệp." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu işlem yalnızca bu blok için indeks satırlarını geri yükler ve dosyadaki diğer değişiklikleri korur." } }
+      }
+    },
+    "The hunk is no longer valid. Refresh and try again.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The hunk is no longer valid. Refresh and try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "该变更段已失效，请刷新后重试。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "該變更段已失效，請重新整理後再試。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更ブロックが無効になりました。更新して再試行してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록이 더 이상 유효하지 않습니다. 새로 고친 후 다시 시도하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ce bloc n’est plus valide. Actualisez et réessayez." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Der Änderungsblock ist nicht mehr gültig. Aktualisieren Sie und versuchen Sie es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El bloque ya no es válido. Actualiza e inténtalo de nuevo." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O bloco não é mais válido. Atualize e tente novamente." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Il blocco non è più valido. Aggiorna e riprova." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Het wijzigingsblok is niet meer geldig. Vernieuw en probeer het opnieuw." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Блок больше недействителен. Обновите и повторите попытку." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لم يعد المقطع صالحًا. حدّث وحاول مرة أخرى." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ส่วนนี้ไม่ถูกต้องอีกต่อไป โปรดรีเฟรชแล้วลองอีกครั้ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Bagian ini tidak lagi valid. Muat ulang dan coba lagi." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đoạn này không còn hợp lệ. Hãy làm mới và thử lại." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklik bloğu artık geçerli değil. Yenileyip tekrar deneyin." } }
+      }
+    },
+    "The diff is too large to apply individual hunks.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The diff is too large to apply individual hunks." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "差异内容过大，无法按变更段应用。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "差異內容過大，無法按變更段套用。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "差分が大きすぎるため、変更ブロックごとに適用できません。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "차이 내용이 너무 커서 변경 블록별로 적용할 수 없습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le diff est trop volumineux pour appliquer des blocs individuels." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Der Diff ist zu groß, um einzelne Änderungsblöcke anzuwenden." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El diff es demasiado grande para aplicar bloques individuales." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O diff é grande demais para aplicar blocos individuais." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Il diff è troppo grande per applicare singoli blocchi." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "De diff is te groot om afzonderlijke wijzigingsblokken toe te passen." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Diff слишком велик для применения отдельных блоков." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الفارق كبير جدًا بحيث لا يمكن تطبيق المقاطع الفردية." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ข้อมูล diff ใหญ่เกินไปที่จะนำใช้ทีละส่วน" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Diff terlalu besar untuk menerapkan bagian satu per satu." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Bản diff quá lớn để áp dụng từng đoạn riêng lẻ." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Fark tek tek blokları uygulamak için çok büyük." } }
+      }
+    },
+    "The hunk no longer matches the file. Refresh and try again.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The hunk no longer matches the file. Refresh and try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "该变更段与当前文件内容不再匹配，请刷新后重试。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "該變更段與目前檔案內容不再相符，請重新整理後再試。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更ブロックがファイルと一致しなくなりました。更新して再試行してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록이 더 이상 파일과 일치하지 않습니다. 새로 고친 후 다시 시도하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ce bloc ne correspond plus au fichier. Actualisez et réessayez." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Der Änderungsblock passt nicht mehr zur Datei. Aktualisieren Sie und versuchen Sie es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El bloque ya no coincide con el archivo. Actualiza e inténtalo de nuevo." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O bloco não corresponde mais ao arquivo. Atualize e tente novamente." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Il blocco non corrisponde più al file. Aggiorna e riprova." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Het wijzigingsblok komt niet meer overeen met het bestand. Vernieuw en probeer het opnieuw." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Блок больше не соответствует файлу. Обновите и повторите попытку." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لم يعد المقطع يطابق الملف. حدّث وحاول مرة أخرى." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ส่วนนี้ไม่ตรงกับไฟล์อีกต่อไป โปรดรีเฟรชแล้วลองอีกครั้ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Bagian ini tidak lagi cocok dengan file. Muat ulang dan coba lagi." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đoạn này không còn khớp với tệp. Hãy làm mới và thử lại." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklik bloğu artık dosyayla eşleşmiyor. Yenileyip tekrar deneyin." } }
+      }
+    },
+    "The hunk changed before the action ran. Refresh and try again.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The hunk changed before the action ran. Refresh and try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在执行操作前该变更段已发生变化，请刷新后重试。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "在執行操作前該變更段已發生變化，請重新整理後再試。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "操作を実行する前に変更ブロックが変わりました。更新して再試行してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "작업을 실행하기 전에 변경 블록이 바뀌었습니다. 새로 고친 후 다시 시도하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le bloc a changé avant l’exécution de l’action. Actualisez et réessayez." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Der Änderungsblock wurde geändert, bevor die Aktion ausgeführt wurde. Aktualisieren Sie und versuchen Sie es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El bloque cambió antes de ejecutar la acción. Actualiza e inténtalo de nuevo." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O bloco mudou antes de a ação ser executada. Atualize e tente novamente." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Il blocco è cambiato prima dell’esecuzione dell’azione. Aggiorna e riprova." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Het wijzigingsblok is gewijzigd voordat de actie werd uitgevoerd. Vernieuw en probeer het opnieuw." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Блок изменился до выполнения действия. Обновите и повторите попытку." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تغيّر المقطع قبل تنفيذ الإجراء. حدّث وحاول مرة أخرى." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ส่วนนี้เปลี่ยนไปก่อนที่คำสั่งจะทำงาน โปรดรีเฟรชแล้วลองอีกครั้ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Bagian berubah sebelum tindakan dijalankan. Muat ulang dan coba lagi." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đoạn đã thay đổi trước khi thao tác chạy. Hãy làm mới và thử lại." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "İşlem çalışmadan önce değişiklik bloğu değişti. Yenileyip tekrar deneyin." } }
+      }
+    },
+    "Could not read diff hunks: %@": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not read diff hunks: %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法读取差异变更段：%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法讀取差異變更段：%@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "差分ブロックを読み取れませんでした: %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록을 읽을 수 없습니다: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Impossible de lire les blocs du diff : %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Diff-Blöcke konnten nicht gelesen werden: %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudieron leer los bloques del diff: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não foi possível ler os blocos do diff: %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Impossibile leggere i blocchi del diff: %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Kon diff-blokken niet lezen: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось прочитать блоки diff: %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذّرت قراءة مقاطع الفارق: %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไม่สามารถอ่านส่วนของ diff ได้: %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak dapat membaca bagian diff: %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không thể đọc các đoạn diff: %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Fark blokları okunamadı: %@" } }
+      }
+    },
+    "Could not apply hunk: %@": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not apply hunk: %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法应用变更段：%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法套用變更段：%@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "変更ブロックを適用できませんでした: %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "변경 블록을 적용할 수 없습니다: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Impossible d’appliquer le bloc : %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Änderungsblock konnte nicht angewendet werden: %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudo aplicar el bloque: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não foi possível aplicar o bloco: %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Impossibile applicare il blocco: %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Kon wijzigingsblok niet toepassen: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось применить блок: %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذّر تطبيق المقطع: %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไม่สามารถนำส่วนนี้ไปใช้ได้: %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak dapat menerapkan bagian: %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không thể áp dụng đoạn này: %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Değişiklik bloğu uygulanamadı: %@" } }
+      }
     }
   },
   "version": "1.0"

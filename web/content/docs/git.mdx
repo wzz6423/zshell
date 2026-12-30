@@ -69,6 +69,13 @@ The controls above a diff remember your choices globally:
 
 Use **Previous Change** and **Next Change** in the diff toolbar to jump between change blocks in the current file. The buttons work in both Unified and Split layouts when reading a text diff.
 
+For local, tracked text diffs that are not in Edit mode, have no unsaved edits, and are not historical commits, stashes, untracked files, merge conflicts, images, or PR comments, the diff toolbar also shows a hunk selector (for example **Hunk 1/3 · L42–L58**) along with per-hunk actions:
+
+- **Stage Hunk** and **Discard Hunk** appear on unstaged diffs. **Stage Hunk** applies only that hunk to the index (`git apply --cached --whitespace=nowarn -`); **Discard Hunk** asks for confirmation naming the file and line range before restoring the index lines for that hunk (`git apply --reverse --whitespace=nowarn -`) while keeping other hunks intact.
+- **Unstage Hunk** appears on staged diffs and reverses only that hunk out of the index back to the worktree (`git apply --cached --reverse --whitespace=nowarn -`).
+
+Before applying a hunk, Zshell re-reads the live diff and lets Git check patch context strictly so stale or conflicting hunks fail cleanly with a dismissible error banner instead of corrupting the index. After applying a hunk, the diff reloads and the Git panel refreshes its staged and unstaged counts. On narrow panes, the same hunk selector and actions move into **Diff Options**. You can also run **Stage Hunk**, **Unstage Hunk**, and **Discard Hunk** from **View → Git** or the command palette when a diff pane is focused, and bind custom shortcuts in **Settings → Shortcuts**.
+
 In a local Git text diff, click a line number or drag across line numbers on one side. Choose **Add Selection to Agent Draft** in the toolbar or in Diff Options when the pane is narrow. The draft opens with the file path, version, line range, and selected code. Write your notes there and add more selections as needed. When ready, use **Copy Draft** and **Focus Agent**, then paste and send manually.
 
 Use the **Wrap lines to diff width** toolbar button to read long lines without horizontal scrolling. The same switch is in **Settings → Editor** (`editor.diff-wrap-lines`, default `true`). It applies to all open and new diffs, including historical commits, editable changes, and PR comments; changing it preserves your edit draft.
