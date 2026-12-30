@@ -287,6 +287,30 @@ enum AlacrittyKeyMap {
         }
     }
 
+    private static let bracketedPasteDelimiters: [[UInt8]] = [
+        Array("\u{1b}[201~".utf8),
+        Array("\u{1b}[200~".utf8),
+        Array("\u{9b}201~".utf8),
+        Array("\u{9b}200~".utf8),
+    ]
+
+    /// Strips embedded bracketed-paste delimiters in a single linear pass so
+    /// nested or overlapping payloads (for example `\e[20\e[201~1~`) cannot
+    /// reconstruct a delimiter after inner matches are removed.
+    private static func stripBracketedPasteDelimiters(from bytes: String.UTF8View) -> [UInt8] {
+        var output: [UInt8] = []
+        output.reserveCapacity(bytes.count)
+        for byte in bytes {
+            output.append(byte)
+            guard byte == 0x7e, output.count >= 6 else { continue }
+            for delimiter in bracketedPasteDelimiters where output.suffix(6).elementsEqual(delimiter) {
+                output.removeLast(6)
+                break
+            }
+        }
+        return output
+    }
+
     /// Wraps pasted text in bracketed-paste markers when the program asked for
     /// them, so an editor can tell a paste from fast typing.
     static func paste(_ text: String, mode: AlacrittyTerminalMode) -> [UInt8] {
@@ -297,7 +321,10 @@ enum AlacrittyKeyMap {
             .replacingOccurrences(of: "\r\n", with: "\r")
             .replacingOccurrences(of: "\n", with: "\r")
         guard mode.contains(.bracketedPaste) else { return Array(normalized.utf8) }
-        return Array("\u{1b}[200~".utf8) + Array(normalized.utf8) + Array("\u{1b}[201~".utf8)
+        // Strip interior delimiters before wrapping so pasted content
+        // (including dragged file paths) cannot break out of bracketed paste.
+        let payload = stripBracketedPasteDelimiters(from: normalized.utf8)
+        return Array("\u{1b}[200~".utf8) + payload + Array("\u{1b}[201~".utf8)
     }
 
     static func cursor(up: Bool, mode: AlacrittyTerminalMode) -> [UInt8] {

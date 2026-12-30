@@ -2745,7 +2745,21 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             }
             return
         }
-        let submitRisk = text.contains("\n") || text.contains("\r")
+        handlePasteText(text)
+    }
+
+    /// Flags newlines and raw escape/C1 CSI introducers at the scalar level so
+    /// single-line escape payloads and combining-mark sequences cannot bypass
+    /// unsafe-paste confirmation.
+    static func requiresUnsafePasteConfirmation(for text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            scalar == "\n" || scalar == "\r" || scalar == "\u{1b}" || scalar == "\u{9b}"
+        }
+    }
+
+    func handlePasteText(_ text: String) {
+        guard !isReadOnly else { return }
+        let submitRisk = Self.requiresUnsafePasteConfirmation(for: text)
         guard submitRisk else {
             pasteAIInput(text)
             return
@@ -2886,7 +2900,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         ) as? [URL]
     }
 
-    private static func shellToken(for path: String) -> String {
+    static func shellToken(for path: String) -> String {
         let safe = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-/")
         if !path.isEmpty, path.allSatisfy({ safe.contains($0) }) {
             return path
