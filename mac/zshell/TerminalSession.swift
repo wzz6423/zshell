@@ -32,6 +32,7 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
                 cancelPromptQueueDispatch()
                 promptQueueBar.setPaneVisible(false)
                 AgentAutomationMonitor.shared.unregister(self)
+                NotificationCenter.default.post(name: TerminalBroadcastController.eligibilityDidChange, object: self)
             }
         }
     }
@@ -76,6 +77,14 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     private(set) var backgroundSleepTimer: Timer?
     private(set) var isBackgroundSleeping = false
     var isReadOnly: Bool { surface.isReadOnly }
+    var isBroadcastWritable: Bool {
+        guard !hasExited, !isTerminating, !isReadOnly else { return false }
+        if let remoteConnection {
+            let status = remoteStatus ?? remoteConnection.status
+            return status.state == .connected && status.activeClientID == remoteConnection.clientID.uuidString.lowercased()
+        }
+        return true
+    }
     let reconnectedToPersistentPTY: Bool
     var persistentSessionID: UUID? { persistentPTY == nil ? nil : id }
     let remoteConnection: RemoteSessionConnection?
@@ -103,7 +112,14 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
     private var cachedShellPid: pid_t?
     private var lastHistorySnapshot: String?
     private var clearedHistorySequence: UInt64?
-    private(set) var isTerminating = false
+    private(set) var isTerminating = false {
+        didSet {
+            if isTerminating != oldValue {
+                NotificationCenter.default.post(name: TerminalBroadcastController.eligibilityDidChange, object: self)
+            }
+        }
+    }
+    private var lastRemoteBroadcastWritable: Bool?
     private var teardownTask: Task<Void, Never>?
     private let persistentPTY: PersistentPTY?
     private var preservesLaunchArtifacts = false
@@ -372,6 +388,11 @@ final class TerminalSession: NSObject, nonisolated ObservableObject, nonisolated
             self?.refreshTerminalProfile()
             if status.state != .connected || status.activeClientID != remoteConnection?.clientID.uuidString.lowercased() {
                 self?.cancelClipboardPaste()
+            }
+            let remoteWritable = status.state == .connected && status.activeClientID == remoteConnection?.clientID.uuidString.lowercased()
+            if let self, self.lastRemoteBroadcastWritable != remoteWritable {
+                self.lastRemoteBroadcastWritable = remoteWritable
+                NotificationCenter.default.post(name: TerminalBroadcastController.eligibilityDidChange, object: self)
             }
         }
 

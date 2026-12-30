@@ -141,6 +141,7 @@ enum SessionSnapshot {
 @MainActor final class TerminalSession: ObservableObject {
     let id = UUID()
     let title = "zsh"
+    var isBroadcastWritable = true
     var currentDirectoryPath: String? = NSTemporaryDirectory()
     let surface = FixtureTerminalSurface()
     let overlayScrollbar = NSView()
@@ -159,6 +160,25 @@ enum ProjectTabMarkerColor: String, CaseIterable { case blue }
 @MainActor final class ZshellAutomationEventHub {
     static let shared = ZshellAutomationEventHub()
     func topologyChanged() {}
+}
+
+enum TerminalReadOnlyController {
+    static let didChange = Notification.Name("fixture.readOnlyDidChange")
+}
+
+@MainActor final class TerminalBroadcastController {
+    static let shared = TerminalBroadcastController()
+    static let eligibilityDidChange = Notification.Name("fixture.broadcastEligibilityDidChange")
+    func canToggle(_ tab: PaneTab?) -> Bool {
+        guard let tab else { return false }
+        return tab.isBroadcastInputEnabled || (AppSettings.shared.isCommandEnabled(.broadcastInput) && tab.canEnableBroadcastInput)
+    }
+    @discardableResult
+    func toggle(_ tab: PaneTab?) -> Bool {
+        guard let tab, canToggle(tab) else { return false }
+        tab.isBroadcastInputEnabled.toggle()
+        return true
+    }
 }
 
 @MainActor final class FileTab: ObservableObject {

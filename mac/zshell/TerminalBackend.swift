@@ -241,6 +241,11 @@ protocol TerminalBackendSurface: NSView {
     /// Let each backend apply its existing bracketed-paste encoding once.
     @discardableResult func sendPaste(_ text: String) -> Bool
 
+    /// Receives synchronized input from a sibling pane without re-broadcasting.
+    func receiveBroadcastKeyDown(_ event: NSEvent)
+    func receiveBroadcastText(_ text: String)
+    func receiveBroadcastPaste(_ text: String)
+
     /// Submits the current terminal input as a Return key rather than pasted text.
     @discardableResult func sendEnter() -> Bool
 
@@ -334,6 +339,9 @@ extension TerminalBackendSurface {
     var logContentRevision: UInt64 { 0 }
     var findMatchesNewestFirst: Bool { false }
     func revealLogMatch(needle: String, occurrence: Int, total: Int) -> Bool? { nil }
+    func receiveBroadcastKeyDown(_ event: NSEvent) {}
+    func receiveBroadcastText(_ text: String) {}
+    func receiveBroadcastPaste(_ text: String) {}
 }
 
 /// Sends command chords to the focused terminal before AppKit can resolve

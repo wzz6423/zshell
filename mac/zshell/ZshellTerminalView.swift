@@ -30,6 +30,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     private(set) var inputGeneration: UInt64 = 0
     private var suppressedInputKeyUps = Set<UInt16>()
     private var pressedInputKeys = Set<UInt16>()
+    private var broadcastHandledInKeyDown = false
     var isReadOnly = false {
         didSet {
             guard isReadOnly != oldValue else { return }
@@ -277,6 +278,30 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     @discardableResult
     func sendPaste(_ text: String) -> Bool {
         sendText(text)
+    }
+
+    func receiveBroadcastKeyDown(_ event: NSEvent) {
+        guard !isReadOnly,
+            let bytes = AlacrittyKeyMap.bytes(
+                for: event,
+                mode: [],
+                optionAsAlt: AppSettings.shared.macosOptionAsAlt,
+                shiftEnterNewline: AppSettings.shared.shiftEnterNewline
+            ),
+            !bytes.isEmpty
+        else { return }
+        let escaped = bytes.map { String(format: "\\x%02x", $0) }.joined()
+        _ = performBindingAction("text:" + escaped)
+    }
+
+    func receiveBroadcastText(_ text: String) {
+        guard !isReadOnly, !text.isEmpty else { return }
+        _ = sendText(text)
+    }
+
+    func receiveBroadcastPaste(_ text: String) {
+        guard !isReadOnly, !text.isEmpty else { return }
+        _ = sendPaste(text)
     }
 
     func clearScreen() {
@@ -865,7 +890,20 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             promptInputStart = nil
         }
         if !hasMarkedText() { events?.terminalWillSendKey(event) }
+        let shouldBroadcastKey =
+            !hasMarkedText()
+            && AlacrittyKeyMap.bytes(
+                for: event,
+                mode: [],
+                optionAsAlt: AppSettings.shared.macosOptionAsAlt,
+                shiftEnterNewline: AppSettings.shared.shiftEnterNewline
+            ) != nil
+        if shouldBroadcastKey { broadcastHandledInKeyDown = true }
+        defer { broadcastHandledInKeyDown = false }
         super.keyDown(with: event)
+        if shouldBroadcastKey {
+            TerminalBroadcastController.shared.broadcastKeyDown(event, from: self)
+        }
     }
 
     override func insertText(_ string: Any, replacementRange range: NSRange) {
@@ -880,13 +918,19 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             // Ghostty's IME handler needs the current NSEvent, which may be
             // gone by the time cursor movement acknowledges this commit.
             if aiInputEditor.deferWhileBusy({ [weak self] in self?.pasteAIInput(text) })
-                || aiInputEditor.replaceSelection(then: { [weak self] in self?.sendText(text) })
+                || aiInputEditor.replaceSelection(then: { [weak self] in
+                    guard let self, self.sendText(text) else { return }
+                    TerminalBroadcastController.shared.broadcastText(text, from: self)
+                })
             {
                 return
             }
         }
         activatePendingPromptSelection()
         super.insertText(string, replacementRange: range)
+        if !text.isEmpty, !broadcastHandledInKeyDown {
+            TerminalBroadcastController.shared.broadcastText(text, from: self)
+        }
     }
 
     override func keyUp(with event: NSEvent) {
@@ -936,13 +980,35 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             return
         }
         activatePendingPromptSelection()
+        if TerminalBroadcastController.shared.isBroadcasting(from: self),
+            let text = NSPasteboard.general.string(forType: .string), !text.isEmpty
+        {
+            if text.contains("\n") || text.contains("\r") || text.contains("\u{1b}[201~") {
+                let generation = inputGeneration
+                events?.terminalDidRequestClipboardConfirmation(
+                    TerminalClipboardRequest(kind: .unsafePaste, contents: text) { [weak self] approved in
+                        guard approved, let self, !self.isReadOnly, self.inputGeneration == generation else { return }
+                        self.pasteAIInput(text)
+                    }
+                )
+                return
+            }
+            super.paste(sender)
+            TerminalBroadcastController.shared.broadcastPaste(text, from: self)
+            return
+        }
         super.paste(sender)
     }
 
     private func pasteAIInput(_ text: String) {
         guard !isReadOnly else { return }
-        if !aiInputEditor.replaceSelection(then: { [weak self] in self?.sendText(text) }) {
-            sendText(text)
+        if !aiInputEditor.replaceSelection(then: { [weak self] in
+            guard let self, self.sendText(text) else { return }
+            TerminalBroadcastController.shared.broadcastPaste(text, from: self)
+        }) {
+            if sendText(text) {
+                TerminalBroadcastController.shared.broadcastPaste(text, from: self)
+            }
         }
     }
 
@@ -1182,13 +1248,22 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         if events?.terminalHandleFileDrop(
             urls,
             paste: { [weak self] text in
-                self?.sendPaste(text + " ")
+                guard let self else { return }
+                let dropped = text + " "
+                if self.sendPaste(dropped) {
+                    TerminalBroadcastController.shared.broadcastPaste(dropped, from: self)
+                }
             }) == true
         {
             return true
         }
         let text = urls.map { Self.shellToken(for: $0.path) }.joined(separator: " ")
-        return sendPaste(text + " ")
+        let dropped = text + " "
+        if sendPaste(dropped) {
+            TerminalBroadcastController.shared.broadcastPaste(dropped, from: self)
+            return true
+        }
+        return false
     }
 
     override func otherMouseDown(with event: NSEvent) {

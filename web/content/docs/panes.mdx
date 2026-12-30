@@ -62,6 +62,14 @@ To make the active split stand out, enable **Settings → Appearance → Panes �
 
 Choose **Window → Tabs → Flash Focused Pane** or run **Flash Focused Pane** from the command palette to briefly highlight the focused pane in the current window's split layout. It has no default shortcut, supports Quick Terminal, and switches to a static highlight when macOS **Reduce Motion** is enabled.
 
+## Broadcast input
+
+When a tab has two or more live writable terminal panes, choose **Terminal → Broadcast Input to All Panes**, right-click a terminal pane, or run **Broadcast Input to All Panes** from the command palette to send typing, control keys, and approved pastes to every participating pane at once.
+
+Participating panes show an amber border and a broadcast icon in the pane header (or a **Broadcast** badge in Quick Terminal, which has no pane header bar). While broadcasting is active, the window header shows a stop button beside the exit-zoom button. Broadcast state is never saved across restarts.
+
+Read-only panes, exited or terminating sessions, and disconnected or non-controlling shared remote panes are skipped and do not show the broadcast indicator. Broadcasting automatically turns off when you zoom a pane, disable **Broadcast Input to All Panes** in **Settings → Shortcuts**, or when fewer than two live writable terminal panes remain. Multiline pastes are broadcast only after you approve the confirmation warning. The command has no default shortcut; bind or disable it in **Settings → Shortcuts**.
+
 ## Zoom and resize
 
 <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Return</kbd> zooms the focused pane to fill

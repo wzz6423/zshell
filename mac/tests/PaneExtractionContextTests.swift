@@ -5,9 +5,19 @@ import Foundation
 @MainActor final class TerminalSession: ObservableObject {
     nonisolated let id = UUID()
     let title: String
+    var isBroadcastWritable = true
 
     init(_ title: String) { self.title = title }
 }
+
+enum AppCommand: String { case broadcastInput }
+@MainActor final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+    @Published var disabledCommands: Set<AppCommand> = []
+    func isCommandEnabled(_ command: AppCommand) -> Bool { !disabledCommands.contains(command) }
+}
+enum TerminalReadOnlyController { static let didChange = Notification.Name("fixture.readOnlyDidChange") }
+enum TerminalBroadcastController { static let eligibilityDidChange = Notification.Name("fixture.broadcastEligibilityDidChange") }
 
 @MainActor final class FileTab: ObservableObject {
     nonisolated let id = UUID()

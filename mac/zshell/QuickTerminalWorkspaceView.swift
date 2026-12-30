@@ -98,6 +98,16 @@ final class QuickTerminalWorkspaceView: NSView {
         super.init(frame: .zero)
         tab.$layout.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateLayout() }.store(in: &observations)
         tab.$focusedPaneID.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateFocus() }.store(in: &observations)
+        tab.$isBroadcastInputEnabled.dropFirst().sink { [weak self] enabled in
+            self?.updateFocusOverlays(isBroadcastEnabled: enabled)
+        }.store(in: &observations)
+        tab.$isZoomed.dropFirst().sink { [weak self] zoomed in
+            self?.updateFocusOverlays(isZoomed: zoomed)
+        }.store(in: &observations)
+        NotificationCenter.default.publisher(for: TerminalReadOnlyController.didChange)
+            .sink { [weak self] _ in self?.updateFocusOverlays() }.store(in: &observations)
+        NotificationCenter.default.publisher(for: TerminalBroadcastController.eligibilityDidChange)
+            .sink { [weak self] _ in self?.updateFocusOverlays() }.store(in: &observations)
         AppSettings.shared.$terminalPaddingColor.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main).sink { [weak self] _ in
                 guard let self else { return }
@@ -175,6 +185,9 @@ final class QuickTerminalWorkspaceView: NSView {
             closeAction()
         } else if matches(event, .togglePaneZoom) {
             tab.toggleZoom()
+        } else if matches(event, .broadcastInput) {
+            guard TerminalBroadcastController.shared.canToggle(tab) else { return false }
+            return TerminalBroadcastController.shared.toggle(tab)
         } else if matches(event, .equalizePanes) {
             tab.equalize()
         } else if matches(event, .resizePaneLeft) {
@@ -335,12 +348,20 @@ final class QuickTerminalWorkspaceView: NSView {
         }
     }
 
-    private func updateFocusOverlays() {
+    private func updateFocusOverlays(isBroadcastEnabled: Bool? = nil, isZoomed: Bool? = nil) {
         let isSplit = tab.hasMultiplePanes
+        let broadcastingTab = (isBroadcastEnabled ?? tab.isBroadcastInputEnabled) && !(isZoomed ?? tab.isZoomed)
         for pane in tab.allPanes {
             guard let overlay = focusOverlays[pane.id] else { continue }
             overlay.setSplitLayout(isSplit)
             overlay.setFocused(pane.id == tab.focusedPaneID)
+            let isParticipant: Bool
+            if broadcastingTab, case .session(let session) = pane.content {
+                isParticipant = session.isBroadcastWritable
+            } else {
+                isParticipant = false
+            }
+            overlay.setBroadcasting(isParticipant, showsBadge: isParticipant)
         }
     }
 }

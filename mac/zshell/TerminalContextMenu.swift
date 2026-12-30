@@ -95,6 +95,9 @@ enum TerminalContextMenu {
         if AppSettings.shared.isCommandEnabled(.readOnly) || surface.isReadOnly {
             menu.addItem(TerminalReadOnlyController.shared.menuItem(for: surface))
         }
+        if let broadcastItem = TerminalBroadcastController.shared.contextMenuItem(for: surface) {
+            menu.addItem(broadcastItem)
+        }
         if AppSettings.shared.isCommandEnabled(.nextCommandNotification)
             || (surface.events as? TerminalSession)?.nextCommandNotification != nil
         {

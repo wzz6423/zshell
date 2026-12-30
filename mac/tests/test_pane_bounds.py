@@ -71,6 +71,7 @@ final class Project {
 final class PaneTab: ObservableObject {
     @Published var focusedPaneID = UUID()
     func focusPane(_ id: UUID) { focusedPaneID = id }
+    func isBroadcastParticipant(content: PaneContent) -> Bool { false }
 }
 final class TerminalSession: ObservableObject {
     let title = "wzz@MacBook-Pro:~/a-very-long-project-path"
@@ -155,6 +156,7 @@ struct MaterialFileIconView: View {
 }
 struct PaneFocusRing: View {
     let isFocused: Bool
+    var isBroadcasting = false
     var body: some View { Rectangle().stroke(Color.blue) }
 }
 enum TooltipEdge { case below }

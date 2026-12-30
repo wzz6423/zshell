@@ -1488,6 +1488,28 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         write(AlacrittyKeyMap.paste(text, mode: terminalMode))
     }
 
+    func receiveBroadcastKeyDown(_ event: NSEvent) {
+        guard !isReadOnly,
+            let bytes = AlacrittyKeyMap.bytes(
+                for: event,
+                mode: terminalMode,
+                optionAsAlt: AppSettings.shared.macosOptionAsAlt,
+                shiftEnterNewline: AppSettings.shared.shiftEnterNewline
+            )
+        else { return }
+        _ = write(bytes)
+    }
+
+    func receiveBroadcastText(_ text: String) {
+        guard !isReadOnly, !text.isEmpty else { return }
+        if sendText(text) { scheduleRender(force: true) }
+    }
+
+    func receiveBroadcastPaste(_ text: String) {
+        guard !isReadOnly, !text.isEmpty else { return }
+        if sendPaste(text) { scheduleRender(force: true) }
+    }
+
     @discardableResult
     func sendEnter() -> Bool {
         write([0x0d])
@@ -1934,7 +1956,9 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
             optionAsAlt: AppSettings.shared.macosOptionAsAlt,
             shiftEnterNewline: AppSettings.shared.shiftEnterNewline
         ) {
-            write(bytes)
+            if write(bytes) {
+                TerminalBroadcastController.shared.broadcastKeyDown(event, from: self)
+            }
             return
         }
 
@@ -2720,10 +2744,12 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     private func pasteAIInput(_ text: String) {
         guard !isReadOnly else { return }
         if !aiInputEditor.replaceSelection(then: { [weak self] in
-            guard let self else { return }
-            self.write(AlacrittyKeyMap.paste(text, mode: self.terminalMode))
+            guard let self, self.write(AlacrittyKeyMap.paste(text, mode: self.terminalMode)) else { return }
+            TerminalBroadcastController.shared.broadcastPaste(text, from: self)
         }) {
-            write(AlacrittyKeyMap.paste(text, mode: terminalMode))
+            if write(AlacrittyKeyMap.paste(text, mode: terminalMode)) {
+                TerminalBroadcastController.shared.broadcastPaste(text, from: self)
+            }
         }
     }
 
@@ -2811,7 +2837,11 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         if events?.terminalHandleFileDrop(
             urls,
             paste: { [weak self] text in
-                self?.sendPaste(text + " ")
+                guard let self else { return }
+                let dropped = text + " "
+                if self.sendPaste(dropped) {
+                    TerminalBroadcastController.shared.broadcastPaste(dropped, from: self)
+                }
             }) == true
         {
             return true
@@ -2821,7 +2851,12 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         // A drop is semantically a paste, not simulated typing. Image-aware
         // TUIs such as Grok only inspect dropped paths when bracketed paste
         // identifies the complete payload as one event.
-        return sendPaste(text + " ")
+        let dropped = text + " "
+        if sendPaste(dropped) {
+            TerminalBroadcastController.shared.broadcastPaste(dropped, from: self)
+            return true
+        }
+        return false
     }
 
     private func fileURLs(_ sender: any NSDraggingInfo) -> [URL]? {
@@ -2949,7 +2984,9 @@ extension AlacrittyTerminalView: NSTextInputClient {
         pendingPromptCaret = nil
         clearActivePromptSelection()
         guard !text.isEmpty else { return }
-        write(Array(text.utf8))
+        if write(Array(text.utf8)) {
+            TerminalBroadcastController.shared.broadcastText(text, from: self)
+        }
         scheduleRender(force: true)
     }
 

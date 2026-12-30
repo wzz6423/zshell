@@ -1817,6 +1817,18 @@ final class TerminalManager: nonisolated ObservableObject {
         PaneFocusRingView.postFlash(in: window)
     }
 
+    static var isBroadcastInputEnabled: Bool {
+        paneCommandTarget?.isBroadcastInputEnabled == true
+    }
+
+    static var canToggleBroadcastInput: Bool {
+        TerminalBroadcastController.shared.canToggle(paneCommandTarget)
+    }
+
+    static func toggleBroadcastInput() {
+        _ = TerminalBroadcastController.shared.toggle(paneCommandTarget)
+    }
+
     func togglePaneZoom() { performPaneCommand(.togglePaneZoom) { $0.toggleZoom() } }
     func exitPaneZoom() {
         guard let tab = selectedProject?.selectedTab, tab.isZoomed else { return }

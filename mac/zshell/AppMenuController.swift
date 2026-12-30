@@ -280,6 +280,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         let readOnly = TerminalReadOnlyController.shared.menuItem()
         terminal.addItem(readOnly)
         titleUpdates.append { readOnly.title = String(localized: "Read Only") }
+        let broadcastInput = TerminalBroadcastController.shared.menuItem()
+        terminal.addItem(broadcastInput)
+        titleUpdates.append { TerminalBroadcastController.shared.refresh(broadcastInput) }
         let nextCommandNotification = TerminalNextCommandNotificationController.shared.menuItem()
         terminal.addItem(nextCommandNotification)
         titleUpdates.append { TerminalNextCommandNotificationController.shared.refresh(nextCommandNotification) }

@@ -146,6 +146,22 @@ struct PaletteCommand: Identifiable {
         ]
     }
 
+    @MainActor static func broadcastInputCommands() -> [PaletteCommand] {
+        guard TerminalManager.canToggleBroadcastInput else { return [] }
+        let isEnabled = TerminalManager.isBroadcastInputEnabled
+        let title = AppCommand.broadcastInput.title
+        let stateLabel = isEnabled ? String(localized: "On") : String(localized: "Off")
+        return [
+            PaletteCommand(
+                id: AppCommand.broadcastInput.rawValue,
+                verbatimTitle: title,
+                systemImage: "dot.radiowaves.left.and.right",
+                subtitle: stateLabel,
+                searchText: "\(title) \(stateLabel) broadcast synchronize panes"
+            ) { TerminalManager.toggleBroadcastInput() }
+        ]
+    }
+
     /// Built-in command copy is a localized resource. Runtime content such as
     /// shell-provided session titles uses the explicitly verbatim initializer.
     init(
@@ -509,6 +525,7 @@ struct CommandPaletteView: View {
         items.append(contentsOf: PaletteCommand.rotatePaneCommands())
         items.append(contentsOf: PaletteCommand.windowAlwaysOnTopCommands(for: manager))
         items.append(contentsOf: PaletteCommand.flashFocusedPaneCommands())
+        items.append(contentsOf: PaletteCommand.broadcastInputCommands())
 
         if TerminalCopyModeController.shared.canOpen(in: manager) {
             items.append(

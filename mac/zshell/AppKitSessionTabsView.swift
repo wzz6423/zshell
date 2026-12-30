@@ -35,6 +35,8 @@ final class MainHeaderNSView: NSView {
     private let rightButton = WorkspaceChromeButton(symbol: "sidebar.right", label: AppCommand.toggleRightSidebar.title)
     private let zoomButton = WorkspaceChromeButton(
         symbol: "arrow.down.forward.and.arrow.up.backward", label: String(localized: "Exit Pane Zoom (⇧⌘↩)"))
+    private let broadcastButton = WorkspaceChromeButton(
+        symbol: "dot.radiowaves.left.and.right", label: String(localized: "Stop Broadcasting Input"))
     private let dropTarget = HeaderDropTargetView(frame: .zero)
     private var observations: [AnyCancellable] = []
     private var refreshScheduled = false
@@ -51,11 +53,16 @@ final class MainHeaderNSView: NSView {
         self.presentsWindowOverlay = presentsWindowOverlay
         super.init(frame: .zero)
         addSubview(windowDrag)
-        for view in [strip, leftButton, rightButton, zoomButton] { addSubview(view) }
+        for view in [strip, leftButton, rightButton, zoomButton, broadcastButton] { addSubview(view) }
         addSubview(dropTarget)
+        broadcastButton.identifier = .init("main-header-broadcast-button")
         leftButton.onAction = { [weak manager] in manager?.toggleLeftSidebar() }
         rightButton.onAction = { [weak manager] in manager?.toggleSidebar() }
         zoomButton.onAction = { [weak manager] in manager?.exitPaneZoom() }
+        broadcastButton.onAction = { [weak manager] in
+            guard let tab = manager?.selectedProject?.selectedTab, tab.isBroadcastInputEnabled else { return }
+            tab.isBroadcastInputEnabled = false
+        }
         strip.onWidthChange = { [weak self] in self?.needsLayout = true }
         if presentsWindowOverlay {
             // Published emits before the old panes move into the parking host and release their drawables.
@@ -74,6 +81,8 @@ final class MainHeaderNSView: NSView {
             manager.objectWillChange.eraseToAnyPublisher(),
             AppSettings.shared.objectWillChange.eraseToAnyPublisher(),
             Theme.changes.objectWillChange.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: AppLocalization.didChange)
+                .map { _ in () }.eraseToAnyPublisher(),
         ] {
             publisher.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.scheduleRefresh() }
                 .store(in: &observations)
@@ -219,6 +228,17 @@ final class MainHeaderNSView: NSView {
             symbol: "arrow.down.forward.and.arrow.up.backward", label: shortcut.map { "\(zoomTitle) (\($0))" } ?? zoomTitle,
             pointSize: 12 * scale)
         zoomButton.contentTintColor = Theme.accent
+        let isBroadcasting = project?.selectedTab?.isBroadcastInputEnabled == true
+        broadcastButton.isHidden = !isBroadcasting
+        let stopBroadcastTitle = String(localized: "Stop Broadcasting Input")
+        let broadcastShortcut =
+            AppSettings.shared.isCommandEnabled(.broadcastInput)
+            ? AppSettings.shared.resolvedCommandShortcut(for: .broadcastInput)?.displayString : nil
+        let broadcastLabel = broadcastShortcut.map { "\(stopBroadcastTitle) (\($0))" } ?? stopBroadcastTitle
+        broadcastButton.configure(
+            symbol: "dot.radiowaves.left.and.right", label: broadcastLabel, pointSize: 12 * scale)
+        broadcastButton.toolTip = broadcastLabel
+        broadcastButton.contentTintColor = .systemOrange
         strip.configure(manager: manager, project: project, tabDrag: tabDrag)
         strip.isHidden = project == nil
         needsLayout = true
@@ -241,7 +261,7 @@ final class MainHeaderNSView: NSView {
             left += buttonSide + 6
         }
         var right = bounds.width - 8
-        for button in [rightButton, zoomButton] where !button.isHidden {
+        for button in [rightButton, zoomButton, broadcastButton] where !button.isHidden {
             right -= buttonSide
             button.frame = NSRect(x: right, y: y, width: buttonSide, height: buttonSide)
             right -= 6

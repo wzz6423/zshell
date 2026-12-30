@@ -484,6 +484,7 @@ private struct PaneView: View {
                     PaneHeaderRepresentable(
                         content: pane.content,
                         isFocused: isFocused,
+                        isBroadcasting: tab.isBroadcastParticipant(content: pane.content),
                         allowsMove: allowsMove,
                         focus: focus,
                         onMove: onMove,
@@ -500,9 +501,12 @@ private struct PaneView: View {
                 // content background matches the surrounding gaps, so square
                 // content corners blend in and only the rounded stroke reads.
                 .overlay {
-                    PaneFocusRing(isFocused: isFocused)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    PaneFocusRing(
+                        isFocused: isFocused,
+                        isBroadcasting: tab.isBroadcastParticipant(content: pane.content)
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             } else {
                 content
