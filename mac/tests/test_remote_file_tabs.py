@@ -33,6 +33,19 @@ def main():
         ssh = temporary / "fixture-ssh"
         ssh.write_text("#!/bin/sh\nfor argument do command=\"$argument\"; done\nexec /bin/sh -c \"$command\"\n")
         ssh.chmod(0o700)
+        pid_file = temporary / "capability.pid"
+        sleeping_ssh = temporary / "sleeping-ssh"
+        sleeping_ssh.write_text(
+            "#!/bin/sh\n"
+            "input=$(cat)\n"
+            "if printf '%s\\n' \"$input\" | /usr/bin/grep -Eq '\"operation\"[[:space:]]*:[[:space:]]*\"capabilities\"'; then\n"
+            f"  printf '%s\\n' \"$$\" > '{pid_file}.tmp' && mv '{pid_file}.tmp' '{pid_file}'\n"
+            "  exec sleep 30\n"
+            "fi\n"
+            "for argument do command=\"$argument\"; done\n"
+            "printf '%s' \"$input\" | /bin/sh -c \"$command\"\n"
+        )
+        sleeping_ssh.chmod(0o700)
         home = temporary / "home"
         config = home / ".config/zshell-dev"
         config.mkdir(parents=True)
@@ -41,7 +54,7 @@ def main():
         fixture.mkdir()
         environment = {key: value for key, value in os.environ.items() if not key.startswith("ZSHELL_")}
         environment.update(HOME=str(home), CFFIXED_USER_HOME=str(home), ZDOTDIR=str(home), ZSHELL_SSH_AGENT_RESOLVED="1")
-        subprocess.run([str(binary), str(fixture), str(ssh)], cwd=ROOT, env=environment, check=True, timeout=60)
+        subprocess.run([str(binary), str(fixture), str(ssh), str(sleeping_ssh), str(pid_file)], cwd=ROOT, env=environment, check=True, timeout=60)
 
 
 if __name__ == "__main__":

@@ -153,14 +153,20 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
 
     private func refreshRemoteCapability() {
         capabilityTask?.cancel()
+        capabilityTask = nil
         remoteCanSave = false
         guard !isClosed, AppSettings.shared.remoteFileWritesEnabled, case .remote(let remote) = source else { return }
         let service = remoteFiles
         capabilityTask = Task { [weak self] in
             defer { if !Task.isCancelled { self?.capabilityTask = nil } }
-            let supported = await Task.detached(priority: .utility) {
+            let probe = Task.detached(priority: .utility) {
                 (try? service.capabilities(source: remote).save) == true
-            }.value
+            }
+            let supported = await withTaskCancellationHandler {
+                await probe.value
+            } onCancel: {
+                probe.cancel()
+            }
             guard let self, !Task.isCancelled, !self.isClosed else { return }
             self.remoteCanSave = supported
             if !supported { self.saveError = RemoteFileService.Failure.unsupported.localizedDescription }
@@ -474,16 +480,23 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
                 }
                 // Remote content never passes a remote path into local Quick Look or Markdown I/O.
                 let loaded = Self.loadedContent(path: expectedPath, result: .data(data))
-                guard case .text = loaded.content else { self.content = loaded.content; return }
-                self.remoteBaseline = snapshot
+                if draft != nil, case .unavailable(let failure) = loaded.content {
+                    self.saveError = failure
+                    return
+                }
+                if draft != nil {
+                    guard case .text = loaded.content else {
+                        self.saveError = String(localized: "Could not read file")
+                        return
+                    }
+                }
+                if case .text = loaded.content {
+                    self.remoteBaseline = snapshot
+                } else {
+                    self.remoteBaseline = nil
+                }
                 guard draft != nil || !self.matches(loaded) else { return }
-                self.content = loaded.content
-                self.text = loaded.text
-                self.savedText = loaded.text
-                self.imageData = loaded.imageData
-                self.isDirty = false
-                self.saveError = nil
-                self.reloadRevision &+= 1
+                self.install(loaded)
             } catch is CancellationError {} catch {
                 guard !self.isClosed, self.reloadGeneration == generation, self.path == expectedPath else { return }
                 if draft != nil {

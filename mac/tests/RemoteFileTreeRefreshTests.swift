@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Darwin
 import Foundation
 
 private struct TestFailure: Error, CustomStringConvertible {
@@ -626,11 +627,49 @@ private nonisolated final class CapabilityFixture: @unchecked Sendable {
     print("PASS local-independent remote relative paths, absolute/tilde/root paths, Unicode, traversal, stale hosts and drafts")
 }
 
+@MainActor private func capabilityProbeCancellation(_ sleepingSSH: URL, _ pidFile: URL) async throws {
+    try? FileManager.default.removeItem(at: pidFile)
+    let model = FileTreeModel(
+        remoteListing: { _, _ in [] },
+        remoteCapabilitiesProbe: { source in
+            try RemoteFileService(transport: OpenSSHTransport(executableURL: sleepingSSH, timeout: 15)).capabilities(source: source)
+        })
+    model.configureRemote(try SSHEndpoint(host: "fixture.invalid"))
+    model.sync(root: "~/repo")
+    model.refreshRemoteWriteCapabilities(enabled: true)
+    var probePID: pid_t = 0
+    defer {
+        model.configureRemote(nil)
+        if probePID > 0 { _ = Darwin.kill(probePID, SIGKILL) }
+    }
+    try await eventually("sleeping capability probe start") {
+        guard let raw = try? String(contentsOf: pidFile, encoding: .utf8),
+            let parsed = pid_t(raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+            parsed > 0
+        else { return false }
+        probePID = parsed
+        return Darwin.kill(parsed, 0) == 0
+    }
+    let started = ContinuousClock.now
+    model.configureRemote(nil)
+    try await eventually("sleeping capability probe termination") {
+        Darwin.kill(probePID, 0) != 0 && errno == ESRCH
+    }
+    let elapsed = ContinuousClock.now - started
+    probePID = 0
+    try require(elapsed < .seconds(2), "Clearing remote endpoint terminates sleeping SSH capability probe within 2s")
+    try require(
+        model.remoteCapabilities == nil && model.remoteWriteError == nil,
+        "Cancelled capability probe leaves capabilities and write error cleared")
+    print("PASS sleeping SSH capability probe cancelled promptly by configureRemote(nil)")
+}
+
 @main struct RemoteFileTreeRefreshTests {
     @MainActor static func main() async throws {
         setbuf(stdout, nil)
         setbuf(stderr, nil)
         try require(CommandLine.arguments.count == 3, "Pass a temporary fixture directory and SSH executable")
+        let temporary = URL(fileURLWithPath: CommandLine.arguments[1])
         try await cachedRootAndThrottle()
         try await expandedChildrenAndErrors()
         try await failuresAndRetry()
@@ -642,8 +681,11 @@ private nonisolated final class CapabilityFixture: @unchecked Sendable {
         try await parentRemovalAndReplacement()
         try await writeCapabilitiesRecover()
         try await relativePaths()
+        try await capabilityProbeCancellation(
+            temporary.appendingPathComponent("sleeping-ssh"),
+            temporary.appendingPathComponent("capability.pid"))
         try await productionTransport(
-            URL(fileURLWithPath: CommandLine.arguments[1]),
+            temporary,
             URL(fileURLWithPath: CommandLine.arguments[2]))
         print("Remote file tree refresh: \(checks) checks passed")
     }
