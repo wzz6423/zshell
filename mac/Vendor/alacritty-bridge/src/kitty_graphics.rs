@@ -8,8 +8,9 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use flate2::read::ZlibDecoder;
 use std::{
     collections::{HashMap, VecDeque},
-    fs::File,
+    fs::OpenOptions,
     io::{Cursor, Read, Seek, SeekFrom},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -1084,7 +1085,13 @@ fn decompress_zlib(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn read_regular_file(path: &Path, offset: u64, size: Option<u64>) -> Result<Vec<u8>, String> {
-    let mut file = File::open(path).map_err(|_| "ENOENT:unable to open image file".to_owned())?;
+    // Open non-blocking so FIFOs and device nodes fail at the file-type check
+    // below instead of stalling the PTY graphics loop inside open(2).
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .map_err(|_| "ENOENT:unable to open image file".to_owned())?;
     let metadata = file
         .metadata()
         .map_err(|_| "EIO:unable to inspect image file".to_owned())?;
@@ -1110,6 +1117,14 @@ fn read_regular_file(path: &Path, offset: u64, size: Option<u64>) -> Result<Vec<
 
 fn temporary_path_can_be_removed(path: &Path) -> bool {
     if !path.to_string_lossy().contains("tty-graphics-protocol") {
+        return false;
+    }
+    // Never unlink non-regular entries (FIFOs, sockets, device nodes,
+    // directories, or symlinks) even when their name matches the temp pattern.
+    let Ok(entry_metadata) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !entry_metadata.file_type().is_file() {
         return false;
     }
     let Ok(canonical) = path.canonicalize() else {
@@ -1215,5 +1230,92 @@ mod tests {
             matches!(&items[0], KittyGraphicsItem::Text(text) if text == b"\x9f\x94\x8d Resolving")
         );
         assert!(matches!(&items[1], KittyGraphicsItem::Command(_)));
+    }
+
+    struct TempFifo {
+        dir: PathBuf,
+        path: PathBuf,
+    }
+
+    impl TempFifo {
+        fn new(file_name: &str) -> Self {
+            use std::{
+                ffi::CString,
+                os::unix::ffi::OsStrExt,
+                sync::atomic::{AtomicU64, Ordering},
+            };
+
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "zshell-kitty-fifo-test-{}-{unique}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("create temp fifo dir");
+            let path = dir.join(file_name);
+            let c_path = CString::new(path.as_os_str().as_bytes()).expect("valid fifo path");
+            let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+            assert_eq!(rc, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+            Self { dir, path }
+        }
+    }
+
+    impl Drop for TempFifo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn apply_fifo_command_with_timeout(
+        control: &str,
+        fifo_path: &Path,
+    ) -> KittyGraphicsApplyResult {
+        use std::{sync::mpsc, time::Duration};
+
+        let path_bytes = fifo_path.to_string_lossy().into_owned().into_bytes();
+        let control = control.to_owned();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut graphics = KittyGraphicsState::default();
+            let result = graphics.apply(
+                command(&control, &path_bytes),
+                0,
+                0,
+                0,
+                size(),
+                KittyGraphicsScreen::Primary,
+            );
+            let _ = tx.send(result);
+        });
+        rx.recv_timeout(Duration::from_millis(500))
+            .expect("Kitty file transmission blocked on FIFO")
+    }
+
+    #[test]
+    fn rejects_fifo_without_blocking() {
+        let fifo = TempFifo::new("image.png");
+        let result = apply_fifo_command_with_timeout("a=T,t=f,f=100,i=1", &fifo.path);
+        assert!(!result.changed);
+        let response = String::from_utf8(result.response.expect("expected error response"))
+            .expect("utf-8 response");
+        assert!(
+            response.contains("EINVAL:"),
+            "expected EINVAL response, got {response:?}"
+        );
+    }
+
+    #[test]
+    fn does_not_remove_temporary_fifo() {
+        let fifo = TempFifo::new("tty-graphics-protocol-fifo.png");
+        let result = apply_fifo_command_with_timeout("a=T,t=t,f=100,i=2", &fifo.path);
+        assert!(!result.changed);
+        let response = String::from_utf8(result.response.expect("expected error response"))
+            .expect("utf-8 response");
+        assert!(
+            response.contains("EINVAL:"),
+            "expected EINVAL response, got {response:?}"
+        );
+        assert!(fifo.path.exists(), "temporary FIFO must not be deleted");
     }
 }
