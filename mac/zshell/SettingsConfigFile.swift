@@ -127,6 +127,8 @@ nonisolated enum SettingsConfigFile {
 /// File descriptors and debounce state stay on the queue. The lock only
 /// invalidates a queued reload when a newer UI change is waiting to be saved.
 nonisolated final class SettingsConfigMonitor: @unchecked Sendable {
+    typealias Writer = @Sendable (String, URL) throws -> Void
+
     private let url: URL
     private let queue = DispatchQueue(label: "sh.zshell.config", qos: .utility)
     private var sources: [DispatchSourceFileSystemObject] = []
@@ -136,12 +138,32 @@ nonisolated final class SettingsConfigMonitor: @unchecked Sendable {
     private var onChange: (@Sendable (String, UInt64) -> Void)?
     private let lock = NSLock()
     private var revision: UInt64 = 0
+    private var _saveCount: UInt64 = 0
+    private var _writeCount: UInt64 = 0
     private var writePending = false
     private let missingText: String?
+    private let writeHandler: Writer
 
-    init(url: URL, missingText: String? = nil) {
+    var saveCount: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return _saveCount
+    }
+
+    var writeCount: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return _writeCount
+    }
+
+    init(
+        url: URL,
+        missingText: String? = nil,
+        writeHandler: @escaping Writer = { try SettingsConfigFile.write($0, at: $1) }
+    ) {
         self.url = url
         self.missingText = missingText
+        self.writeHandler = writeHandler
     }
 
     deinit {
@@ -166,14 +188,25 @@ nonisolated final class SettingsConfigMonitor: @unchecked Sendable {
     func save(_ text: String, completion: (@Sendable (String?) -> Void)? = nil) {
         lock.lock()
         revision &+= 1
+        _saveCount &+= 1
         let expectedRevision = revision
         writePending = true
         lock.unlock()
         queue.async { [weak self] in
             guard let self else { return }
+            self.lock.lock()
+            let superseded = self.revision != expectedRevision
+            if !superseded { self._writeCount &+= 1 }
+            self.lock.unlock()
+            // Skip superseded writes so bursts only fsync, rename, and rebuild
+            // O_EVTONLY watches once for the latest revision.
+            if superseded {
+                completion?(nil)
+                return
+            }
             var failure: String?
             do {
-                try SettingsConfigFile.write(text, at: self.url)
+                try self.writeHandler(text, self.url)
                 self.lastText = text
                 self.emptySince = nil
             } catch {

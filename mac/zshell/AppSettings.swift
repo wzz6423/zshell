@@ -1120,6 +1120,27 @@ final class AppSettings: nonisolated ObservableObject {
     }
 
     func resetToDefaults() {
+        let oldIcon = applicationIcon
+        let oldTheme = theme
+        let oldThemeDark = themeDark
+        let oldThemeLight = themeLight
+        let oldTerminalThemeOnly = terminalThemeOnly
+        applyDefaultValues()
+        if applicationIcon != oldIcon { applyApplicationIcon() }
+        if theme != oldTheme { applyAppearance() }
+        if themeDark != oldThemeDark || themeLight != oldThemeLight
+            || terminalThemeOnly != oldTerminalThemeOnly
+        {
+            reloadThemeSelection()
+        }
+        GlobalTerminalOverlay.shared.reloadHotkey()
+        save()
+    }
+
+    private func applyDefaultValues() {
+        // Suppress per-property saves while resetting so we serialize and persist once.
+        isApplyingConfig = true
+        defer { isApplyingConfig = false }
         applicationIcon = .defaultIcon
         applicationPresence = .dockOnly
         keepAwakeMode = .off
@@ -1181,7 +1202,6 @@ final class AppSettings: nonisolated ObservableObject {
         paneFocusRingOpacity = Self.defaultPaneFocusRingOpacity
         dimUnfocusedSplits = Self.defaultDimUnfocusedSplits
         unfocusedSplitDimOpacity = Self.defaultUnfocusedSplitDimOpacity
-        GlobalTerminalOverlay.shared.reloadHotkey()
         if !aiEnabled {
             do {
                 try setAIEnabled(true)
@@ -1768,6 +1788,8 @@ final class AppSettings: nonisolated ObservableObject {
     private func applyGitProxy() {
         GitProxy.update(enabled: gitProxyEnabled, address: gitProxyAddress)
     }
+
+    var configSaveCount: UInt64 { configMonitor.saveCount }
 
     private func save() {
         guard !isApplyingConfig else { return }

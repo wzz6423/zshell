@@ -142,7 +142,9 @@ final class GlobalTerminalOverlay: NSObject {
     private var backdropWindow: GlobalTerminalBackdropWindow?
     private var previousApplication: NSRunningApplication?
     private var isPinned = false
-    private var isRecordingHotkey = false
+    private(set) var hotkeyRecordingCount = 0
+    private(set) var hotkeyRegistrationRefreshCount: UInt64 = 0
+    var isRecordingHotkey: Bool { hotkeyRecordingCount > 0 }
     private var hotkeyRefreshScheduled = false
     private var settingsObservation: AnyCancellable?
     private var pendingSnapshot: QuickTerminalWorkspaceSnapshot.Snapshot?
@@ -269,13 +271,18 @@ final class GlobalTerminalOverlay: NSObject {
     }
 
     func beginHotkeyRecording() {
-        isRecordingHotkey = true
+        hotkeyRecordingCount += 1
         unregisterHotkey()
     }
 
     func endHotkeyRecording() {
-        isRecordingHotkey = false
-        refreshHotkeyRegistration()
+        guard hotkeyRecordingCount > 0 else { return }
+        hotkeyRecordingCount -= 1
+        // Only re-register after the last active recorder disarms so switching
+        // directly between recorders keeps the global hotkey suppressed.
+        if hotkeyRecordingCount == 0 {
+            refreshHotkeyRegistration()
+        }
     }
 
     func reloadHotkey() {
@@ -298,6 +305,7 @@ final class GlobalTerminalOverlay: NSObject {
     }
 
     func refreshHotkeyRegistration() {
+        hotkeyRegistrationRefreshCount &+= 1
         guard hotkeyHandlerRef != nil else { return }
         // Carbon hotkeys are consumed before AppKit's local event monitors.
         // Unregister while the focused pane blocks commands so the original
