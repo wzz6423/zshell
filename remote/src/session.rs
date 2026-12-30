@@ -42,10 +42,21 @@ struct QueuedFrame {
     snapshot: bool,
 }
 
+enum Outgoing {
+    Frame(QueuedFrame),
+    Final(Frame),
+}
+
+struct Outbox {
+    sender: Option<mpsc::Sender<Outgoing>>,
+    closing: bool,
+}
+
 pub struct Attachment {
     pub id: String,
     stream: Stream,
-    sender: mpsc::Sender<QueuedFrame>,
+    outbox: Mutex<Outbox>,
+    writer: Mutex<Option<thread::JoinHandle<()>>>,
     pending: Arc<AtomicUsize>,
     pending_live: Arc<AtomicUsize>,
     closed: Arc<AtomicBool>,
@@ -53,41 +64,64 @@ pub struct Attachment {
 
 impl Attachment {
     pub fn new(id: String, stream: &Stream) -> io::Result<Arc<Self>> {
-        let mut writer = stream.try_clone()?;
+        let mut writer_stream = stream.try_clone()?;
         let shutdown = stream.try_clone()?;
-        let (sender, receiver) = mpsc::channel::<QueuedFrame>();
+        let (sender, receiver) = mpsc::channel::<Outgoing>();
         let pending = Arc::new(AtomicUsize::new(0));
         let pending_live = Arc::new(AtomicUsize::new(0));
         let closed = Arc::new(AtomicBool::new(false));
         let counters = (pending.clone(), pending_live.clone(), closed.clone());
-        thread::spawn(move || {
-            while let Ok(queued) = receiver.recv() {
-                let result = if counters.2.load(Ordering::Acquire) {
-                    Err(invalid("Attachment closed"))
-                } else {
-                    write_frame(&mut writer, &queued.frame)
-                };
-                counters.0.fetch_sub(queued.bytes, Ordering::AcqRel);
-                if !queued.snapshot {
-                    counters.1.fetch_sub(queued.bytes, Ordering::AcqRel);
-                }
-                if let Err(error) = &result {
-                    if error.kind() == io::ErrorKind::InvalidInput {
-                        eprintln!(
-                            "zshell-server: attachment frame '{}' exceeded protocol limit: {error}",
-                            queued.frame.kind
-                        );
+        let writer = thread::spawn(move || {
+            while let Ok(outgoing) = receiver.recv() {
+                match outgoing {
+                    Outgoing::Frame(queued) => {
+                        let result = if counters.2.load(Ordering::Acquire) {
+                            Err(invalid("Attachment closed"))
+                        } else {
+                            write_frame(&mut writer_stream, &queued.frame)
+                        };
+                        counters.0.fetch_sub(queued.bytes, Ordering::AcqRel);
+                        if !queued.snapshot {
+                            counters.1.fetch_sub(queued.bytes, Ordering::AcqRel);
+                        }
+                        if let Err(error) = &result {
+                            if error.kind() == io::ErrorKind::InvalidInput {
+                                eprintln!(
+                                    "zshell-server: attachment frame '{}' exceeded protocol limit: {error}",
+                                    queued.frame.kind
+                                );
+                            }
+                            counters.2.store(true, Ordering::Release);
+                            shutdown.shutdown();
+                            break;
+                        }
                     }
-                    counters.2.store(true, Ordering::Release);
-                    shutdown.shutdown();
-                    break;
+                    Outgoing::Final(frame) => {
+                        // Deliver terminal session errors on the writer thread
+                        // so they cannot interleave with queued frames before shutdown.
+                        if !counters.2.load(Ordering::Acquire) {
+                            if let Err(error) = write_frame(&mut writer_stream, &frame) {
+                                if error.kind() == io::ErrorKind::InvalidInput {
+                                    eprintln!(
+                                        "zshell-server: attachment frame '{}' exceeded protocol limit: {error}",
+                                        frame.kind
+                                    );
+                                }
+                            }
+                        }
+                        break;
+                    }
                 }
             }
         });
         Ok(Arc::new(Self {
             id,
             stream: stream.try_clone()?,
-            sender,
+            outbox: Mutex::new(Outbox {
+                sender: Some(sender),
+                closing: false,
+            }),
+            writer: Mutex::new(Some(writer)),
             pending,
             pending_live,
             closed,
@@ -110,24 +144,65 @@ impl Attachment {
             if !snapshot {
                 self.pending_live.fetch_sub(bytes, Ordering::AcqRel);
             }
-            self.disconnect();
+            self.abort_if_open();
             return;
         }
-        if self
+        let sent = self
+            .outbox
+            .lock()
+            .unwrap()
             .sender
-            .send(QueuedFrame {
-                frame,
-                bytes,
-                snapshot,
-            })
-            .is_err()
-        {
+            .as_ref()
+            .is_some_and(|sender| {
+                sender
+                    .send(Outgoing::Frame(QueuedFrame {
+                        frame,
+                        bytes,
+                        snapshot,
+                    }))
+                    .is_ok()
+            });
+        if !sent {
             self.pending.fetch_sub(bytes, Ordering::AcqRel);
             if !snapshot {
                 self.pending_live.fetch_sub(bytes, Ordering::AcqRel);
             }
+            self.abort_if_open();
+        }
+    }
+
+    fn abort_if_open(&self) {
+        let should_disconnect = {
+            let mut outbox = self.outbox.lock().unwrap();
+            if outbox.closing {
+                false
+            } else {
+                outbox.closing = true;
+                outbox.sender.take();
+                true
+            }
+        };
+        if should_disconnect {
             self.disconnect();
         }
+    }
+
+    pub fn flush_and_disconnect(&self, frame: Frame) {
+        let sender = {
+            let mut outbox = self.outbox.lock().unwrap();
+            outbox.closing = true;
+            outbox.sender.take()
+        };
+        if let Some(sender) = sender {
+            if !self.closed.load(Ordering::Acquire) {
+                let _ = sender.send(Outgoing::Final(frame));
+            }
+            drop(sender);
+        }
+        if let Some(writer) = self.writer.lock().unwrap().take() {
+            let _ = writer.join();
+        }
+        self.disconnect();
     }
 
     pub fn disconnect(&self) {
@@ -176,6 +251,7 @@ struct QueuedInput {
 }
 
 pub struct Session {
+    project: String,
     state: Mutex<State>,
     pty: Arc<Pty>,
     input_sender: Mutex<Option<mpsc::SyncSender<QueuedInput>>>,
@@ -185,6 +261,8 @@ pub struct Session {
     history: Arc<History>,
     bindings: Arc<Bindings>,
     registry: std::sync::Weak<Mutex<HashMap<String, Arc<Session>>>>,
+    #[cfg(test)]
+    profile_context_probes: AtomicUsize,
 }
 
 impl Session {
@@ -313,7 +391,7 @@ impl Session {
         )?;
         let info = SessionInfo {
             session_id: id.to_ascii_lowercase(),
-            project,
+            project: project.clone(),
             command,
             pid: pty.pid(),
             started_at: SystemTime::now()
@@ -337,6 +415,7 @@ impl Session {
         let (input_sender, input_receiver) = mpsc::sync_channel::<QueuedInput>(64);
         let input_pending = Arc::new(AtomicUsize::new(0));
         let session = Arc::new(Self {
+            project,
             state: Mutex::new(State {
                 info,
                 output_drained: false,
@@ -364,6 +443,8 @@ impl Session {
             history,
             bindings,
             registry,
+            #[cfg(test)]
+            profile_context_probes: AtomicUsize::new(0),
         });
         let input_pty = session.pty.clone();
         let input_session = Arc::downgrade(&session);
@@ -435,6 +516,10 @@ impl Session {
         Ok(session)
     }
 
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
     pub fn info(&self) -> SessionInfo {
         let mut state = self.state.lock().unwrap();
         self.refresh_agent_owner(&mut state);
@@ -470,8 +555,15 @@ impl Session {
         state.codex_title = TitleEvidence::parse(title).map(|evidence| (evidence, (pid, 1)));
     }
 
+    #[cfg(test)]
+    pub fn profile_context_probes(&self) -> usize {
+        self.profile_context_probes.load(Ordering::Acquire)
+    }
+
     fn refresh_profile_context(&self, state: &mut State) {
         if state.info.running {
+            #[cfg(test)]
+            self.profile_context_probes.fetch_add(1, Ordering::AcqRel);
             state.info.profile_context = crate::profile_context::snapshot(
                 self.pty.foreground_pid().unwrap_or(state.info.pid),
             );

@@ -2566,3 +2566,144 @@ fn paginated_list_compacts_single_oversized_session() {
     assert_eq!(items[0]["agentStatus"]["phase"], "blocked");
     client.shutdown();
 }
+
+#[test]
+fn attached_session_flushes_error_frame_before_disconnect() {
+    let fixture = Fixture::new();
+    let id = new_id().unwrap();
+    fixture.create(&id, vec!["/bin/sh", "-c", "sleep 30"]);
+
+    let (mut stream, _, _) = fixture.attach(&id, 80, 24);
+    let mut unknown = Frame::new("unknown");
+    unknown.request_id = Some(new_id().unwrap());
+    write_frame(&mut stream, &unknown).unwrap();
+    let error = loop {
+        let frame = read_frame(&mut stream)
+            .expect("Expected error frame before attached-session disconnect");
+        if frame.kind == "error" {
+            break frame;
+        }
+    };
+    assert_eq!(error.request_id, unknown.request_id);
+    assert_eq!(
+        error.error.as_deref(),
+        Some("Unsupported attached-session request")
+    );
+    assert_eq!(
+        read_frame(&mut stream).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+
+    let (mut stream, _, _) = fixture.attach(&id, 80, 24);
+    let mut invalid_resize = Frame::new("resize");
+    invalid_resize.request_id = Some(new_id().unwrap());
+    invalid_resize.columns = Some(0);
+    invalid_resize.rows = Some(24);
+    write_frame(&mut stream, &invalid_resize).unwrap();
+    let error = loop {
+        let frame = read_frame(&mut stream)
+            .expect("Expected resize error frame before attached-session disconnect");
+        if frame.kind == "error" {
+            break frame;
+        }
+    };
+    assert_eq!(error.request_id, invalid_resize.request_id);
+    assert_eq!(error.error.as_deref(), Some("Invalid terminal dimensions"));
+    assert_eq!(
+        read_frame(&mut stream).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+}
+
+#[test]
+fn catalog_queries_skip_unrelated_session_info_probes() {
+    let fixture = Fixture::new();
+    let project_a = fs::canonicalize(&fixture.project).unwrap();
+    let project_b = fs::canonicalize(&fixture.other).unwrap();
+    let project_c_dir = fixture.root.join("third");
+    fs::create_dir(&project_c_dir).unwrap();
+    let project_c = fs::canonicalize(&project_c_dir).unwrap();
+
+    let create_in = |project: &Path| {
+        let id = new_id().unwrap();
+        let mut req = Frame::new("create");
+        req.project = Some(project.to_str().unwrap().into());
+        req.session_id = Some(id.clone());
+        req.command = Some(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]);
+        fixture.daemon.request(&req).unwrap();
+        let session = fixture.daemon.session_arc(&id);
+        (id, session)
+    };
+
+    let (id_a1, session_a1) = create_in(&project_a);
+    let (id_a2, session_a2) = create_in(&project_a);
+    let (_id_b, session_b) = create_in(&project_b);
+    let (id_c, session_c) = create_in(&project_c);
+
+    let baseline = [
+        session_a1.profile_context_probes(),
+        session_a2.profile_context_probes(),
+        session_b.profile_context_probes(),
+        session_c.profile_context_probes(),
+    ];
+
+    let projects = fixture
+        .daemon
+        .request(&Frame::new("projects"))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    for project in [&project_a, &project_b, &project_c] {
+        assert!(projects
+            .iter()
+            .any(|item| item == project.to_str().unwrap()));
+    }
+    assert_eq!(
+        [
+            session_a1.profile_context_probes(),
+            session_a2.profile_context_probes(),
+            session_b.profile_context_probes(),
+            session_c.profile_context_probes(),
+        ],
+        baseline,
+        "projects query must not probe Session::info()"
+    );
+
+    let mut list_a = Frame::new("list");
+    list_a.project = Some(project_a.to_str().unwrap().into());
+    let listed_a = fixture.daemon.request(&list_a).unwrap();
+    let listed_a_ids = listed_a
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["sessionId"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(listed_a_ids.len(), 2);
+    assert!(listed_a_ids.contains(&id_a1));
+    assert!(listed_a_ids.contains(&id_a2));
+    assert_eq!(session_a1.profile_context_probes(), baseline[0] + 1);
+    assert_eq!(session_a2.profile_context_probes(), baseline[1] + 1);
+    assert_eq!(session_b.profile_context_probes(), baseline[2]);
+    assert_eq!(session_c.profile_context_probes(), baseline[3]);
+
+    // Deleting project C exercises existing_project_path without probing A or B.
+    fs::remove_dir(&project_c_dir).unwrap();
+    let mut list_c = Frame::new("list");
+    list_c.project = Some(project_c.to_str().unwrap().into());
+    let listed_c = fixture.daemon.request(&list_c).unwrap();
+    let listed_c_ids = listed_c
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["sessionId"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(listed_c_ids, vec![id_c]);
+    assert_eq!(session_a1.profile_context_probes(), baseline[0] + 1);
+    assert_eq!(session_a2.profile_context_probes(), baseline[1] + 1);
+    assert_eq!(session_b.profile_context_probes(), baseline[2]);
+    assert_eq!(session_c.profile_context_probes(), baseline[3] + 1);
+}

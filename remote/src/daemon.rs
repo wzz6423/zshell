@@ -267,12 +267,13 @@ impl Daemon {
                         attachment.disconnect();
                         return Ok(());
                     }
+                    let mut final_error = None;
                     loop {
                         match read_frame(&mut stream) {
                             Ok(frame) if frame.kind == "detach" => break,
                             Ok(frame) => {
                                 if let Err(error) = session.handle(&attachment, &frame) {
-                                    attachment.send(Frame::failure(&frame, error), false);
+                                    final_error = Some(Frame::failure(&frame, error));
                                     break;
                                 }
                             }
@@ -280,7 +281,12 @@ impl Daemon {
                         }
                     }
                     session.detach(&attachment);
-                    attachment.disconnect();
+                    if let Some(error_frame) = final_error {
+                        // Drain the failure frame through the writer thread before shutdown.
+                        attachment.flush_and_disconnect(error_frame);
+                    } else {
+                        attachment.disconnect();
+                    }
                     Ok(())
                 });
                 if let Err(error) = result {
@@ -413,11 +419,13 @@ impl Daemon {
                     "daemonPID": std::process::id(), "capabilities": ["agentHistory", "agentResume", "agentFork", "processes", "catalogPagination"] }),
             ),
             "projects" => {
-                let sessions = self.sessions.lock().unwrap();
-                let mut projects: Vec<String> = sessions
-                    .values()
-                    .map(|session| session.info().project)
-                    .collect();
+                let mut projects: Vec<String> = {
+                    let sessions = self.sessions.lock().unwrap();
+                    sessions
+                        .values()
+                        .map(|session| session.project().to_owned())
+                        .collect()
+                };
                 projects.extend(self.history.projects());
                 projects.sort();
                 projects.dedup();
@@ -430,13 +438,17 @@ impl Daemon {
                         .as_deref()
                         .ok_or_else(|| invalid("A project directory is required"))?,
                 )?;
-                let sessions = self.sessions.lock().unwrap();
-                let mut infos: Vec<_> = sessions
-                    .values()
-                    .map(|session| session.info())
-                    .filter(|info| info.project == project)
-                    .collect();
-                drop(sessions);
+                let matching: Vec<Arc<Session>> = {
+                    let sessions = self.sessions.lock().unwrap();
+                    sessions
+                        .values()
+                        .filter(|session| session.project() == project)
+                        .cloned()
+                        .collect()
+                };
+                // Refresh session metadata outside the registry lock and only for this project.
+                let mut infos: Vec<_> =
+                    matching.into_iter().map(|session| session.info()).collect();
                 infos.sort_by(|first, second| {
                     first
                         .started_at
@@ -692,7 +704,7 @@ impl Daemon {
                     .lock()
                     .unwrap()
                     .values()
-                    .any(|session| session.info().project == path)
+                    .any(|session| session.project() == path)
                     || self
                         .history
                         .projects()

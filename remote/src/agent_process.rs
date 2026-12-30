@@ -176,6 +176,81 @@ fn is_codex_launcher(process: &Process) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+pub fn process_start_time(pid: i32) -> Option<u64> {
+    if pid <= 1 {
+        return None;
+    }
+    let mut info = unsafe { std::mem::zeroed::<libc::proc_bsdinfo>() };
+    let size = std::mem::size_of_val(&info) as i32;
+    if unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    } == size
+    {
+        let started = info
+            .pbi_start_tvsec
+            .checked_mul(1_000_000)
+            .and_then(|sec| sec.checked_add(info.pbi_start_tvusec))
+            .unwrap_or(0);
+        if started > 0 {
+            return Some(started);
+        }
+    }
+    // Fall back to KERN_PROC_PID for zombies or setuid processes where
+    // proc_pidinfo may fail or leave start time empty.
+    process_start_time_sysctl(pid)
+}
+
+// `libc` does not expose `kinfo_proc` on macOS. This mirrors the XNU LP64 layout
+// (648 bytes total, `kp_proc.p_starttime` at 0, `kp_proc.p_pid` at 40) on arm64 and x86_64.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct KinfoProc {
+    p_starttime: libc::timeval,
+    _reserved: [u8; 24],
+    p_pid: libc::pid_t,
+    _tail: [u8; 604],
+}
+
+#[cfg(target_os = "macos")]
+const _: () = assert!(std::mem::size_of::<libc::timeval>() == 16);
+#[cfg(target_os = "macos")]
+const _: () = assert!(std::mem::size_of::<KinfoProc>() == 648);
+
+#[cfg(target_os = "macos")]
+pub(crate) fn process_start_time_sysctl(pid: i32) -> Option<u64> {
+    if pid <= 1 {
+        return None;
+    }
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    let mut info = unsafe { std::mem::zeroed::<KinfoProc>() };
+    let mut size = std::mem::size_of_val(&info);
+    if unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as u32,
+            (&mut info as *mut KinfoProc).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0
+        || size < std::mem::size_of::<KinfoProc>()
+        || info.p_pid != pid
+    {
+        return None;
+    }
+    let sec = u64::try_from(info.p_starttime.tv_sec).ok()?;
+    let usec = u64::try_from(info.p_starttime.tv_usec).ok()?;
+    sec.checked_mul(1_000_000)?.checked_add(usec)
+}
+
+#[cfg(target_os = "macos")]
 pub fn process(pid: i32) -> Option<Process> {
     if pid <= 1 {
         return None;
@@ -236,6 +311,18 @@ pub fn process(pid: i32) -> Option<Process> {
         executable,
         arguments,
     })
+}
+
+#[cfg(target_os = "linux")]
+pub fn process_start_time(pid: i32) -> Option<u64> {
+    if pid <= 1 {
+        return None;
+    }
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let fields: Vec<_> = stat[stat.rfind(')')? + 1..].split_whitespace().collect();
+    // Do not reject zombies ('Z') or read /proc/{pid}/exe: an unreaped fast-exiting
+    // or setuid leader still exposes its start time in /proc/{pid}/stat.
+    fields.get(19)?.parse().ok()
 }
 
 #[cfg(target_os = "linux")]
