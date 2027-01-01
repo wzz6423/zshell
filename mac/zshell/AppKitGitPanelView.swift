@@ -90,6 +90,7 @@ final class GitPanelNSView: NSView {
     private var operationExpanded = false
     private var operationTrigger: OperationTrigger?
     private var activeSheet: NSWindow?
+    private var createPullRequestController: CreatePullRequestSheetController?
     private var isPullRequestEnabled = false
     private static let panels = NSHashTable<GitPanelNSView>.weakObjects()
 
@@ -119,6 +120,7 @@ final class GitPanelNSView: NSView {
             document.addSubview(view)
         }
         pullRequest.onHeightChanged = { [weak self] in self?.needsLayout = true }
+        pullRequest.onCreatePullRequest = { [weak self] in self?.presentCreatePullRequestSheet() }
         branchSearch.onChange = { [weak self] text in
             self?.worktreeBranchSearch = text
             self?.refresh()
@@ -219,7 +221,7 @@ final class GitPanelNSView: NSView {
         .copyPath, .copyRelativePath, .revealInFinder, .insertFilePathInTerminal,
         .openCommitDiff, .openStashDiff, .gitCopyCommitHash, .gitCopyCommitMessage,
         .gitCreateBranchFromCommit, .gitCherryPickCommit, .gitRevertCommit,
-        .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitReviewChanges,
+        .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitCreatePullRequest, .gitReviewChanges,
     ]
 
     static func performCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
@@ -262,6 +264,15 @@ final class GitPanelNSView: NSView {
         let selected = focusedList?.selectedEntry ?? lists.first(where: { !$0.isHidden && $0.selectedEntry != nil })?.selectedEntry
         switch command {
         case .gitOpenPullRequest, .gitOpenPullRequestChecks: return !pullRequest.isHidden && pullRequest.canPerformCommand(command)
+        case .gitCreatePullRequest:
+            guard model.isRepo, !model.repositoryIdentity.isEmpty,
+                let branch = model.branch, !branch.isEmpty, branch != "detached HEAD",
+                !model.remotes.isEmpty, !pullRequest.hasExistingPullRequest
+            else { return false }
+            if !pullRequest.isHidden {
+                return pullRequest.canCreatePullRequest
+            }
+            return true
         case .gitReviewChanges: return model.isRepo && !model.repositoryIdentity.isEmpty
         case .gitInitialize: return !panel.model.isRepo && !model.rootPath.isEmpty
         case .gitFetch: return !panel.model.remotes.isEmpty
@@ -348,6 +359,7 @@ final class GitPanelNSView: NSView {
         switch command {
         case .gitRefresh: model.refresh()
         case .gitOpenPullRequest, .gitOpenPullRequestChecks: return pullRequest.performCommand(command)
+        case .gitCreatePullRequest: presentCreatePullRequestSheet(); return true
         case .gitReviewChanges: openReview(); return true
         case .gitInitialize: performOperation(.initializeRepository, command: command) { model.initializeRepository() }
         case .gitFetch: performOperation(.moreMenu, command: command, model.fetch)
@@ -1171,9 +1183,42 @@ private extension GitPanelNSView {
     }
 
     func dismissSheet() {
+        if let controller = createPullRequestController {
+            createPullRequestController = nil
+            activeSheet = nil
+            controller.cancelAndDismiss()
+            return
+        }
         guard let sheet = activeSheet else { return }
         activeSheet = nil
         sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
+    }
+
+    func presentCreatePullRequestSheet() {
+        guard activeSheet == nil, canPerformCommand(.gitCreatePullRequest),
+            let host = AppWindowPresentation.hostWindow(relativeTo: window)
+        else { return }
+        let directory = model.repoRoot.isEmpty ? model.rootPath : model.repoRoot
+        guard !directory.isEmpty else { return }
+        let repository = model.repositoryIdentity
+        let controller = CreatePullRequestSheetController(repositoryRoot: directory)
+        controller.onCreated = { [weak self] _ in
+            guard let self, self.boundModel != nil, self.model.repositoryIdentity == repository else { return }
+            self.pullRequest.didCreatePullRequest()
+            self.model.refresh()
+        }
+        controller.onRepositoryDidChange = { [weak self] in
+            guard let self, self.boundModel != nil, self.model.repositoryIdentity == repository else { return }
+            self.model.refresh()
+        }
+        controller.onDismiss = { [weak self, weak controller] in
+            guard let self, self.createPullRequestController === controller else { return }
+            self.createPullRequestController = nil
+            self.activeSheet = nil
+        }
+        createPullRequestController = controller
+        activeSheet = controller.window
+        controller.present(on: host)
     }
 
     func confirm(title: String, message: String = "", actionTitle: String, action: @escaping () -> Void) {

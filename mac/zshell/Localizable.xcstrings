@@ -202906,6 +202906,1176 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Dán và gửi bản nháp tới tác nhân đã chọn" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Taslağı seçilen aracıya yapıştır ve gönder" } }
       }
+    },
+    "Create Pull Request": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Create Pull Request" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建拉取请求" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立拉取請求" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストを作成" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request 만들기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Créer une pull request" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Pull Request erstellen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Crear pull request" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Criar pull request" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Crea pull request" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pull request maken" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Создать запрос на слияние" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إنشاء طلب سحب" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สร้าง Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Buat pull request" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tạo pull request" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull Request Oluştur" } }
+      }
+    },
+    "Create Draft Pull Request": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Create Draft Pull Request" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建草稿拉取请求" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立草稿拉取請求" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ドラフトプルリクエストを作成" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "초안 Pull Request 만들기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Créer une pull request en brouillon" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Entwurfs-Pull-Request erstellen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Crear borrador de pull request" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Criar rascunho de pull request" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Crea bozza di pull request" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Concept-pull-request maken" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Создать черновик запроса на слияние" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إنشاء مسودة طلب سحب" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สร้าง Draft Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Buat draf pull request" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tạo bản nháp pull request" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Taslak Pull Request Oluştur" } }
+      }
+    },
+    "Pull requests can only be created for local repositories.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pull requests can only be created for local repositories." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "只能为本地仓库创建拉取请求。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "只能為本機儲存庫建立拉取請求。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストはローカルリポジトリでのみ作成できます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "로컬 저장소에서만 Pull Request를 만들 수 있습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les pull requests ne peuvent être créées que pour les dépôts locaux." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Pull Requests können nur für lokale Repositories erstellt werden." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Solo se pueden crear pull requests para repositorios locales." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pull requests só podem ser criadas para repositórios locais." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Le pull request possono essere create solo per i repository locali." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pull requests kunnen alleen worden gemaakt voor lokale repository's." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Запросы на слияние можно создавать только для локальных репозиториев." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "يمكن إنشاء طلبات السحب للمستودعات المحلية فقط." } },
+        "th": { "stringUnit": { "state": "translated", "value": "สามารถสร้าง Pull Request ได้เฉพาะกับที่เก็บในเครื่องเท่านั้น" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pull request hanya dapat dibuat untuk repositori lokal." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chỉ có thể tạo pull request cho kho lưu trữ cục bộ." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request yalnızca yerel depolar için oluşturulabilir." } }
+      }
+    },
+    "Creating pull requests is disabled in Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Creating pull requests is disabled in Settings." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已在设置中禁用创建拉取请求。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已在設定中停用建立拉取請求。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "設定でプルリクエストの作成が無効になっています。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "설정에서 Pull Request 만들기가 비활성화되어 있습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "La création de pull requests est désactivée dans Réglages." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Das Erstellen von Pull Requests ist in den Einstellungen deaktiviert." } },
+        "es": { "stringUnit": { "state": "translated", "value": "La creación de pull requests está desactivada en Ajustes." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "A criação de pull requests está desativada em Ajustes." } },
+        "it": { "stringUnit": { "state": "translated", "value": "La creazione di pull request è disattivata in Impostazioni." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pull requests maken is uitgeschakeld in Instellingen." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Создание запросов на слияние отключено в настройках." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إنشاء طلبات السحب معطل في الإعدادات." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ปิดการสร้าง Pull Request ไว้ในการตั้งค่า" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pembuatan pull request dinonaktifkan di Pengaturan." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tạo pull request đang bị tắt trong Cài đặt." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Ayarlarda pull request oluşturma devre dışı bırakıldı." } }
+      }
+    },
+    "The selected folder is not a Git repository.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The selected folder is not a Git repository." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "所选文件夹不是 Git 仓库。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "所選資料夾不是 Git 儲存庫。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "選択したフォルダは Git リポジトリではありません。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "선택한 폴더는 Git 저장소가 아닙니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le dossier sélectionné n’est pas un dépôt Git." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Der ausgewählte Ordner ist kein Git-Repository." } },
+        "es": { "stringUnit": { "state": "translated", "value": "La carpeta seleccionada no es un repositorio Git." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "A pasta selecionada não é um repositório Git." } },
+        "it": { "stringUnit": { "state": "translated", "value": "La cartella selezionata non è un repository Git." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "De geselecteerde map is geen Git-repository." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выбранная папка не является репозиторием Git." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "المجلد المحدد ليس مستودع Git." } },
+        "th": { "stringUnit": { "state": "translated", "value": "โฟลเดอร์ที่เลือกไม่ใช่ที่เก็บ Git" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Folder yang dipilih bukan repositori Git." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Thư mục đã chọn không phải là kho lưu trữ Git." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Seçilen klasör bir Git deposu değil." } }
+      }
+    },
+    "Switch to a branch before creating a pull request.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Switch to a branch before creating a pull request." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建拉取请求前请先切换到分支。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立拉取請求前請先切換到分支。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストを作成する前にブランチへ切り替えてください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request를 만들기 전에 브랜치로 전환하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Basculez sur une branche avant de créer une pull request." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Wechseln Sie vor dem Erstellen eines Pull Requests zu einem Branch." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cambia a una rama antes de crear una pull request." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mude para uma branch antes de criar uma pull request." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Passa a un branch prima di creare una pull request." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Schakel over naar een branch voordat je een pull request maakt." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Переключитесь на ветку перед созданием запроса на слияние." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "انتقل إلى فرع قبل إنشاء طلب سحب." } },
+        "th": { "stringUnit": { "state": "translated", "value": "สลับไปยัง branch ก่อนสร้าง Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Beralihlah ke branch sebelum membuat pull request." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chuyển sang một nhánh trước khi tạo pull request." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request oluşturmadan önce bir dala geçin." } }
+      }
+    },
+    "Add a GitHub remote before creating a pull request.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Add a GitHub remote before creating a pull request." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建拉取请求前请先添加 GitHub 远程仓库。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立拉取請求前請先新增 GitHub 遠端儲存庫。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストを作成する前に GitHub リモートを追加してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request를 만들기 전에 GitHub 원격을 추가하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajoutez un dépôt distant GitHub avant de créer une pull request." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Fügen Sie vor dem Erstellen eines Pull Requests ein GitHub-Remote hinzu." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añade un remoto de GitHub antes de crear una pull request." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Adicione um remoto do GitHub antes de criar uma pull request." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiungi un remote GitHub prima di creare una pull request." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voeg een GitHub-remote toe voordat je een pull request maakt." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Добавьте удалённый репозиторий GitHub перед созданием запроса на слияние." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "أضف مستودع GitHub بعيدًا قبل إنشاء طلب سحب." } },
+        "th": { "stringUnit": { "state": "translated", "value": "เพิ่มรีโมต GitHub ก่อนสร้าง Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tambahkan remote GitHub sebelum membuat pull request." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Thêm remote GitHub trước khi tạo pull request." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request oluşturmadan önce bir GitHub uzak deposu ekleyin." } }
+      }
+    },
+    "Choose a base branch different from %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Choose a base branch different from %@." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请选择与 %@ 不同的目标分支。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "請選擇與 %@ 不同的目標分支。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@ とは異なるベースブランチを選択してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@와 다른 기준 브랜치를 선택하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Choisissez une branche de base différente de %@." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Wählen Sie einen anderen Basis-Branch als %@." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Elige una rama base diferente de %@." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escolha uma branch base diferente de %@." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scegli un branch di base diverso da %@." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Kies een andere basisbranch dan %@." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выберите базовую ветку, отличную от %@." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اختر فرع أساس مختلفًا عن %@." } },
+        "th": { "stringUnit": { "state": "translated", "value": "เลือก branch ฐานที่ต่างจาก %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pilih branch dasar yang berbeda dari %@." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chọn nhánh cơ sở khác với %@." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "%@ dışında bir temel dal seçin." } }
+      }
+    },
+    "Choose a valid base branch.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Choose a valid base branch." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请选择有效的目标分支。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "請選擇有效的目標分支。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "有効なベースブランチを選択してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "유효한 기준 브랜치를 선택하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Choisissez une branche de base valide." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Wählen Sie einen gültigen Basis-Branch." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Elige una rama base válida." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escolha uma branch base válida." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Scegli un branch di base valido." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Kies een geldige basisbranch." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выберите корректную базовую ветку." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اختر فرع أساس صالحًا." } },
+        "th": { "stringUnit": { "state": "translated", "value": "เลือก branch ฐานที่ถูกต้อง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pilih branch dasar yang valid." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chọn một nhánh cơ sở hợp lệ." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Geçerli bir temel dal seçin." } }
+      }
+    },
+    "Enter a pull request title of at most 256 characters.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enter a pull request title of at most 256 characters." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入不超过 256 个字符的拉取请求标题。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "請輸入不超過 256 個字元的拉取請求標題。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "256 文字以内のプルリクエストタイトルを入力してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "256자 이하의 Pull Request 제목을 입력하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez un titre de pull request d’au plus 256 caractères." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Geben Sie einen Pull-Request-Titel mit höchstens 256 Zeichen ein." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Introduce un título de pull request de hasta 256 caracteres." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite um título de pull request com no máximo 256 caracteres." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Inserisci un titolo della pull request di massimo 256 caratteri." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voer een pull-requesttitel van maximaal 256 tekens in." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите заголовок запроса на слияние длиной не более 256 символов." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "أدخل عنوان طلب سحب لا يتجاوز 256 حرفًا." } },
+        "th": { "stringUnit": { "state": "translated", "value": "กรอกชื่อ Pull Request ไม่เกิน 256 ตัวอักษร" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Masukkan judul pull request maksimal 256 karakter." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhập tiêu đề pull request tối đa 256 ký tự." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "En fazla 256 karakterlik bir pull request başlığı girin." } }
+      }
+    },
+    "Enter a pull request description of at most 64 KB.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Enter a pull request description of at most 64 KB." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请输入不超过 64 KB 的拉取请求描述。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "請輸入不超過 64 KB 的拉取請求描述。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "64 KB 以内のプルリクエスト説明を入力してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "64 KB 이하의 Pull Request 설명을 입력하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez une description de pull request d’au plus 64 Ko." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Geben Sie eine Pull-Request-Beschreibung mit höchstens 64 KB ein." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Introduce una descripción de pull request de hasta 64 KB." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite uma descrição de pull request com no máximo 64 KB." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Inserisci una descrizione della pull request di massimo 64 KB." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Voer een beschrijving van maximaal 64 KB in." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите описание запроса на слияние размером не более 64 КБ." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "أدخل وصف طلب سحب لا يتجاوز 64 كيلوبايت." } },
+        "th": { "stringUnit": { "state": "translated", "value": "กรอกคำอธิบาย Pull Request ไม่เกิน 64 KB" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Masukkan deskripsi pull request maksimal 64 KB." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhập mô tả pull request tối đa 64 KB." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "En fazla 64 KB boyutunda bir pull request açıklaması girin." } }
+      }
+    },
+    "No remote is configured for pushing this branch.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No remote is configured for pushing this branch." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未配置用于推送此分支的远程仓库。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "未設定用於推送此分支的遠端儲存庫。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このブランチをプッシュするリモートが設定されていません。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 브랜치를 푸시할 원격이 구성되지 않았습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aucun dépôt distant n’est configuré pour pousser cette branche." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Für das Pushen dieses Branches ist kein Remote konfiguriert." } },
+        "es": { "stringUnit": { "state": "translated", "value": "No hay un remoto configurado para subir esta rama." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Nenhum remoto está configurado para enviar esta branch." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Nessun remote è configurato per il push di questo branch." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Er is geen remote geconfigureerd om deze branch te pushen." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не настроен удалённый репозиторий для отправки этой ветки." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لم يتم تكوين مستودع بعيد لدفع هذا الفرع." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ยังไม่ได้กำหนดค่ารีโมตสำหรับ push branch นี้" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak ada remote yang dikonfigurasi untuk push branch ini." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Chưa cấu hình remote để đẩy nhánh này." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu dalı göndermek için yapılandırılmış uzak depo yok." } }
+      }
+    },
+    "Failed to push the current branch.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Failed to push the current branch." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "推送当前分支失败。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "推送目前分支失敗。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "現在のブランチのプッシュに失敗しました。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "현재 브랜치를 푸시하지 못했습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échec de l’envoi de la branche actuelle." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Der aktuelle Branch konnte nicht gepusht werden." } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudo subir la rama actual." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Falha ao enviar a branch atual." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Impossibile eseguire il push del branch corrente." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pushen van de huidige branch is mislukt." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось отправить текущую ветку." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فشل دفع الفرع الحالي." } },
+        "th": { "stringUnit": { "state": "translated", "value": "push branch ปัจจุบันไม่สำเร็จ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gagal melakukan push pada branch saat ini." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đẩy nhánh hiện tại thất bại." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Mevcut dal gönderilemedi." } }
+      }
+    },
+    "Failed to push branch: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Failed to push branch: %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "推送分支失败：%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "推送分支失敗：%@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブランチのプッシュに失敗しました: %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브랜치 푸시 실패: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échec de l’envoi de la branche : %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Branch konnte nicht gepusht werden: %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Error al subir la rama: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Falha ao enviar a branch: %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Push del branch non riuscito: %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pushen van branch mislukt: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось отправить ветку: %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فشل دفع الفرع: %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "push branch ไม่สำเร็จ: %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gagal melakukan push branch: %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đẩy nhánh thất bại: %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dal gönderilemedi: %@" } }
+      }
+    },
+    "Failed to create pull request.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Failed to create pull request." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建拉取请求失败。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立拉取請求失敗。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストの作成に失敗しました。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request를 만들지 못했습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échec de la création de la pull request." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Pull Request konnte nicht erstellt werden." } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudo crear la pull request." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Falha ao criar a pull request." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Impossibile creare la pull request." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pull request maken is mislukt." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось создать запрос на слияние." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فشل إنشاء طلب السحب." } },
+        "th": { "stringUnit": { "state": "translated", "value": "สร้าง Pull Request ไม่สำเร็จ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gagal membuat pull request." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tạo pull request thất bại." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request oluşturulamadı." } }
+      }
+    },
+    "Failed to create pull request: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Failed to create pull request: %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建拉取请求失败：%@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立拉取請求失敗：%@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストの作成に失敗しました: %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request 생성 실패: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Échec de la création de la pull request : %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Pull Request konnte nicht erstellt werden: %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Error al crear la pull request: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Falha ao criar a pull request: %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Creazione della pull request non riuscita: %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pull request maken mislukt: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось создать запрос на слияние: %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فشل إنشاء طلب السحب: %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สร้าง Pull Request ไม่สำเร็จ: %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Gagal membuat pull request: %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tạo pull request thất bại: %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request oluşturulamadı: %@" } }
+      }
+    },
+    "Pull request creation was cancelled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pull request creation was cancelled." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已取消创建拉取请求。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "已取消建立拉取請求。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストの作成をキャンセルしました。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request 만들기가 취소되었습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "La création de la pull request a été annulée." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Die Erstellung des Pull Requests wurde abgebrochen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Se canceló la creación de la pull request." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "A criação da pull request foi cancelada." } },
+        "it": { "stringUnit": { "state": "translated", "value": "La creazione della pull request è stata annullata." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Het maken van de pull request is geannuleerd." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Создание запроса на слияние отменено." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تم إلغاء إنشاء طلب السحب." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ยกเลิกการสร้าง Pull Request แล้ว" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Pembuatan pull request dibatalkan." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đã hủy tạo pull request." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request oluşturma iptal edildi." } }
+      }
+    },
+    "The branch or remote changed. Close this sheet and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The branch or remote changed. Close this sheet and try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "分支或远程仓库已更改，请关闭此面板后重试。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "分支或遠端儲存庫已變更，請關閉此面板後重試。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブランチまたはリモートが変更されました。このシートを閉じてやり直してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브랜치 또는 원격이 변경되었습니다. 이 시트를 닫고 다시 시도하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "La branche ou le dépôt distant a changé. Fermez ce panneau et réessayez." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Branch oder Remote haben sich geändert. Schließen Sie dieses Blatt und versuchen Sie es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "La rama o el remoto cambiaron. Cierra este panel e inténtalo de nuevo." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "A branch ou o remoto mudaram. Feche este painel e tente novamente." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Il branch o il remote è cambiato. Chiudi questo pannello e riprova." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "De branch of remote is gewijzigd. Sluit dit paneel en probeer het opnieuw." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Ветка или удалённый репозиторий изменились. Закройте панель и повторите попытку." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تغير الفرع أو المستودع البعيد. أغلق هذه الورقة وحاول مرة أخرى." } },
+        "th": { "stringUnit": { "state": "translated", "value": "branch หรือรีโมตมีการเปลี่ยนแปลง ปิดแผ่นนี้แล้วลองอีกครั้ง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Branch atau remote berubah. Tutup lembar ini dan coba lagi." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhánh hoặc remote đã thay đổi. Đóng bảng này và thử lại." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dal veya uzak depo değişti. Bu pencereyi kapatıp yeniden deneyin." } }
+      }
+    },
+    "GitHub CLI did not return a valid pull request URL.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "GitHub CLI did not return a valid pull request URL." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "GitHub CLI 未返回有效的拉取请求链接。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "GitHub CLI 未傳回有效的拉取請求連結。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "GitHub CLI が有効なプルリクエスト URL を返しませんでした。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "GitHub CLI가 유효한 Pull Request URL을 반환하지 않았습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "GitHub CLI n’a pas renvoyé d’URL de pull request valide." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Die GitHub CLI hat keine gültige Pull-Request-URL zurückgegeben." } },
+        "es": { "stringUnit": { "state": "translated", "value": "GitHub CLI no devolvió una URL de pull request válida." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "A CLI do GitHub não retornou uma URL de pull request válida." } },
+        "it": { "stringUnit": { "state": "translated", "value": "GitHub CLI non ha restituito un URL di pull request valido." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "GitHub CLI heeft geen geldige pull-request-URL geretourneerd." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "GitHub CLI не вернул корректный URL запроса на слияние." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لم يرجع GitHub CLI رابط طلب سحب صالحًا." } },
+        "th": { "stringUnit": { "state": "translated", "value": "GitHub CLI ไม่ได้ส่งคืน URL ของ Pull Request ที่ถูกต้อง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "GitHub CLI tidak mengembalikan URL pull request yang valid." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "GitHub CLI không trả về URL pull request hợp lệ." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "GitHub CLI geçerli bir pull request URL’si döndürmedi." } }
+      }
+    },
+    "GitHub CLI timed out.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "GitHub CLI timed out." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "GitHub CLI 请求超时。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "GitHub CLI 要求逾時。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "GitHub CLI がタイムアウトしました。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "GitHub CLI 시간이 초과되었습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "GitHub CLI a expiré." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zeitüberschreitung bei GitHub CLI." } },
+        "es": { "stringUnit": { "state": "translated", "value": "GitHub CLI agotó el tiempo de espera." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Tempo limite da CLI do GitHub esgotado." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Timeout di GitHub CLI." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Time-out van GitHub CLI." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Время ожидания GitHub CLI истекло." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "انتهت مهلة GitHub CLI." } },
+        "th": { "stringUnit": { "state": "translated", "value": "GitHub CLI หมดเวลา" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Waktu tunggu GitHub CLI habis." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "GitHub CLI đã hết thời gian chờ." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "GitHub CLI zaman aşımına uğradı." } }
+      }
+    },
+    "Title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Title" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "标题" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "標題" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "タイトル" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "제목" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Titre" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Titel" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Título" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Título" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Titolo" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Titel" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Заголовок" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "العنوان" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ชื่อ" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Judul" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tiêu đề" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Başlık" } }
+      }
+    },
+    "Pull request title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pull request title" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拉取请求标题" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拉取請求標題" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストのタイトル" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request 제목" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Titre de la pull request" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Pull-Request-Titel" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Título de la pull request" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Título da pull request" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Titolo della pull request" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Titel van pull request" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Заголовок запроса на слияние" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "عنوان طلب السحب" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ชื่อ Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Judul pull request" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tiêu đề pull request" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request başlığı" } }
+      }
+    },
+    "Pull request description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pull request description" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "拉取请求描述" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "拉取請求描述" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストの説明" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request 설명" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Description de la pull request" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Pull-Request-Beschreibung" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Descripción de la pull request" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Descrição da pull request" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Descrizione della pull request" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Beschrijving van pull request" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Описание запроса на слияние" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "وصف طلب السحب" } },
+        "th": { "stringUnit": { "state": "translated", "value": "คำอธิบาย Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Deskripsi pull request" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Mô tả pull request" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request açıklaması" } }
+      }
+    },
+    "Create as draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Create as draft" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建为草稿" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立為草稿" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ドラフトとして作成" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "초안으로 만들기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Créer en brouillon" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Als Entwurf erstellen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Crear como borrador" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Criar como rascunho" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Crea come bozza" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Als concept maken" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Создать как черновик" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إنشاء كمسودة" } },
+        "th": { "stringUnit": { "state": "translated", "value": "สร้างเป็นฉบับร่าง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Buat sebagai draf" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Tạo dưới dạng bản nháp" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Taslak olarak oluştur" } }
+      }
+    },
+    "Open in browser after creating": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Open in browser after creating" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "创建后在浏览器中打开" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "建立後在瀏覽器中開啟" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "作成後にブラウザで開く" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "생성 후 브라우저에서 열기" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvrir dans le navigateur après la création" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Nach dem Erstellen im Browser öffnen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abrir en el navegador después de crear" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Abrir no navegador após criar" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Apri nel browser dopo la creazione" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Na het maken openen in browser" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открыть в браузере после создания" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فتح في المتصفح بعد الإنشاء" } },
+        "th": { "stringUnit": { "state": "translated", "value": "เปิดในเบราว์เซอร์หลังสร้าง" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Buka di browser setelah dibuat" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Mở trong trình duyệt sau khi tạo" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Oluşturduktan sonra tarayıcıda aç" } }
+      }
+    },
+    "No commits are ahead of the selected base branch.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No commits are ahead of the selected base branch." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前分支没有领先于所选目标分支的提交。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前分支沒有領先所選目標分支的提交。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "選択したベースブランチより先行するコミットはありません。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "선택한 기준 브랜치보다 앞선 커밋이 없습니다." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aucun commit n’est en avance sur la branche de base sélectionnée." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Keine Commits liegen vor dem ausgewählten Basis-Branch." } },
+        "es": { "stringUnit": { "state": "translated", "value": "No hay commits por delante de la rama base seleccionada." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Nenhum commit está à frente da branch base selecionada." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Nessun commit è avanti rispetto al branch di base selezionato." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Er zijn geen commits vooruit op de geselecteerde basisbranch." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Нет коммитов впереди выбранной базовой ветки." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "لا توجد عمليات التزام متقدمة على فرع الأساس المحدد." } },
+        "th": { "stringUnit": { "state": "translated", "value": "ไม่มี commit ที่นำหน้า branch ฐานที่เลือก" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Tidak ada commit yang lebih maju dari branch dasar yang dipilih." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Không có commit nào đi trước nhánh cơ sở đã chọn." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Seçilen temel daldan ileri olan commit yok." } }
+      }
+    },
+    "Push branch to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Push branch to %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "推送分支到 %@" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "推送分支到 %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブランチを %@ にプッシュ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@에 브랜치 푸시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Pousser la branche vers %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Branch nach %@ pushen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Subir rama a %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Enviar branch para %@" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Esegui push del branch su %@" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Branch pushen naar %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отправить ветку в %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "دفع الفرع إلى %@" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ส่ง branch ไปยัง %@" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Kirim branch ke %@" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đẩy nhánh lên %@" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dalı %@ hedefine gönder" } }
+      }
+    },
+    "Push branch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Push branch" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "推送分支" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "推送分支" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブランチをプッシュ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브랜치 푸시" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Pousser la branche" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Branch pushen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Subir rama" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Enviar branch" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Esegui push del branch" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Branch pushen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отправить ветку" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "دفع الفرع" } },
+        "th": { "stringUnit": { "state": "translated", "value": "ส่ง branch" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Kirim branch" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đẩy nhánh" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dalı gönder" } }
+      }
+    },
+    "This branch has no upstream yet. Check the box above to push it before creating the pull request.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This branch has no upstream yet. Check the box above to push it before creating the pull request." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "此分支尚无上游分支。勾选上方选项以在创建拉取请求前先推送。" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "此分支尚無上游分支。勾選上方選項以在建立拉取請求前先推送。" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このブランチにはまだアップストリームがありません。プルリクエスト作成前にプッシュするには上のチェックを入れてください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 브랜치에는 아직 업스트림이 없습니다. Pull Request를 만들기 전에 푸시하려면 위 상자를 선택하세요." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cette branche n’a pas encore d’upstream. Cochez la case ci-dessus pour la pousser avant de créer la pull request." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Dieser Branch hat noch keinen Upstream. Aktivieren Sie das Kontrollkästchen oben, um ihn vorher zu pushen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Esta rama aún no tiene upstream. Marca la casilla anterior para subirla antes de crear la pull request." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Esta branch ainda não tem upstream. Marque a caixa acima para enviá-la antes de criar a pull request." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Questo branch non ha ancora un upstream. Seleziona la casella sopra per eseguire il push prima di creare la pull request." } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Deze branch heeft nog geen upstream. Vink het vakje hierboven aan om eerst te pushen." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "У этой ветки ещё нет upstream. Установите флажок выше, чтобы отправить её перед созданием запроса на слияние." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "ليس لهذا الفرع upstream بعد. حدد المربع أعلاه لدفعه قبل إنشاء طلب السحب." } },
+        "th": { "stringUnit": { "state": "translated", "value": "branch นี้ยังไม่มี upstream ทำเครื่องหมายช่องด้านบนเพื่อ push ก่อนสร้าง Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Branch ini belum memiliki upstream. Centang kotak di atas untuk push sebelum membuat pull request." } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Nhánh này chưa có upstream. Đánh dấu ô phía trên để đẩy trước khi tạo pull request." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bu dalın henüz bir upstream’i yok. Pull request oluşturmadan önce göndermek için yukarıdaki kutuyu işaretleyin." } }
+      }
+    },
+    "Loading branch details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Loading branch details" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在加载分支详情" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在載入分支詳情" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブランチの詳細を読み込み中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브랜치 세부 정보 불러오는 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Chargement des détails de la branche" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Branch-Details werden geladen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cargando detalles de la rama" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Carregando detalhes da branch" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Caricamento dei dettagli del branch" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Branchdetails laden" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Загрузка сведений о ветке" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ تحميل تفاصيل الفرع" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังโหลดรายละเอียด branch" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Memuat detail branch" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang tải chi tiết nhánh" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dal ayrıntıları yükleniyor" } }
+      }
+    },
+    "Checking GitHub CLI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Checking GitHub CLI" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在检查 GitHub CLI" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在檢查 GitHub CLI" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "GitHub CLI を確認中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "GitHub CLI 확인 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Vérification de GitHub CLI" } },
+        "de": { "stringUnit": { "state": "translated", "value": "GitHub CLI wird überprüft" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Comprobando GitHub CLI" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Verificando CLI do GitHub" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Verifica di GitHub CLI" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "GitHub CLI controleren" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Проверка GitHub CLI" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ التحقق من GitHub CLI" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังตรวจสอบ GitHub CLI" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Memeriksa GitHub CLI" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang kiểm tra GitHub CLI" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "GitHub CLI kontrol ediliyor" } }
+      }
+    },
+    "Pushing branch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pushing branch" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在推送分支" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在推送分支" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ブランチをプッシュ中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "브랜치 푸시 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Envoi de la branche" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Branch wird gepusht" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Subiendo rama" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Enviando branch" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Push del branch in corso" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Branch pushen" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отправка ветки" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ دفع الفرع" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลัง push branch" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Melakukan push branch" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang đẩy nhánh" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Dal gönderiliyor" } }
+      }
+    },
+    "Creating pull request": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Creating pull request" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在创建拉取请求" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "正在建立拉取請求" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プルリクエストを作成中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Pull Request 생성 중" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Création de la pull request" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Pull Request wird erstellt" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Creando pull request" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Criando pull request" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Creazione della pull request" } },
+        "nl": { "stringUnit": { "state": "translated", "value": "Pull request maken" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Создание запроса на слияние" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ إنشاء طلب السحب" } },
+        "th": { "stringUnit": { "state": "translated", "value": "กำลังสร้าง Pull Request" } },
+        "id": { "stringUnit": { "state": "translated", "value": "Membuat pull request" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Đang tạo pull request" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Pull request oluşturuluyor" } }
+      }
+    },
+    "%lld uncommitted changes will not be included in this pull request.": {
+      "comment": "Shown in Create Pull Request when the working tree has uncommitted changes.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld uncommitted change will not be included in this pull request." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld uncommitted changes will not be included in this pull request." } }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld 个未提交的更改不会包含在此拉取请求中。" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld 个未提交的更改不会包含在此拉取请求中。" } }
+            }
+          }
+        },
+        "zh-Hant": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld 個未提交的變更不會包含在此拉取請求中。" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld 個未提交的變更不會包含在此拉取請求中。" } }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld 件の未コミットの変更はこのプルリクエストに含まれません。" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld 件の未コミットの変更はこのプルリクエストに含まれません。" } }
+            }
+          }
+        },
+        "ko": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "커밋되지 않은 변경 사항 %lld개는 이 Pull Request에 포함되지 않습니다." } },
+              "other": { "stringUnit": { "state": "translated", "value": "커밋되지 않은 변경 사항 %lld개는 이 Pull Request에 포함되지 않습니다." } }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld modification non validée ne sera pas incluse dans cette pull request." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld modifications non validées ne seront pas incluses dans cette pull request." } }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld nicht committete Änderung wird in diesem Pull Request nicht berücksichtigt." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld nicht committete Änderungen werden in diesem Pull Request nicht berücksichtigt." } }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld cambio sin confirmar no se incluirá en esta pull request." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld cambios sin confirmar no se incluirán en esta pull request." } }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld alteração não confirmada não será incluída nesta pull request." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld alterações não confirmadas não serão incluídas nesta pull request." } }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld modifica non confermata non verrà inclusa in questa pull request." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld modifiche non confermate non verranno incluse in questa pull request." } }
+            }
+          }
+        },
+        "nl": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld niet-gecommitte wijziging wordt niet opgenomen in deze pull request." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld niet-gecommitte wijzigingen worden niet opgenomen in deze pull request." } }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld незафиксированное изменение не будет включено в этот запрос на слияние." } },
+              "few": { "stringUnit": { "state": "translated", "value": "%lld незафиксированных изменения не будут включены в этот запрос на слияние." } },
+              "many": { "stringUnit": { "state": "translated", "value": "%lld незафиксированных изменений не будут включены в этот запрос на слияние." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld незафиксированного изменения не будет включено в этот запрос на слияние." } }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": { "stringUnit": { "state": "translated", "value": "لن يتم تضمين أي تغييرات غير ملتزم بها (%lld) في طلب السحب هذا." } },
+              "one": { "stringUnit": { "state": "translated", "value": "لن يتم تضمين تغيير واحد غير ملتزم به (%lld) في طلب السحب هذا." } },
+              "two": { "stringUnit": { "state": "translated", "value": "لن يتم تضمين تغييرين غير ملتزم بهما (%lld) في طلب السحب هذا." } },
+              "few": { "stringUnit": { "state": "translated", "value": "لن يتم تضمين %lld تغييرات غير ملتزم بها في طلب السحب هذا." } },
+              "many": { "stringUnit": { "state": "translated", "value": "لن يتم تضمين %lld تغييرًا غير ملتزم به في طلب السحب هذا." } },
+              "other": { "stringUnit": { "state": "translated", "value": "لن يتم تضمين %lld تغيير غير ملتزم به في طلب السحب هذا." } }
+            }
+          }
+        },
+        "th": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "การเปลี่ยนแปลงที่ยังไม่ commit %lld รายการจะไม่ถูกรวมใน Pull Request นี้" } },
+              "other": { "stringUnit": { "state": "translated", "value": "การเปลี่ยนแปลงที่ยังไม่ commit %lld รายการจะไม่ถูกรวมใน Pull Request นี้" } }
+            }
+          }
+        },
+        "id": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld perubahan yang belum di-commit tidak akan disertakan dalam pull request ini." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld perubahan yang belum di-commit tidak akan disertakan dalam pull request ini." } }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld thay đổi chưa commit sẽ không được đưa vào pull request này." } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld thay đổi chưa commit sẽ không được đưa vào pull request này." } }
+            }
+          }
+        },
+        "tr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Commit edilmemiş %lld değişiklik bu pull request’e dahil edilmeyecek." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Commit edilmemiş %lld değişiklik bu pull request’e dahil edilmeyecek." } }
+            }
+          }
+        }
+      }
+    },
+    "This branch has %lld unpushed commits.": {
+      "comment": "Hint beneath the Push branch checkbox. The placeholder is the unpushed commit count.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "This branch has %lld unpushed commit." } },
+              "other": { "stringUnit": { "state": "translated", "value": "This branch has %lld unpushed commits." } }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "此分支有 %lld 个未推送的提交。" } },
+              "other": { "stringUnit": { "state": "translated", "value": "此分支有 %lld 个未推送的提交。" } }
+            }
+          }
+        },
+        "zh-Hant": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "此分支有 %lld 個未推送的提交。" } },
+              "other": { "stringUnit": { "state": "translated", "value": "此分支有 %lld 個未推送的提交。" } }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "このブランチにはプッシュされていないコミットが %lld 件あります。" } },
+              "other": { "stringUnit": { "state": "translated", "value": "このブランチにはプッシュされていないコミットが %lld 件あります。" } }
+            }
+          }
+        },
+        "ko": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "이 브랜치에는 푸시되지 않은 커밋이 %lld개 있습니다." } },
+              "other": { "stringUnit": { "state": "translated", "value": "이 브랜치에는 푸시되지 않은 커밋이 %lld개 있습니다." } }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Cette branche a %lld commit non poussé." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Cette branche a %lld commits non poussés." } }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Dieser Branch hat %lld nicht gepushten Commit." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Dieser Branch hat %lld nicht gepushte Commits." } }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Esta rama tiene %lld commit sin subir." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Esta rama tiene %lld commits sin subir." } }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Esta branch tem %lld commit não enviado." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Esta branch tem %lld commits não enviados." } }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Questo branch ha %lld commit non pushato." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Questo branch ha %lld commit non pushati." } }
+            }
+          }
+        },
+        "nl": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Deze branch heeft %lld niet-gepushte commit." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Deze branch heeft %lld niet-gepushte commits." } }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "В этой ветке %lld неотправленный коммит." } },
+              "few": { "stringUnit": { "state": "translated", "value": "В этой ветке %lld неотправленных коммита." } },
+              "many": { "stringUnit": { "state": "translated", "value": "В этой ветке %lld неотправленных коммитов." } },
+              "other": { "stringUnit": { "state": "translated", "value": "В этой ветке %lld неотправленного коммита." } }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": { "stringUnit": { "state": "translated", "value": "لا توجد عمليات التزام غير مدفوعة (%lld) في هذا الفرع." } },
+              "one": { "stringUnit": { "state": "translated", "value": "يحتوي هذا الفرع على التزام واحد غير مدفوع (%lld)." } },
+              "two": { "stringUnit": { "state": "translated", "value": "يحتوي هذا الفرع على التزامين غير مدفوعين (%lld)." } },
+              "few": { "stringUnit": { "state": "translated", "value": "يحتوي هذا الفرع على %lld التزامات غير مدفوعة." } },
+              "many": { "stringUnit": { "state": "translated", "value": "يحتوي هذا الفرع على %lld التزامًا غير مدفوع." } },
+              "other": { "stringUnit": { "state": "translated", "value": "يحتوي هذا الفرع على %lld التزام غير مدفوع." } }
+            }
+          }
+        },
+        "th": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "branch นี้มี %lld commit ที่ยังไม่ได้ push" } },
+              "other": { "stringUnit": { "state": "translated", "value": "branch นี้มี %lld commit ที่ยังไม่ได้ push" } }
+            }
+          }
+        },
+        "id": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Branch ini memiliki %lld commit yang belum di-push." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Branch ini memiliki %lld commit yang belum di-push." } }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Nhánh này có %lld commit chưa đẩy." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Nhánh này có %lld commit chưa đẩy." } }
+            }
+          }
+        },
+        "tr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Bu dalda gönderilmemiş %lld commit var." } },
+              "other": { "stringUnit": { "state": "translated", "value": "Bu dalda gönderilmemiş %lld commit var." } }
+            }
+          }
+        }
+      }
+    },
+    "%lld commits ahead": {
+      "comment": "Commit count summary in Create Pull Request footer.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit ahead" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commits ahead" } }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "领先 %lld 个提交" } },
+              "other": { "stringUnit": { "state": "translated", "value": "领先 %lld 个提交" } }
+            }
+          }
+        },
+        "zh-Hant": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "領先 %lld 個提交" } },
+              "other": { "stringUnit": { "state": "translated", "value": "領先 %lld 個提交" } }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld 件のコミット先行" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld 件のコミット先行" } }
+            }
+          }
+        },
+        "ko": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "커밋 %lld개 앞섬" } },
+              "other": { "stringUnit": { "state": "translated", "value": "커밋 %lld개 앞섬" } }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit d’avance" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commits d’avance" } }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld Commit voraus" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld Commits voraus" } }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit por delante" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commits por delante" } }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit à frente" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commits à frente" } }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit avanti" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commit avanti" } }
+            }
+          }
+        },
+        "nl": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit vooruit" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commits vooruit" } }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "впереди на %lld коммит" } },
+              "few": { "stringUnit": { "state": "translated", "value": "впереди на %lld коммита" } },
+              "many": { "stringUnit": { "state": "translated", "value": "впереди на %lld коммитов" } },
+              "other": { "stringUnit": { "state": "translated", "value": "впереди на %lld коммита" } }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": { "stringUnit": { "state": "translated", "value": "متقدم بـ %lld التزام" } },
+              "one": { "stringUnit": { "state": "translated", "value": "متقدم بالتزام واحد (%lld)" } },
+              "two": { "stringUnit": { "state": "translated", "value": "متقدم بالتزامين (%lld)" } },
+              "few": { "stringUnit": { "state": "translated", "value": "متقدم بـ %lld التزامات" } },
+              "many": { "stringUnit": { "state": "translated", "value": "متقدم بـ %lld التزامًا" } },
+              "other": { "stringUnit": { "state": "translated", "value": "متقدم بـ %lld التزام" } }
+            }
+          }
+        },
+        "th": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "นำหน้า %lld commit" } },
+              "other": { "stringUnit": { "state": "translated", "value": "นำหน้า %lld commit" } }
+            }
+          }
+        },
+        "id": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit lebih maju" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commit lebih maju" } }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Đi trước %lld commit" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Đi trước %lld commit" } }
+            }
+          }
+        },
+        "tr": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld commit önde" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld commit önde" } }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"

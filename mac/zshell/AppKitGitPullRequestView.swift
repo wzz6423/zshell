@@ -11,8 +11,10 @@ import SwiftUI
 /// it; a failed or empty lookup retries instead.
 final class GitPullRequestBarView: NSView, NSMenuItemValidation {
     var onHeightChanged: (() -> Void)?
+    var onCreatePullRequest: (() -> Void)?
     let button = WorkspaceChromeButton(symbol: "arrow.triangle.pull", label: "")
     let checksButton: WorkspaceChromeButton = GitPullRequestChecksButton(symbol: "checkmark.circle", label: "")
+    let createButton = WorkspaceChromeButton(symbol: "plus", label: "")
     private struct CheckDestination {
         let pr: ProjectPullRequest
         let url: URL
@@ -22,6 +24,16 @@ final class GitPullRequestBarView: NSView, NSMenuItemValidation {
     private var fontScale: CGFloat = 1
     private var directory: String?
     private var checksFullWidth: CGFloat = 0
+    private var createFullWidth: CGFloat = 0
+
+    var hasExistingPullRequest: Bool {
+        if case .pullRequest = model.state { return true }
+        return false
+    }
+
+    var canCreatePullRequest: Bool {
+        canPerformCommand(.gitCreatePullRequest)
+    }
 
     override var isFlipped: Bool { true }
 
@@ -36,6 +48,11 @@ final class GitPullRequestBarView: NSView, NSMenuItemValidation {
         checksButton.setAccessibilityRole(.button)
         checksButton.onAction = { [weak self] in self?.showChecks() }
         addSubview(checksButton)
+        createButton.alignment = .left
+        createButton.setAccessibilityElement(true)
+        createButton.setAccessibilityRole(.button)
+        createButton.onAction = { [weak self] in self?.createPullRequest() }
+        addSubview(createButton)
         let refresh = NSMenuItem(
             title: String(localized: "Refresh Pull Request Status"),
             action: #selector(refreshStatus), keyEquivalent: "")
@@ -45,6 +62,7 @@ final class GitPullRequestBarView: NSView, NSMenuItemValidation {
         for (command, action) in [
             (AppCommand.gitOpenPullRequest, #selector(openPullRequest)),
             (.gitOpenPullRequestChecks, #selector(openChecks)),
+            (.gitCreatePullRequest, #selector(createPullRequest)),
         ] {
             let item = NSMenuItem(title: command.title, action: action, keyEquivalent: "")
             item.target = self
@@ -55,6 +73,7 @@ final class GitPullRequestBarView: NSView, NSMenuItemValidation {
         menu?.addItem(refresh)
         button.menu = menu
         checksButton.menu = menu
+        createButton.menu = menu
         observations = [
             model.$state.removeDuplicates().sink { [weak self] _ in
                 // `@Published` fires before the stored value changes.
@@ -96,18 +115,40 @@ final class GitPullRequestBarView: NSView, NSMenuItemValidation {
         model.refresh()
     }
 
+    func didCreatePullRequest() {
+        guard directory != nil else { return }
+        model.refresh()
+    }
+
     func canPerformCommand(_ command: AppCommand) -> Bool {
-        guard AppSettings.shared.isCommandEnabled(command), directory != nil,
-            case .pullRequest = model.state
-        else { return false }
-        return command == .gitOpenPullRequest || command == .gitOpenPullRequestChecks
+        guard AppSettings.shared.isCommandEnabled(command), directory != nil else { return false }
+        switch command {
+        case .gitOpenPullRequest, .gitOpenPullRequestChecks:
+            guard case .pullRequest = model.state else { return false }
+            return true
+        case .gitCreatePullRequest:
+            guard case .none = model.state else { return false }
+            return true
+        default:
+            return false
+        }
     }
 
     @discardableResult
     func performCommand(_ command: AppCommand) -> Bool {
         guard canPerformCommand(command) else { return false }
-        if command == .gitOpenPullRequest { openPullRequest() } else { openChecks() }
+        switch command {
+        case .gitOpenPullRequest: openPullRequest()
+        case .gitOpenPullRequestChecks: openChecks()
+        case .gitCreatePullRequest: createPullRequest()
+        default: return false
+        }
         return true
+    }
+
+    @objc private func createPullRequest() {
+        guard canPerformCommand(.gitCreatePullRequest) else { return }
+        onCreatePullRequest?()
     }
 
     @objc private func openPullRequest() {
@@ -219,13 +260,30 @@ final class GitPullRequestBarView: NSView, NSMenuItemValidation {
             }
         }
         checksButton.isHidden = true
+        createButton.isHidden = true
         switch state {
         case .pullRequest(let pr):
             button.onAction = { [weak self] in self?.openPullRequest() }
             configureChecks(pr.checks)
             checksButton.isEnabled = canPerformCommand(.gitOpenPullRequestChecks)
             checksButton.isHidden = false
-        case .failed, .none:
+        case .none:
+            if AppSettings.shared.isCommandEnabled(.gitRefresh) {
+                button.onAction = { [weak self] in self?.refreshStatus() }
+            } else {
+                button.onAction = nil
+            }
+            if onCreatePullRequest != nil {
+                let createTitle = String(localized: "Create Pull Request")
+                createButton.configure(symbol: "plus", label: createTitle, pointSize: 9.5 * fontScale)
+                createButton.font = button.font
+                createButton.imagePosition = .imageLeading
+                createButton.title = createTitle
+                createFullWidth = ceil(createButton.intrinsicContentSize.width)
+                createButton.isEnabled = canPerformCommand(.gitCreatePullRequest)
+                createButton.isHidden = false
+            }
+        case .failed:
             if AppSettings.shared.isCommandEnabled(.gitRefresh) {
                 button.onAction = { [weak self] in self?.refreshStatus() }
             } else {
@@ -252,19 +310,22 @@ final class GitPullRequestBarView: NSView, NSMenuItemValidation {
         let available = max(0, bounds.width - 24), height = max(0, bounds.height - 6)
         let preferred = ceil(button.intrinsicContentSize.width)
         let gap: CGFloat = 5
-        var checksWidth: CGFloat = 0
-        if !checksButton.isHidden {
-            let showTitle = preferred + gap + checksFullWidth <= available
-            if showTitle && checksButton.imagePosition != .imageLeading {
-                checksButton.imagePosition = .imageLeading
-            } else if !showTitle && checksButton.imagePosition != .imageOnly {
-                checksButton.imagePosition = .imageOnly
+        let trailingButton: WorkspaceChromeButton? =
+            !checksButton.isHidden ? checksButton : (!createButton.isHidden ? createButton : nil)
+        let trailingFullWidth = !checksButton.isHidden ? checksFullWidth : createFullWidth
+        var trailingWidth: CGFloat = 0
+        if let trailingButton {
+            let showTitle = preferred + gap + trailingFullWidth <= available
+            if showTitle && trailingButton.imagePosition != .imageLeading {
+                trailingButton.imagePosition = .imageLeading
+            } else if !showTitle && trailingButton.imagePosition != .imageOnly {
+                trailingButton.imagePosition = .imageOnly
             }
-            checksWidth = min(showTitle ? checksFullWidth : height + 4, max(0, available - gap))
+            trailingWidth = min(showTitle ? trailingFullWidth : height + 4, max(0, available - gap))
         }
-        let width = min(preferred, max(0, available - (checksWidth > 0 ? checksWidth + gap : 0)))
+        let width = min(preferred, max(0, available - (trailingWidth > 0 ? trailingWidth + gap : 0)))
         button.frame = NSRect(x: 12, y: 0, width: width, height: height)
-        checksButton.frame = NSRect(x: button.frame.maxX + gap, y: 0, width: checksWidth, height: height)
+        trailingButton?.frame = NSRect(x: button.frame.maxX + gap, y: 0, width: trailingWidth, height: height)
     }
 }
 
