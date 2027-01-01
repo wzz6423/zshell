@@ -50,7 +50,8 @@ struct SessionWorktreeLifecycleTests {
         let runs = directory.appendingPathComponent("setup-runs.txt")
         let approved = try await service.prepareCreation(in: repository, branch: "setup-approved", at: target.path)
         let config = await SessionWorktreeSetup.configuration(for: approved.target, using: service.runner)
-        guard case .command(let command) = config,
+        guard case .configured(let parsedConfig) = config, let command = parsedConfig.setupCommand,
+            parsedConfig.copyFiles.isEmpty,
             let alert = NewWorktreeSessionController.setupAlert(for: approved.target, configuration: config),
             let preview = (alert.accessoryView as? NSScrollView)?.documentView as? NSTextView
         else { throw SessionWorktreeError(message: "Could not prepare the approved setup fixture.") }
@@ -60,7 +61,8 @@ struct SessionWorktreeLifecycleTests {
                 && alert.buttons[2].keyEquivalent == "\u{1b}",
             "approval previews the complete read-only command and directory, with Skip as Return and Cancel as Escape")
         let longCommand = String(repeating: "printf long command\n", count: 100)
-        let longAlert = NewWorktreeSessionController.setupAlert(for: approved.target, configuration: .command(longCommand))
+        let longAlert = NewWorktreeSessionController.setupAlert(
+            for: approved.target, configuration: .configured(.init(setupCommand: longCommand, copyFiles: [])))
         let longPreview = (longAlert?.accessoryView as? NSScrollView)?.documentView as? NSTextView
         try check(longPreview?.string.hasSuffix(longCommand) == true, "the preview retains the full long command")
 
@@ -80,17 +82,20 @@ struct SessionWorktreeLifecycleTests {
         let existing = try await service.prepareCreation(in: repository, branch: "setup-alternate", base: .currentHead)
         let alternate = "printf preserved > preserve.txt; exit 23"
         try check(
-            await SessionWorktreeSetup.configuration(for: existing.target, using: service.runner) == .command(alternate),
+            await SessionWorktreeSetup.configuration(for: existing.target, using: service.runner)
+                == .configured(.init(setupCommand: alternate, copyFiles: [])),
             "an existing branch uses its tip instead of the source HEAD")
         let fromReference = try await service.prepareCreation(in: repository, branch: "from-reference", base: .reference("setup-alternate"))
         try check(
-            await SessionWorktreeSetup.configuration(for: fromReference.target, using: service.runner) == .command(alternate),
+            await SessionWorktreeSetup.configuration(for: fromReference.target, using: service.runner)
+                == .configured(.init(setupCommand: alternate, copyFiles: [])),
             "a new branch uses the selected baseline commit")
         let source = try await service.create(in: repo.path, branch: "setup-source", base: .reference("setup-alternate"))
         let sourceRepository = try await service.repository(at: source.path)
         let fromHead = try await service.prepareCreation(in: sourceRepository, branch: "from-head", base: .currentHead)
         try check(
-            await SessionWorktreeSetup.configuration(for: fromHead.target, using: service.runner) == .command(alternate),
+            await SessionWorktreeSetup.configuration(for: fromHead.target, using: service.runner)
+                == .configured(.init(setupCommand: alternate, copyFiles: [])),
             "Current HEAD uses the active linked checkout rather than the repository default")
         try await service.remove(source)
 
@@ -374,7 +379,7 @@ struct SessionWorktreeLifecycleTests {
         let service = SessionWorktreeService()
         let repository = try await service.repository(at: repo.path)
         let creation = try await service.prepareCreation(in: repository, branch: "restart")
-        guard case .command(let command) = await SessionWorktreeSetup.configuration(for: creation.target, using: service.runner) else {
+        guard let command = (await SessionWorktreeSetup.configuration(for: creation.target, using: service.runner)).setupCommand else {
             throw SessionWorktreeError(message: "Missing restart setup command.")
         }
         let restart = try await manager.newWorktreeSession(

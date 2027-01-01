@@ -497,7 +497,7 @@ nonisolated struct SessionWorktreeService: Sendable {
 
     private typealias FileIdentity = SessionWorktree.FileIdentity
 
-    private static func fileIdentity(_ path: String) -> FileIdentity? {
+    static func fileIdentity(_ path: String) -> SessionWorktree.FileIdentity? {
         var value = stat()
         guard lstat(path, &value) == 0, value.st_mode & S_IFMT == S_IFDIR else { return nil }
         return FileIdentity(device: value.st_dev, inode: value.st_ino)
