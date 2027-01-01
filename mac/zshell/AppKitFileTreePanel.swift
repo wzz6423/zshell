@@ -405,7 +405,7 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
     static let commands: [AppCommand] = [
         .newFile, .newFolder, .renameFile, .trashFile, .openFile, .openFileToSide,
         .importFiles, .openFileInExternalEditor, .openFileInDefaultApp, .revealInFinder,
-        .copyPath, .copyRelativePath, .changeTerminalDirectory,
+        .copyPath, .copyRelativePath, .changeTerminalDirectory, .editorFileGitHistory,
     ]
 
     static func performCommand(_ command: AppCommand, for manager: TerminalManager) -> Bool {
@@ -435,6 +435,8 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
         case .openFileInExternalEditor: return item != nil && !panel.isRemote && AppSettings.shared.externalEditor.isAvailable
         case .openFileInDefaultApp: return item != nil && !panel.isRemote
         case .revealInFinder: return !panel.isRemote && panel.model?.rootPath.isEmpty == false
+        case .editorFileGitHistory:
+            return item.map { !$0.isDirectory } == true && !panel.isRemote && panel.git?.isRepo == true
         default: return false
         }
     }
@@ -488,6 +490,10 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
             } else {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
+        case .editorFileGitHistory:
+            guard !isRemote, let selected, !selected.isDirectory, git?.isRepo == true else { return false }
+            let row = items.firstIndex(where: { $0.path == selected.path }) ?? table.selectedRow
+            showFileGitHistory(for: selected.path, row: row)
         default: return false
         }
         return true
@@ -608,6 +614,10 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
                     search.sync(root: root)
                     search.activate(in: item.path)
                 }
+            } else if git?.isRepo == true {
+                add(String(localized: "File Git History"), command: .editorFileGitHistory) { [weak self] in
+                    self?.showFileGitHistory(for: item.path, row: row)
+                }
             }
             menu.addItem(.separator())
         }
@@ -648,6 +658,30 @@ final class AppKitFileTreePanel: NSView, NSTableViewDataSource, NSTableViewDeleg
     private func cd(to path: String) {
         guard AppSettings.shared.isCommandEnabled(.changeTerminalDirectory) else { return }
         manager?.selectedSession?.sendCommand("cd " + TerminalSession.shellQuote(path) + "\n")
+    }
+
+    private func showFileGitHistory(for path: String, row: Int) {
+        guard AppSettings.shared.isCommandEnabled(.editorFileGitHistory), !isRemote, git?.isRepo == true else { return }
+        let rect = row >= 0 && row < table.numberOfRows ? table.rect(ofRow: row) : table.bounds
+        let anchor: NSView = rect.isEmpty ? self : table
+        let targetRect = rect.isEmpty ? anchor.bounds : rect
+        FileGitHistoryPopoverController.present(
+            forPath: path,
+            relativeTo: anchor,
+            positioningRect: targetRect,
+            preferredEdge: .maxX
+        ) { [weak manager = self.manager, weak project = self.manager?.selectedProject] target in
+            guard AppSettings.shared.isCommandEnabled(.openCommitDiff), let manager, let project else { return }
+            manager.selectedProjectID = project.id
+            project.openCommitDiff(
+                repoRoot: target.repoRoot,
+                path: target.path,
+                commitHash: target.commitHash,
+                parentHash: target.parentHash,
+                status: target.status,
+                origPath: target.origPath
+            )
+        }
     }
 
     @objc private func toggleSearch() { manager?.fileContentSearch.toggle() }

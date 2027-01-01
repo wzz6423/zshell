@@ -59,9 +59,15 @@ final class SourceEditorController: NSObject, STTextViewDelegate {
     /// The editor's scroll view, for the container to install.
     let scrollView: NSScrollView
 
+    /// Called with the 1-based cursor line number when selection moves.
+    /// Coalesced so fast typing stays off the hot path.
+    var onCursorLineChanged: ((Int) -> Void)?
+
     private let file: FileTab
     private weak var textView: STTextView?
     private var scrollObserver: (any NSObjectProtocol)?
+    private var cursorLineWorkItem: DispatchWorkItem?
+    private var lastReportedCursorLine: Int?
     /// The in-flight edit from `willChangeTextIn`, replayed onto the text
     /// snapshot in `didChangeTextIn` so `file.text` updates without TextKit
     /// copying the whole document back out.
@@ -78,9 +84,11 @@ final class SourceEditorController: NSObject, STTextViewDelegate {
         wrapLines: Bool,
         isFocused: Bool,
         onFocused: @escaping () -> Void,
-        onSplit: @escaping (PaneDropEdge) -> Void
+        onSplit: @escaping (PaneDropEdge) -> Void,
+        onCursorLineChanged: ((Int) -> Void)? = nil
     ) {
         self.file = file
+        self.onCursorLineChanged = onCursorLineChanged
         let scrollView = RestorableScrollView()
         self.scrollView = scrollView
         super.init()
@@ -187,6 +195,7 @@ final class SourceEditorController: NSObject, STTextViewDelegate {
     }
 
     deinit {
+        cursorLineWorkItem?.cancel()
         if let scrollObserver {
             NotificationCenter.default.removeObserver(scrollObserver)
         }
@@ -333,6 +342,34 @@ final class SourceEditorController: NSObject, STTextViewDelegate {
         let selection = textView.textSelection
         file.editorState.selectionLocation = selection.location
         file.editorState.selectionLength = selection.length
+        scheduleCursorLineNotification(location: selection.location)
+    }
+
+    private func scheduleCursorLineNotification(location: Int) {
+        // Avoid scanning line breaks on every keystroke when blame is hidden.
+        guard file.isBlameEnabled, onCursorLineChanged != nil else {
+            cursorLineWorkItem?.cancel()
+            cursorLineWorkItem = nil
+            return
+        }
+        cursorLineWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.file.isBlameEnabled, let callback = self.onCursorLineChanged else { return }
+                let source: String
+                if let editor = self.textView as? FocusReportingTextView, editor.isTextSnapshotValid {
+                    source = editor.textSnapshot
+                } else {
+                    source = self.file.text
+                }
+                let line = EditorLineLocation.lineNumber(at: location, in: source)
+                guard line != self.lastReportedCursorLine else { return }
+                self.lastReportedCursorLine = line
+                callback(line)
+            }
+        }
+        cursorLineWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.045, execute: work)
     }
 }
 
@@ -567,6 +604,11 @@ final class FocusReportingTextView: STTextView {
                 menu.addItem(commentItem)
             }
         }
+        let gitItems = EditorGitMenuItem.items(for: self)
+        if !gitItems.isEmpty {
+            if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+            for item in gitItems { menu.addItem(item) }
+        }
         menu.addItem(.separator())
         for item in splitTarget.menuItems() { menu.addItem(item) }
         return menu
@@ -582,6 +624,76 @@ final class FocusReportingTextView: STTextView {
             selected.length <= textSnapshotUTF16Length - selected.location
         else { return nil }
         return selected
+    }
+}
+
+private final class EditorGitMenuItem: NSMenuItem {
+    private let source: EditorCommandTarget
+    private let command: AppCommand
+    private let path: String
+
+    init?(editor: FocusReportingTextView, command: AppCommand) {
+        guard let manager = TerminalManager.activeWindowManager,
+            let source = EditorCommandTarget(manager: manager, command: command),
+            let current = source.current,
+            current.textView === editor,
+            !current.project.isRemote,
+            !current.file.isRemote,
+            GitFileBlameLoader.hasGitRepositoryAncestor(for: current.file.path)
+        else { return nil }
+        self.source = source
+        self.command = command
+        self.path = current.file.path
+        super.init(title: command.title, action: #selector(invoke), keyEquivalent: "")
+        identifier = .init(command.rawValue)
+        target = self
+        if command == .editorToggleGitBlame {
+            state = current.file.isBlameEnabled ? .on : .off
+        }
+        AppSettings.shared.applyCommandShortcut(to: self, for: command)
+        isEnabled = AppSettings.shared.isCommandEnabled(command)
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    static func items(for editor: FocusReportingTextView) -> [NSMenuItem] {
+        [AppCommand.editorToggleGitBlame, .editorFileGitHistory].compactMap {
+            EditorGitMenuItem(editor: editor, command: $0)
+        }
+    }
+
+    @objc private func invoke() {
+        guard AppSettings.shared.isCommandEnabled(command),
+            let current = source.current,
+            !current.project.isRemote,
+            !current.file.isRemote,
+            current.file.path.matchesEditorText(path)
+        else { return }
+        switch command {
+        case .editorToggleGitBlame:
+            current.file.isBlameEnabled.toggle()
+        case .editorFileGitHistory:
+            let anchor = current.file.editorView ?? current.textView
+            let targetPath = current.file.path
+            FileGitHistoryPopoverController.present(
+                forPath: targetPath,
+                relativeTo: anchor,
+                preferredEdge: .minY
+            ) { [weak manager = current.manager, weak project = current.project] diffTarget in
+                guard AppSettings.shared.isCommandEnabled(.openCommitDiff), let manager, let project else { return }
+                manager.selectedProjectID = project.id
+                project.openCommitDiff(
+                    repoRoot: diffTarget.repoRoot,
+                    path: diffTarget.path,
+                    commitHash: diffTarget.commitHash,
+                    parentHash: diffTarget.parentHash,
+                    status: diffTarget.status,
+                    origPath: diffTarget.origPath
+                )
+            }
+        default:
+            break
+        }
     }
 }
 

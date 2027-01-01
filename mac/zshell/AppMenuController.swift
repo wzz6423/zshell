@@ -250,6 +250,16 @@ final class AppMenuController: NSObject, NSMenuDelegate {
                     $0.performPanelCommand(panelCommand)
                 }
             }
+            if commands == AppKitFileTreePanel.commands {
+                let toggleBlame = managed(
+                    submenu, .editorToggleGitBlame,
+                    enabled: { $0.canToggleEditorGitBlame }
+                ) { $0.toggleEditorGitBlame() }
+                titleUpdates.append { [weak self] in
+                    let state: NSControl.StateValue = self?.manager?.isFocusedFileBlameEnabled == true ? .on : .off
+                    if toggleBlame.state != state { toggleBlame.state = state }
+                }
+            }
         }
         view.addItem(.separator())
         standard(

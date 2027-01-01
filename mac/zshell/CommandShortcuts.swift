@@ -235,6 +235,8 @@ enum AppCommand: String, CaseIterable {
     case toggleInfoPanel = "toggle-info-panel"
     case toggleMarkdownPreview = "toggle-markdown-preview"
     case toggleDiffWrapLines = "toggle-diff-wrap-lines"
+    case editorToggleGitBlame = "editor-toggle-git-blame"
+    case editorFileGitHistory = "editor-file-git-history"
     case toggleFPSCounter = "toggle-fps-counter"
     case focusBrowserAddressBar = "focus-browser-address-bar"
     case navigateBrowser = "navigate-browser"
@@ -410,6 +412,7 @@ enum AppCommand: String, CaseIterable {
             .panes
         case .nextTab, .previousTab, .moveTabLeft, .moveTabRight, .tabSwitcherForward, .tabSwitcherBackward, .switchTab: .tabs
         case .saveFile, .recoverDrafts, .importFiles, .goToLine, .toggleMarkdownPreview, .toggleDiffWrapLines,
+            .editorToggleGitBlame, .editorFileGitHistory,
             .newFile, .newFolder, .renameFile, .trashFile, .openFile, .openFileToSide, .openFileInExternalEditor,
             .openFileInDefaultApp, .revealInFinder, .copyPath, .copyRelativePath, .changeTerminalDirectory,
             .insertFilePathInTerminal, .openDiff, .openCommitDiff, .openStashDiff, .openWorktree:
@@ -508,6 +511,8 @@ enum AppCommand: String, CaseIterable {
         case .toggleInfoPanel: String(localized: "Toggle Info Panel")
         case .toggleMarkdownPreview: String(localized: "Toggle Markdown Preview")
         case .toggleDiffWrapLines: String(localized: "Wrap lines to diff width")
+        case .editorToggleGitBlame: String(localized: "Toggle Git Blame")
+        case .editorFileGitHistory: String(localized: "File Git History")
         case .toggleFPSCounter: String(localized: "Show FPS Counter")
         case .focusBrowserAddressBar: String(localized: "Focus Address Bar")
         case .navigateBrowser: String(localized: "Submit Browser Address")

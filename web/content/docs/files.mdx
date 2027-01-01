@@ -23,6 +23,7 @@ Click a file to open it in the focused pane. Right-click for the rest:
 | **Copy Relative Path** | The path relative to the current file-tree root, for local and SSH files and folders |
 | **cd Here** | Run `cd <folder>` in the focused terminal |
 | **Find in Folder** | Search file contents only in this local folder and its subfolders |
+| **File Git History** | View rename-aware commit history for a local file inside a Git repository and open any commit diff |
 | **New File…** / **New Folder…** | Create inside the selected folder |
 | **Rename** | |
 | **Move to Trash** | To the Trash, not deleted outright |
@@ -102,6 +103,10 @@ Choose **Edit → Find → Go to Line**, use the command palette, or press
 starting at 1 to move the caret there. Navigation uses your current unsaved
 text and works in read-only source files too. Cancel keeps the selection.
 Change the shortcut in **Settings → Shortcuts**.
+
+For local files inside a Git repository, you can toggle an opt-in **Git Blame** bar above the editor from the editor context menu, **View → Files → Toggle Git Blame**, or the command palette. The bar tracks the active cursor line with the short commit hash, author, relative date, and summary, and shows **Not Committed Yet** for uncommitted lines or **Unsaved edits** when the buffer differs from disk. From the bar you can open the commit diff, copy the commit hash, open **File Git History**, or add the blame entry to the Agent Context Draft when enabled.
+
+Choose **File Git History** from the blame bar, the source editor context menu, the file tree context menu, **View → Files**, or the command palette to browse up to 50 recent commits following renames (`git log --follow`). Search by commit message, author, hash, or path, and click a row or press <kbd>Return</kbd> to open that commit's diff for the file's path at that revision. Right-click a commit to copy its hash or message or open its diff. Both commands default to no keyboard shortcut and can be bound in **Settings → Shortcuts**.
 
 Select a passage in a local source file under the project directory. Right-click
 and choose **Add Selection to Agent Draft** or **Add Selection with Comment**. The

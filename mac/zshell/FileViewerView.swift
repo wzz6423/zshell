@@ -53,6 +53,12 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
 
     @Published private(set) var isDirty = false
     @Published var saveError: String?
+    /// Opt-in Git blame bar state for local source files. Kept on `FileTab` so
+    /// switching tabs preserves whether blame is shown.
+    @Published var isBlameEnabled = false
+    /// Monotonic token bumped on saves, reloads, and renames so an active blame
+    /// bar invalidates cached line metadata and reloads from disk.
+    @Published private(set) var blameRevision: UInt = 0
     /// Changes only when a clean tab picks up different bytes from disk. Text
     /// editors use this as their identity so an already-mounted pane is rebuilt
     /// with the new content while preserving its stored cursor/scroll state.
@@ -92,7 +98,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
     private var writePermissionObservation: AnyCancellable?
     private var capabilityTask: Task<Void, Never>?
     @Published private(set) var remoteCanSave = false
-    private var isClosed = false
+    @Published private(set) var isClosed = false
 
     private nonisolated struct QuickLookSignature: Equatable, Sendable {
         let fileSize: UInt64
@@ -193,6 +199,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
         if !isRemote { draftPreviousPaths = Array((draftPreviousPaths + [path]).suffix(8)) }
         path = newPath
         if !isRemote { saveBaseline = saveBaseline?.moved(to: newPath) }
+        if !isRemote { blameRevision &+= 1 }
         if isRemote { remoteBaseline = nil; reloadFromDiskIfClean() }
         if isDirty && !isRemote { EditorDraftStore.shared.schedule(draftID) }
     }
@@ -244,6 +251,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
                 savedText = draft
                 refreshDirtyState()
                 saveError = nil
+                blameRevision &+= 1
                 return !isDirty
             case .reload:
                 reloadFromDiskIfClean(discarding: draft)
@@ -444,6 +452,7 @@ final class FileTab: nonisolated ObservableObject, nonisolated Identifiable {
         quickLookSignature = loaded.quickLookSignature
         saveError = nil
         reloadRevision &+= 1
+        if !isRemote { blameRevision &+= 1 }
     }
 
     private func invalidateReload() {
@@ -820,6 +829,7 @@ final class FileViewerContainerView: NSView {
     private weak var locateButton: NSButton?
     private let chip = MarkdownModeChipView()
     private let errorBar = FileSaveErrorBar()
+    let blameController: EditorGitBlameController
 
     private var font: NSFont = .monospacedSystemFont(ofSize: 12, weight: .regular)
     private var palette = EditorPalette.theme(dark: true)
@@ -836,6 +846,8 @@ final class FileViewerContainerView: NSView {
     /// preview's relative links and images against the new directory.
     private var mountedPath: String?
     private var errorBarHeight: NSLayoutConstraint?
+    private var blameBarHeight: NSLayoutConstraint?
+    private var blameVisibilityObservation: AnyCancellable?
 
     /// Which view the tab's current state calls for.
     private enum ContentKind: Equatable {
@@ -849,6 +861,7 @@ final class FileViewerContainerView: NSView {
 
     init(file: FileTab) {
         self.file = file
+        self.blameController = EditorGitBlameController(file: file)
         super.init(frame: .zero)
 
         errorBar.translatesAutoresizingMaskIntoConstraints = false
@@ -861,6 +874,27 @@ final class FileViewerContainerView: NSView {
             errorBar.topAnchor.constraint(equalTo: topAnchor),
             height,
         ])
+
+        let blameBar = blameController.barView
+        blameBar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(blameBar)
+        let blameHeight = blameBar.heightAnchor.constraint(equalToConstant: blameController.barHeight)
+        blameBarHeight = blameHeight
+        NSLayoutConstraint.activate([
+            blameBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            blameBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            blameBar.topAnchor.constraint(equalTo: errorBar.bottomAnchor),
+            blameHeight,
+        ])
+
+        blameVisibilityObservation = file.$isBlameEnabled
+            .combineLatest(file.$isClosed)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _, _ in
+                guard let self else { return }
+                self.blameBarHeight?.constant = self.blameController.barHeight
+                self.needsLayout = true
+            }
 
         chip.translatesAutoresizingMaskIntoConstraints = false
         chip.isHidden = true
@@ -878,7 +912,7 @@ final class FileViewerContainerView: NSView {
                 constant: -MarkdownModeChipView.trailingInset
             ),
             chip.topAnchor.constraint(
-                equalTo: errorBar.bottomAnchor,
+                equalTo: blameBar.bottomAnchor,
                 constant: MarkdownModeChipView.topInset
             ),
         ])
@@ -903,8 +937,9 @@ final class FileViewerContainerView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    deinit {
+    isolated deinit {
         NotificationCenter.default.removeObserver(self)
+        blameController.cancel()
     }
 
     override func viewDidMoveToWindow() {
@@ -937,6 +972,8 @@ final class FileViewerContainerView: NSView {
 
         errorBar.message = file.saveError
         errorBarHeight?.constant = file.saveError == nil ? 0 : FileSaveErrorBar.height
+        blameController.update(palette: palette)
+        blameBarHeight?.constant = blameController.barHeight
 
         // Markdown is the only file type with two ways to read it, so the chip
         // exists only there.
@@ -1023,8 +1060,14 @@ final class FileViewerContainerView: NSView {
                     wrapLines: wrapLines,
                     isFocused: isFocused,
                     onFocused: onFocused,
-                    onSplit: onSplit
+                    onSplit: onSplit,
+                    onCursorLineChanged: { [weak self] line in
+                        self?.blameController.updateCursorLine(line)
+                    }
                 )
+            controller.onCursorLineChanged = { [weak self] line in
+                self?.blameController.updateCursorLine(line)
+            }
             editor = controller
             // Find acts on whichever view is mounted, and a reused controller
             // set this only when it was first built.
@@ -1085,7 +1128,7 @@ final class FileViewerContainerView: NSView {
         NSLayoutConstraint.activate([
             view.leadingAnchor.constraint(equalTo: leadingAnchor),
             view.trailingAnchor.constraint(equalTo: trailingAnchor),
-            view.topAnchor.constraint(equalTo: errorBar.bottomAnchor),
+            view.topAnchor.constraint(equalTo: blameController.barView.bottomAnchor),
             view.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         contentView = view
