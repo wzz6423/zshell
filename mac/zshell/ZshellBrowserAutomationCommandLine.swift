@@ -23,7 +23,7 @@ enum ZshellBrowserAutomationCommandLine {
         }
         let commands: Set<String> = [
             "list", "open", "get", "navigate", "back", "forward", "reload", "stop", "snapshot", "click", "fill", "wait", "screenshot",
-            "eval", "console", "state.save", "state.load",
+            "eval", "console", "viewport", "state.save", "state.load",
         ]
         guard commands.contains(command) else {
             throw CLIError.message("Unknown +browser command \(command). Run `zshell +browser --help`.")
@@ -46,6 +46,7 @@ enum ZshellBrowserAutomationCommandLine {
         case "screenshot": allowed.formUnion(["--output", "--width"])
         case "eval": allowed.insert("--script")
         case "console": allowed.formUnion(["--pane-id", "--level", "--limit", "--clear"])
+        case "viewport": allowed.formUnion(["--pane-id", "--preset", "--width", "--height", "--rotate", "--reset"])
         case "state.save": allowed.formUnion(["--output", "--format"])
         case "state.load": allowed.formUnion(["--input", "--format"])
         default: break
@@ -70,16 +71,18 @@ enum ZshellBrowserAutomationCommandLine {
             case "--tab": params["tab"] = .bool(true)
             case "--focus": params["focus"] = .bool(true)
             case "--clear": params["clear"] = .bool(true)
+            case "--rotate": params["rotate"] = .bool(true)
+            case "--reset": params["reset"] = .bool(true)
             case "--wait": wait = true
             case "--left", "--right", "--up", "--down":
                 guard params["edge"] == nil else { throw CLIError.message("Choose one split direction.") }
                 let edges = ["--left": "left", "--right": "right", "--up": "top", "--down": "bottom"]
                 params["edge"] = .string(edges[option]!)
-            case "--timeout", "--max-elements", "--max-text", "--width", "--limit":
+            case "--timeout", "--max-elements", "--max-text", "--width", "--height", "--limit":
                 let value = try ZshellAutomationCommandLine.integerValue(after: &index, in: arguments, option: option)
                 let keys = [
                     "--timeout": "timeout_ms", "--max-elements": "max_elements", "--max-text": "max_text",
-                    "--width": "width", "--limit": "limit",
+                    "--width": "width", "--height": "height", "--limit": "limit",
                 ]
                 params[keys[option]!] = .number(Double(value))
             default:
@@ -87,7 +90,7 @@ enum ZshellBrowserAutomationCommandLine {
                 let keys = [
                     "--browser": "browser_id", "--pane": "pane_id", "--pane-id": "pane_id", "--url": "url", "--ref": "ref",
                     "--selector": "selector", "--text": "value", "--value": "value", "--state": "state", "--script": "script",
-                    "--format": "format", "--level": "level",
+                    "--format": "format", "--level": "level", "--preset": "preset",
                 ]
                 if option == "--output" {
                     output = value
@@ -129,6 +132,43 @@ enum ZshellBrowserAutomationCommandLine {
             }
             if let limit = params["limit"]?.intValue, !(1 ... BrowserConsoleLog.maximumEntries).contains(limit) {
                 throw CLIError.message("--limit must be between 1 and \(BrowserConsoleLog.maximumEntries).")
+            }
+        }
+        if command == "viewport" {
+            let hasReset = params["reset"]?.boolValue == true
+            let hasRotate = params["rotate"]?.boolValue == true
+            let hasPreset = params["preset"] != nil
+            let hasWidth = params["width"] != nil
+            let hasHeight = params["height"] != nil
+            if hasReset && (hasPreset || hasWidth || hasHeight || hasRotate) {
+                throw CLIError.message("--reset cannot be combined with --preset, --width, --height, or --rotate.")
+            }
+            if hasWidth != hasHeight {
+                throw CLIError.message("Pass both --width and --height together.")
+            }
+            if hasPreset && (hasWidth || hasHeight) {
+                throw CLIError.message("Choose --preset or --width/--height, not both.")
+            }
+            if let presetRaw = params["preset"]?.stringValue {
+                guard let preset = BrowserViewportPreset.parse(presetName: presetRaw) else {
+                    throw CLIError.message("--preset must be responsive, mobile, tablet, laptop, or desktop.")
+                }
+                if preset == .responsive && hasRotate {
+                    throw CLIError.message("--rotate cannot be combined with --preset responsive.")
+                }
+                params["preset"] = .string(preset.name)
+            }
+            if let width = params["width"]?.intValue,
+                !(BrowserViewportPreset.minWidth ... BrowserViewportPreset.maxWidth).contains(width)
+            {
+                throw CLIError.message(
+                    "--width must be between \(BrowserViewportPreset.minWidth) and \(BrowserViewportPreset.maxWidth).")
+            }
+            if let height = params["height"]?.intValue,
+                !(BrowserViewportPreset.minHeight ... BrowserViewportPreset.maxHeight).contains(height)
+            {
+                throw CLIError.message(
+                    "--height must be between \(BrowserViewportPreset.minHeight) and \(BrowserViewportPreset.maxHeight).")
             }
         }
         if command == "state.save", output == nil { throw CLIError.message("state save requires --output PATH.") }
@@ -219,6 +259,7 @@ enum ZshellBrowserAutomationCommandLine {
               zshell +browser screenshot [--browser ID | --pane ID] --output PATH [--width N]
               zshell +browser eval [--browser ID | --pane ID] --script JAVASCRIPT
               zshell +browser console [--browser ID | --pane ID] [--level all|error|warn|info|log|debug] [--limit N] [--clear]
+              zshell +browser viewport [--browser ID | --pane ID] [--preset responsive|mobile|tablet|laptop|desktop] [--width W --height H] [--rotate] [--reset]
               zshell +browser state save [--browser ID | --pane ID] --output PATH [--format storage-state|cookies]
               zshell +browser state load [--browser ID | --pane ID] --input PATH [--format storage-state|cookies]
 
@@ -260,6 +301,14 @@ enum ZshellBrowserAutomationCommandLine {
             (default all) and --limit (1–200, default 100), or pass --clear to
             empty the buffer after reading. --pane-id is accepted as an alias for
             --pane.
+
+            Viewport reads or updates the pane's responsive viewport preset as
+            JSON. Presets are responsive (fills the pane), mobile (390 x 844),
+            tablet (768 x 1024), laptop (1280 x 800), and desktop (1440 x 900).
+            Custom dimensions require both --width (240–3840) and --height
+            (240–2160). --rotate swaps width and height for fixed sizes. --reset
+            returns to responsive mode and cannot be combined with other changes.
+            Pass no mutation flags to inspect the current viewport state.
 
             State save/load handles only the current HTTP(S) origin's localStorage
             and cookies applicable to its host (including HttpOnly and parent-domain

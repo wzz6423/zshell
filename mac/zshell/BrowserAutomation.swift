@@ -580,9 +580,11 @@ private final class BrowserAutomationViewport {
         if let siblings = webView.superview?.subviews, let index = siblings.firstIndex(of: webView), index + 1 < siblings.count {
             nextSibling = siblings[index + 1]
         }
+        let configuredSize = (webView as? BrowserWebView)?.browserTab?.viewportState.effectiveSize
         let size =
-            webView.bounds.width >= 1 && webView.bounds.height >= 1
-            ? webView.bounds.size : NSSize(width: 1_024, height: 768)
+            configuredSize
+            ?? (webView.bounds.width >= 1 && webView.bounds.height >= 1
+                ? webView.bounds.size : NSSize(width: 1_024, height: 768))
         window = BrowserAutomationWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless], backing: .buffered, defer: false)
@@ -612,6 +614,7 @@ private final class BrowserAutomationViewport {
                     webView, positioned: .below,
                     relativeTo: nextSibling?.superview === originalSuperview ? nextSibling : nil)
                 NSLayoutConstraint.activate(originalConstraints)
+                (webView as? BrowserWebView)?.hostContainer?.needsLayout = true
             }
         }
         window.contentView = nil

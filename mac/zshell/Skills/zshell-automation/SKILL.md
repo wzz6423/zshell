@@ -117,6 +117,22 @@ entries, 2 KiB per message). Filter with `--level` (`all`, `error`, `warn`,
 `info`, `log`, `debug`) and `--limit` (1–200, default 100); pass `--clear` to
 empty the buffer after reading. `--pane-id` is accepted as an alias for `--pane`.
 
+Inspect or switch the browser pane's responsive viewport preset (responsive,
+mobile 390×844, tablet 768×1024, laptop 1280×800, desktop 1440×900, or custom
+240–3840 × 240–2160) to verify responsive layouts and CSS media queries:
+
+```sh
+zshell +browser viewport --browser BROWSER_ID
+zshell +browser viewport --browser BROWSER_ID --preset mobile
+zshell +browser viewport --browser BROWSER_ID --rotate
+zshell +browser viewport --browser BROWSER_ID --width 1024 --height 640
+zshell +browser viewport --browser BROWSER_ID --reset
+```
+
+Pass no mutation flags to read the current viewport JSON without changing it.
+`--reset` cannot be combined with `--preset`, `--width`, `--height`, or
+`--rotate`. Both `--width` and `--height` are required for custom sizes.
+
 For a page-specific assertion, evaluate a script in the actual main frame:
 
 ```sh
