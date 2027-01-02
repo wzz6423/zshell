@@ -83,6 +83,16 @@ final class DiffReviewStore: ObservableObject {
     }
 }
 enum AgentReviewWindowController { static func show(repositoryRoot: String) {} }
+@MainActor final class CreatePullRequestSheetController {
+    struct ResultPayload { let url = URL(string: "https://github.com/example/repo/pull/1")! }
+    let window: NSWindow? = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)
+    var onCreated: ((ResultPayload) -> Void)?
+    var onRepositoryDidChange: (() -> Void)?
+    var onDismiss: (() -> Void)?
+    init(repositoryRoot: String) {}
+    func present(on host: NSWindow) {}
+    func cancelAndDismiss() { onDismiss?() }
+}
 enum MaterialFileIcon {
     static func image(forPath: String, appearance: NSAppearance? = nil) -> NSImage { NSImage(size: NSSize(width: 13, height: 13)) }
 }

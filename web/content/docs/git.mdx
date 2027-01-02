@@ -217,6 +217,15 @@ you.
 
 Install and sign in to GitHub CLI (`gh auth login`) to see the current branch’s pull request number and status in the panel of a local repository. Click it to open the pull request, or right-click it and choose **Refresh Pull Request Status** to check again. Non-GitHub remotes do not show a pull request.
 
+When the current branch shows **No PR**, click **Create Pull Request** (also available in the pull request bar’s context menu, **View → Git**, and the command palette, with an optional custom shortcut in **Settings → Shortcuts**) to open a native creation sheet for local repositories:
+
+- Choose the **Base branch** (preselected from the remote default branch) and edit the **Title** and **Description** drafted from commits ahead of the base branch.
+- Check **Create as draft** to open a draft pull request.
+- When the branch has no upstream or has unpushed commits, check **Push branch** to explicitly run `git push -u` before creating the pull request. Zshell never pushes implicitly and never commits or stashes uncommitted changes; if the working tree is dirty, the sheet shows a warning and leaves those changes untouched.
+- Check **Open in browser after creating** (enabled by default) to open the created pull request URL after GitHub confirms creation.
+
+The body is passed to `gh pr create --body-file -` over standard input using your configured Git proxy settings. On success, Zshell immediately refreshes the pull request status and repository state; on failure or cancellation, your draft remains intact and no temporary files are left behind.
+
 Use the checks button beside the pull request to see each check on its current GitHub commit. Select a check to open its GitHub run. When a run link is unavailable, the check opens the pull request's Checks page.
 
 Background checks keep the current result visible. Switching branches or changing remotes refreshes the status; builds and other Git activity that leave them unchanged keep the result in place.

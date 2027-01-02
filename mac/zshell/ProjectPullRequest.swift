@@ -147,6 +147,31 @@ nonisolated struct ProjectPullRequestContext: Hashable, Sendable {
         case context(ProjectPullRequestContext), hidden, ambiguous
     }
 
+    static func headRemoteName(from config: [String: [String]], branch: String) -> String? {
+        func value(_ key: String) -> String? { config[key]?.last }
+        let names = config.keys.filter { $0.hasPrefix("remote.") && $0.hasSuffix(".url") }
+            .map { String($0.dropFirst(7).dropLast(4)) }.sorted()
+        guard !names.isEmpty else { return nil }
+        func repository(_ remote: String) -> GitHubRepository? {
+            config["remote.\(remote).url"]?.first.flatMap(GitHubRepository.remote)
+        }
+        let tracking = value("branch.\(branch).remote")
+        let push = value("branch.\(branch).pushremote") ?? value("remote.pushdefault")
+        if let selected = push ?? tracking, selected != "." {
+            return selected
+        } else if names.contains("origin") {
+            return "origin"
+        } else if names.count == 1 {
+            return names[0]
+        } else if Set(names.compactMap(repository)).count == 1,
+            names.allSatisfy({ repository($0) != nil })
+        {
+            return names[0]
+        } else {
+            return nil
+        }
+    }
+
     static func resolve(_ snapshot: GitStatusModel.BranchSnapshot) -> Resolution {
         guard let branch = snapshot.branch, !branch.isEmpty else { return .hidden }
         let config = snapshot.configuration
@@ -161,20 +186,7 @@ nonisolated struct ProjectPullRequestContext: Hashable, Sendable {
         let push = value("branch.\(branch).pushremote") ?? value("remote.pushdefault")
         let resolved = names.filter { value("remote.\($0).gh-resolved") == "base" }
         guard resolved.count <= 1 else { return .ambiguous }
-        let headRemote: String
-        if let selected = push ?? tracking, selected != "." {
-            headRemote = selected
-        } else if names.contains("origin") {
-            headRemote = "origin"
-        } else if names.count == 1 {
-            headRemote = names[0]
-        } else if Set(names.compactMap(repository)).count == 1,
-            names.allSatisfy({ repository($0) != nil })
-        {
-            headRemote = names[0]
-        } else {
-            return .ambiguous
-        }
+        guard let headRemote = headRemoteName(from: config, branch: branch) else { return .ambiguous }
         guard let headRepository = repository(headRemote) else { return .hidden }
         let base: GitHubRepository?
         if let name = resolved.first {
@@ -562,6 +574,10 @@ actor ProjectPullRequestCache {
         self.capacity = max(1, capacity)
         self.now = now
         self.lookup = lookup
+    }
+
+    func invalidate(_ context: ProjectPullRequestContext) {
+        entries[context] = nil
     }
 
     func value(for context: ProjectPullRequestContext, force: Bool = false) async -> ProjectPullRequestState {

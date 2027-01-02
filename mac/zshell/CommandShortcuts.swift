@@ -359,6 +359,7 @@ enum AppCommand: String, CaseIterable {
     case gitRevealRepository = "git-reveal-repository"
     case gitOpenPullRequest = "git-open-pull-request"
     case gitOpenPullRequestChecks = "git-open-pull-request-checks"
+    case gitCreatePullRequest = "git-create-pull-request"
     case gitReviewChanges = "git-review-changes"
     case gitMarkReviewed = "git-mark-reviewed"
     case gitLoadMoreCommits = "git-load-more-commits"
@@ -420,7 +421,7 @@ enum AppCommand: String, CaseIterable {
             .gitStash, .gitStashApply, .gitStashPop, .gitStashDrop, .gitCopyStashReference,
             .gitCopyChangedPaths, .gitCopyRepositoryPath, .gitRevealRepository,
             .gitCopyCommitHash, .gitCopyCommitMessage, .gitCreateBranchFromCommit, .gitCherryPickCommit,
-            .gitRevertCommit, .gitOpenPullRequest, .gitOpenPullRequestChecks,
+            .gitRevertCommit, .gitOpenPullRequest, .gitOpenPullRequestChecks, .gitCreatePullRequest,
             .gitReviewChanges, .gitMarkReviewed, .gitLoadMoreCommits:
             .git
         case .sessionInfoRefresh, .sessionInfoPortOpen, .copyURL, .terminateProcess, .forceKillProcess,
@@ -627,6 +628,7 @@ enum AppCommand: String, CaseIterable {
         case .gitRevealRepository: String(localized: "Reveal Repository in Finder")
         case .gitOpenPullRequest: String(localized: "Open Pull Request")
         case .gitOpenPullRequestChecks: String(localized: "Open Checks on GitHub")
+        case .gitCreatePullRequest: String(localized: "Create Pull Request")
         case .gitReviewChanges: String(localized: "Review Changes…")
         case .gitMarkReviewed: String(localized: "Mark Reviewed")
         case .gitLoadMoreCommits: String(localized: "Load More Commits")

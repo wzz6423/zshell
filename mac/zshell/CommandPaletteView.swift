@@ -524,6 +524,7 @@ struct CommandPaletteView: View {
         items += PaletteCommand.gitStashCommands(for: manager)
         items += PaletteCommand.gitCommitCommands(for: manager)
         items += PaletteCommand.gitHunkCommands(for: manager)
+        items += PaletteCommand.gitPullRequestCommands(for: manager)
         items.append(contentsOf: PaletteCommand.swapPaneCommands())
         items.append(contentsOf: PaletteCommand.rotatePaneCommands())
         items.append(contentsOf: PaletteCommand.windowAlwaysOnTopCommands(for: manager))

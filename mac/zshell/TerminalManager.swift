@@ -2893,4 +2893,18 @@ extension PaletteCommand {
             }
         }
     }
+
+    @MainActor
+    static func gitPullRequestCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        guard manager.canPerformPanelCommand(.gitCreatePullRequest) else { return [] }
+        return [
+            PaletteCommand(
+                id: AppCommand.gitCreatePullRequest.rawValue,
+                verbatimTitle: AppCommand.gitCreatePullRequest.title,
+                systemImage: "arrow.triangle.pull"
+            ) {
+                manager.performPanelCommand(.gitCreatePullRequest)
+            }
+        ]
+    }
 }
