@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -771,6 +772,9 @@ pub(crate) struct Proxy {
     /// instead of crossing into Swift and back.
     sender: Arc<OnceLock<GraphicsEventLoopSender>>,
     shared: Arc<FairMutex<Shared>>,
+    /// Bumped on every PTY wakeup, resize, and clear so active find matches
+    /// are recomputed lazily on the next step instead of scanning on PTY output.
+    grid_revision: Arc<AtomicU64>,
 }
 
 impl Proxy {
@@ -1015,6 +1019,7 @@ impl EventListener for Proxy {
                 _ => {}
             },
             Event::Wakeup => {
+                self.grid_revision.fetch_add(1, Ordering::Release);
                 self.finish_synchronized_update_if_ready();
                 self.emit(ZSHELL_EVENT_WAKEUP, &[]);
             }
@@ -1076,7 +1081,12 @@ pub struct ZshellTerminal {
     /// Every match of the active find, in buffer order, and which one is
     /// selected. Collected up front so the host can show a total.
     matches: Vec<(Point, Point)>,
-    match_index: usize,
+    match_index: Option<usize>,
+    find_needle: Option<String>,
+    /// Shared with `Proxy`; bumped on PTY wakeup, resize, and clear.
+    grid_revision: Arc<AtomicU64>,
+    /// `grid_revision` recorded when `matches` was last computed.
+    find_grid_revision: u64,
     /// Alacritty's URL hint DFA is reused because this lookup runs on every
     /// mouse move while the pointer is over the terminal.
     url_regex: RegexSearch,
@@ -1160,11 +1170,13 @@ pub unsafe extern "C" fn zshell_alacritty_new(
         pending_clipboard: VecDeque::new(),
         next_clipboard_id: 1,
     }));
+    let grid_revision = Arc::new(AtomicU64::new(0));
     let proxy = Proxy {
         callback,
         context: SwiftContext(context),
         sender: Arc::new(OnceLock::new()),
         shared: shared.clone(),
+        grid_revision: grid_revision.clone(),
     };
 
     let term_config = Config {
@@ -1231,7 +1243,10 @@ pub unsafe extern "C" fn zshell_alacritty_new(
         child_pid,
         master_fd,
         matches: Vec::new(),
-        match_index: 0,
+        match_index: None,
+        find_needle: None,
+        grid_revision,
+        find_grid_revision: 0,
         url_regex,
         dirty_rows: Vec::new(),
         kitty_placements: Vec::new(),
@@ -1417,7 +1432,11 @@ pub unsafe extern "C" fn zshell_alacritty_resize(
         columns: columns.max(1) as usize,
         screen_lines: rows.max(1) as usize,
     };
-    terminal.term.lock().resize(size);
+    {
+        let mut term = terminal.term.lock();
+        term.resize(size);
+        terminal.grid_revision.fetch_add(1, Ordering::Release);
+    }
     terminal.notifier.on_resize(window_size);
 }
 
@@ -1637,8 +1656,37 @@ pub unsafe extern "C" fn zshell_alacritty_selection_text(
 
 // MARK: - Find
 
-/// Counts every match of `needle` in the screen and scrollback, and selects
-/// the one nearest the viewport.
+fn recompute_find_matches<T: EventListener>(
+    term: &Term<T>,
+    find_needle: Option<&str>,
+    grid_revision: &AtomicU64,
+    matches: &mut Vec<(Point, Point)>,
+    find_grid_revision: &mut u64,
+) {
+    matches.clear();
+    // Sample the revision while holding `term` so a concurrent wakeup cannot
+    // stamp a newer revision onto older matches.
+    *find_grid_revision = grid_revision.load(Ordering::Acquire);
+    let Some(needle) = find_needle else {
+        return;
+    };
+    let Ok(mut regex) = RegexSearch::new(&regex_escape(needle)) else {
+        return;
+    };
+    let start = Point::new(term.topmost_line(), Column(0));
+    let end = Point::new(term.bottommost_line(), term.last_column());
+    for found in RegexIter::new(start, end, Direction::Right, term, &mut regex) {
+        matches.push((*found.start(), *found.end()));
+        // A pathological pattern on a full scrollback would otherwise scan for
+        // long enough to stall the caller, which is on the main thread.
+        if matches.len() >= 10_000 {
+            break;
+        }
+    }
+}
+
+/// Counts every match of `needle` in the screen and scrollback, leaving
+/// selection unset until the caller steps.
 ///
 /// The needle is matched literally: Zshell's find bar is a plain text field, so
 /// regex metacharacters in it are escaped rather than interpreted.
@@ -1655,28 +1703,37 @@ pub unsafe extern "C" fn zshell_alacritty_find(
     }
     let terminal = &mut *handle;
     terminal.matches.clear();
-    terminal.match_index = 0;
+    terminal.match_index = None;
 
     let Some(needle) = cstr(needle).filter(|value| !value.is_empty()) else {
+        terminal.find_needle = None;
+        terminal.find_grid_revision = terminal.grid_revision.load(Ordering::Acquire);
         terminal.term.lock().selection = None;
         return 0;
     };
-    let Ok(mut regex) = RegexSearch::new(&regex_escape(&needle)) else {
-        return 0;
-    };
+    terminal.find_needle = Some(needle);
 
     let term = terminal.term.lock();
-    let start = Point::new(term.topmost_line(), Column(0));
-    let end = Point::new(term.bottommost_line(), term.last_column());
-    for found in RegexIter::new(start, end, Direction::Right, &term, &mut regex) {
-        terminal.matches.push((*found.start(), *found.end()));
-        // A pathological pattern on a full scrollback would otherwise scan for
-        // long enough to stall the caller, which is on the main thread.
-        if terminal.matches.len() >= 10_000 {
-            break;
-        }
-    }
+    recompute_find_matches(
+        &term,
+        terminal.find_needle.as_deref(),
+        &terminal.grid_revision,
+        &mut terminal.matches,
+        &mut terminal.find_grid_revision,
+    );
     terminal.matches.len()
+}
+
+/// Returns the number of matches currently held by the active find.
+///
+/// # Safety
+/// `handle` must be live.
+#[no_mangle]
+pub unsafe extern "C" fn zshell_alacritty_find_count(handle: *mut ZshellTerminal) -> usize {
+    if handle.is_null() {
+        return 0;
+    }
+    (*handle).matches.len()
 }
 
 /// Selects and reveals the next or previous match, returning its zero-based
@@ -1693,24 +1750,39 @@ pub unsafe extern "C" fn zshell_alacritty_find_step(
         return -1;
     }
     let terminal = &mut *handle;
+    let mut term = terminal.term.lock();
+    if terminal.find_needle.is_some()
+        && terminal.find_grid_revision != terminal.grid_revision.load(Ordering::Acquire)
+    {
+        recompute_find_matches(
+            &term,
+            terminal.find_needle.as_deref(),
+            &terminal.grid_revision,
+            &mut terminal.matches,
+            &mut terminal.find_grid_revision,
+        );
+    }
     let count = terminal.matches.len();
     if count == 0 {
+        terminal.match_index = None;
+        term.selection = None;
         return -1;
     }
 
-    terminal.match_index = if forward {
-        (terminal.match_index + 1) % count
-    } else {
-        (terminal.match_index + count - 1) % count
+    let next = match (terminal.match_index, forward) {
+        (None, true) => 0,
+        (None, false) => count - 1,
+        (Some(current), true) => (current + 1) % count,
+        (Some(current), false) => (current.min(count) + count - 1) % count,
     };
-    let (start, end) = terminal.matches[terminal.match_index];
+    terminal.match_index = Some(next);
+    let (start, end) = terminal.matches[next];
 
-    let mut term = terminal.term.lock();
     let mut selection = Selection::new(SelectionType::Simple, start, Side::Left);
     selection.update(end, Side::Right);
     term.selection = Some(selection);
     term.scroll_to_point(start);
-    terminal.match_index as isize
+    next as isize
 }
 
 /// # Safety
@@ -1817,7 +1889,8 @@ pub unsafe extern "C" fn zshell_alacritty_find_end(handle: *mut ZshellTerminal) 
     }
     let terminal = &mut *handle;
     terminal.matches.clear();
-    terminal.match_index = 0;
+    terminal.match_index = None;
+    terminal.find_needle = None;
     terminal.term.lock().selection = None;
 }
 
@@ -2135,11 +2208,18 @@ pub unsafe extern "C" fn zshell_alacritty_clear(handle: *mut ZshellTerminal) {
     if handle.is_null() {
         return;
     }
-    let mut term = (*handle).term.lock();
-    term.invalidate_command_locations();
-    term.grid_mut().clear_viewport();
-    term.grid_mut().clear_history();
-    let mut graphics = (*handle).kitty_graphics.lock();
+    let terminal = &mut *handle;
+    terminal.matches.clear();
+    terminal.match_index = None;
+    {
+        let mut term = terminal.term.lock();
+        term.invalidate_command_locations();
+        term.grid_mut().clear_viewport();
+        term.grid_mut().clear_history();
+        term.selection = None;
+        terminal.grid_revision.fetch_add(1, Ordering::Release);
+    }
+    let mut graphics = terminal.kitty_graphics.lock();
     let primary = graphics.state.clear_screen(KittyGraphicsScreen::Primary);
     let alternate = graphics.state.clear_screen(KittyGraphicsScreen::Alternate);
     if primary || alternate {
@@ -3278,6 +3358,7 @@ mod tests {
             context: SwiftContext(std::ptr::null_mut()),
             sender: Arc::new(OnceLock::new()),
             shared,
+            grid_revision: Arc::new(AtomicU64::new(0)),
         };
         let mut reader = OscReader {
             inner: read_file,
@@ -3337,6 +3418,7 @@ mod tests {
                     pending_clipboard: VecDeque::new(),
                     next_clipboard_id: 1,
                 })),
+                grid_revision: Arc::new(AtomicU64::new(0)),
             },
             master_fd.clone(),
         )
@@ -3371,6 +3453,72 @@ mod tests {
             assert_eq!(positions.draw, (-1, -1));
             assert_eq!(positions.ime, (2, 11));
         }
+    }
+
+    #[test]
+    fn find_starts_at_first_or_last_match_and_wraps() {
+        let mut terminal = DamageTerminal::new();
+        terminal.feed(b"hit\r\nhit\r\nhit\r\n");
+        let needle = std::ffi::CString::new("hit").unwrap();
+
+        let count = unsafe { zshell_alacritty_find(terminal.0, needle.as_ptr()) };
+        assert_eq!(count, 3);
+        assert_eq!(unsafe { zshell_alacritty_find_count(terminal.0) }, 3);
+
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, true) }, 0);
+        let selected = unsafe { &*terminal.0 }.term.lock().selection_to_string();
+        assert_eq!(selected.as_deref(), Some("hit"));
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, true) }, 1);
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, true) }, 2);
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, true) }, 0);
+
+        let count = unsafe { zshell_alacritty_find(terminal.0, needle.as_ptr()) };
+        assert_eq!(count, 3);
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, false) }, 2);
+        let selected = unsafe { &*terminal.0 }.term.lock().selection_to_string();
+        assert_eq!(selected.as_deref(), Some("hit"));
+    }
+
+    #[test]
+    fn find_recomputes_after_scroll_resize_and_clear() {
+        let mut terminal = DamageTerminal::new();
+        terminal.feed(b"hit\r\nhit\r\nhit\r\n");
+        let needle = std::ffi::CString::new("hit").unwrap();
+        assert_eq!(
+            unsafe { zshell_alacritty_find(terminal.0, needle.as_ptr()) },
+            3
+        );
+
+        // Push the original matches into scrollback and simulate Event::Wakeup.
+        terminal.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n");
+        unsafe { &*terminal.0 }
+            .grid_revision
+            .fetch_add(1, Ordering::Release);
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, true) }, 0);
+        assert_eq!(
+            unsafe { &*terminal.0 }
+                .term
+                .lock()
+                .selection_to_string()
+                .as_deref(),
+            Some("hit")
+        );
+
+        unsafe { zshell_alacritty_resize(terminal.0, 12, 6, 8, 16) };
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, true) }, 1);
+        assert_eq!(
+            unsafe { &*terminal.0 }
+                .term
+                .lock()
+                .selection_to_string()
+                .as_deref(),
+            Some("hit")
+        );
+
+        unsafe { zshell_alacritty_clear(terminal.0) };
+        assert_eq!(unsafe { zshell_alacritty_find_step(terminal.0, true) }, -1);
+        assert_eq!(unsafe { zshell_alacritty_find_count(terminal.0) }, 0);
+        assert!(unsafe { &*terminal.0 }.term.lock().selection.is_none());
     }
 }
 
