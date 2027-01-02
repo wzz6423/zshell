@@ -2707,3 +2707,188 @@ fn catalog_queries_skip_unrelated_session_info_probes() {
     assert_eq!(session_b.profile_context_probes(), baseline[2]);
     assert_eq!(session_c.profile_context_probes(), baseline[3] + 1);
 }
+
+#[test]
+fn hot_path_and_global_lock_requests_avoid_extra_session_info_probes() {
+    let mut fixture = Fixture::new();
+    let project_a = fs::canonicalize(&fixture.project).unwrap();
+    let project_b = fs::canonicalize(&fixture.other).unwrap();
+    let project_a_str = project_a.to_str().unwrap().to_owned();
+    let project_b_str = project_b.to_str().unwrap().to_owned();
+    let state = fixture.root.join("state");
+    let id_a = new_id().unwrap();
+    let conversation_id = new_id().unwrap();
+    let identity = agent_history::Identity {
+        provider: "claude".into(),
+        session_id: conversation_id.clone(),
+        working_directory: project_a_str.clone(),
+        config_directory: None,
+        session_file: None,
+        alias: None,
+        configuration_environment: None,
+    };
+    let history = agent_history::History::open(&state).unwrap();
+    history
+        .note(identity.clone(), &project_a_str, &id_a)
+        .unwrap();
+    fixture.daemon = Daemon::new(&state).unwrap();
+
+    let create_in = |id: &str, project: &str, command: Vec<&str>| {
+        let mut req = Frame::new("create");
+        req.project = Some(project.into());
+        req.session_id = Some(id.into());
+        req.command = Some(command.into_iter().map(str::to_owned).collect());
+        fixture.daemon.request(&req).unwrap();
+        fixture.daemon.session_arc(id)
+    };
+
+    let session_a = create_in(&id_a, &project_a_str, vec!["/bin/sh", "-c", "sleep 30"]);
+    session_a.set_conversation_for_test(identity);
+    let id_a_other = new_id().unwrap();
+    let session_a_other = create_in(
+        &id_a_other,
+        &project_a_str,
+        vec!["/bin/sh", "-c", "sleep 30"],
+    );
+    let id_b = new_id().unwrap();
+    let session_b = create_in(&id_b, &project_b_str, vec!["/bin/sh", "-c", "sleep 30"]);
+    let id_exited = new_id().unwrap();
+    let session_exited = create_in(&id_exited, &project_a_str, vec!["/bin/sh", "-c", "exit 0"]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while session_exited.eviction_candidate().is_none() {
+        assert!(Instant::now() < deadline, "exited session did not finish");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        session_exited.eviction_candidate().map(|(id, _)| id),
+        Some(id_exited.clone())
+    );
+
+    let (client, _, client_id) = fixture.attach(&id_a, 80, 24);
+    let mut upload = paste_transport(&fixture);
+    let baseline = [
+        session_a.profile_context_probes(),
+        session_a_other.profile_context_probes(),
+        session_b.profile_context_probes(),
+    ];
+
+    // pasteStart + multiple pasteChunk + pasteCommit must not probe Session::info().
+    let mut paste = Frame::new("pasteStart");
+    paste.project = Some(project_a_str.clone());
+    paste.session_id = Some(id_a.clone());
+    paste.client_id = Some(client_id);
+    paste.paste_files = Some(vec![PasteFile {
+        name: "probe.bin".into(),
+        size: 4,
+    }]);
+    let started = paste_exchange(&mut upload, &paste);
+    assert!(started.error.is_none(), "{started:?}");
+    paste.upload_id = Some(
+        started.result.unwrap()["uploadId"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    );
+    paste.kind = "pasteChunk".into();
+    paste.file_index = Some(0);
+    for (offset, bytes) in [(0u64, [0u8, 1]), (2u64, [2u8, 3])] {
+        paste.offset = Some(offset);
+        paste.data = Some(STANDARD.encode(bytes));
+        let chunk = paste_exchange(&mut upload, &paste);
+        assert!(chunk.error.is_none(), "{chunk:?}");
+    }
+    paste.kind = "pasteCommit".into();
+    let committed = paste_exchange(&mut upload, &paste);
+    assert!(committed.error.is_none(), "{committed:?}");
+    let path = PathBuf::from(committed.result.unwrap()["paths"][0].as_str().unwrap());
+    assert_eq!(fs::read(&path).unwrap(), [0, 1, 2, 3]);
+    assert_eq!(
+        [
+            session_a.profile_context_probes(),
+            session_a_other.profile_context_probes(),
+            session_b.profile_context_probes(),
+        ],
+        baseline,
+        "paste requests must not probe Session::info()"
+    );
+
+    // eviction_candidate skips running sessions without kernel probes.
+    assert_eq!(session_a.eviction_candidate(), None);
+    assert_eq!(session_b.eviction_candidate(), None);
+    assert_eq!(
+        [
+            session_a.profile_context_probes(),
+            session_a_other.profile_context_probes(),
+            session_b.profile_context_probes(),
+        ],
+        baseline,
+        "eviction_candidate must not probe Session::info()"
+    );
+
+    // agentResume in project A probes only the matched session, skipping A's other session and B.
+    let mut resume = Frame::new("agentResume");
+    resume.project = Some(project_a_str.clone());
+    resume.provider = Some("claude".into());
+    resume.conversation_id = Some(conversation_id);
+    let resumed = fixture.daemon.request(&resume).unwrap();
+    assert_eq!(resumed["sessionId"], id_a);
+    assert_eq!(
+        session_a.profile_context_probes(),
+        baseline[0] + 1,
+        "agentResume should probe only the matched live session"
+    );
+    assert_eq!(session_a_other.profile_context_probes(), baseline[1]);
+    assert_eq!(session_b.profile_context_probes(), baseline[2]);
+
+    // create with an existing session ID from another project must not probe Session::info().
+    let mut collide = Frame::new("create");
+    collide.project = Some(project_b_str.clone());
+    collide.session_id = Some(id_a.clone());
+    assert!(fixture
+        .daemon
+        .request(&collide)
+        .unwrap_err()
+        .to_string()
+        .contains("different project"));
+    assert_eq!(session_a.profile_context_probes(), baseline[0] + 1);
+    assert_eq!(session_a_other.profile_context_probes(), baseline[1]);
+    assert_eq!(session_b.profile_context_probes(), baseline[2]);
+
+    // get probes Session::info() once (not twice).
+    let mut get_a = Frame::new("get");
+    get_a.project = Some(project_a_str.clone());
+    get_a.session_id = Some(id_a.clone());
+    assert_eq!(fixture.daemon.request(&get_a).unwrap()["sessionId"], id_a);
+    assert_eq!(
+        session_a.profile_context_probes(),
+        baseline[0] + 2,
+        "get should probe Session::info() exactly once"
+    );
+    assert_eq!(session_a_other.profile_context_probes(), baseline[1]);
+    assert_eq!(session_b.profile_context_probes(), baseline[2]);
+
+    // terminate must not probe Session::info() (0 probes, not 2).
+    for (id, project) in [(&id_a, &project_a_str), (&id_b, &project_b_str)] {
+        let mut term = Frame::new("terminate");
+        term.project = Some(project.clone());
+        term.session_id = Some(id.clone());
+        assert_eq!(
+            fixture.daemon.request(&term).unwrap()["terminated"],
+            Value::Bool(true)
+        );
+    }
+    assert_eq!(
+        session_a.profile_context_probes(),
+        baseline[0] + 2,
+        "terminate must not probe Session::info()"
+    );
+    assert_eq!(session_a_other.profile_context_probes(), baseline[1]);
+    assert_eq!(
+        session_b.profile_context_probes(),
+        baseline[2],
+        "terminate must not probe Session::info()"
+    );
+
+    upload.shutdown();
+    client.shutdown();
+}

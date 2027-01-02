@@ -500,11 +500,12 @@ impl Daemon {
                     }
                     Ok(sessions
                         .values()
+                        .filter(|session| {
+                            session.matches_live_conversation(&project, &record.identity)
+                        })
                         .map(|session| session.info())
                         .find(|info| {
-                            info.project == project
-                                && info.running
-                                && info.conversation.as_ref() == Some(&record.identity)
+                            info.running && info.conversation.as_ref() == Some(&record.identity)
                         }))
                 };
                 // A running conversation is reattached even if its provider has
@@ -552,13 +553,13 @@ impl Daemon {
                         .ok_or_else(|| invalid("A project directory is required"))?,
                 )?;
                 self.start_session(request, id.clone(), |sessions| {
-                    let Some(info) = sessions.get(&id).map(|session| session.info()) else {
+                    let Some(session) = sessions.get(&id) else {
                         return Ok(None);
                     };
-                    if info.project != project {
+                    if session.project() != project {
                         return Err(invalid("Session belongs to a different project"));
                     }
-                    Ok(Some(info))
+                    Ok(Some(session.info()))
                 })
             }
             "get" => session_info_value(request, self.session(request)?.info()),
@@ -572,10 +573,7 @@ impl Daemon {
             "terminate" => {
                 let session = self.session(request)?;
                 session.terminate();
-                self.sessions
-                    .lock()
-                    .unwrap()
-                    .remove(&session.info().session_id);
+                self.sessions.lock().unwrap().remove(session.session_id());
                 Ok(json!({ "terminated": true }))
             }
             "shutdown" => {
@@ -744,7 +742,7 @@ impl Daemon {
             .ok_or_else(|| {
                 invalid("Remote session is unavailable; create a new session explicitly")
             })?;
-        if session.info().project != project {
+        if session.project() != project {
             return Err(invalid("Session belongs to a different project"));
         }
         Ok(session)
@@ -762,14 +760,13 @@ fn make_room(
     while sessions.len() + starting > MAX_SESSIONS {
         let mut candidates: Vec<_> = sessions
             .values()
-            .map(|session| session.info())
-            .filter(|info| !info.running && info.client_count == 0)
+            .filter_map(|session| session.eviction_candidate())
             .collect();
-        candidates.sort_by(|first, second| first.started_at.total_cmp(&second.started_at));
+        candidates.sort_by(|first, second| first.1.total_cmp(&second.1));
         // An attach may register a client after the snapshot; try_evict rechecks.
         let Some(id) = candidates
             .into_iter()
-            .map(|info| info.session_id)
+            .map(|(id, _)| id)
             .find(|id| sessions[id].try_evict())
         else {
             for (_, session) in &evicted {
