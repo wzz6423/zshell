@@ -32,6 +32,16 @@ if ! command -v cargo > /dev/null 2>&1; then
   done
 fi
 
+rustup_cargo=""
+if command -v rustup > /dev/null 2>&1; then
+  # Keep cargo and rustc on the same rustup toolchain; Homebrew can expose a
+  # standalone compiler whose sysroot does not contain rustup's targets.
+  rustup_cargo="$(rustup which cargo 2>/dev/null || true)"
+  if [[ -x "${rustup_cargo}" ]]; then
+    export PATH="$(dirname "${rustup_cargo}"):${PATH}"
+  fi
+fi
+
 if ! command -v cargo > /dev/null 2>&1; then
   echo "error: cargo not found. Zshell's Alacritty backend needs a Rust toolchain — install it from https://rustup.rs and build again." >&2
   exit 1
@@ -42,23 +52,14 @@ if ! command -v rustc > /dev/null 2>&1; then
   exit 1
 fi
 
-if command -v rustup > /dev/null 2>&1; then
-  # Keep cargo and rustc on the same rustup toolchain; Homebrew can expose a
-  # standalone compiler whose sysroot does not contain rustup's targets.
-  rustup_cargo="$(rustup which cargo 2>/dev/null || true)"
-  if [[ -x "${rustup_cargo}" ]]; then
-    export PATH="$(dirname "${rustup_cargo}"):${PATH}"
-  fi
-fi
-
 # rust-objcopy's rpath can miss the matching LLVM dylib in the sysroot.
 rust_dylib_path="$(rustc --print sysroot)/lib:${DYLD_FALLBACK_LIBRARY_PATH-${HOME}/lib:/usr/local/lib:/usr/lib}"
 
 rust_target_is_installed() {
   local target="$1"
 
-  if command -v rustup > /dev/null 2>&1; then
-    rustup target list --installed | grep -qx "${target}"
+  if [[ -x "${rustup_cargo}" ]]; then
+    rustup target list --installed 2>/dev/null | grep -qx "${target}"
     return
   fi
 
@@ -86,7 +87,7 @@ for arch in ${=ARCHS}; do
   if ! rust_target_is_installed "${target}"; then
     # Installing writes to ~/.rustup, which the script sandbox forbids, so say
     # so here instead of failing later with an unexplained linker error.
-    if command -v rustup > /dev/null 2>&1; then
+    if [[ -x "${rustup_cargo}" ]]; then
       hint="Run: rustup target add ${target}"
     else
       hint="Install a Rust toolchain that includes ${target}."
