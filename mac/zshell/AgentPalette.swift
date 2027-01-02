@@ -15,6 +15,8 @@ final class AgentPaletteController: NSObject {
         let sessionID: UUID
         let alias: String
         let kind: ZshellAgentKind
+        let recognitionID: String?
+        let processIdentity: ZshellAgentProcessIdentity?
         let displayName: String
         let phase: ZshellAgentPhase
         let detail: String
@@ -349,10 +351,16 @@ final class AgentPaletteController: NSObject {
         entries = manager.projects.flatMap { project in
             project.sessions.compactMap { session -> Entry? in
                 guard !session.hasExited, let status = session.agentStatus else { return nil }
+                let processIdentity =
+                    session.remoteConnection == nil && session.remotePasteTarget == nil
+                    ? status.processID.flatMap(ZshellAgentProcessIdentity.init(pid:))
+                    : nil
                 return Entry(
                     sessionID: session.id,
                     alias: status.alias,
                     kind: status.kind,
+                    recognitionID: status.recognitionID,
+                    processIdentity: processIdentity,
                     displayName: status.displayName,
                     phase: status.phase,
                     detail: status.detail,
@@ -507,10 +515,38 @@ final class AgentPaletteController: NSObject {
         return nil
     }
 
+    private func isTargetAgentLive(_ session: TerminalSession, for entry: Entry) -> Bool {
+        guard !session.hasExited, !session.isTerminating,
+            let status = session.agentStatus,
+            status.alias == entry.alias,
+            status.kind == entry.kind,
+            status.recognitionID == entry.recognitionID
+        else { return false }
+        // Synthetic command-authority fixtures omit processID; when a local
+        // status is bound to a process, match the captured incarnation and
+        // confirm it still owns the foreground TTY so exit, PID reuse, and
+        // suspended or backgrounded agents are rejected.
+        if session.remoteConnection == nil, session.remotePasteTarget == nil,
+            let pid = status.processID
+        {
+            guard let process = entry.processIdentity,
+                process.pid == pid,
+                process.isAlive,
+                session.surface.foregroundPid == pid,
+                session.isAutomationAgentRunning(kind: status.kind)
+            else { return false }
+        }
+        return true
+    }
+
     private func isRemoteSessionUnavailable(_ session: TerminalSession) -> Bool {
-        guard let connection = session.remoteConnection else { return false }
-        let state = (session.remoteStatus ?? connection.status).state
-        return state == .detached || state == .failed || state == .exited
+        if let connection = session.remoteConnection {
+            // Only .connected guarantees an active relay transport; .connecting
+            // discards relay stdin while clearing the draft. Connected passive
+            // clients remain allowed because sendCommand claims input control first.
+            return (session.remoteStatus ?? connection.status).state != .connected
+        }
+        return session.remotePasteTarget == .unavailable
     }
 
     private func syncDraftFromEditor() {
@@ -584,7 +620,7 @@ final class AgentPaletteController: NSObject {
 
         let live = resolveLiveSession(for: entry.sessionID)
         let liveSession = live?.session
-        let isLive = liveSession.map { !$0.hasExited && !$0.isTerminating && $0.agentStatus != nil } ?? false
+        let isLive = liveSession.map { isTargetAgentLive($0, for: entry) } ?? false
         let isReadOnly = liveSession?.isReadOnly ?? false
         let isRemoteUnavailable = liveSession.map(isRemoteSessionUnavailable(_:)) ?? false
         let canWrite = isLive && !isReadOnly && !isRemoteUnavailable
@@ -633,7 +669,7 @@ final class AgentPaletteController: NSObject {
             return
         }
         let liveSession = resolveLiveSession(for: entry.sessionID)?.session
-        let isLive = liveSession.map { !$0.hasExited && !$0.isTerminating && $0.agentStatus != nil } ?? false
+        let isLive = liveSession.map { isTargetAgentLive($0, for: entry) } ?? false
         if !isLive {
             replyDock.setFeedback(
                 .init(text: ReplyFeedback.exited.localizedMessage, isError: true, isReadOnlyNotice: false)
@@ -712,17 +748,14 @@ final class AgentPaletteController: NSObject {
         }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
 
-        guard let live = resolveLiveSession(for: entry.sessionID) else {
+        guard let live = resolveLiveSession(for: entry.sessionID),
+            isTargetAgentLive(live.session, for: entry)
+        else {
             setFeedback(.exited, for: entry.sessionID)
             replyDock.setWriteEnabled(false)
             return
         }
         let session = live.session
-        guard !session.hasExited, !session.isTerminating, session.agentStatus != nil else {
-            setFeedback(.exited, for: entry.sessionID)
-            replyDock.setWriteEnabled(false)
-            return
-        }
         guard !isRemoteSessionUnavailable(session) else {
             setFeedback(.remoteUnavailable, for: entry.sessionID)
             replyDock.setWriteEnabled(false)
@@ -838,7 +871,7 @@ extension AgentPaletteController: NSTextViewDelegate {
             let liveSession = resolveLiveSession(for: entry.sessionID)?.session
             let canWrite =
                 liveSession.map {
-                    !$0.hasExited && !$0.isTerminating && $0.agentStatus != nil
+                    isTargetAgentLive($0, for: entry)
                         && !$0.isReadOnly && !isRemoteSessionUnavailable($0)
                 } ?? false
             replyDock.updateActionButtons(canWrite: canWrite, maxBytes: Self.maximumReplyBytes)
