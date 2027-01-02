@@ -38,7 +38,13 @@ def main():
                 if options.source_ref else (ROOT / path).read_text())
 
     diff = source("mac/zshell/DiffViewerView.swift")
-    reload = between(diff, "    func reload(force:", "    /// Refreshes a live diff")
+    reload_end = (
+        "    // Git distinguishes canonically equivalent text"
+        if "    // Git distinguishes canonically equivalent text" in diff
+        else "    /// Refreshes a live diff"
+    )
+    reload = between(diff, "    func reload(force:", reload_end)
+    has_hunks = "GitHunkPatch." in reload
     boundary = "                let editable =\n"
     if reload.count(boundary) != 1:
         raise SystemExit("Expected exactly one diff content-read boundary")
@@ -90,7 +96,7 @@ def main():
     let repoRoot: String
     let path = "file.txt"
     let staged: Bool
-    let untracked: Bool
+    var untracked: Bool
     let origPath: String?
     var commitHash: String?
     var treeComparison: TreeComparison?
@@ -104,7 +110,13 @@ def main():
     var reviewSnapshot: DiffReviewSnapshot?
     var imageComparison: ImageComparison?
     var saveBaseline: FileSaveSnapshot?
-    init(root: String, staged: Bool, untracked: Bool, originalPath: String? = nil) {
+""" + ("""    var stashReference: String?
+    var hunkSet: GitFileHunkSet?
+    var hunks: [GitDiffHunk] = []
+    var selectedHunkIndex = 0
+    var hunkActionError: String?
+    var hasTextChanges: Bool { !(web.oldContent as NSString).isEqual(to: web.newContent) }
+""" if has_hunks else "") + """    init(root: String, staged: Bool, untracked: Bool, originalPath: String? = nil) {
         repoRoot = root; self.staged = staged; self.untracked = untracked; origPath = originalPath
     }
     func discardDraftBackup() {}
@@ -116,7 +128,12 @@ def main():
                              "import Foundation\nimport UniformTypeIdentifiers\n"
                              + definitions + scaffold + reload + readers + "\n}\n")
         sources = []
-        for name in ("GitProxy", "GitCommandRunner", "FileSaveCoordinator", "AgentTurnReview"):
+        source_names = (
+            ("GitProxy", "GitCommandRunner", "GitHunkPatch", "FileSaveCoordinator", "AgentTurnReview")
+            if has_hunks
+            else ("GitProxy", "GitCommandRunner", "FileSaveCoordinator", "AgentTurnReview")
+        )
+        for name in source_names:
             path = temporary / f"{name}.swift"
             path.write_text(source(f"mac/zshell/{name}.swift"))
             sources.append(str(path))
