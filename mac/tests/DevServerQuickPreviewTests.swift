@@ -254,12 +254,12 @@ struct DevServerQuickPreviewTests {
             check(false, "manager created initial local project")
             exit(1)
         }
+        check(realMonitor.isPolling, "DevServerMonitor starts polling before shell PID initializes")
         mountSessions(of: projectA, in: window)
         let gotShellPid = waitUntil(timeout: 5.0) {
             !DevServerMonitor.liveLocalShellPids(in: projectA).isEmpty
         }
         check(gotShellPid, "initial local project spawned live shell PID")
-        realMonitor.reconcile()
         let detectedLive = waitUntil(timeout: 5.0) {
             realMonitor.ports.map(\.port) == [serverA.port]
         }
@@ -290,6 +290,82 @@ struct DevServerQuickPreviewTests {
         check(!realMonitor.isPolling, "remote project stops polling")
         check(realMonitor.ports.isEmpty, "remote project clears ports")
         check(PaletteCommand.devServerCommands(for: manager).isEmpty, "palette hides dev server commands on remote project")
+
+        // 4b. Initial polling before asynchronous shell.pid creation, and stopping when no live local session remains.
+        let emptyScanCalls = LockedBox(0)
+        let nonEmptyScanCalls = LockedBox(0)
+        let initMonitor = DevServerMonitor(
+            pollInterval: 0.1,
+            portScanner: { pids in
+                if pids.isEmpty {
+                    emptyScanCalls.update { $0 += 1 }
+                    return []
+                }
+                nonEmptyScanCalls.update { $0 += 1 }
+                return [SessionInfoModel.PortItem(port: 4321, pid: pids[0], processName: "init-dev")]
+            },
+            windowEligibility: { window in window != nil }
+        )
+        let initManager = TerminalManager(devServerMonitor: initMonitor)
+        let initWindow = NSWindow(
+            contentRect: NSRect(x: -100_000, y: -100_000, width: 800, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        initWindow.isReleasedWhenClosed = false
+        defer {
+            initMonitor.stop()
+            initManager.projects.forEach { $0.terminateAll() }
+            initWindow.close()
+        }
+        guard let initProject = initManager.selectedProject else {
+            check(false, "initManager created initial local project")
+            exit(1)
+        }
+        check(
+            DevServerMonitor.hasLiveLocalSession(in: initProject)
+                && DevServerMonitor.liveLocalShellPids(in: initProject).isEmpty,
+            "newly created unmounted local project has a live session without shell PID"
+        )
+        initManager.attach(to: initWindow)
+        check(initMonitor.isPolling, "monitor polls immediately for still-starting local shell")
+        drainMainRunLoop(0.25)
+        check(emptyScanCalls.get() == 0, "monitor skips portScanner([]) while shell PID is initializing")
+        check(initMonitor.ports.isEmpty, "ports stay empty while shell PID is initializing")
+
+        mountSessions(of: initProject, in: initWindow)
+        let initDetected = waitUntil(timeout: 5.0) {
+            initMonitor.ports.map(\.port) == [4321]
+        }
+        check(initDetected, "monitor detects ports automatically after shell PID appears without manual reconcile")
+        check(nonEmptyScanCalls.get() > 0 && emptyScanCalls.get() == 0, "portScanner received only non-empty shell PID lists")
+
+        // Switching to an empty local project stops polling and clears ports immediately.
+        let emptyProject = Project(
+            fallbackName: "Empty",
+            manager: initManager,
+            location: .local,
+            createInitialSession: false
+        )
+        initManager.projects.append(emptyProject)
+        initManager.selectedProjectID = emptyProject.id
+        check(!DevServerMonitor.hasLiveLocalSession(in: emptyProject), "empty local project has no live local session")
+        check(!initMonitor.isPolling, "monitor stops polling for empty local project")
+        check(initMonitor.ports.isEmpty, "monitor clears ports for empty local project")
+
+        // Terminating all sessions in a polled local project stops polling and clears ports.
+        initManager.selectedProjectID = initProject.id
+        let initRestored = waitUntil(timeout: 5.0) {
+            initMonitor.ports.map(\.port) == [4321]
+        }
+        check(initRestored, "monitor resumes port detection on live local project")
+        initProject.terminateAll()
+        let stoppedAfterExit = waitUntil(timeout: 5.0) {
+            !initMonitor.isPolling && initMonitor.ports.isEmpty
+        }
+        check(!DevServerMonitor.hasLiveLocalSession(in: initProject), "terminated project has no live local session")
+        check(stoppedAfterExit, "monitor stops polling and clears ports after all local sessions exit")
 
         // 5. Stale async completion guard across project switch.
         let scanStarted = DispatchSemaphore(value: 0)

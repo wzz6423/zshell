@@ -56,6 +56,11 @@ final class DevServerMonitor: ObservableObject {
         return window.isVisible && window.isKeyWindow && !window.isMiniaturized
     }
 
+    static func hasLiveLocalSession(in project: Project) -> Bool {
+        guard !project.isRemote else { return false }
+        return project.sessions.contains { !$0.hasExited && !$0.isTerminating && $0.remoteConnection == nil }
+    }
+
     static func liveLocalShellPids(in project: Project) -> [pid_t] {
         guard !project.isRemote else { return [] }
         return Array(
@@ -165,6 +170,14 @@ final class DevServerMonitor: ObservableObject {
             monitoredProjectID = target.projectID
             setPorts([])
         }
+        // Keep the poll timer active while a live local session's shell.pid is
+        // still initializing asynchronously so monitoring starts on its own once
+        // the PID file appears.
+        if target.shellPids.isEmpty {
+            cancelInFlightRefresh()
+            setPorts([])
+            return
+        }
         guard !isRefreshing else { return }
         isRefreshing = true
         let requestGeneration = generation
@@ -186,6 +199,10 @@ final class DevServerMonitor: ObservableObject {
                     self.stopAndClear()
                     return
                 }
+                if current.shellPids.isEmpty {
+                    self.setPorts([])
+                    return
+                }
                 self.setPorts(detected)
             }
         }
@@ -196,11 +213,10 @@ final class DevServerMonitor: ObservableObject {
             windowEligibility(window),
             AppSettings.shared.isCommandEnabled(.devServerPreview),
             let project = manager?.selectedProject,
-            !project.isRemote
+            !project.isRemote,
+            Self.hasLiveLocalSession(in: project)
         else { return nil }
-        let shellPids = Self.liveLocalShellPids(in: project)
-        guard !shellPids.isEmpty else { return nil }
-        return (project.id, shellPids)
+        return (project.id, Self.liveLocalShellPids(in: project))
     }
 
     private func startTimerIfNeeded() -> Bool {
