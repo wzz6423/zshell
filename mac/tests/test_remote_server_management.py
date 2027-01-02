@@ -11,9 +11,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--derived-data", type=Path, required=True)
-parser.add_argument("--address", required=True)
-parser.add_argument("--ssh-config", type=Path, required=True)
+parser.add_argument("--address")
+parser.add_argument("--ssh-config", type=Path)
+parser.add_argument("--sharing-only", action="store_true")
 options = parser.parse_args()
+if not options.sharing_only and (not options.address or not options.ssh_config):
+    parser.error("--address and --ssh-config are required unless --sharing-only is passed")
 build = options.derived_data / "Build"
 products = build / "Products/Debug"
 bundle = products / "zshell Debug.app"
@@ -47,8 +50,12 @@ with tempfile.TemporaryDirectory(prefix="zshell-host-management-", dir="/tmp") a
         'printf \'%s\\n\' \'{"BackendState":"Running","Self":{"TailscaleIPs":["100.64.0.1"]}}\'\n'
     )
     tailscale.chmod(0o755)
-    environment = {**os.environ, "ZSHELL_SSH_CONFIG_FILE": str(options.ssh_config.resolve()),
-                   "CFFIXED_USER_HOME": str(temporary / "home"),
+    environment = {**os.environ, "CFFIXED_USER_HOME": str(temporary / "home"),
                    "PATH": str(fake_bin) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
-    subprocess.run([str(probe), str(executable), str(temporary), options.address], cwd=ROOT,
-                   check=True, timeout=180, env=environment)
+    probe_arguments = [str(probe), str(executable), str(temporary)]
+    if options.sharing_only:
+        probe_arguments.append("--sharing-only")
+    else:
+        environment["ZSHELL_SSH_CONFIG_FILE"] = str(options.ssh_config.resolve())
+        probe_arguments.append(options.address)
+    subprocess.run(probe_arguments, cwd=ROOT, check=True, timeout=180, env=environment)

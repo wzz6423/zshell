@@ -15,6 +15,7 @@ final class LocalRemoteSharing: ObservableObject {
     private var process: Process?
     private var logHandle: FileHandle?
     private var generation: UUID?
+    private var readinessTask: Task<Bool, Error>?
     private let stateURL: URL
     var isRunning: Bool { process != nil || generation != nil }
 
@@ -64,10 +65,16 @@ final class LocalRemoteSharing: ObservableObject {
             process.terminationHandler = { [weak self] process in
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.process === process else { return }
+                    self.readinessTask?.cancel()
+                    self.readinessTask = nil
                     self.process = nil
-                    self.endpoint = nil
-                    self.generation = nil
                     self.logHandle = nil
+                    // Keep generation while start() is still awaiting readiness so it
+                    // throws and cleans up via catch rather than returning silently.
+                    if self.endpoint != nil {
+                        self.endpoint = nil
+                        self.generation = nil
+                    }
                     self.message = String(localized: "Sharing stopped. Status: \(process.terminationStatus).")
                 }
             }
@@ -76,9 +83,9 @@ final class LocalRemoteSharing: ObservableObject {
             logHandle = handle
             let state = stateURL
             let processID = process.processIdentifier
-            let result = try await Task.detached(priority: .utility) {
+            let task = Task.detached(priority: .utility) {
                 let deadline = Date().addingTimeInterval(8)
-                while Date() < deadline {
+                while Date() < deadline, !Task.isCancelled, process.isRunning {
                     let result = try BoundedProcessRunner.run(
                         executableURL: executable,
                         arguments: ["status", "--state", state.path], timeout: 1, outputLimit: 4096)
@@ -88,17 +95,31 @@ final class LocalRemoteSharing: ObservableObject {
                     {
                         return true
                     }
+                    guard !Task.isCancelled, process.isRunning else { return false }
                     try await Task.sleep(for: .milliseconds(50))
                 }
                 return false
-            }.value
-            guard generation == token, process.isRunning, result else {
+            }
+            readinessTask = task
+            let result: Bool
+            do {
+                result = try await task.value
+            } catch is CancellationError {
+                guard generation == token else { return }
+                result = false
+            }
+            guard generation == token else { return }
+            readinessTask = nil
+            guard process.isRunning, result else {
                 throw RemoteHostError.message(String(localized: "Sharing could not start. Check the sharing log and Tailscale connection."))
             }
             endpoint = LocalRemoteSharingEndpoint(address: address, port: port)
         } catch {
-            stop()
-            message = error.localizedDescription
+            // Only clean up if this start attempt still owns the active generation.
+            if generation == token {
+                stop()
+                message = error.localizedDescription
+            }
             throw error
         }
     }
@@ -106,6 +127,8 @@ final class LocalRemoteSharing: ObservableObject {
     @discardableResult func stop() -> Task<Void, Never>? {
         generation = nil
         endpoint = nil
+        readinessTask?.cancel()
+        readinessTask = nil
         guard let process else { return nil }
         self.process = nil
         logHandle = nil
