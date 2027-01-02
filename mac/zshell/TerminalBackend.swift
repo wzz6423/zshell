@@ -589,12 +589,18 @@ final class TerminalClipboardRequest {
     /// or what the program would receive for ``Kind/programRead``.
     let contents: String
 
-    private var resolve: (@MainActor (Bool) -> Void)?
+    private var resolve: (@MainActor (String?) -> Void)?
 
-    init(kind: Kind, contents: String, resolve: @escaping @MainActor (Bool) -> Void) {
+    init(kind: Kind, contents: String, resolveText: @escaping @MainActor (String?) -> Void) {
         self.kind = kind
         self.contents = contents
-        self.resolve = resolve
+        resolve = resolveText
+    }
+
+    convenience init(kind: Kind, contents: String, resolve: @escaping @MainActor (Bool) -> Void) {
+        self.init(kind: kind, contents: contents) { approvedText in
+            resolve(approvedText != nil)
+        }
     }
 
     /// Flags newlines and raw escape/C1 CSI introducers at the scalar level so
@@ -606,12 +612,20 @@ final class TerminalClipboardRequest {
         }
     }
 
-    func approve() { finish(approved: true) }
-    func deny() { finish(approved: false) }
+    func approve() { finish(text: contents) }
 
-    private func finish(approved: Bool) {
+    /// Approves an ``Kind/unsafePaste`` request with edited text. Program
+    /// clipboard reads ignore custom text and always return the original
+    /// clipboard contents when approved.
+    func approve(with text: String) {
+        finish(text: kind == .unsafePaste ? text : contents)
+    }
+
+    func deny() { finish(text: nil) }
+
+    private func finish(text: String?) {
         let resolve = resolve
         self.resolve = nil
-        resolve?(approved)
+        resolve?(text)
     }
 }

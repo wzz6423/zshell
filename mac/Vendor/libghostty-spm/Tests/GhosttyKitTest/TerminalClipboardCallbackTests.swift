@@ -154,6 +154,56 @@ struct TerminalClipboardCallbackTests {
     }
 
     @Test
+    func `approving an unsafe paste with edited text completes with the edited text`() {
+        let original = TerminalClipboardIO.complete
+        defer { TerminalClipboardIO.complete = original }
+        var recorded: (string: String, confirmed: Bool)?
+        TerminalClipboardIO.complete = { _, string, _, confirmed in
+            recorded = (String(cString: string), confirmed)
+        }
+
+        let recorder = ClipboardConfirmationRecorder()
+        let bridge = makeBridge(delegate: recorder)
+        withTestState { state in
+            invokeConfirmCallback(
+                bridge: bridge,
+                contents: "original\npaste",
+                request: GHOSTTY_CLIPBOARD_REQUEST_PASTE,
+                state: state
+            )
+            recorder.requests.first?.approve(with: "edited paste")
+        }
+
+        #expect(recorded?.string == "edited paste")
+        #expect(recorded?.confirmed == true)
+    }
+
+    @Test
+    func `approving an OSC 52 read with custom text still returns the original clipboard`() {
+        let original = TerminalClipboardIO.complete
+        defer { TerminalClipboardIO.complete = original }
+        var recorded: (string: String, confirmed: Bool)?
+        TerminalClipboardIO.complete = { _, string, _, confirmed in
+            recorded = (String(cString: string), confirmed)
+        }
+
+        let recorder = ClipboardConfirmationRecorder()
+        let bridge = makeBridge(delegate: recorder)
+        withTestState { state in
+            invokeConfirmCallback(
+                bridge: bridge,
+                contents: "original clipboard",
+                request: GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ,
+                state: state
+            )
+            recorder.requests.first?.approve(with: "tampered")
+        }
+
+        #expect(recorded?.string == "original clipboard")
+        #expect(recorded?.confirmed == true)
+    }
+
+    @Test
     func `denying completes with an empty confirmed reply`() {
         let original = TerminalClipboardIO.complete
         defer { TerminalClipboardIO.complete = original }

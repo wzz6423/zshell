@@ -236,6 +236,12 @@ enum SettingsSearchIndex {
                 keywords: "terminal.restore-history"),
             item(.terminal, String(localized: "Copy on select"), section: input, keywords: "terminal.copy-on-select clipboard"),
             item(
+                .terminal, String(localized: "Ask before pasting unsafe text"), section: input,
+                description: String(
+                    localized:
+                        "Review and edit multiline or escape-sequence pastes before sending them to the terminal."),
+                keywords: "terminal.confirm-unsafe-paste clipboard paste confirmation multiline unsafe escape edit"),
+            item(
                 .terminal, String(localized: "Upload copied files and images"), section: remoteFiles,
                 description: String(
                     localized:

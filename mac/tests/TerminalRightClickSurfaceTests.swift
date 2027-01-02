@@ -199,6 +199,19 @@ import GhosttyTerminal
 
         settings.terminalRightClickAction = .paste
         if backend == "ghostty" { try setMode("unsafe", code: "\u{15}") }
+        try check(!settings.confirmUnsafePaste, "unsafe-paste confirmation defaults to off")
+        clipboardText("direct\nsecond line")
+        let directStart = bytes().count
+        rightClick()
+        try wait("multi-line right-click paste sends directly when confirmation is off") {
+            bytes().dropFirst(directStart)
+                == Data(
+                    (backend == "ghostty"
+                        ? "direct\rsecond line" : "\u{1b}[200~direct\rsecond line\u{1b}[201~").utf8)
+        }
+        try check(events.confirmations.isEmpty, "default-off confirmation never prompts on right-click multiline paste")
+        settings.confirmUnsafePaste = true
+        defer { settings.confirmUnsafePaste = false }
         clipboardText("unsafe\nsecond line")
         let unsafeStart = bytes().count
         rightClick()
@@ -216,6 +229,17 @@ import GhosttyTerminal
                     (backend == "ghostty"
                         ? "unsafe\rsecond line" : "\u{1b}[200~unsafe\rsecond line\u{1b}[201~").utf8)
         }
+        let editedStart = bytes().count
+        rightClick()
+        try wait("multi-line paste requests confirmation for editing") { !events.confirmations.isEmpty }
+        events.confirmations.removeFirst().approve(with: "edited\nsecond")
+        try wait("edited right-click paste sends edited text") {
+            bytes().dropFirst(editedStart)
+                == Data(
+                    (backend == "ghostty"
+                        ? "edited\rsecond" : "\u{1b}[200~edited\rsecond\u{1b}[201~").utf8)
+        }
+        settings.confirmUnsafePaste = false
 
         for (mode, code) in [("sgr", "\u{12}"), ("legacy", "\u{13}")] {
             try setMode(mode, code: code)

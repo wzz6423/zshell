@@ -133,6 +133,20 @@ struct AlacrittyPasteSecurityTests {
         let view = AlacrittyTerminalView(frame: .zero)
         let events = RecordingTerminalEvents()
         view.events = events
+        let settings = AppSettings.shared
+        let previousConfirmUnsafePaste = settings.confirmUnsafePaste
+        defer { settings.confirmUnsafePaste = previousConfirmUnsafePaste }
+        settings.confirmUnsafePaste = false
+        try check(!previousConfirmUnsafePaste, "unsafe-paste confirmation defaults to off")
+
+        let bypassed = "line1\nline2"
+        view.handlePasteText(bypassed)
+        try check(
+            events.confirmationRequests.isEmpty,
+            "unsafe paste bypasses confirmation when confirmUnsafePaste is off"
+        )
+
+        settings.confirmUnsafePaste = true
 
         let unsafePayloads = [
             "echo PWNED\u{1b}[201~\u{1b}[27;9;13~",
@@ -170,6 +184,20 @@ struct AlacrittyPasteSecurityTests {
                 "Unsafe paste must not send input before/without approval"
             )
         }
+
+        // Edited approval sends edited text while still passing through bracketed-paste sanitization.
+        let editedBefore = events.confirmationRequests.count
+        view.handlePasteText("original\ncommand")
+        try check(
+            events.confirmationRequests.count == editedBefore + 1,
+            "Expected confirmation before edited approval"
+        )
+        let editedRequest = events.confirmationRequests[editedBefore]
+        editedRequest.approve(with: "edited\u{1b}[201~safe")
+        try check(events.inputCount == 0, "No PTY write on detached view; edited approval path completed without crash")
+        let sanitizedEdited = AlacrittyKeyMap.paste("edited\u{1b}[201~safe", mode: [.bracketedPaste])
+        let sanitizedInterior = try unwrapBracketedPaste(sanitizedEdited, context: "edited approval delimiter stripping")
+        try check(sanitizedInterior == Array("editedsafe".utf8), "Edited approval must still strip bracketed-paste delimiters")
 
         for safePayload in ["echo hello", "Л201~"] {
             try check(

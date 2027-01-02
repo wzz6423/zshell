@@ -24,6 +24,7 @@ enum AppCommand { case pasteSelection }
 @MainActor final class AppSettings {
     static let shared = AppSettings()
     var enabled = true
+    var confirmUnsafePaste = false
     func isCommandEnabled(_ command: AppCommand) -> Bool { enabled }
     func configureCommandMenuItem(_ item: NSMenuItem, for command: AppCommand, available: Bool) {
         item.title = "Paste Selection"
@@ -125,6 +126,12 @@ enum AppCommand { case pasteSelection }
             precondition(surface.pastes.count == count && session.requests.isEmpty)
         }
         surface.selected = "line one\nline two"
+        precondition(!AppSettings.shared.confirmUnsafePaste)
+        invoke()
+        precondition(surface.pastes.last == "line one\nline two" && surface.pastes.count == 2 && session.requests.isEmpty)
+        print("PASS multiline selection pastes directly when confirmUnsafePaste is off")
+        AppSettings.shared.confirmUnsafePaste = true
+        surface.selected = "line one\nline two"
         invoke()
         let accepted = session.requests.removeLast()
         precondition(accepted.kind == .unsafePaste && accepted.contents == surface.selected)
@@ -132,14 +139,27 @@ enum AppCommand { case pasteSelection }
         accepted.approve()
         accepted.approve()
         pump()
-        precondition(surface.pastes.last == "line one\nline two" && surface.pastes.count == 2)
+        precondition(surface.pastes.last == "line one\nline two" && surface.pastes.count == 3)
         print("PASS multiline confirmation captures original text and resolves exactly once")
+        surface.selected = "original\nselection"
+        invoke()
+        let edited = session.requests.removeLast()
+        edited.approve(with: "edited selection")
+        pump()
+        precondition(surface.pastes.last == "edited selection" && surface.pastes.count == 4)
+        surface.selected = "empty\nselection"
+        invoke()
+        let emptied = session.requests.removeLast()
+        emptied.approve(with: "")
+        pump()
+        precondition(surface.pastes.count == 4)
+        print("PASS edited confirmation approval sends edited text and ignores empty text")
         surface.selected = "cancel\rsecond"
         invoke()
         let denied = session.requests.removeLast()
         denied.deny()
         pump()
-        precondition(surface.pastes.count == 2)
+        precondition(surface.pastes.count == 4)
         for safe in ["selected 你好 café", "Л201~"] {
             precondition(!TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: safe))
         }
@@ -151,7 +171,7 @@ enum AppCommand { case pasteSelection }
             precondition(request.kind == .unsafePaste && request.contents == unsafe)
             request.deny()
             pump()
-            precondition(surface.pastes.count == 2)
+            precondition(surface.pastes.count == 4)
         }
         print("PASS scalar-level unsafe-paste checks gate combining-mark newlines, ESC, and C1 CSI")
         surface.hasSelection = false; rejected(); surface.hasSelection = true
@@ -174,7 +194,7 @@ enum AppCommand { case pasteSelection }
         other.events = otherSession
         window.makeFirstResponder(other)
         invoke(contextual)
-        precondition(other.pastes.isEmpty && surface.pastes.count == 2)
+        precondition(other.pastes.isEmpty && surface.pastes.count == 4)
         window.makeFirstResponder(surface)
         for mutation in ["input", "exit", "terminate", "focus", "events", "manager", "remote", "disabled"] {
             surface.selected = "pending\ntext"
@@ -192,7 +212,7 @@ enum AppCommand { case pasteSelection }
             default: preconditionFailure()
             }
             request.approve(); pump()
-            precondition(surface.pastes.count == 2 && other.pastes.isEmpty, mutation)
+            precondition(surface.pastes.count == 4 && other.pastes.isEmpty, mutation)
             session.hasExited = false
             session.isTerminating = false
             session.hostManagerID = nil
@@ -209,7 +229,7 @@ enum AppCommand { case pasteSelection }
         let remoteRequest = session.requests.removeLast()
         connection.pasteGeneration += 1
         remoteRequest.approve(); pump()
-        precondition(surface.pastes.count == 2)
+        precondition(surface.pastes.count == 4)
         precondition(board.changeCount == revision && board.string(forType: .string) == "UNRELATED_CLIPBOARD")
         print("PASS stale context and approved lifecycle/control generations never paste into a different target")
         print("PASS clipboard contents and revision remain unchanged for every action")

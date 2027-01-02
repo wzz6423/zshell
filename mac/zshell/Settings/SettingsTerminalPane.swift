@@ -32,6 +32,7 @@ final class SettingsTerminalPane: SettingsPaneViewController {
     private let confirmTerminalSwitch = SettingsSwitch { AppSettings.shared.confirmTerminalClose = $0 }
     private let confirmWorktreeSwitch = SettingsSwitch { AppSettings.shared.confirmWorktreeOnClose = $0 }
     private let copyOnSelectSwitch = SettingsSwitch { AppSettings.shared.copyOnSelect = $0 }
+    private let confirmUnsafePasteSwitch = SettingsSwitch { AppSettings.shared.confirmUnsafePaste = $0 }
     private let remotePasteUploadSwitch = SettingsSwitch { AppSettings.shared.remotePasteUpload = $0 }
     private let remoteDropUploadSwitch = SettingsSwitch { AppSettings.shared.remoteDropUpload = $0 }
     private let rightClickActionPopup = SettingsPopUpButton<TerminalRightClickAction>(
@@ -226,6 +227,14 @@ final class SettingsTerminalPane: SettingsPaneViewController {
                         control: copyOnSelectSwitch
                     ),
                     SettingsRow(
+                        title: String(localized: "Ask before pasting unsafe text"),
+                        description: String(
+                            localized:
+                                "Review and edit multiline or escape-sequence pastes before sending them to the terminal."
+                        ),
+                        control: confirmUnsafePasteSwitch
+                    ),
+                    SettingsRow(
                         title: String(localized: "Right-click action"),
                         description: TerminalRightClickAction.explanation,
                         control: rightClickActionPopup
@@ -350,6 +359,7 @@ final class SettingsTerminalPane: SettingsPaneViewController {
         confirmTerminalSwitch.isOn = settings.confirmTerminalClose
         confirmWorktreeSwitch.isOn = settings.confirmWorktreeOnClose
         copyOnSelectSwitch.isOn = settings.copyOnSelect
+        confirmUnsafePasteSwitch.isOn = settings.confirmUnsafePaste
         remotePasteUploadSwitch.isOn = settings.remotePasteUpload
         remoteDropUploadSwitch.isOn = settings.remoteDropUpload
         rightClickActionPopup.select(settings.terminalRightClickAction)

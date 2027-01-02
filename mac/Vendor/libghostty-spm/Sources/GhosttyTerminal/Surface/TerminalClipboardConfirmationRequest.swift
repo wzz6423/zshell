@@ -50,6 +50,12 @@ public final class TerminalClipboardConfirmationRequest {
         resolve(text: contents, outcome: "approved")
     }
 
+    /// Completes an ``Kind/unsafePaste`` request with edited text. OSC 52
+    /// clipboard reads always return the original clipboard contents.
+    public func approve(with text: String) {
+        resolve(text: kind == .unsafePaste ? text : contents, outcome: "approved")
+    }
+
     /// Completes with no data, mirroring upstream Ghostty's cancel
     /// action: the paste becomes a no-op and an OSC 52 read replies
     /// empty.

@@ -2142,6 +2142,8 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
         alert.beginSheetModal(for: window)
     }
 
+    private static let maximumEditableClipboardPreviewBytes = 262_144
+
     func terminalDidRequestClipboardConfirmation(_ request: TerminalClipboardRequest) {
         guard request.kind != .unsafePaste || !isReadOnly else { request.deny(); return }
         guard let window = surface.window else {
@@ -2149,21 +2151,28 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
             return
         }
 
+        let editable = request.kind == .unsafePaste && request.contents.utf8.count <= Self.maximumEditableClipboardPreviewBytes
         let alert = NSAlert()
         alert.alertStyle = .warning
         switch request.kind {
         case .unsafePaste:
             alert.messageText = String(localized: "Warning: Potentially Unsafe Paste")
             alert.informativeText =
-                String(
-                    localized: "Pasting this text to the terminal may be dangerous because it looks like one or more commands may execute.")
+                editable
+                ? String(
+                    localized:
+                        "Pasting this text to the terminal may be dangerous because it looks like one or more commands may execute. You can edit the text below before pasting."
+                )
+                : String(
+                    localized:
+                        "Pasting this text to the terminal may be dangerous because it looks like one or more commands may execute. This paste is too large to edit here; pasting sends the full original text."
+                )
         case .programRead:
             alert.messageText = String(localized: "Authorize Clipboard Access")
             alert.informativeText =
                 String(localized: "A program is attempting to read from the clipboard. The current clipboard contents are shown below.")
         }
-        alert.accessoryView = Self.clipboardPreview(request.contents)
-        alert.addButton(
+        let pasteButton = alert.addButton(
             withTitle: request.kind == .unsafePaste
                 ? String(localized: "Paste")
                 : String(localized: "Allow"))
@@ -2173,11 +2182,32 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
                 : String(localized: "Deny")
         )
         cancel.keyEquivalent = "\u{1b}"
+        let confirmAction: (() -> Void)? =
+            editable
+            ? { [weak pasteButton] in
+                guard pasteButton?.isEnabled == true else { return }
+                pasteButton?.performClick(nil)
+            } : nil
+        let cancelAction: (() -> Void)? =
+            editable
+            ? { [weak cancel] in
+                cancel?.performClick(nil)
+            } : nil
+        let preview = Self.clipboardPreview(
+            request.contents,
+            editable: editable,
+            onConfirm: confirmAction,
+            onCancel: cancelAction
+        )
+        alert.accessoryView = preview.container
+        if editable {
+            pasteButton.isEnabled = !preview.textView.string.isEmpty
+        }
         let inputGeneration = surface.inputGeneration
         let id = ObjectIdentifier(request)
         if request.kind == .unsafePaste { unsafePasteConfirmations[id] = (request, alert) }
 
-        Task { @MainActor [weak self] in
+        Task { @MainActor [weak self, weak pasteButton] in
             if request.kind == .unsafePaste {
                 guard let self, !self.isReadOnly, self.surface.inputGeneration == inputGeneration,
                     self.unsafePasteConfirmations[id] != nil
@@ -2187,32 +2217,124 @@ extension TerminalSession: TerminalBackendEvents, NSMenuItemValidation {
                     return
                 }
             }
+            let textView = preview.textView
+            let observer =
+                editable
+                ? NotificationCenter.default.addObserver(
+                    forName: NSText.didChangeNotification,
+                    object: textView,
+                    queue: .main
+                ) { [weak pasteButton, weak textView] _ in
+                    MainActor.assumeIsolated {
+                        pasteButton?.isEnabled = !(textView?.string.isEmpty ?? true)
+                    }
+                } : nil
+            defer {
+                if let observer { NotificationCenter.default.removeObserver(observer) }
+            }
             let response = await alert.beginSheetModal(for: window)
             self?.unsafePasteConfirmations[id] = nil
             if response == .alertFirstButtonReturn, let self,
                 request.kind != .unsafePaste || !self.isReadOnly && self.surface.inputGeneration == inputGeneration
             {
-                request.approve()
+                if editable {
+                    let editedText = textView.string
+                    if editedText.isEmpty { request.deny() } else { request.approve(with: editedText) }
+                } else {
+                    request.approve()
+                }
             } else {
                 request.deny()
             }
         }
     }
 
-    /// Bounded, read-only preview of the text under decision, mirroring
-    /// the preview area in Ghostty's own confirmation dialog.
-    private static func clipboardPreview(_ contents: String) -> NSView {
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 120))
+    /// Plain-text preview of the text under decision. Unsafe pastes up to
+    /// 256 KiB are editable before sending; larger pastes and OSC 52 reads
+    /// stay read-only and truncate only the displayed preview.
+    private static func clipboardPreview(
+        _ contents: String,
+        editable: Bool,
+        onConfirm: (() -> Void)?,
+        onCancel: (() -> Void)?
+    ) -> (container: NSView, textView: NSTextView) {
+        let size = editable ? NSSize(width: 440, height: 150) : NSSize(width: 400, height: 120)
+        let scroll = NSScrollView(frame: NSRect(origin: .zero, size: size))
         scroll.useThinScrollers()
         scroll.borderType = .bezelBorder
-        let text = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-        text.isEditable = false
+        let text = ClipboardConfirmationTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+        text.isEditable = editable
+        text.isSelectable = true
+        text.isRichText = false
+        text.importsGraphics = false
+        text.allowsUndo = editable
+        text.isAutomaticQuoteSubstitutionEnabled = false
+        text.isAutomaticDashSubstitutionEnabled = false
+        text.isAutomaticTextReplacementEnabled = false
+        text.isAutomaticSpellingCorrectionEnabled = false
+        text.isContinuousSpellCheckingEnabled = false
+        text.isGrammarCheckingEnabled = false
+        text.isAutomaticLinkDetectionEnabled = false
+        text.isAutomaticDataDetectionEnabled = false
+        text.isAutomaticTextCompletionEnabled = false
+        text.smartInsertDeleteEnabled = false
+        text.drawsBackground = true
+        text.backgroundColor = .textBackgroundColor
+        text.textColor = .textColor
+        text.insertionPointColor = .textColor
         text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        // A pathological clipboard can be arbitrarily large; the decision
-        // only needs a glimpse.
-        text.string = String(contents.prefix(4096))
+        text.textContainerInset = NSSize(width: 4, height: 6)
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.minSize = NSSize(width: 0, height: scroll.contentSize.height)
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
+        text.textContainer?.widthTracksTextView = true
         text.autoresizingMask = [.width]
+        // A pathological clipboard can be arbitrarily large; read-only previews
+        // only need a glimpse while keeping the full original payload for approval.
+        text.string = editable ? contents : String(contents.prefix(4096))
+        text.onConfirm = onConfirm
+        text.onCancel = onCancel
+        text.identifier = NSUserInterfaceItemIdentifier(editable ? "unsafe-paste-editor" : "clipboard-confirmation-preview")
+        text.setAccessibilityLabel(
+            editable ? String(localized: "Text to paste") : String(localized: "Clipboard contents")
+        )
         scroll.documentView = text
-        return scroll
+        return (scroll, text)
+    }
+}
+
+@MainActor
+private final class ClipboardConfirmationTextView: NSTextView {
+    var onConfirm: (() -> Void)?
+    var onCancel: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleConfirmationShortcut(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !hasMarkedText() else {
+            super.keyDown(with: event)
+            return
+        }
+        if handleConfirmationShortcut(event) { return }
+        if event.keyCode == 53, let onCancel {
+            onCancel()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private func handleConfirmationShortcut(_ event: NSEvent) -> Bool {
+        guard !hasMarkedText(), event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76 else {
+            return false
+        }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard modifiers == .command, let onConfirm else { return false }
+        onConfirm()
+        return true
     }
 }

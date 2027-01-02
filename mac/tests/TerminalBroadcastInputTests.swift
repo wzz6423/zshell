@@ -310,6 +310,23 @@ struct TerminalBroadcastInputTests {
         check(readNewBytes(log1) == expectedFilePaste, "pane1 Finder file URL paste")
         check(readNewBytes(log2) == expectedFilePaste, "pane2 Finder file URL paste")
 
+        // Default off: multiline paste broadcasts immediately without a sheet
+        check(!settings.confirmUnsafePaste, "unsafe-paste confirmation defaults to off")
+        [log0, log1, log2].forEach(clearLog)
+        let directMultiline = "direct-1\ndirect-2"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(directMultiline, forType: .string)
+        NSApp.sendAction(#selector(NSText.paste(_:)), to: source, from: nil)
+        let expectedDirectMultiline = Data("direct-1\rdirect-2".utf8)
+        wait("siblings receive multiline paste directly when confirmation is off") {
+            readNewBytes(log1) == expectedDirectMultiline && readNewBytes(log2) == expectedDirectMultiline
+        }
+        check(window.attachedSheet == nil, "no sheet opens for multiline paste when confirmUnsafePaste is off")
+        check(readNewBytes(log1) == expectedDirectMultiline, "pane1 direct multiline paste")
+        check(readNewBytes(log2) == expectedDirectMultiline, "pane2 direct multiline paste")
+
+        settings.confirmUnsafePaste = true
+
         // Unsafe paste (multiline, combining-mark breaks, raw ESC, C1 CSI): DENY must NOT broadcast
         let unsafeDenyCases: [(String, String)] = [
             ("multiline", "multi-deny-1\nmulti-deny-2"),
@@ -368,6 +385,35 @@ struct TerminalBroadcastInputTests {
         check(
             readNewBytes(log2) == expectedMultiline,
             "pane2 approved multiline paste (\(readNewBytes(log2) as NSData) vs \(expectedMultiline as NSData))")
+
+        // Multiline paste: EDIT before APPROVE broadcasts edited text to source and siblings
+        [log0, log1, log2].forEach(clearLog)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("orig-1\norig-2", forType: .string)
+        NSApp.sendAction(#selector(NSText.paste(_:)), to: source, from: nil)
+        wait("multiline edit confirmation sheet appears") { window.attachedSheet != nil }
+        if let sheet = window.attachedSheet, let contentView = sheet.contentView {
+            let editor = descendants(contentView).compactMap { $0 as? NSTextView }.first {
+                $0.identifier?.rawValue == "unsafe-paste-editor"
+            }
+            check(editor?.isEditable == true, "broadcast confirmation sheet editor is editable")
+            editor?.string = "edited-1\nedited-2"
+            editor?.didChangeText()
+            if let pasteButton = descendants(contentView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "Paste" }) {
+                pasteButton.performClick(nil)
+            }
+        }
+        wait("multiline edit sheet closes") { window.attachedSheet == nil }
+        let expectedEdited = Data("edited-1\redited-2".utf8)
+        wait("source and siblings receive edited multiline paste") {
+            readNewBytes(log0) == expectedEdited
+                && readNewBytes(log1) == expectedEdited
+                && readNewBytes(log2) == expectedEdited
+        }
+        check(readNewBytes(log0) == expectedEdited, "source received edited broadcast paste")
+        check(readNewBytes(log1) == expectedEdited, "pane1 received edited broadcast paste")
+        check(readNewBytes(log2) == expectedEdited, "pane2 received edited broadcast paste")
+        settings.confirmUnsafePaste = false
 
         // Stop button turns off broadcast
         headerStopButton?.performClick(nil)

@@ -471,6 +471,12 @@ final class AppSettings: nonisolated ObservableObject {
         didSet { save() }
     }
 
+    /// Ask before pasting multiline or escape-sequence text so users can
+    /// inspect and edit it first. Disabled by default.
+    @Published var confirmUnsafePaste: Bool {
+        didSet { save() }
+    }
+
     /// Copy terminal text to the clipboard after a pointer selection ends.
     /// Enabled by default to preserve Zshell's existing selection behavior.
     @Published var copyOnSelect: Bool {
@@ -828,6 +834,7 @@ final class AppSettings: nonisolated ObservableObject {
         preserveTerminalSessions = toml["terminal.preserve-sessions"]?.bool ?? false
         confirmTerminalClose = toml["terminal.confirm-close"]?.bool ?? false
         confirmWorktreeOnClose = toml["terminal.confirm-worktree-on-close"]?.bool ?? false
+        confirmUnsafePaste = toml["terminal.confirm-unsafe-paste"]?.bool ?? false
         copyOnSelect = toml["terminal.copy-on-select"]?.bool ?? true
         remotePasteUpload = toml["terminal.remote-paste-upload"]?.bool ?? true
         remoteDropUpload = toml["terminal.remote-drop-upload"]?.bool ?? true
@@ -1073,6 +1080,7 @@ final class AppSettings: nonisolated ObservableObject {
             && !preserveTerminalSessions
             && !confirmTerminalClose
             && !confirmWorktreeOnClose
+            && !confirmUnsafePaste
             && copyOnSelect
             && remotePasteUpload
             && remoteDropUpload
@@ -1180,6 +1188,7 @@ final class AppSettings: nonisolated ObservableObject {
         preserveTerminalSessions = false
         confirmTerminalClose = false
         confirmWorktreeOnClose = false
+        confirmUnsafePaste = false
         copyOnSelect = true
         remotePasteUpload = true
         remoteDropUpload = true
@@ -1623,6 +1632,7 @@ final class AppSettings: nonisolated ObservableObject {
         assign(\.preserveTerminalSessions, toml["terminal.preserve-sessions"]?.bool ?? false)
         assign(\.confirmTerminalClose, toml["terminal.confirm-close"]?.bool ?? false)
         assign(\.confirmWorktreeOnClose, toml["terminal.confirm-worktree-on-close"]?.bool ?? false)
+        assign(\.confirmUnsafePaste, toml["terminal.confirm-unsafe-paste"]?.bool ?? false)
         assign(\.copyOnSelect, toml["terminal.copy-on-select"]?.bool ?? true)
         assign(\.remotePasteUpload, toml["terminal.remote-paste-upload"]?.bool ?? true)
         assign(\.remoteDropUpload, toml["terminal.remote-drop-upload"]?.bool ?? true)
@@ -1919,6 +1929,9 @@ final class AppSettings: nonisolated ObservableObject {
         if confirmTerminalClose { lines.append("terminal.confirm-close = true") }
         if confirmWorktreeOnClose {
             lines.append("terminal.confirm-worktree-on-close = true")
+        }
+        if confirmUnsafePaste {
+            lines.append("terminal.confirm-unsafe-paste = true")
         }
         if !copyOnSelect {
             lines.append("terminal.copy-on-select = false")
