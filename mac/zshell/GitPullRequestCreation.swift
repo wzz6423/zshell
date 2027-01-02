@@ -369,7 +369,8 @@ nonisolated enum GitPullRequestCreation {
                 return .failure(.cancelled)
             }
             guard pushResult.status == 0 else {
-                let detail = sanitizedOutput(pushResult.stderr.isEmpty ? String(decoding: pushResult.stdout, as: UTF8.self) : pushResult.stderr)
+                let detail = sanitizedOutput(
+                    pushResult.stderr.isEmpty ? String(decoding: pushResult.stdout, as: UTF8.self) : pushResult.stderr)
                 return .failure(.pushFailed(detail))
             }
             pushed = true
@@ -544,7 +545,9 @@ nonisolated enum GitPullRequestCreation {
 
     static func humanizeBranchName(_ branch: String) -> String {
         var name = branch
-        for prefix in ["feat/", "feature/", "fix/", "bugfix/", "hotfix/", "chore/", "docs/", "refactor/", "perf/", "test/", "ci/", "build/"] {
+        for prefix in [
+            "feat/", "feature/", "fix/", "bugfix/", "hotfix/", "chore/", "docs/", "refactor/", "perf/", "test/", "ci/", "build/",
+        ] {
             if name.lowercased().hasPrefix(prefix), name.count > prefix.count {
                 name = String(name.dropFirst(prefix.count))
                 break

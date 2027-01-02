@@ -585,17 +585,19 @@ final class CreatePullRequestSheetController: NSWindowController, NSWindowDelega
 
         let shouldOpenInBrowser = openCheckbox.state == .on
         let execute = executeHandler
-        activeTask = Task { [weak self] in
-            let result = await execute(request) { step in
-                Task { @MainActor [weak self] in
-                    guard let self, !self.isDismissed, self.generation == currentGeneration else { return }
-                    self.activeStep = step
-                    if step == .creatingPullRequest && request.pushBranch {
-                        self.didPushDuringSubmit = true
-                    }
-                    self.updateProgressLabel()
+        let onStep: @Sendable (GitPullRequestCreationStep) -> Void = { [weak self] step in
+            guard let self else { return }
+            Task { @MainActor in
+                guard !self.isDismissed, self.generation == currentGeneration else { return }
+                self.activeStep = step
+                if step == .creatingPullRequest && request.pushBranch {
+                    self.didPushDuringSubmit = true
                 }
+                self.updateProgressLabel()
             }
+        }
+        activeTask = Task { [weak self] in
+            let result = await execute(request, onStep)
             guard let self, !self.isDismissed, self.generation == currentGeneration else { return }
             self.activeTask = nil
             self.isSubmitting = false
