@@ -294,27 +294,51 @@ struct TerminalBroadcastInputTests {
         check(readNewBytes(log1) == expectedPaste, "pane1 single-line paste")
         check(readNewBytes(log2) == expectedPaste, "pane2 single-line paste")
 
-        // Multiline paste: DENY must NOT broadcast
+        // Finder file URL paste broadcasts quoted path to source and siblings
         [log0, log1, log2].forEach(clearLog)
-        let multilineDeny = "multi-deny-1\nmulti-deny-2"
+        let spacedFileURL = logDirectory.appendingPathComponent("file with space.txt")
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(multilineDeny, forType: .string)
+        NSPasteboard.general.writeObjects([spacedFileURL as NSURL])
+        let expectedFilePaste = Data(AlacrittyTerminalView.shellToken(for: spacedFileURL.path).utf8)
         NSApp.sendAction(#selector(NSText.paste(_:)), to: source, from: nil)
-        wait("multiline deny confirmation sheet appears") { window.attachedSheet != nil }
-        if let sheet = window.attachedSheet,
-            let cancelButton = sheet.contentView.flatMap({ view in
-                descendants(view).compactMap { $0 as? NSButton }.first { $0.title == "Cancel" }
-            })
-        {
-            cancelButton.performClick(nil)
-        } else if let sheet = window.attachedSheet {
-            window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        wait("siblings receive Finder file URL paste") {
+            readNewBytes(log0) == expectedFilePaste
+                && readNewBytes(log1) == expectedFilePaste
+                && readNewBytes(log2) == expectedFilePaste
         }
-        wait("multiline deny sheet closes") { window.attachedSheet == nil }
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
-        check(
-            readNewBytes(log0).isEmpty && readNewBytes(log1).isEmpty && readNewBytes(log2).isEmpty,
-            "denied multiline paste does not reach source or siblings")
+        check(readNewBytes(log0) == expectedFilePaste, "source Finder file URL paste")
+        check(readNewBytes(log1) == expectedFilePaste, "pane1 Finder file URL paste")
+        check(readNewBytes(log2) == expectedFilePaste, "pane2 Finder file URL paste")
+
+        // Unsafe paste (multiline, combining-mark breaks, raw ESC, C1 CSI): DENY must NOT broadcast
+        let unsafeDenyCases: [(String, String)] = [
+            ("multiline", "multi-deny-1\nmulti-deny-2"),
+            ("combining-mark LF", "multi-deny\n\u{0301}"),
+            ("combining-mark CR", "multi-deny\r\u{0301}"),
+            ("single-line ESC submit", "escape\u{1b}[27;9;13~"),
+            ("single-line C1 CSI terminator", "c1\u{9b}201~"),
+        ]
+        for (label, payload) in unsafeDenyCases {
+            [log0, log1, log2].forEach(clearLog)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(payload, forType: .string)
+            NSApp.sendAction(#selector(NSText.paste(_:)), to: source, from: nil)
+            wait("\(label) deny confirmation sheet appears") { window.attachedSheet != nil }
+            if let sheet = window.attachedSheet,
+                let cancelButton = sheet.contentView.flatMap({ view in
+                    descendants(view).compactMap { $0 as? NSButton }.first { $0.title == "Cancel" }
+                })
+            {
+                cancelButton.performClick(nil)
+            } else if let sheet = window.attachedSheet {
+                window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+            }
+            wait("\(label) deny sheet closes") { window.attachedSheet == nil }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+            check(
+                readNewBytes(log0).isEmpty && readNewBytes(log1).isEmpty && readNewBytes(log2).isEmpty,
+                "denied \(label) paste does not reach source or siblings")
+        }
 
         // Multiline paste: APPROVE broadcasts once
         [log0, log1, log2].forEach(clearLog)

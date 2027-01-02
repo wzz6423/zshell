@@ -75,7 +75,7 @@ final class TerminalPasteSelectionController: NSObject, NSMenuItemValidation {
             else { return }
             surface.sendPaste(text)
         }
-        if text.contains("\n") || text.contains("\r") {
+        if TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text) {
             session.terminalDidRequestClipboardConfirmation(
                 TerminalClipboardRequest(kind: .unsafePaste, contents: text) { approved in
                     // AppKit restores the original responder after the sheet's completion.

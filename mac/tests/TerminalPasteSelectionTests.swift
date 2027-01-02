@@ -140,6 +140,20 @@ enum AppCommand { case pasteSelection }
         denied.deny()
         pump()
         precondition(surface.pastes.count == 2)
+        for safe in ["selected 你好 café", "Л201~"] {
+            precondition(!TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: safe))
+        }
+        for unsafe in ["\n\u{0301}", "\r\u{0301}", "\u{1b}[27;9;13~", "\u{9b}201~"] {
+            precondition(TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: unsafe))
+            surface.selected = unsafe
+            invoke()
+            let request = session.requests.removeLast()
+            precondition(request.kind == .unsafePaste && request.contents == unsafe)
+            request.deny()
+            pump()
+            precondition(surface.pastes.count == 2)
+        }
+        print("PASS scalar-level unsafe-paste checks gate combining-mark newlines, ESC, and C1 CSI")
         surface.hasSelection = false; rejected(); surface.hasSelection = true
         AppSettings.shared.enabled = false; rejected(); AppSettings.shared.enabled = true
         surface.isReadOnly = true; rejected(); surface.isReadOnly = false

@@ -1052,7 +1052,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             return
         }
         if aiInputEditor.hasSelection, let text = NSPasteboard.general.string(forType: .string) {
-            if text.contains("\n") || text.contains("\r") {
+            if TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text) {
                 let generation = inputGeneration
                 events?.terminalDidRequestClipboardConfirmation(
                     TerminalClipboardRequest(kind: .unsafePaste, contents: text) { [weak self] approved in
@@ -1067,9 +1067,9 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         }
         activatePendingPromptSelection()
         if TerminalBroadcastController.shared.isBroadcasting(from: self),
-            let text = NSPasteboard.general.string(forType: .string), !text.isEmpty
+            let text = AlacrittyTerminalView.pasteboardString(from: NSPasteboard.general), !text.isEmpty
         {
-            if text.contains("\n") || text.contains("\r") || text.contains("\u{1b}[201~") {
+            if TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text) {
                 let generation = inputGeneration
                 events?.terminalDidRequestClipboardConfirmation(
                     TerminalClipboardRequest(kind: .unsafePaste, contents: text) { [weak self] approved in
