@@ -314,6 +314,190 @@ struct AgentPaletteDirectReplyTests {
         localSession.hasExited = false
         settle()
 
+        // Exited foreground agent inside a live shell (simulating monitor lag where agentStatus remains non-nil).
+        manager.toggleAgentPalette()
+        settle()
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["10"]
+        try! child.run()
+        defer {
+            if child.isRunning {
+                child.terminate()
+                child.waitUntilExit()
+            }
+        }
+        let childPID = child.processIdentifier
+        precondition(waitUntil(2) { ZshellAgentProcessIdentity(pid: childPID)?.isAlive == true }, "Short-lived child did not start")
+        localSession.updateAutomationAgentStatus(
+            alias: "LocalAgent", kind: .codex, phase: .blocked,
+            authority: .command, reason: "Confirm deploy", processID: childPID, unseen: false)
+        manager.toggleAgentPalette()
+        settle()
+        precondition(scopeLabel.stringValue.hasPrefix("LocalAgent ·"), "Expected LocalAgent selected, got \(scopeLabel.stringValue)")
+        precondition(window.makeFirstResponder(replyInput))
+        replyInput.insertText("stale child draft", replacementRange: NSRange(location: 0, length: 0))
+        settle()
+        precondition(insertButton.isEnabled && sendButton.isEnabled, "Live child PID should keep reply buttons enabled")
+        let beforeDeadPID = readLog(localLog)
+        child.terminate()
+        child.waitUntilExit()
+        precondition(
+            waitUntil(2) { ZshellAgentProcessIdentity(pid: childPID) == nil },
+            "Child PID \(childPID) stayed alive after termination")
+        precondition(!localSession.hasExited && localSession.agentStatus != nil, "Shell should remain live with stale agentStatus")
+        replyInput.keyDown(with: keyEvent(keyCode: 36, modifiers: [.command], characters: "\r"))
+        precondition(
+            feedback.stringValue == "Agent session is no longer running.",
+            "Expected exited-agent error for dead PID, got \(feedback.stringValue)")
+        precondition(!insertButton.isEnabled && !sendButton.isEnabled, "Dead PID should disable reply buttons")
+        precondition(replyInput.string == "stale child draft", "Dead PID rejection cleared the draft: \(replyInput.string)")
+        settle()
+        precondition(readLog(localLog) == beforeDeadPID, "Dead PID agent received reply bytes")
+
+        // Swapped recognitionID inside the same session must reject without clearing the draft.
+        manager.toggleAgentPalette()
+        settle()
+        localSession.updateAutomationAgentStatus(
+            alias: "LocalAgent", kind: .codex, phase: .blocked,
+            authority: .command, reason: "Confirm deploy", processID: nil, unseen: false,
+            recognitionID: "rule-a")
+        manager.toggleAgentPalette()
+        settle()
+        precondition(scopeLabel.stringValue.hasPrefix("LocalAgent ·"), "Expected LocalAgent selected, got \(scopeLabel.stringValue)")
+        precondition(window.makeFirstResponder(replyInput))
+        replyInput.insertText("swapped id draft", replacementRange: NSRange(location: 0, length: 0))
+        settle()
+        precondition(sendButton.isEnabled, "Matching recognitionID should enable Send Reply")
+        let beforeSwap = readLog(localLog)
+        localSession.updateAutomationAgentStatus(
+            alias: "LocalAgent", kind: .codex, phase: .blocked,
+            authority: .command, reason: "Confirm deploy", processID: nil, unseen: false,
+            recognitionID: "rule-b")
+        replyInput.keyDown(with: keyEvent(keyCode: 36, modifiers: [.command], characters: "\r"))
+        precondition(
+            feedback.stringValue == "Agent session is no longer running.",
+            "Expected exited-agent error for swapped recognitionID, got \(feedback.stringValue)")
+        precondition(!insertButton.isEnabled && !sendButton.isEnabled, "Swapped recognitionID should disable reply buttons")
+        precondition(replyInput.string == "swapped id draft", "Swapped recognitionID rejection cleared draft: \(replyInput.string)")
+        settle()
+        precondition(readLog(localLog) == beforeSwap, "Swapped recognitionID agent received reply bytes")
+        localSession.updateAutomationAgentStatus(
+            alias: "LocalAgent", kind: .codex, phase: .blocked,
+            authority: .command, reason: "Confirm deploy", processID: nil, unseen: false,
+            recognitionID: nil)
+
+        // Remote .unavailable and .connecting refusal must disable buttons, preserve draft, and write zero bytes.
+        manager.toggleAgentPalette()
+        settle()
+        let unavailableLog = home.appendingPathComponent("unavailable-input.log")
+        let connectingLog = home.appendingPathComponent("connecting-input.log")
+        let unavailableReady = home.appendingPathComponent("unavailable-ready")
+        let connectingReady = home.appendingPathComponent("connecting-ready")
+        try! Data().write(to: unavailableLog)
+        try! Data().write(to: connectingLog)
+
+        let previousProjectID = manager.selectedProjectID
+        manager.selectedProjectID = remoteProject.id
+
+        let unavailableSession = TerminalSession(
+            commandArguments: [
+                "/bin/sh", "-c", captureScript, "_",
+                "U1: remote", "U2: stale", "U3: host", "U4: gone", "U5: Retry?",
+                unavailableReady.path, unavailableLog.path,
+            ],
+            remotePasteTarget: .unavailable,
+            usesConfiguredStartupCommand: false,
+            usesConfiguredInitializationCommand: false
+        )
+        let unavailableTab = PaneTab(content: .session(unavailableSession))
+        unavailableTab.customName = "UnavailableTab"
+        remoteProject.adoptTransferredTab(unavailableTab, manager: manager)
+        AgentAutomationMonitor.shared.unregister(unavailableSession)
+        // libghostty spawns each surface's shell only after TerminalHostView attaches
+        // the selected tab to a window, so wait for each tab while it is active.
+        precondition(
+            waitUntil(8) { FileManager.default.fileExists(atPath: unavailableReady.path) },
+            "Unavailable remote fixture did not become ready")
+
+        let connectingConnection = try! RemoteSessionConnection(
+            host: try! RemoteHost(name: "connecting-box", address: "fixture.invalid"),
+            directory: home.path,
+            sessionID: UUID(),
+            createIfMissing: false,
+            command: nil,
+            launchSettings: .init()
+        )
+        let connectingSession = TerminalSession(
+            initialDirectory: home.path,
+            commandArguments: [
+                "/bin/sh", "-c", captureScript, "_",
+                "C1: relay", "C2: starting", "C3: ssh", "C4: pending", "C5: Continue?",
+                connectingReady.path, connectingLog.path,
+            ],
+            allowsPersistence: false,
+            remoteConnection: connectingConnection,
+            usesConfiguredStartupCommand: false,
+            usesConfiguredInitializationCommand: false
+        )
+        let connectingTab = PaneTab(content: .session(connectingSession))
+        connectingTab.customName = "ConnectingTab"
+        remoteProject.adoptTransferredTab(connectingTab, manager: manager)
+        precondition(
+            waitUntil(8) { FileManager.default.fileExists(atPath: connectingReady.path) },
+            "Connecting remote fixture did not become ready")
+
+        manager.selectedProjectID = previousProjectID
+        settle()
+        unavailableSession.updateAutomationAgentStatus(
+            alias: "UnavailableAgent", kind: .claude, phase: .blocked,
+            authority: .command, reason: "Remote host unavailable", processID: nil, unseen: false)
+        connectingSession.updateAutomationAgentStatus(
+            alias: "ConnectingAgent", kind: .codex, phase: .blocked,
+            authority: .command, reason: "Relay connecting", processID: nil, unseen: false)
+        precondition(
+            (connectingSession.remoteStatus ?? connectingConnection.status).state == .connecting,
+            "Expected connecting relay state, got \((connectingSession.remoteStatus ?? connectingConnection.status).state)")
+
+        manager.toggleAgentPalette()
+        settle()
+        func selectAgent(named prefix: String) {
+            for row in 0 ..< table.numberOfRows {
+                table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                settle()
+                if scopeLabel.stringValue.hasPrefix(prefix) { return }
+            }
+            fatalError("Could not find agent row matching \(prefix)")
+        }
+
+        for (agentAlias, draft, logURL) in [
+            ("UnavailableAgent", "unavailable draft", unavailableLog),
+            ("ConnectingAgent", "connecting draft", connectingLog),
+        ] {
+            selectAgent(named: "\(agentAlias) ·")
+            precondition(
+                feedback.stringValue == "Remote session is unavailable.",
+                "Expected remote unavailable feedback for \(agentAlias), got \(feedback.stringValue)")
+            precondition(!insertButton.isEnabled && !sendButton.isEnabled, "\(agentAlias) buttons must start disabled")
+            precondition(window.makeFirstResponder(replyInput))
+            replyInput.insertText(draft, replacementRange: NSRange(location: 0, length: 0))
+            settle()
+            precondition(replyInput.string == draft, "Typing draft into \(agentAlias) failed")
+            precondition(
+                !insertButton.isEnabled && !sendButton.isEnabled,
+                "\(agentAlias) buttons must remain disabled with draft text")
+            precondition(
+                feedback.stringValue == "Remote session is unavailable.",
+                "Expected remote unavailable feedback after typing for \(agentAlias), got \(feedback.stringValue)")
+            replyInput.keyDown(with: keyEvent(keyCode: 36, modifiers: [.command], characters: "\r"))
+            precondition(
+                feedback.stringValue == "Remote session is unavailable.",
+                "Expected remote unavailable feedback after Send for \(agentAlias), got \(feedback.stringValue)")
+            precondition(replyInput.string == draft, "\(agentAlias) rejection cleared draft: \(replyInput.string)")
+            settle()
+            precondition(readLog(logURL).isEmpty, "\(agentAlias) received reply bytes: \(repr(readLog(logURL)))")
+        }
+
         // Disabling .agentDirectReply hides the dock and shrinks panel back to compact 560x374.
         settings.setCommandEnabled(false, for: .agentDirectReply)
         settle()
@@ -335,7 +519,7 @@ struct AgentPaletteDirectReplyTests {
         precondition(replyInput.string.isEmpty, "Reopening palette retained old draft")
 
         print(
-            "PASS \(backend.rawValue): preview, local+remote scope, drafts, escape, insert, send, localization, read-only, exited guard, setting toggle"
+            "PASS \(backend.rawValue): preview, local+remote scope, drafts, escape, insert, send, localization, read-only, exited/dead-pid/recognitionID guards, remote unavailable+connecting guards, setting toggle"
         )
     }
 
