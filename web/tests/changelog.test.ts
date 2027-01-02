@@ -23,4 +23,24 @@ test.skipIf(!existsSync(changelogPage))('separates upcoming changes from the pub
   } else {
     expect(html).not.toContain(upcomingSection)
   }
+
+  const versions = Array.from(source.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)).map((match) => match[1]!)
+  const secondVersion = versions[1]
+  expect(secondVersion).toBeDefined()
+  const betweenFirstTwo = html
+    .split(`id="v${latestVersion}"`)[1]
+    ?.split('</article>')[1]
+    ?.split(`<article id="v${secondVersion}"`)[0]
+  expect(betweenFirstTwo).toContain(`data-release-interval="${secondVersion}-&gt;${latestVersion}"`)
+  expect(betweenFirstTwo).toContain('commits')
+  expect(betweenFirstTwo).toContain('days')
+  expect(betweenFirstTwo).toContain('https://github.com/wzz6423')
+  expect(betweenFirstTwo).toContain('@wzz6423')
+
+  const shownLastVersion = versions[Math.min(14, versions.length - 1)]
+  const afterLastArticle = html
+    .split(`id="v${shownLastVersion}"`)[1]
+    ?.split('</article>')[1]
+    ?.split('</section>')[0]
+  expect(afterLastArticle).not.toContain('data-release-interval=')
 })
