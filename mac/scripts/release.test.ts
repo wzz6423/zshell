@@ -320,3 +320,117 @@ test.skipIf(process.platform !== "darwin")("rejects an unsigned executable hidde
     await verifyCodeSignatures(app);
   } finally { rmSync(dir, { recursive: true }); }
 }, { timeout: 30_000 });
+
+test.skipIf(process.platform !== "darwin")("unlockKeychain reads stdin without hanging or prompting on a controlling PTY", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zshell-keychain-pty-test-"));
+  const keychain = join(dir, "test.keychain-db");
+  const secret = randomBytes(16).toString("hex");
+  const releaseModule = resolve(import.meta.dir, "release.ts");
+  const runSecurity = (args: string[]) => Bun.spawnSync(["security", ...args], { stdout: "pipe", stderr: "pipe" });
+  const runInPty = (password: string): { exitCode: number; timedOut: boolean; output: string } => {
+    const result = Bun.spawnSync(["python3", "-B", "-c", `
+import fcntl, json, os, pty, select, signal, subprocess, sys, termios, time
+
+release_module, keychain, password, bun_bin = sys.argv[1:5]
+master, slave = pty.openpty()
+env = dict(os.environ)
+env["TEST_RELEASE_MODULE"] = release_module
+env["TEST_KEYCHAIN"] = keychain
+env["TEST_PASSWORD"] = password
+
+def attach_ctty():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+proc = subprocess.Popen(
+    [
+        bun_bin,
+        "-e",
+        (
+            'const fs = await import("node:fs"); '
+            'const tty = fs.openSync("/dev/tty", "r+"); fs.closeSync(tty); '
+            'const { unlockKeychain } = await import(process.env.TEST_RELEASE_MODULE); '
+            'const code = await unlockKeychain(process.env.TEST_KEYCHAIN, process.env.TEST_PASSWORD); '
+            'process.exit(code);'
+        ),
+    ],
+    stdin=slave,
+    stdout=slave,
+    stderr=slave,
+    env=env,
+    preexec_fn=attach_ctty,
+    close_fds=True,
+)
+os.close(slave)
+
+output = bytearray()
+deadline = time.monotonic() + 10.0
+timed_out = False
+try:
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            break
+        rlist, _, _ = select.select([master], [], [], min(remaining, 0.2))
+        if rlist:
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output.extend(chunk)
+        elif proc.poll() is not None:
+            break
+    exit_code = proc.wait(timeout=2)
+finally:
+    os.close(master)
+
+print(json.dumps({
+    "exitCode": exit_code,
+    "timedOut": timed_out,
+    "output": output.decode("utf-8", errors="replace"),
+}))
+`, releaseModule, keychain, password, process.execPath], { stdout: "pipe", stderr: "pipe" });
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.toString() || result.stdout.toString());
+    }
+    return JSON.parse(result.stdout.toString()) as { exitCode: number; timedOut: boolean; output: string };
+  };
+
+  try {
+    const created = runSecurity(["create-keychain", "-p", secret, keychain]);
+    if (created.exitCode !== 0) throw new Error(created.stderr.toString() || "create-keychain failed");
+    const locked = runSecurity(["lock-keychain", keychain]);
+    if (locked.exitCode !== 0) throw new Error(locked.stderr.toString() || "lock-keychain failed");
+
+    // Avoid calling `show-keychain-info` while locked because macOS launches a
+    // SecurityAgent GUI prompt for `SecKeychainCopySettings`.
+    const wrong = runInPty(`wrong-${secret}`);
+    expect(wrong.timedOut).toBe(false);
+    expect(wrong.exitCode).not.toBe(0);
+    expect(wrong.output.toLowerCase()).not.toContain("password to unlock");
+
+    const okWithoutNewline = runInPty(secret);
+    expect(okWithoutNewline.timedOut).toBe(false);
+    expect(okWithoutNewline.exitCode).toBe(0);
+    expect(okWithoutNewline.output.toLowerCase()).not.toContain("password to unlock");
+    expect(runSecurity(["show-keychain-info", keychain]).exitCode).toBe(0);
+
+    expect(runSecurity(["lock-keychain", keychain]).exitCode).toBe(0);
+
+    const okWithNewline = runInPty(`${secret}\n`);
+    expect(okWithNewline.timedOut).toBe(false);
+    expect(okWithNewline.exitCode).toBe(0);
+    expect(okWithNewline.output.toLowerCase()).not.toContain("password to unlock");
+    expect(runSecurity(["show-keychain-info", keychain]).exitCode).toBe(0);
+  } finally {
+    if (existsSync(keychain)) runSecurity(["delete-keychain", keychain]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, { timeout: 30_000 });

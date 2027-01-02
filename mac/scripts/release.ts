@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { $ } from "bun";
+import { spawn } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
@@ -115,6 +116,39 @@ export async function verifyCodeSignatures(app: string): Promise<void> {
   }
 }
 
+export function unlockKeychain(keychain: string, password: string | Uint8Array): Promise<number> {
+  const bytes = typeof password === "string" ? Buffer.from(password, "utf8") : password;
+  const payload = bytes.length > 0 && bytes[bytes.length - 1] === 0x0a
+    ? bytes
+    : Buffer.concat([bytes, Buffer.from([0x0a])]);
+  return new Promise((resolveExit, rejectExit) => {
+    // Detach from the controlling TTY via setsid() so security unlock-keychain
+    // (getpass(3)) hits ENXIO on /dev/tty and reads the password from piped stdin
+    // instead of blocking indefinitely in interactive terminals.
+    const child = spawn("security", ["unlock-keychain", keychain], {
+      detached: true,
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    let settled = false;
+    const finish = (code: number) => {
+      if (settled) return;
+      settled = true;
+      resolveExit(code);
+    };
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      rejectExit(error);
+    };
+    child.once("error", fail);
+    child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EPIPE") fail(error);
+    });
+    child.once("close", (code) => finish(code ?? 1));
+    child.stdin.end(payload);
+  });
+}
+
 async function main(): Promise<void> {
   process.chdir(join(import.meta.dir, ".."));
   const args = process.argv.slice(2).filter((arg) => arg !== "--");
@@ -136,8 +170,7 @@ async function main(): Promise<void> {
   const signUpdate = resolveSignUpdate(generator);
   const passwordResult = await $`security find-generic-password -a ${userInfo().username} -s sh.zshell.release-signing-keychain -w`.quiet().nothrow();
   if (passwordResult.exitCode !== 0) die("Release keychain password is unavailable");
-  const unlocked = Bun.spawn(["security", "unlock-keychain", keychain], { stdin: passwordResult.stdout, stdout: "ignore", stderr: "ignore" });
-  if (await unlocked.exited !== 0) die("Unable to unlock the release signing keychain");
+  if ((await unlockKeychain(keychain, passwordResult.stdout)) !== 0) die("Unable to unlock the release signing keychain");
 
   const sourceCommit = (await $`git rev-parse HEAD`.quiet().text()).trim();
   const output = resolve(process.env.RELEASE_OUTPUT_DIRECTORY ?? `build/release-v${version}`);
