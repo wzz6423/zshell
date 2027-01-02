@@ -2247,10 +2247,80 @@ final class TerminalManager: nonisolated ObservableObject {
         }
     }
 
+    /// Returns the window manager and project that own `file`, so detached
+    /// controls like the editor Git blame bar can route commit diffs reliably.
+    static func owner(of file: FileTab) -> (manager: TerminalManager, project: Project)? {
+        for manager in registry {
+            for project in manager.projects {
+                if project.tabs.contains(where: { tab in
+                    tab.allContents.contains {
+                        if case .file(let candidate) = $0 { return candidate === file }
+                        return false
+                    }
+                }) {
+                    return (manager, project)
+                }
+            }
+        }
+        return nil
+    }
+
+    var isFocusedFileBlameEnabled: Bool {
+        guard case .file(let file)? = selectedProject?.focusedContent else { return false }
+        return file.isBlameEnabled
+    }
+
+    var canToggleEditorGitBlame: Bool {
+        guard let target = EditorCommandTarget(manager: self, command: .editorToggleGitBlame)?.current else { return false }
+        return !target.project.isRemote && !target.file.isRemote
+            && GitFileBlameLoader.hasGitRepositoryAncestor(for: target.file.path)
+    }
+
+    func toggleEditorGitBlame() {
+        guard canToggleEditorGitBlame,
+            let target = EditorCommandTarget(manager: self, command: .editorToggleGitBlame)?.current
+        else { return }
+        target.file.isBlameEnabled.toggle()
+    }
+
+    var canShowEditorFileGitHistory: Bool {
+        guard let target = EditorCommandTarget(manager: self, command: .editorFileGitHistory)?.current else { return false }
+        return !target.project.isRemote && !target.file.isRemote
+            && GitFileBlameLoader.hasGitRepositoryAncestor(for: target.file.path)
+    }
+
+    func showEditorFileGitHistory() {
+        guard canShowEditorFileGitHistory,
+            let target = EditorCommandTarget(manager: self, command: .editorFileGitHistory)?.current
+        else { return }
+        let anchor = target.file.editorView ?? target.textView
+        let path = target.file.path
+        FileGitHistoryPopoverController.present(
+            forPath: path,
+            relativeTo: anchor,
+            preferredEdge: .minY
+        ) { [weak self, weak project = target.project] diffTarget in
+            guard AppSettings.shared.isCommandEnabled(.openCommitDiff), let self, let project else { return }
+            self.selectedProjectID = project.id
+            project.openCommitDiff(
+                repoRoot: diffTarget.repoRoot,
+                path: diffTarget.path,
+                commitHash: diffTarget.commitHash,
+                parentHash: diffTarget.parentHash,
+                status: diffTarget.status,
+                origPath: diffTarget.origPath
+            )
+        }
+    }
+
     func performPanelCommand(_ command: AppCommand) {
         guard canPerformPanelCommand(command) else { return }
         if [.gitStageHunk, .gitUnstageHunk, .gitDiscardHunk].contains(command) {
             performDiffHunkCommand(command)
+            return
+        }
+        if command == .editorFileGitHistory, canShowEditorFileGitHistory {
+            showEditorFileGitHistory()
             return
         }
         if panelTab == .info {
@@ -2266,6 +2336,9 @@ final class TerminalManager: nonisolated ObservableObject {
         guard AppSettings.shared.isCommandEnabled(command) else { return false }
         if [.gitStageHunk, .gitUnstageHunk, .gitDiscardHunk].contains(command) {
             return canPerformDiffHunkCommand(command)
+        }
+        if command == .editorFileGitHistory, canShowEditorFileGitHistory {
+            return true
         }
         if panelTab == .info { return SessionInfoPanelView.canPerformCommand(command, for: self) }
         if panelTab == .git { return GitPanelNSView.canPerformCommand(command, for: self) }
@@ -2911,5 +2984,33 @@ extension PaletteCommand {
                 manager.performPanelCommand(.gitCreatePullRequest)
             }
         ]
+    }
+
+    @MainActor
+    static func editorGitBlameCommands(for manager: TerminalManager) -> [PaletteCommand] {
+        var commands: [PaletteCommand] = []
+        if manager.canToggleEditorGitBlame {
+            commands.append(
+                PaletteCommand(
+                    id: AppCommand.editorToggleGitBlame.rawValue,
+                    verbatimTitle: AppCommand.editorToggleGitBlame.title,
+                    systemImage: "person.text.rectangle"
+                ) {
+                    manager.toggleEditorGitBlame()
+                }
+            )
+        }
+        if manager.canPerformPanelCommand(.editorFileGitHistory) {
+            commands.append(
+                PaletteCommand(
+                    id: AppCommand.editorFileGitHistory.rawValue,
+                    verbatimTitle: AppCommand.editorFileGitHistory.title,
+                    systemImage: "clock.arrow.circlepath"
+                ) {
+                    manager.performPanelCommand(.editorFileGitHistory)
+                }
+            )
+        }
+        return commands
     }
 }

@@ -518,6 +518,7 @@ struct CommandPaletteView: View {
         }
         items += PaletteCommand.terminalFontZoomCommands(for: manager)
         items += PaletteCommand.editorLineNavigationCommands(for: manager)
+        items += PaletteCommand.editorGitBlameCommands(for: manager)
         items += PaletteCommand.browserElementPickerCommands(for: manager)
         items += PaletteCommand.browserZoomAndConsoleCommands(for: manager)
         items += PaletteCommand.devServerCommands(for: manager)
