@@ -77,7 +77,10 @@ do not rebuild or publish before that prerequisite is satisfied.
    the build number to decide which version is newer. Ordinary feature PRs must
    not change release versions.
 4. Ensure the matching version section in the root `CHANGELOG.md` describes the
-   final user-visible release. Validate any release fixes, stage only release
+   final user-visible release, then refresh `mac/zshell/ReleaseIntervals.json`
+   with `bun scripts/release-intervals.ts` (use `--head-version <version>` before
+   tagging the release commit) so the in-app and website timelines stay aligned.
+   Validate any release fixes, stage only release
    files, and commit them on `main`. Push `git push origin main` and
    `git push gitee main`, then confirm the source commit is accessible on both
    hosts before building or publishing. Record that commit for this release;

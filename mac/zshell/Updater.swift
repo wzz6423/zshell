@@ -376,9 +376,48 @@ nonisolated struct UpdateChangelogRelease: Codable, Equatable, Sendable {
     let notes: [String]
 }
 
+nonisolated struct UpdateReleaseInterval: Codable, Equatable, Sendable {
+    nonisolated struct Key: Hashable, Sendable {
+        let from: String
+        let to: String
+
+        init(from: String, to: String) {
+            self.from = UpdateChangelogParser.normalizedVersion(from)
+            self.to = UpdateChangelogParser.normalizedVersion(to)
+        }
+    }
+
+    let from: String
+    let to: String
+    let commits: Int
+    let days: Int
+    let contributors: [String]
+
+    var key: Key { Key(from: from, to: to) }
+}
+
 nonisolated struct UpdateChangelogContent: Codable, Equatable, Sendable {
     let releases: [UpdateChangelogRelease]
     let isTranslated: Bool
+    let intervals: [UpdateReleaseInterval]
+
+    init(releases: [UpdateChangelogRelease], isTranslated: Bool, intervals: [UpdateReleaseInterval] = []) {
+        self.releases = releases
+        self.isTranslated = isTranslated
+        self.intervals = intervals
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case releases, isTranslated, intervals
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        releases = try container.decode([UpdateChangelogRelease].self, forKey: .releases)
+        isTranslated = try container.decode(Bool.self, forKey: .isTranslated)
+        // Older per-language caches predate interval metadata; default cleanly instead of discarding them.
+        intervals = try container.decodeIfPresent([UpdateReleaseInterval].self, forKey: .intervals) ?? []
+    }
 }
 
 private nonisolated struct CachedUpdateChangelog: Codable, Sendable {
@@ -386,8 +425,111 @@ private nonisolated struct CachedUpdateChangelog: Codable, Sendable {
     let content: UpdateChangelogContent
 }
 
+nonisolated enum UpdateReleaseIntervalsParser {
+    static let maximumBytes = 512_000
+
+    private struct RawDocument: Decodable {
+        let intervals: [LossyInterval]
+    }
+
+    private struct LossyInterval: Decodable {
+        let value: UpdateReleaseInterval?
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard let rawFrom = try? container.decode(String.self, forKey: .from),
+                let rawTo = try? container.decode(String.self, forKey: .to),
+                let commits = try? container.decode(Int.self, forKey: .commits),
+                let days = try? container.decode(Int.self, forKey: .days),
+                let rawContributors = try? container.decode([String].self, forKey: .contributors)
+            else {
+                value = nil
+                return
+            }
+            let from = UpdateChangelogParser.normalizedVersion(rawFrom)
+            let to = UpdateChangelogParser.normalizedVersion(rawTo)
+            guard !from.isEmpty, !to.isEmpty, from != to, commits >= 0, days >= 0 else {
+                value = nil
+                return
+            }
+            var seenContributors: Set<String> = []
+            var contributors: [String] = []
+            for entry in rawContributors {
+                let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .drop(while: { $0 == "@" }).description
+                guard isValidGitHubLogin(trimmed) else { continue }
+                let lower = trimmed.lowercased()
+                if seenContributors.insert(lower).inserted {
+                    contributors.append(trimmed)
+                }
+            }
+            value = UpdateReleaseInterval(from: from, to: to, commits: commits, days: days, contributors: contributors)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case from, to, commits, days, contributors
+        }
+    }
+
+    static func isValidGitHubLogin(_ login: String) -> Bool {
+        let bytes = Array(login.utf8)
+        guard (1 ... 39).contains(bytes.count) else { return false }
+        func isASCIIAlphanumeric(_ byte: UInt8) -> Bool {
+            (0x30 ... 0x39).contains(byte) || (0x41 ... 0x5A).contains(byte) || (0x61 ... 0x7A).contains(byte)
+        }
+        guard isASCIIAlphanumeric(bytes[0]), isASCIIAlphanumeric(bytes[bytes.count - 1]) else { return false }
+        return bytes.allSatisfy { isASCIIAlphanumeric($0) || $0 == 0x2D }
+    }
+
+    static func parse(_ data: Data) -> [UpdateReleaseInterval]? {
+        guard data.count <= maximumBytes,
+            let document = try? JSONDecoder().decode(RawDocument.self, from: data)
+        else { return nil }
+        var seen: Set<UpdateReleaseInterval.Key> = []
+        var result: [UpdateReleaseInterval] = []
+        for entry in document.intervals {
+            guard let interval = entry.value else { continue }
+            if seen.insert(interval.key).inserted {
+                result.append(interval)
+            }
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    /// Prefer entries from `overriding` while preserving `base` entries for keys absent in `overriding`.
+    static func merge(base: [UpdateReleaseInterval], overriding: [UpdateReleaseInterval]) -> [UpdateReleaseInterval] {
+        var seen: Set<UpdateReleaseInterval.Key> = []
+        var merged: [UpdateReleaseInterval] = []
+        for interval in overriding where seen.insert(interval.key).inserted {
+            merged.append(
+                UpdateReleaseInterval(
+                    from: interval.key.from, to: interval.key.to,
+                    commits: interval.commits, days: interval.days, contributors: interval.contributors))
+        }
+        for interval in base where seen.insert(interval.key).inserted {
+            merged.append(
+                UpdateReleaseInterval(
+                    from: interval.key.from, to: interval.key.to,
+                    commits: interval.commits, days: interval.days, contributors: interval.contributors))
+        }
+        return merged
+    }
+
+    fileprivate static func encode(_ intervals: [UpdateReleaseInterval]) -> Data? {
+        struct Document: Encodable {
+            let intervals: [UpdateReleaseInterval]
+        }
+        return try? JSONEncoder().encode(Document(intervals: intervals))
+    }
+}
+
 nonisolated enum UpdateChangelogParser {
     static let maximumBytes = 1_000_000
+
+    static func normalizedVersion(_ version: String) -> String {
+        version.trimmingCharacters(in: .whitespacesAndNewlines)
+            .drop(while: { $0 == "v" || $0 == "V" }).description
+    }
 
     static func parse(_ data: Data) -> [UpdateChangelogRelease]? {
         guard data.count <= maximumBytes, let markdown = String(data: data, encoding: .utf8) else { return nil }
@@ -442,8 +584,13 @@ final class UpdateChangelogService {
         URL(string: "https://gitee.com/wzz6423/zshell/raw/main/CHANGELOG.md")!,
         URL(string: "https://raw.githubusercontent.com/wzz6423/zshell/main/CHANGELOG.md")!,
     ]
+    private nonisolated static let intervalSources = [
+        URL(string: "https://gitee.com/wzz6423/zshell/raw/main/mac/zshell/ReleaseIntervals.json")!,
+        URL(string: "https://raw.githubusercontent.com/wzz6423/zshell/main/mac/zshell/ReleaseIntervals.json")!,
+    ]
 
     private var tasks: [String: Task<UpdateChangelogContent, Error>] = [:]
+    private var intervalTask: Task<[UpdateReleaseInterval], Never>?
 
     func load(languageIdentifier: String) async throws -> UpdateChangelogContent {
         if let task = tasks[languageIdentifier] { return try await task.value }
@@ -454,14 +601,35 @@ final class UpdateChangelogService {
         return try await task.value
     }
 
+    func refreshIntervals() async -> [UpdateReleaseInterval] {
+        if let intervalTask { return await intervalTask.value }
+        let task = Task { await Self.fetchIntervals() }
+        intervalTask = task
+        defer { intervalTask = nil }
+        return await task.value
+    }
+
+    nonisolated static func bundledIntervals(bundle: Bundle = .main) -> [UpdateReleaseInterval] {
+        guard let url = bundle.url(forResource: "ReleaseIntervals", withExtension: "json"),
+            let data = try? Data(contentsOf: url)
+        else { return [] }
+        return UpdateReleaseIntervalsParser.parse(data) ?? []
+    }
+
+    nonisolated static func localIntervals(bundle: Bundle = .main) -> [UpdateReleaseInterval] {
+        UpdateReleaseIntervalsParser.merge(base: bundledIntervals(bundle: bundle), overriding: readIntervalCache())
+    }
+
     @concurrent private static func fetch(languageIdentifier: String) async throws -> UpdateChangelogContent {
         let cached = readCache(languageIdentifier: languageIdentifier)
+        let intervals = localIntervals()
         do {
             let (releases, data) = try await fetchMarkdown()
             let digest = SHA256.hash(data: data).description
             let isEnglish = languageIdentifier == "en"
             if let cached, cached.sourceDigest == digest, isEnglish || cached.content.isTranslated {
-                return cached.content
+                return UpdateChangelogContent(
+                    releases: cached.content.releases, isTranslated: cached.content.isTranslated, intervals: intervals)
             }
             let translated: [UpdateChangelogRelease]?
             if #available(macOS 26, *), !isEnglish {
@@ -469,13 +637,33 @@ final class UpdateChangelogService {
             } else {
                 translated = nil
             }
-            let content = UpdateChangelogContent(releases: translated ?? releases, isTranslated: translated != nil)
-            writeCache(CachedUpdateChangelog(sourceDigest: digest, content: content), languageIdentifier: languageIdentifier)
-            return content
+            // Keep per-language caches free of language-independent interval metadata.
+            let stored = UpdateChangelogContent(releases: translated ?? releases, isTranslated: translated != nil)
+            writeCache(CachedUpdateChangelog(sourceDigest: digest, content: stored), languageIdentifier: languageIdentifier)
+            return UpdateChangelogContent(releases: stored.releases, isTranslated: stored.isTranslated, intervals: intervals)
         } catch {
             guard let cached else { throw error }
-            return cached.content
+            return UpdateChangelogContent(
+                releases: cached.content.releases, isTranslated: cached.content.isTranslated, intervals: intervals)
         }
+    }
+
+    @concurrent private static func fetchIntervals() async -> [UpdateReleaseInterval] {
+        for url in intervalSources {
+            var request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 5)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let response = response as? HTTPURLResponse, (200 ..< 300).contains(response.statusCode),
+                    let remote = UpdateReleaseIntervalsParser.parse(data)
+                else { continue }
+                writeIntervalCache(remote)
+                return UpdateReleaseIntervalsParser.merge(base: bundledIntervals(), overriding: remote)
+            } catch {
+                continue
+            }
+        }
+        return localIntervals()
     }
 
     @concurrent private static func fetchMarkdown() async throws -> ([UpdateChangelogRelease], Data) {
@@ -566,6 +754,30 @@ final class UpdateChangelogService {
         else { return nil }
         return cacheDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true)
             .appendingPathComponent("changelog-\(languageIdentifier).json")
+    }
+
+    private nonisolated static func readIntervalCache() -> [UpdateReleaseInterval] {
+        guard let url = intervalCacheURL(),
+            let data = try? Data(contentsOf: url), data.count <= UpdateReleaseIntervalsParser.maximumBytes
+        else { return [] }
+        return UpdateReleaseIntervalsParser.parse(data) ?? []
+    }
+
+    private nonisolated static func writeIntervalCache(_ intervals: [UpdateReleaseInterval]) {
+        guard let url = intervalCacheURL(),
+            let data = UpdateReleaseIntervalsParser.encode(intervals),
+            data.count <= UpdateReleaseIntervalsParser.maximumBytes
+        else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private nonisolated static func intervalCacheURL() -> URL? {
+        guard let cacheDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+            let bundleIdentifier = Bundle.main.bundleIdentifier
+        else { return nil }
+        return cacheDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true)
+            .appendingPathComponent("release-intervals.json")
     }
 }
 

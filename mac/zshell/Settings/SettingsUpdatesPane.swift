@@ -21,8 +21,11 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     private let timeline = NSStackView()
     private var featured: SettingsReleaseNodeView?
     private var changelogTask: Task<Void, Never>?
+    private var intervalsTask: Task<Void, Never>?
     private var changelogLoaded = false
+    private var intervalsRefreshed = false
     private var releases: [UpdateChangelogRelease] = []
+    private var intervalsByKey: [UpdateReleaseInterval.Key: UpdateReleaseInterval] = [:]
     private var currentPage = 0
     private var lastAvailableVersion: String?
     private var lastReleaseNotes: [String] = []
@@ -154,8 +157,8 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         ])
 
     private var history: [UpdateChangelogRelease] {
-        guard let version = updater.availableUpdateVersion.map(Self.normalizedVersion) else { return releases }
-        return releases.filter { Self.normalizedVersion($0.version) != version }
+        guard let version = updater.availableUpdateVersion.map(UpdateChangelogParser.normalizedVersion) else { return releases }
+        return releases.filter { UpdateChangelogParser.normalizedVersion($0.version) != version }
     }
 
     private var pageCount: Int {
@@ -208,6 +211,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     override func viewDidAppear() {
         super.viewDidAppear()
         loadReleaseNotes()
+        refreshReleaseIntervals()
         playPendingCompletionWave()
         playPendingMotion()
     }
@@ -220,6 +224,8 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     override func viewWillDisappear() {
         changelogTask?.cancel()
         changelogTask = nil
+        intervalsTask?.cancel()
+        intervalsTask = nil
         logSpinner.stopAnimation(nil)
         super.viewWillDisappear()
     }
@@ -333,6 +339,7 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         changelogTask = nil
         changelogLoaded = true
         releases = content.releases
+        applyIntervals(content.intervals)
         logSpinner.stopAnimation(nil)
         logSpinner.isHidden = true
         logStatusLabel.isHidden = true
@@ -345,6 +352,30 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         releaseNotesGroup.setRowHidden(translationLabel.isHidden, at: 1)
         releaseNotesGroup.setRowHidden(true, at: 0)
         renderTimeline(animateAll: true)
+    }
+
+    private func refreshReleaseIntervals() {
+        guard !intervalsRefreshed, intervalsTask == nil else { return }
+        intervalsTask = Task { [weak self] in
+            let loaded = await UpdateChangelogService.shared.refreshIntervals()
+            guard !Task.isCancelled, let self else { return }
+            self.intervalsTask = nil
+            self.intervalsRefreshed = true
+            if self.applyIntervals(loaded), self.changelogLoaded {
+                self.renderTimeline(animateAll: false)
+            }
+        }
+    }
+
+    @discardableResult
+    private func applyIntervals(_ intervals: [UpdateReleaseInterval]) -> Bool {
+        var updated = intervalsByKey
+        for interval in intervals {
+            updated[interval.key] = interval
+        }
+        guard updated != intervalsByKey else { return false }
+        intervalsByKey = updated
+        return true
     }
 
     private func failLoadingReleaseNotes() {
@@ -370,13 +401,13 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
     }
 
     private func renderTimeline(animateAll: Bool = false) {
-        let version = updater.availableUpdateVersion.map(Self.normalizedVersion)
+        let version = updater.availableUpdateVersion.map(UpdateChangelogParser.normalizedVersion)
         if featured?.version != version {
             featured?.removeFromSuperview()
             featured = nil
         }
         if let version {
-            let notes = releases.first { Self.normalizedVersion($0.version) == version }?.notes ?? updater.releaseNotes
+            let notes = releases.first { UpdateChangelogParser.normalizedVersion($0.version) == version }?.notes ?? updater.releaseNotes
             let release = UpdateChangelogRelease(
                 version: version, notes: notes.isEmpty ? [String(localized: "Release notes are not available yet.")] : notes)
             if let featured {
@@ -396,22 +427,33 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
         currentPage = min(currentPage, max(0, (count - 1) / Self.releasesPerPage))
         let start = currentPage * Self.releasesPerPage
         let end = min(start + Self.releasesPerPage, count)
-        let visible = history[start ..< end]
+        let visible = Array(history[start ..< end])
 
         for view in timeline.arrangedSubviews where view !== featured {
             timeline.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
         for (offset, release) in visible.enumerated() {
+            let nextInterval: UpdateReleaseInterval? =
+                offset + 1 < visible.count
+                ? intervalsByKey[UpdateReleaseInterval.Key(from: visible[offset + 1].version, to: release.version)]
+                : nil
             let node = SettingsReleaseNodeView(
                 release: release,
                 isAvailable: false,
                 isFirst: offset == 0,
-                isLast: offset == visible.count - 1
+                isLast: offset == visible.count - 1,
+                hasFollowingInterval: nextInterval != nil
             )
             timeline.addArrangedSubview(node)
             node.widthAnchor.constraint(equalTo: timeline.widthAnchor).isActive = true
             if animateAll { node.animateEntrance(delay: Double(offset) * 0.045) }
+            if let nextInterval {
+                let intervalView = SettingsReleaseIntervalView(interval: nextInterval)
+                timeline.addArrangedSubview(intervalView)
+                intervalView.widthAnchor.constraint(equalTo: timeline.widthAnchor).isActive = true
+                if animateAll { intervalView.animateEntrance(delay: (Double(offset) + 0.5) * 0.045) }
+            }
         }
         releaseNotesGroup.setRowHidden(visible.isEmpty && featured == nil, at: 2)
         releaseNotesGroup.setRowHidden(count <= Self.releasesPerPage, at: 3)
@@ -423,15 +465,371 @@ final class SettingsUpdatesPane: SettingsPaneViewController {
 
     private func playPendingCompletionWave() {
         guard let version = pendingCompletionWave, view.window?.isVisible == true,
-            let node = featured, node.version == Self.normalizedVersion(version)
+            let node = featured, node.version == UpdateChangelogParser.normalizedVersion(version)
         else { return }
         pendingCompletionWave = nil
         view.layoutSubtreeIfNeeded()
         node.animateDownloadCompletion()
     }
+}
 
-    private nonisolated static func normalizedVersion(_ version: String) -> String {
-        version.trimmingCharacters(in: .whitespacesAndNewlines).drop(while: { $0 == "v" || $0 == "V" }).description
+enum SettingsReleaseIntervalFormatter {
+    struct ContributorLink: Equatable {
+        let login: String
+        let range: NSRange
+        let url: URL
+    }
+
+    struct FormattedSummary: Equatable {
+        let text: String
+        let links: [ContributorLink]
+    }
+
+    static func summary(for interval: UpdateReleaseInterval) -> String {
+        formatted(for: interval).text
+    }
+
+    static func formatted(for interval: UpdateReleaseInterval) -> FormattedSummary {
+        let commits = String(
+            localized: "\(interval.commits) commits",
+            comment: "Number of commits between two releases in the update timeline.")
+        let days = String(
+            localized: "\(interval.days) days",
+            comment: "Number of days between two releases in the update timeline.")
+        let base = String(localized: "\(commits), \(days)")
+        guard !interval.contributors.isEmpty else {
+            return FormattedSummary(text: base, links: [])
+        }
+        let handles = interval.contributors.map { "@\($0)" }.joined(separator: ", ")
+        let contributors = String(
+            localized: "\(interval.contributors.count) contributors (\(handles))",
+            comment: "Number of contributors and comma-separated @GitHub usernames between two releases.")
+        let text = String(localized: "\(base), \(contributors)")
+        let nsText = text as NSString
+        let handlesRange = nsText.range(of: handles, options: .backwards)
+        guard handlesRange.location != NSNotFound else {
+            return FormattedSummary(text: text, links: [])
+        }
+        var links: [ContributorLink] = []
+        var cursor = handlesRange.location
+        for login in interval.contributors {
+            let token = "@\(login)"
+            let tokenLength = (token as NSString).length
+            let range = NSRange(location: cursor, length: tokenLength)
+            cursor = NSMaxRange(range) + 2
+            guard UpdateReleaseIntervalsParser.isValidGitHubLogin(login),
+                NSMaxRange(range) <= nsText.length,
+                nsText.substring(with: range) == token,
+                let url = URL(string: "https://github.com/\(login)")
+            else { continue }
+            links.append(ContributorLink(login: login, range: range, url: url))
+        }
+        return FormattedSummary(text: text, links: links)
+    }
+}
+
+/// Width-driven wrapping caption with clickable `@github_name` profile links.
+final class SettingsReleaseIntervalCaptionView: NSView {
+    private final class ContributorLinkAccessibilityElement: NSAccessibilityElement {
+        private weak var owner: SettingsReleaseIntervalCaptionView?
+        private let link: SettingsReleaseIntervalFormatter.ContributorLink
+
+        init(owner: SettingsReleaseIntervalCaptionView, link: SettingsReleaseIntervalFormatter.ContributorLink) {
+            self.owner = owner
+            self.link = link
+            super.init()
+            setAccessibilityParent(owner)
+            setAccessibilityRole(.link)
+            setAccessibilityTitle("@\(link.login)")
+            setAccessibilityURL(link.url)
+        }
+
+        override func accessibilityFrame() -> NSRect {
+            guard let owner, let window = owner.window else { return .zero }
+            let union = owner.linkRects(for: link).reduce(NSRect.null) { $0.union($1) }
+            guard !union.isNull else { return .zero }
+            return window.convertToScreen(owner.convert(union, to: nil))
+        }
+
+        override func accessibilityPerformPress() -> Bool {
+            SettingsReleaseIntervalCaptionView.openURLHandler(link.url)
+            return true
+        }
+    }
+
+    static var openURLHandler: (URL) -> Void = { NSWorkspace.shared.open($0) }
+
+    let text: String
+    let links: [SettingsReleaseIntervalFormatter.ContributorLink]
+
+    private let textStorage = NSTextStorage()
+    private let layoutManager = NSLayoutManager()
+    private let textContainer = NSTextContainer()
+    private var hoverTrackingArea: NSTrackingArea?
+    private var hoveredLinkIndex: Int?
+    private var pressedLinkIndex: Int?
+    private var measuredWidth: CGFloat = 0
+    private var contentHeight: CGFloat = 0
+
+    init(formatted: SettingsReleaseIntervalFormatter.FormattedSummary) {
+        text = formatted.text
+        links = formatted.links
+        super.init(frame: .zero)
+        textContainer.lineFragmentPadding = 0
+        textContainer.lineBreakMode = .byWordWrapping
+        textContainer.maximumNumberOfLines = 0
+        textContainer.widthTracksTextView = false
+        textContainer.heightTracksTextView = false
+        layoutManager.addTextContainer(textContainer)
+        textStorage.addLayoutManager(layoutManager)
+        textStorage.setAttributedString(NSAttributedString(string: text))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(text)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(accessibilityDisplayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        applyAttributes()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
+    override var isFlipped: Bool { true }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: contentHeight) }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil, hoveredLinkIndex != nil || pressedLinkIndex != nil {
+            hoveredLinkIndex = nil
+            pressedLinkIndex = nil
+            applyAttributes()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAttributes()
+    }
+
+    @objc private func accessibilityDisplayOptionsChanged() {
+        applyAttributes()
+    }
+
+    private func applyAttributes() {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.alignment = .natural
+        paragraph.baseWritingDirection = .natural
+        let fullRange = NSRange(location: 0, length: textStorage.length)
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        textStorage.beginEditing()
+        textStorage.setAttributes(
+            [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: paragraph,
+                .underlineStyle: 0,
+            ], range: fullRange)
+        for (index, link) in links.enumerated() where NSMaxRange(link.range) <= textStorage.length {
+            let underlined = hoveredLinkIndex == index || increaseContrast
+            textStorage.addAttributes(
+                [
+                    .foregroundColor: NSColor.linkColor,
+                    .underlineStyle: underlined ? NSUnderlineStyle.single.rawValue : 0,
+                ], range: link.range)
+        }
+        textStorage.endEditing()
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard bounds.width > 0, bounds.width != measuredWidth else { return }
+        measuredWidth = bounds.width
+        textContainer.containerSize = NSSize(width: measuredWidth, height: .greatestFiniteMagnitude)
+        layoutManager.ensureLayout(for: textContainer)
+        let height = ceil(layoutManager.usedRect(for: textContainer).height)
+        if contentHeight != height {
+            contentHeight = height
+            invalidateIntrinsicContentSize()
+        }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard bounds.width > 0 else { return }
+        textContainer.containerSize = NSSize(width: bounds.width, height: .greatestFiniteMagnitude)
+        layoutManager.ensureLayout(for: textContainer)
+        let glyphRange = layoutManager.glyphRange(for: textContainer)
+        layoutManager.drawBackground(forGlyphRange: glyphRange, at: .zero)
+        layoutManager.drawGlyphs(forGlyphRange: glyphRange, at: .zero)
+    }
+
+    func linkRects(for link: SettingsReleaseIntervalFormatter.ContributorLink) -> [NSRect] {
+        guard bounds.width > 0, NSMaxRange(link.range) <= textStorage.length else { return [] }
+        textContainer.containerSize = NSSize(width: bounds.width, height: .greatestFiniteMagnitude)
+        layoutManager.ensureLayout(for: textContainer)
+        let glyphRange = layoutManager.glyphRange(forCharacterRange: link.range, actualCharacterRange: nil)
+        var rects: [NSRect] = []
+        layoutManager.enumerateEnclosingRects(
+            forGlyphRange: glyphRange,
+            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+            in: textContainer
+        ) { rect, _ in
+            if !rect.isEmpty { rects.append(rect) }
+        }
+        return rects
+    }
+
+    func linkIndex(at point: NSPoint) -> Int? {
+        guard bounds.contains(point) else { return nil }
+        for (index, link) in links.enumerated() {
+            if linkRects(for: link).contains(where: { $0.contains(point) }) {
+                return index
+            }
+        }
+        return nil
+    }
+
+    override func resetCursorRects() {
+        discardCursorRects()
+        for link in links {
+            for rect in linkRects(for: link) {
+                addCursorRect(rect, cursor: .pointingHand)
+            }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let next = linkIndex(at: convert(event.locationInWindow, from: nil))
+        if next != hoveredLinkIndex {
+            hoveredLinkIndex = next
+            applyAttributes()
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if hoveredLinkIndex != nil {
+            hoveredLinkIndex = nil
+            applyAttributes()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let index = linkIndex(at: convert(event.locationInWindow, from: nil))
+        pressedLinkIndex = index
+        if index == nil {
+            super.mouseDown(with: event)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedLinkIndex else {
+            super.mouseUp(with: event)
+            return
+        }
+        pressedLinkIndex = nil
+        if linkIndex(at: convert(event.locationInWindow, from: nil)) == pressed {
+            Self.openURLHandler(links[pressed].url)
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        links.map { ContributorLinkAccessibilityElement(owner: self, link: $0) }
+    }
+}
+
+@MainActor
+private final class SettingsReleaseIntervalView: NSView, ScrollEdgeMotion.Container {
+    private let gutter = NSView()
+    private let caption: SettingsReleaseIntervalCaptionView
+
+    init(interval: UpdateReleaseInterval) {
+        let formatted = SettingsReleaseIntervalFormatter.formatted(for: interval)
+        caption = SettingsReleaseIntervalCaptionView(formatted: formatted)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(false)
+        let row = NSStackView(views: [gutter, caption])
+        row.orientation = .horizontal
+        row.alignment = .top
+        row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            gutter.widthAnchor.constraint(equalToConstant: 16),
+            gutter.heightAnchor.constraint(equalTo: caption.heightAnchor),
+            caption.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -28),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layout() {
+        super.layout()
+        // Repaint the vertical rail whenever wrapping changes the view height.
+        needsDisplay = true
+    }
+
+    func applyScrollMotion(_ motion: ScrollEdgeMotion) {
+        motion.apply(caption)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let railX = gutter.convert(NSPoint(x: gutter.bounds.midX, y: 0), to: self).x
+        let tickY = gutter.convert(NSPoint(x: gutter.bounds.midX, y: gutter.bounds.maxY - 7), to: self).y
+        let tickEndX = userInterfaceLayoutDirection == .rightToLeft ? railX - 5 : railX + 5
+        NSColor.separatorColor.setStroke()
+        let line = NSBezierPath()
+        line.lineWidth = 1
+        line.move(to: NSPoint(x: railX, y: bounds.minY))
+        line.line(to: NSPoint(x: railX, y: bounds.maxY))
+        line.move(to: NSPoint(x: railX, y: tickY))
+        line.line(to: NSPoint(x: tickEndX, y: tickY))
+        line.stroke()
+    }
+
+    func animateEntrance(delay: TimeInterval) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        wantsLayer = true
+        guard let layer else { return }
+        let animation = CAAnimationGroup()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        let move = CABasicAnimation(keyPath: "transform.translation.x")
+        move.fromValue = userInterfaceLayoutDirection == .rightToLeft ? -12 : 12
+        move.toValue = 0
+        animation.animations = [fade, move]
+        animation.duration = 0.28
+        animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay
+        animation.fillMode = .backwards
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(animation, forKey: "zshell.release.interval.reveal")
     }
 }
 
@@ -484,7 +882,10 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
     private let isFirst: Bool
     private let isLast: Bool
 
-    init(release: UpdateChangelogRelease, isAvailable: Bool, isFirst: Bool, isLast: Bool) {
+    init(
+        release: UpdateChangelogRelease, isAvailable: Bool, isFirst: Bool, isLast: Bool,
+        hasFollowingInterval: Bool = false
+    ) {
         version = release.version
         self.isAvailable = isAvailable
         self.isFirst = isFirst
@@ -538,7 +939,7 @@ private final class SettingsReleaseNodeView: NSView, ScrollEdgeMotion.Container 
             row.leadingAnchor.constraint(equalTo: leadingAnchor),
             row.trailingAnchor.constraint(equalTo: trailingAnchor),
             row.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: hasFollowingInterval ? -10 : -14),
         ])
     }
 

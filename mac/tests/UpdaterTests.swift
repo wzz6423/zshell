@@ -505,6 +505,57 @@ struct UpdaterTests {
         expect(
             decodedChangelog == changelogContent,
             "translated release notes survive the cache format")
+        let legacyCacheJSON = #"{"releases":[{"version":"1.2.3","notes":["Note"]}],"isTranslated":false}"#
+        let decodedLegacy = try JSONDecoder().decode(UpdateChangelogContent.self, from: Data(legacyCacheJSON.utf8))
+        expect(
+            decodedLegacy.releases.count == 1 && !decodedLegacy.isTranslated && decodedLegacy.intervals.isEmpty,
+            "older per-language caches without intervals still decode cleanly")
+        let intervalJSON = """
+            {
+              "intervals": [
+                {"from": "v0.1.23", "to": "V0.1.24", "commits": 79, "days": 14, "contributors": [" @wzz6423 ", "WZZ6423", "dependabot[bot]", "-bad", "octo-cat"]},
+                {"from": "0.1.23", "to": "0.1.24", "commits": 1, "days": 1, "contributors": ["ignored"]},
+                {"from": "0.1.22", "to": "0.1.23", "commits": -1, "days": 2, "contributors": ["wzz6423"]},
+                {"from": "0.1.22", "to": "0.1.22", "commits": 5, "days": 1, "contributors": ["wzz6423"]},
+                {"from": "0.1.21", "to": "0.1.22", "commits": 52, "days": 1, "contributors": []}
+              ]
+            }
+            """
+        let parsedIntervals = UpdateReleaseIntervalsParser.parse(Data(intervalJSON.utf8))
+        expect(
+            parsedIntervals == [
+                UpdateReleaseInterval(from: "0.1.23", to: "0.1.24", commits: 79, days: 14, contributors: ["wzz6423", "octo-cat"]),
+                UpdateReleaseInterval(from: "0.1.21", to: "0.1.22", commits: 52, days: 1, contributors: []),
+            ],
+            "interval parser normalizes versions, filters invalid logins, deduplicates, and skips malformed entries")
+        expect(UpdateReleaseIntervalsParser.parse(Data("not json".utf8)) == nil, "interval parser rejects invalid JSON")
+        expect(UpdateReleaseIntervalsParser.parse(Data(#"{"wrong":[]}"#.utf8)) == nil, "interval parser rejects missing intervals key")
+        expect(
+            UpdateReleaseIntervalsParser.parse(Data(repeating: 0x20, count: UpdateReleaseIntervalsParser.maximumBytes + 1)) == nil,
+            "interval parser bounds payload size")
+        let mergedIntervals = UpdateReleaseIntervalsParser.merge(
+            base: [
+                UpdateReleaseInterval(from: "0.1.23", to: "0.1.24", commits: 10, days: 2, contributors: ["old"]),
+                UpdateReleaseInterval(from: "0.1.22", to: "0.1.23", commits: 12, days: 2, contributors: ["wzz6423"]),
+            ],
+            overriding: [
+                UpdateReleaseInterval(from: "v0.1.23", to: "v0.1.24", commits: 79, days: 14, contributors: ["wzz6423"])
+            ])
+        expect(
+            mergedIntervals == [
+                UpdateReleaseInterval(from: "0.1.23", to: "0.1.24", commits: 79, days: 14, contributors: ["wzz6423"]),
+                UpdateReleaseInterval(from: "0.1.22", to: "0.1.23", commits: 12, days: 2, contributors: ["wzz6423"]),
+            ],
+            "interval merge prefers overriding entries and retains missing base entries")
+        let repoIntervalsData = try Data(contentsOf: URL(fileURLWithPath: "mac/zshell/ReleaseIntervals.json"))
+        let repoIntervals = UpdateReleaseIntervalsParser.parse(repoIntervalsData) ?? []
+        let repoIntervalKeys = Set(repoIntervals.map(\.key))
+        let allPublished = UpdateChangelogParser.parse(history) ?? []
+        expect(allPublished.count >= 2, "CHANGELOG.md contains at least two releases")
+        for index in 0 ..< (allPublished.count - 1) {
+            let key = UpdateReleaseInterval.Key(from: allPublished[index + 1].version, to: allPublished[index].version)
+            expect(repoIntervalKeys.contains(key), "ReleaseIntervals.json covers \(key.from) -> \(key.to)")
+        }
         for (stage, expectedPhase) in [
             (SPUUserUpdateStage.notDownloaded, UpdatePhase.available), (.downloaded, .readyToInstall), (.installing, .readyToInstall),
         ] {

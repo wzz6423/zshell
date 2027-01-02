@@ -52,16 +52,38 @@ private final class ReleaseHeaderTestWindow: NSWindow {
 }
 
 private nonisolated final class ChangelogFixture: URLProtocol {
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.lastPathComponent == "CHANGELOG.md" }
+    override class func canInit(with request: URLRequest) -> Bool {
+        let name = request.url?.lastPathComponent
+        return name == "CHANGELOG.md" || name == "ReleaseIntervals.json"
+    }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
     override func startLoading() {
-        let versions = ["v99.0.0"] + (1 ... 8).map { "1.0.\($0)" }
-        let text = versions.map { "## [\($0)]\n- Release \($0)\n- Another note\n" }.joined()
+        let payload: Data
+        if request.url?.lastPathComponent == "ReleaseIntervals.json" {
+            let history = (1 ... 8).map { "1.0.\($0)" }
+            let longContributors = (1 ... 12).map { String(format: "contributor%02d", $0) }
+            let intervals: [[String: Any]] = (0 ..< (history.count - 1)).map { index in
+                let from = history[index + 1]
+                let to = history[index]
+                if index == 0 {
+                    return ["from": from, "to": to, "commits": 42, "days": 9, "contributors": longContributors]
+                }
+                if index == 1 {
+                    return ["from": from, "to": to, "commits": 1, "days": 1, "contributors": ["alice"]]
+                }
+                return ["from": from, "to": to, "commits": 10 + index, "days": index + 2, "contributors": ["wzz6423"]]
+            }
+            payload = try! JSONSerialization.data(withJSONObject: ["intervals": intervals])
+        } else {
+            let versions = ["v99.0.0"] + (1 ... 8).map { "1.0.\($0)" }
+            let text = versions.map { "## [\($0)]\n- Release \($0)\n- Another note\n" }.joined()
+            payload = Data(text.utf8)
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(text.utf8))
+        client?.urlProtocol(self, didLoad: payload)
         client?.urlProtocolDidFinishLoading(self)
     }
 }
@@ -189,6 +211,104 @@ struct SettingsArtworkTests {
         wait(0.25)
         check(header.bounds.height == 132 && !header.visibleRect.isEmpty, "visible banner")
         check(all(NSTextField.self).filter { $0.stringValue.contains("Release v99.0.0") }.count == 1, "single featured release")
+        check(
+            SettingsReleaseIntervalFormatter.summary(
+                for: UpdateReleaseInterval(from: "1.0.2", to: "1.0.1", commits: 1, days: 1, contributors: ["alice"]))
+                == "1 commit, 1 day, 1 contributor (@alice)",
+            "singular release interval formatting"
+        )
+        let pluralFormatted = SettingsReleaseIntervalFormatter.formatted(
+            for: UpdateReleaseInterval(from: "1.0.3", to: "1.0.2", commits: 5, days: 3, contributors: ["wzz6423", "alice"]))
+        check(
+            pluralFormatted.text == "5 commits, 3 days, 2 contributors (@wzz6423, @alice)",
+            "plural release interval formatting"
+        )
+        check(
+            pluralFormatted.links.map(\.login) == ["wzz6423", "alice"]
+                && pluralFormatted.links.map(\.url.absoluteString) == [
+                    "https://github.com/wzz6423",
+                    "https://github.com/alice",
+                ]
+                && pluralFormatted.links.allSatisfy {
+                    (pluralFormatted.text as NSString).substring(with: $0.range) == "@\($0.login)"
+                },
+            "contributor link ranges and GitHub profile URLs match formatted text"
+        )
+        let emptyFormatted = SettingsReleaseIntervalFormatter.formatted(
+            for: UpdateReleaseInterval(from: "1.0.4", to: "1.0.3", commits: 4, days: 2, contributors: []))
+        check(
+            emptyFormatted.text == "4 commits, 2 days" && emptyFormatted.links.isEmpty,
+            "empty contributor release interval formatting"
+        )
+        func intervalLabels() -> [SettingsReleaseIntervalCaptionView] {
+            all(SettingsReleaseIntervalCaptionView.self)
+        }
+        for _ in 0 ..< 20 where intervalLabels().count < 4 { wait(0.05) }
+        let pageOneIntervals = intervalLabels()
+        check(pageOneIntervals.count == 4, "page 1 renders 4 intervals between 5 history nodes, got \(pageOneIntervals.count)")
+        let singleInterval = pageOneIntervals.first { $0.text == "1 commit, 1 day, 1 contributor (@alice)" }
+        check(singleInterval != nil, "page 1 includes singular interval label")
+        let longInterval = pageOneIntervals.first { $0.text.contains("@contributor12") }
+        check(longInterval != nil, "page 1 includes long 12-contributor interval label")
+        root.layoutSubtreeIfNeeded()
+        if let longInterval {
+            let probe = NSTextField(labelWithString: "Ag")
+            probe.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            let singleLineHeight = ceil(probe.intrinsicContentSize.height)
+            check(
+                longInterval.frame.height > singleLineHeight * 1.5,
+                "long contributor list wraps onto multiple lines (\(longInterval.frame.height) vs \(singleLineHeight))"
+            )
+            if let container = longInterval.superview {
+                check(
+                    longInterval.frame.maxX <= container.bounds.maxX + 0.5,
+                    "wrapped interval label stays within container bounds"
+                )
+            }
+        }
+        var openedURLs: [URL] = []
+        let previousOpenURLHandler = SettingsReleaseIntervalCaptionView.openURLHandler
+        SettingsReleaseIntervalCaptionView.openURLHandler = { openedURLs.append($0) }
+        defer { SettingsReleaseIntervalCaptionView.openURLHandler = previousOpenURLHandler }
+        func click(_ caption: SettingsReleaseIntervalCaptionView, at localPoint: NSPoint) {
+            let windowPoint = caption.convert(localPoint, to: nil)
+            let down = NSEvent.mouseEvent(
+                with: .leftMouseDown, location: windowPoint, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            let up = NSEvent.mouseEvent(
+                with: .leftMouseUp, location: windowPoint, modifierFlags: [], timestamp: 0.01,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!
+            caption.mouseDown(with: down)
+            caption.mouseUp(with: up)
+        }
+        if let singleInterval, let aliceLink = singleInterval.links.first {
+            let rects = singleInterval.linkRects(for: aliceLink)
+            check(!rects.isEmpty, "alice link exposes hit rect")
+            if let firstRect = rects.first {
+                click(singleInterval, at: NSPoint(x: firstRect.midX, y: firstRect.midY))
+                check(
+                    openedURLs == [URL(string: "https://github.com/alice")!],
+                    "clicking @alice opens https://github.com/alice, got \(openedURLs)"
+                )
+            }
+            openedURLs.removeAll()
+            click(singleInterval, at: NSPoint(x: 4, y: 4))
+            check(openedURLs.isEmpty, "clicking non-link text does not open a URL")
+            let emptyPoint = NSPoint(x: max(0, singleInterval.bounds.maxX - 2), y: max(0, singleInterval.bounds.maxY - 2))
+            check(singleInterval.linkIndex(at: emptyPoint) == nil, "empty trailing area has no link hit")
+        }
+        if let longInterval, let lastLink = longInterval.links.last {
+            let rects = longInterval.linkRects(for: lastLink)
+            check(!rects.isEmpty, "wrapped @contributor12 link exposes hit rect")
+            if let firstRect = rects.first {
+                openedURLs.removeAll()
+                click(longInterval, at: NSPoint(x: firstRect.midX, y: firstRect.midY))
+                check(
+                    openedURLs == [URL(string: "https://github.com/contributor12")!],
+                    "clicking wrapped @contributor12 opens https://github.com/contributor12, got \(openedURLs)"
+                )
+            }
+        }
         let canvas = all(MTKView.self).first
         if MTLCreateSystemDefaultDevice() != nil {
             check(canvas != nil && header.hasRenderer && canvas?.isPaused == true, "Metal pipeline and offscreen pause")
@@ -198,6 +318,8 @@ struct SettingsArtworkTests {
         wait(0.3)
         check(all(SettingsReleaseHeader.self).first === header, "paging must preserve the banner")
         check(all(NSTextField.self).contains { $0.stringValue.contains("Release 1.0.8") }, "second page")
+        let pageTwoIntervals = intervalLabels()
+        check(pageTwoIntervals.count == 2, "page 2 renders 2 intervals between 3 history nodes, got \(pageTwoIntervals.count)")
         updater.performUpdateAction()
         wait(0.25)
         check(updater.phase == .downloading && all(SettingsReleaseHeader.self).first === header, "download progress")
