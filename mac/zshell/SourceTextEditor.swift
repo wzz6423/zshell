@@ -742,8 +742,14 @@ private final class EditorDraftMenuItem: NSMenuItem {
     private func isStillValid(
         allowAttachedSheet: Bool
     ) -> (manager: TerminalManager, project: Project, file: FileTab, textView: STTextView, window: NSWindow)? {
-        guard let current = source.current, current.manager === TerminalManager.activeWindowManager,
-            NSApp.modalWindow == nil, allowAttachedSheet || current.window.attachedSheet == nil,
+        // When confirming an already-attached comment sheet, another window may
+        // have become active in the meantime. Mirror DiffViewerNSView by keeping
+        // the original window/project checks instead of requiring activeWindowManager.
+        guard let current = source.current,
+            allowAttachedSheet
+                ? (current.window.isVisible && current.manager.projects.contains { $0 === current.project })
+                : (current.manager === TerminalManager.activeWindowManager && current.window.attachedSheet == nil),
+            NSApp.modalWindow == nil,
             let editor = current.textView as? FocusReportingTextView,
             editor.draftSelection == selection, editor.textSnapshotRevision == revision,
             current.file.reloadRevision == reloadRevision, current.file.path.matchesEditorText(path),

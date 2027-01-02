@@ -586,7 +586,168 @@ struct AgentContextDraftDirectSendTests {
             try !button("draft-focus").isEnabled && !button("draft-insert").isEnabled && !button("draft-send").isEnabled,
             "exited local target disables Focus, Insert, and Send")
 
+        try testEditorDraftCommentAcrossWindows(root: root)
+
         print("Agent draft direct send \(backend): \(checks) checks passed")
+    }
+
+    private static func testEditorDraftCommentAcrossWindows(root: URL) throws {
+        let controller = AgentContextDraftController.shared
+        controller.close(restoreFocus: false)
+
+        let manager1 = TerminalManager()
+        manager1.projects.forEach { manager1.close($0) }
+        let project1 = Project(fallbackName: "Draft Window 1", manager: manager1, createInitialSession: false)
+        project1.customName = "Draft Window 1"
+        project1.customDirectory = root.path
+        manager1.projects.append(project1)
+        manager1.selectedProjectID = project1.id
+
+        let window1 = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 420),
+            styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
+        window1.identifier = .init("editor-draft-window-1")
+        window1.isReleasedWhenClosed = false
+        manager1.attach(to: window1)
+
+        var manager2: TerminalManager?
+        var window2: NSWindow?
+        func closeManager2() {
+            guard let secondManager = manager2 else { return }
+            secondManager.windowClosed()
+            window2?.contentView = nil
+            window2?.close()
+            manager2 = nil
+            window2 = nil
+        }
+
+        let fileURL = root.appendingPathComponent("multi-window.swift")
+        try "let value = 42\n".write(to: fileURL, atomically: true, encoding: .utf8)
+        let file = FileTab(path: fileURL.path)
+        defer {
+            controller.close(restoreFocus: false)
+            closeManager2()
+            file.close()
+            manager1.windowClosed()
+            pump(0.05)
+            window1.contentView = nil
+            window1.close()
+        }
+        try wait("multi-window editor file loaded") {
+            if case .text = file.content { return true }
+            return false
+        }
+
+        let fileTab = PaneTab(content: .file(file))
+        project1.append(fileTab)
+        project1.selectedTabID = fileTab.id
+        let editorController = SourceEditorController(
+            file: file, font: .monospacedSystemFont(ofSize: 13, weight: .regular),
+            palette: .theme(dark: false), wrapLines: true, isFocused: false, onFocused: {}, onSplit: { _ in })
+        guard let textView = editorController.scrollView.documentView as? FocusReportingTextView else {
+            throw DirectSendFailure.failed("multi-window editor has no FocusReportingTextView")
+        }
+        file.editorView = editorController.scrollView
+        window1.contentView = editorController.scrollView
+        editorController.scrollView.frame = NSRect(origin: .zero, size: window1.contentLayoutRect.size)
+        window1.makeKeyAndOrderFront(nil)
+        window1.makeFirstResponder(textView)
+        pump(0.1)
+
+        func openCommentSheet() throws -> NSWindow {
+            window1.makeKeyAndOrderFront(nil)
+            window1.makeFirstResponder(textView)
+            pump(0.05)
+            try check(TerminalManager.activeWindowManager === manager1, "window1 resolves as active before opening comment sheet")
+            let rightClick = NSEvent.mouseEvent(
+                with: .rightMouseDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window1.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            let menu = textView.menu(for: rightClick)
+            menu?.update()
+            guard let item = menu?.items.first(where: { $0.identifier?.rawValue == "zshell-draft-selection-comment" }),
+                let action = item.action
+            else {
+                throw DirectSendFailure.failed("zshell-draft-selection-comment menu item missing on window1")
+            }
+            _ = NSApp.sendAction(action, to: item.target, from: item)
+            try wait("editor comment sheet attached on window1") { window1.attachedSheet != nil }
+            return window1.attachedSheet!
+        }
+
+        func confirmSheet(_ sheet: NSWindow, note: String) throws {
+            guard
+                let input = descendants(sheet.contentView).first(where: { $0.identifier?.rawValue == "draft-comment-input" })
+                    as? NSTextField,
+                let confirm = descendants(sheet.contentView).first(where: { $0.identifier?.rawValue == "draft-comment-confirm" })
+                    as? NSButton
+            else {
+                throw DirectSendFailure.failed("comment sheet controls missing on window1")
+            }
+            input.stringValue = note
+            confirm.performClick(nil)
+        }
+
+        // Keep selection valid when another registered window becomes active while the sheet is open.
+        textView.textSelection = NSRange(location: 0, length: 9)
+        let activeSwitchSheet = try openCommentSheet()
+        let secondManager = TerminalManager()
+        secondManager.projects.forEach { secondManager.close($0) }
+        let secondWindow = NSWindow(
+            contentRect: NSRect(x: 40, y: 40, width: 640, height: 360),
+            styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
+        secondWindow.identifier = .init("editor-draft-window-2")
+        secondWindow.isReleasedWhenClosed = false
+        secondManager.attach(to: secondWindow)
+        manager2 = secondManager
+        window2 = secondWindow
+        secondWindow.makeKeyAndOrderFront(nil)
+        pump(0.05)
+        try check(TerminalManager.activeWindowManager === secondManager, "window2 resolves as active while window1 sheet is open")
+
+        let note = "Keep selection across windows"
+        let expected = "Comment: \(note)\n\n\"multi-window.swift\":1\nlet value"
+        try confirmSheet(activeSwitchSheet, note: note)
+        try wait("window1 draft updated after window2 became active") {
+            window1.attachedSheet == nil && project1.agentContextDraft.text.contains(expected)
+        }
+        try check(
+            project1.agentContextDraft.sources.last?.kind == .selection,
+            "multi-window editor comment preserves selection source kind")
+
+        // Close window2 so window1 is active again for stale-state rejection checks.
+        closeManager2()
+        let savedDraft = project1.agentContextDraft.text
+
+        // Changed selection must still be rejected.
+        let selectionSheet = try openCommentSheet()
+        textView.textSelection = NSRange(location: 4, length: 5)
+        try confirmSheet(selectionSheet, note: "Changed selection")
+        pump(0.1)
+        try check(project1.agentContextDraft.text == savedDraft, "changed editor selection rejects draft comment confirmation")
+
+        // Stale snapshot revision must still be rejected.
+        textView.textSelection = NSRange(location: 0, length: 9)
+        let revisionSheet = try openCommentSheet()
+        textView.setTextSnapshot(textView.textSnapshot)
+        try confirmSheet(revisionSheet, note: "Stale revision")
+        pump(0.1)
+        try check(project1.agentContextDraft.text == savedDraft, "stale editor snapshot revision rejects draft comment confirmation")
+
+        // Hidden host window must still be rejected.
+        let hiddenSheet = try openCommentSheet()
+        window1.orderOut(nil)
+        pump(0.05)
+        try confirmSheet(hiddenSheet, note: "Hidden window")
+        pump(0.1)
+        try check(project1.agentContextDraft.text == savedDraft, "hidden host window rejects draft comment confirmation")
+
+        // Removed project must still be rejected.
+        let removedProjectSheet = try openCommentSheet()
+        manager1.projects.removeAll { $0 === project1 }
+        try confirmSheet(removedProjectSheet, note: "Removed project")
+        pump(0.1)
+        try check(project1.agentContextDraft.text == savedDraft, "removed project rejects draft comment confirmation")
     }
 
     private static func testDraftModel() throws {
