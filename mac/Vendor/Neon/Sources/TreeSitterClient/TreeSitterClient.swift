@@ -261,7 +261,7 @@ extension TreeSitterClient {
             transformedSet = rangeMutation.transform(set: transformedSet)
         }
 
-        return set
+        return transformedSet
     }
 
     private func dispatchInvalidatedSet(_ set: IndexSet) {

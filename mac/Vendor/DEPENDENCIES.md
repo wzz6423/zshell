@@ -14,7 +14,7 @@ macOS 应用使用本目录内的第三方源码和 XCFramework。普通构建�
 | FuzzyMatch | 1.4.0 / `ea09aa7faa3c1832716d1ccdb81dcb83bea89774` | `FuzzyMatch` |
 | STTextView-Plugin-Neon | main / `d568bf9d0dbea3f8fd35e4a060f2bbec00457b75` + 固定语法更新 | `STTextView-Plugin-Neon` |
 | STTextView | 2.4.1 / `bbdcfd9d413ad3055dafd23a223be9bd39742f89` + 上游 `c7d519318b` + 本地补丁 | `STTextView` |
-| Neon | kylemacomber/Neon main / `ce8d252c8fd53ea0b6960e02c423315eef11f141` | `Neon` |
+| Neon | kylemacomber/Neon main / `ce8d252c8fd53ea0b6960e02c423315eef11f141` + 本地 `TreeSitterClient.transformRangeSet` 补丁 | `Neon` |
 | SwiftTreeSitter | tree-sitter/swift-tree-sitter main / `cbe31cb3601aa29c1f64b6e4328733511126d6d5` | `SwiftTreeSitter` |
 | Tree-sitter | 0.25.10 / `da6fe9beb4f7f67beb75914ca8e0d48ae48d6406` | `tree-sitter` |
 | Rearrange | 2.1.1 / `4de8be41dba304192e87dc0a11e0aa39e72aa2e8` + 上游 `c9d52970a8` | `Rearrange` |
@@ -33,7 +33,8 @@ macOS 应用使用本目录内的第三方源码和 XCFramework。普通构建�
 - SwiftTreeSitter 当前上游 manifest 仍要求 Tree-sitter 0.25.x，因此 runtime 保留该系列最新
   0.25.10。0.27 系列删除了旧 parser timeout API，需先适配 Swift wrapper。
 - Neon 的来源是 `kylemacomber/Neon` fork，固定 revision 已是该 fork 的 main 最新提交。
-  `slsrepo/Neon` 是不同的 API 分支，不能按同名仓库自动覆盖。
+  `slsrepo/Neon` 是不同的 API 分支，不能按同名仓库自动覆盖。本地修复了
+  `Sources/TreeSitterClient/TreeSitterClient.swift` 中 `transformRangeSet(_:)` 返回未变换集合的问题。
 - STTextView 本地补丁和原版差异见 `STTextView/ZSHELL_PATCHES.md`；工程继续使用 root package。
 - TypeScript/TSX 和 JavaScript 的函数节点与继承查询一起升级；JavaScript 的 JSX 查询保留
   对大写组件名的 tag 捕获，避免丢失现有高亮。

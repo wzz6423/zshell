@@ -118,6 +118,18 @@ enum HighlightQueryCache {
 
 @MainActor
 final class SyntaxHighlightCoordinator {
+    /// Bounded cache of parsed embedded syntax trees for the current document
+    /// revision, keyed by language and document range. Cleared on every
+    /// `didChangeContent` so stale trees are never reused after an edit.
+    private struct CachedInjectionTree {
+        let language: SyntaxLanguage
+        let range: NSRange
+        let fragment: String
+        let tree: MutableTree
+    }
+
+    private static let maxCachedInjectionTrees = 16
+
     private var highlighter: Neon.Highlighter?
     private let language: SyntaxLanguage
     private let tsLanguage: SwiftTreeSitter.Language
@@ -129,6 +141,11 @@ final class SyntaxHighlightCoordinator {
     /// Embedded languages whose highlights query is being compiled off the main
     /// thread right now, so the token provider kicks off each compile only once.
     private var pendingInjectionCompiles: Set<SyntaxLanguage> = []
+    /// Per-revision cache so chunking across a large embedded region parses it
+    /// once instead of once per 1 KB chunk.
+    private var injectionTreeCache: [CachedInjectionTree] = []
+    /// Counts embedded `parser.parse` calls for cache verification in tests.
+    private(set) var injectionParseCount = 0
     private var prevViewportRange: NSTextRange?
     /// Range reported by the matching `willChangeContent` — the coordinates the
     /// incremental line-index update must be expressed in.
@@ -351,7 +368,13 @@ final class SyntaxHighlightCoordinator {
                     self.tsClient.executeInjectionsQuery(injectionsQuery, in: range, textProvider: textProvider) { injectionResult in
                         if case .success(let injections) = injectionResult {
                             for injection in injections {
-                                tokens.append(contentsOf: self.injectedTokens(for: injection, textProvider: textProvider))
+                                tokens.append(
+                                    contentsOf: self.injectedTokens(
+                                        for: injection,
+                                        requestedRange: range,
+                                        textProvider: textProvider
+                                    )
+                                )
                             }
                         }
                         completion(.success(TokenApplication(tokens: tokens)))
@@ -363,45 +386,86 @@ final class SyntaxHighlightCoordinator {
     }
 
     /// Highlight one embedded region: parse its text with the embedded
-    /// language's grammar, run that language's highlights query, and shift each
-    /// token by the region's start so the ranges land in document coordinates.
-    /// Returns nothing (leaving the region plain) when the language isn't
-    /// bundled or its query hasn't finished compiling yet.
+    /// language's grammar (cached per document revision), execute that
+    /// language's highlights query restricted to the chunk overlapping
+    /// `requestedRange`, shift each token into document coordinates, and clamp
+    /// it to `requestedRange`. Returns nothing (leaving the region plain) when
+    /// the region doesn't overlap `requestedRange`, the language isn't bundled,
+    /// or its query hasn't finished compiling yet.
     private func injectedTokens(
         for injection: SwiftTreeSitter.NamedRange,
+        requestedRange: NSRange,
         textProvider: SwiftTreeSitter.Predicate.TextProvider
     ) -> [Neon.Token] {
         let injectionRange = injection.range
-        guard injectionRange.length > 0,
+        let overlap = NSIntersectionRange(injectionRange, requestedRange)
+        guard overlap.length > 0,
             let language = SyntaxHighlighting.language(forInjectionName: injection.name),
             let query = injectedHighlightsQuery(for: language),
-            let fragment = textProvider(injectionRange, Point.zero ..< Point.zero),
-            !fragment.isEmpty
+            let cached = cachedInjectionTree(for: language, range: injectionRange, textProvider: textProvider),
+            let root = cached.tree.rootNode
         else {
             return []
+        }
+
+        // Restrict the cursor to the overlapping chunk in fragment-relative
+        // UTF-16 coordinates so large embedded blocks aren't re-matched whole on
+        // every 1 KB chunk request.
+        let localRange = NSRange(location: overlap.location - injectionRange.location, length: overlap.length)
+        let cursor = query.execute(node: root, in: cached.tree)
+        cursor.setRange(localRange)
+
+        // Fragment-relative NSRanges, so resolve predicates against the fragment
+        // text, offset the resulting ranges back into the document, and clamp
+        // to `requestedRange` so offscreen tokens never fracture Neon's
+        // `receivedSet` or mark unqueried interior spans valid.
+        let context = SwiftTreeSitter.Predicate.Context(string: cached.fragment)
+        let offset = injectionRange.location
+        var tokens: [Neon.Token] = []
+        for named in cursor.resolve(with: context).highlights() {
+            guard named.range.length > 0, !Self.ignoredCaptures.contains(named.name) else { continue }
+            let docRange = NSRange(location: named.range.location + offset, length: named.range.length)
+            let clamped = NSIntersectionRange(docRange, requestedRange)
+            guard clamped.length > 0 else { continue }
+            tokens.append(Neon.Token(name: named.name, range: clamped))
+        }
+        return tokens
+    }
+
+    private func cachedInjectionTree(
+        for language: SyntaxLanguage,
+        range: NSRange,
+        textProvider: SwiftTreeSitter.Predicate.TextProvider
+    ) -> CachedInjectionTree? {
+        if let index = injectionTreeCache.firstIndex(where: { $0.language == language && $0.range == range }) {
+            let entry = injectionTreeCache.remove(at: index)
+            injectionTreeCache.append(entry)
+            return entry
+        }
+
+        guard let fragment = textProvider(range, Point.zero ..< Point.zero),
+            !fragment.isEmpty
+        else {
+            return nil
         }
 
         let parser = Parser()
         do {
             try parser.setLanguage(language.parser)
         } catch {
-            return []
+            return nil
         }
-        guard let tree = parser.parse(fragment), let root = tree.rootNode else {
-            return []
+        guard let tree = parser.parse(fragment) else {
+            return nil
         }
+        injectionParseCount += 1
 
-        // Fragment-relative NSRanges, so resolve predicates against the fragment
-        // text and offset the resulting ranges back into the document.
-        let context = SwiftTreeSitter.Predicate.Context(string: fragment)
-        let offset = injectionRange.location
-        var tokens: [Neon.Token] = []
-        for named in query.execute(node: root, in: tree).resolve(with: context).highlights() {
-            guard named.range.length > 0, !Self.ignoredCaptures.contains(named.name) else { continue }
-            let range = NSRange(location: named.range.location + offset, length: named.range.length)
-            tokens.append(Neon.Token(name: named.name, range: range))
+        let entry = CachedInjectionTree(language: language, range: range, fragment: fragment, tree: tree)
+        injectionTreeCache.append(entry)
+        if injectionTreeCache.count > Self.maxCachedInjectionTrees {
+            injectionTreeCache.removeFirst()
         }
-        return tokens
+        return entry
     }
 
     /// The compiled highlights query for an embedded language, reusing (and
@@ -464,6 +528,11 @@ final class SyntaxHighlightCoordinator {
         {
             lineIndex.rebuild(snapshot)
         }
+        injectionTreeCache.removeAll()
+        // Update Highlighter before tsClient: small edits synchronously invoke
+        // `invalidationHandler` with post-edit ranges, so `validSet` must
+        // already be shifted to post-edit coordinates first.
+        highlighter?.didChangeContent(in: range, delta: delta)
         tsClient.didChangeContent(
             to: snapshot,
             in: range,
