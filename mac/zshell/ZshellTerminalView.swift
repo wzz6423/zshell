@@ -62,6 +62,9 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     var scrollSettingsObservation: AnyCancellable?
     private(set) var logContentRevision: UInt64 = 0
     private var viewportScrollRevision: UInt64 = 0
+    /// True between `findSelection()` and Ghostty's `start_search(needle)` report.
+    var isAwaitingSelectionNeedle = false
+    var searchSelectionGeneration: UInt64 = 0
     var cachedViewportText: (text: String, revision: UInt64)?
     private(set) var lastVisibleSnapshotReadStats: (calls: Int, columns: Int) = (0, 0)
     var findMatchesNewestFirst: Bool { true }
@@ -359,12 +362,18 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     }
 
     func beginFind(_ needle: String) {
+        searchSelectionGeneration &+= 1
+        isAwaitingSelectionNeedle = false
         events?.terminalWillChangeViewport()
         viewportScrollRevision &+= 1
         search(needle)
     }
 
-    func endFind() { endSearch() }
+    func endFind() {
+        searchSelectionGeneration &+= 1
+        isAwaitingSelectionNeedle = false
+        endSearch()
+    }
 
     func stepFind(forward: Bool) {
         events?.terminalWillChangeViewport()
@@ -375,7 +384,11 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     func findSelection() {
         events?.terminalWillChangeViewport()
         viewportScrollRevision &+= 1
-        searchSelection()
+        searchSelectionGeneration &+= 1
+        isAwaitingSelectionNeedle = true
+        if !searchSelection() {
+            isAwaitingSelectionNeedle = false
+        }
     }
 
     func readVisibleText(maxLines: Int, maxColumns: Int) -> String? {

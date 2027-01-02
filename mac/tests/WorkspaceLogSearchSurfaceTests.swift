@@ -338,6 +338,75 @@ struct WorkspaceLogSearchSurfaceTests {
         project.tabs.removeAll { $0.id == tab2.id }
         c.terminate()
         try wait("closing a tab removes its matches") { table.numberOfRows == 6 }
+        controller.close()
+
+        // Verify initial Find auto-reveals index 0 on Alacritty, and repeated
+        // Cmd-E after dismiss() auto-reveals a match on both backends.
+        a.find.dismiss()
+        a.find.query = "needle"
+        a.find.present()
+        do {
+            try wait("initial find reports total and reveals a match") {
+                (a.find.total ?? 0) >= 3 && a.find.selected != nil
+            }
+        } catch {
+            throw Failure.check(
+                "initial find timed out: presented=\(a.find.isPresented) query=\(a.find.query) total=\(String(describing: a.find.total)) selected=\(String(describing: a.find.selected)) hasSelection=\(a.surface.hasSelection)"
+            )
+        }
+        if backend == "alacritty" {
+            try check(a.find.selected == 0, "initial find auto-reveals index 0 (not 1)")
+        }
+        a.find.dismiss()
+        try check(!a.find.isPresented && a.find.selected == nil, "dismiss clears find state")
+
+        // Double-click the standalone "needle" word in "NEW-A-needle needle"
+        // (or scroll to bottom first so it sits inside the viewport).
+        a.surface.scroll(toFraction: 1)
+        try wait("viewport shows NEW-A-needle needle") {
+            a.surface.readVisibleSnapshot()?.rows.contains(where: { $0.text.contains("NEW-A-needle needle") }) == true
+        }
+        guard let snapshot = a.surface.readVisibleSnapshot(),
+            let rowIndex = snapshot.rows.firstIndex(where: { $0.text.contains("NEW-A-needle needle") }),
+            case let needleRange = (snapshot.rows[rowIndex].text as NSString).range(of: " needle"),
+            needleRange.location != NSNotFound,
+            let wordColumns = snapshot.rows[rowIndex].columns(
+                for: NSRange(location: needleRange.location + 1, length: needleRange.length - 1))
+        else {
+            throw Failure.check("could not locate selectable needle word in viewport")
+        }
+        let wordRect = snapshot.rect(row: rowIndex, columns: wordColumns)
+        let localPoint = NSPoint(
+            x: wordRect.midX,
+            y: a.surface.isFlipped ? wordRect.midY : a.surface.bounds.height - wordRect.midY)
+        let windowPoint = a.surface.convert(localPoint, to: nil)
+        for clickCount in 1 ... 2 {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: windowPoint, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil,
+                        eventNumber: clickCount, clickCount: clickCount, pressure: type == .leftMouseDown ? 1 : 0)
+                else { throw Failure.check("could not create mouse event") }
+                if type == .leftMouseDown { a.surface.mouseDown(with: event) } else { a.surface.mouseUp(with: event) }
+            }
+        }
+        try wait("double-click selects needle before Cmd-E") { a.surface.hasSelection }
+        a.find.perform(.useSelection)
+        do {
+            try wait("Cmd-E after dismiss auto-reveals a match") {
+                a.find.isPresented && (a.find.total ?? 0) >= 3 && a.find.selected != nil
+            }
+        } catch {
+            throw Failure.check(
+                "Cmd-E timed out: presented=\(a.find.isPresented) query=\(a.find.query) total=\(String(describing: a.find.total)) selected=\(String(describing: a.find.selected)) hasSelection=\(a.surface.hasSelection)"
+            )
+        }
+        if backend == "alacritty" {
+            try check(a.find.selected == 0, "Cmd-E after dismiss reveals index 0 on Alacritty")
+        }
+        a.find.dismiss()
         print("Workspace log surface \(backend) passed")
     }
 }

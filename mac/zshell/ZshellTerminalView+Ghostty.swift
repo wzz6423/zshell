@@ -377,6 +377,17 @@ extension ZshellTerminalView: TerminalSurfaceScrollbarDelegate {
 extension ZshellTerminalView: TerminalSurfaceSearchDelegate {
     func terminalDidStartSearch(needle: String) {
         events?.terminalDidBeginFind(needle: needle)
+        guard isAwaitingSelectionNeedle else { return }
+        isAwaitingSelectionNeedle = false
+        guard !needle.isEmpty else { return }
+        // Ghostty's `search_selection` reports `start_search(needle)` with
+        // unknown counts (`-1`) instead of starting the search itself. Defer
+        // so `search(_:)` does not re-enter Ghostty from its action callback.
+        let generation = searchSelectionGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.searchSelectionGeneration == generation else { return }
+            self.search(needle)
+        }
     }
 
     func terminalDidEndSearch() {

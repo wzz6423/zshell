@@ -261,6 +261,9 @@ size_t zshell_alacritty_url_at(ZshellTerminal *handle, int32_t line, size_t colu
 /// metacharacters are escaped, not interpreted.
 size_t zshell_alacritty_find(ZshellTerminal *handle, const char *needle);
 
+/// Returns the number of matches currently held by the active find.
+size_t zshell_alacritty_find_count(ZshellTerminal *handle);
+
 /// Selects and reveals the next or previous match; returns its zero-based
 /// index, or -1 when there are none.
 intptr_t zshell_alacritty_find_step(ZshellTerminal *handle, bool forward);

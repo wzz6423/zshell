@@ -98,6 +98,8 @@ final class TerminalFind: nonisolated ObservableObject {
         guard isPresented else { return }
         finishLogReveal(false)
         isPresented = false
+        hasRevealedMatch = false
+        searchGeneration += 1
         clearCounts()
         surface.endFind()
     }
@@ -135,20 +137,31 @@ final class TerminalFind: nonisolated ObservableObject {
     /// read out and re-escaped here.
     func searchSelection() {
         guard surface.hasSelection else { return }
+        hasRevealedMatch = false
+        searchGeneration += 1
+        clearCounts()
         surface.findSelection()
     }
 
     // MARK: - Reports from the backend
 
     func started(needle: String) {
+        let opening = !isPresented
+        let changedNeedle = !needle.isEmpty && needle != query
+        // Do not reset when the bar is already open with the same needle, or
+        // Ghostty's async echo for an in-flight search would trigger a second step.
+        if opening || changedNeedle {
+            hasRevealedMatch = false
+            searchGeneration += 1
+        }
         // Only claim keyboard focus when this actually opens the bar. A
         // backend may report a start for a search already under way, and
         // re-selecting the field mid-edit would eat what the user is typing.
-        if !isPresented {
+        if opening {
             isPresented = true
             focusRequest += 1
         }
-        guard !needle.isEmpty, needle != query else { return }
+        guard changedNeedle else { return }
         isApplyingReportedNeedle = true
         query = needle
         isApplyingReportedNeedle = false
@@ -159,6 +172,8 @@ final class TerminalFind: nonisolated ObservableObject {
     func ended() {
         if logReveal != nil { return }
         isPresented = false
+        hasRevealedMatch = false
+        searchGeneration += 1
         clearCounts()
     }
 
@@ -238,7 +253,7 @@ final class TerminalFind: nonisolated ObservableObject {
     /// re-enters the backend from inside its own action callback, and dropped
     /// when the needle has moved on by the time it runs.
     private func revealFirstMatchIfNeeded() {
-        guard !hasRevealedMatch, let total, total > 0 else { return }
+        guard !hasRevealedMatch, selected == nil, let total, total > 0 else { return }
         hasRevealedMatch = true
         let generation = searchGeneration
         DispatchQueue.main.async { [weak self] in

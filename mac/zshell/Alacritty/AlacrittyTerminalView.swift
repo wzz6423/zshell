@@ -1571,6 +1571,11 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         logContentRevision &+= 1
         guard let handle else { return }
         zshell_alacritty_clear(handle)
+        if findState.isActive {
+            findState.clearCounts()
+            events?.terminalDidUpdateFindTotal(0)
+            events?.terminalDidUpdateFindSelected(nil)
+        }
         refreshCommandRecords()
         // Ask the foreground shell to repaint its prompt at the top.
         write([0x0c])
