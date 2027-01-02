@@ -43,7 +43,7 @@ def main():
     diff = source("mac/zshell/DiffViewerView.swift")
     model = source("mac/zshell/GitStatusModel.swift")
     review = source("mac/zshell/DiffReview.swift")
-    reload = between(diff, "    func reload(force:", "    /// Refreshes a live diff")
+    reload = between(diff, "    func reload(force:", "    // Git distinguishes canonically equivalent text")
     readers = between(diff, "    private nonisolated enum GitContent", "\n}\n\n/// Font handling for the diff web view")
     definitions = between(review, "enum DiffReviewLayer:", "enum DiffReviewFingerprint")
     definitions += extract_enum(review, "DiffReviewFingerprint")
@@ -89,6 +89,7 @@ def main():
     var untracked: Bool
     var origPath: String?
     var commitHash: String?
+    var stashReference: String?
     var treeComparison: TreeComparison?
     var web = Web()
     var webHostView: NSView?
@@ -97,9 +98,14 @@ def main():
     var reloadGeneration: UInt = 0
     var savedNewContent = "", editedNewContent = ""
     var error: String?, saveError: String?
+    var hunkSet: GitFileHunkSet?
+    var hunks: [GitDiffHunk] = []
+    var selectedHunkIndex = 0
+    var hunkActionError: String?
     var reviewSnapshot: DiffReviewSnapshot?
     var imageComparison: ImageComparison?
     var saveBaseline: FileSaveSnapshot?
+    var hasTextChanges: Bool { !(web.oldContent as NSString).isEqual(to: web.newContent) }
     init(root: String, path: String, original: String? = nil, staged: Bool = false, untracked: Bool = false,
          commitHash: String? = nil, treeComparison: TreeComparison? = nil) {
         repoRoot = root; self.path = path; origPath = original
@@ -116,7 +122,7 @@ def main():
                              "import Foundation\nimport UniformTypeIdentifiers\n"
                              + definitions + scaffold + reload + readers + "\n}\n")
         sources = []
-        for name in ("GitProxy", "GitCommandRunner", "FileSaveCoordinator", "AgentTurnReview"):
+        for name in ("GitProxy", "GitCommandRunner", "GitHunkPatch", "FileSaveCoordinator", "AgentTurnReview"):
             path = temporary / f"{name}.swift"
             path.write_text(source(f"mac/zshell/{name}.swift"))
             sources.append(str(path))

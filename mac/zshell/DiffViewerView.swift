@@ -351,7 +351,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                 } else {
                     if untracked {
                         old = .missing
-                    } else {
+                    } else if unmerged {
                         // An unmerged index has no stage-0 `:path`. Prefer our
                         // side, then the merge base, so conflict rows show a
                         // meaningful before-side instead of the whole file as new.
@@ -359,15 +359,28 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
                             [
                                 ":0:\(oldPath)", ":2:\(oldPath)", ":1:\(oldPath)", "HEAD:\(oldPath)",
                             ], in: root)
+                    } else {
+                        // Tracked files removed from the index (`git rm --cached`)
+                        // must not fall back to HEAD and look modified; detect
+                        // missing-index/existing-worktree without spawning `git status`.
+                        old = Self.gitContent(":0:\(oldPath)", in: root)
                     }
                     new = Self.readWorktreeContent(root: root, path: path, baseline: &baseline, error: &failureVar)
+                    if !untracked, !unmerged, oldPath == path, case .missing = old {
+                        switch new {
+                        case .missing:
+                            break
+                        case .content, .binary, .tooLarge:
+                            untracked = true
+                        }
+                    }
                 }
                 let editable =
                     commitHash == nil && treeComparison == nil && !staged
                     && Self.isEditableWorktreeFile(root: root, path: path)
                 let loadedHunkSet: GitFileHunkSet?
                 if commitHash == nil && treeComparison == nil && stashReference == nil
-                    && !untracked && !unmerged && failureVar == nil
+                    && !untracked && !unmerged && oldPath == path && failureVar == nil
                     && old.isTextOrMissing && new.isTextOrMissing,
                     case .success(let fileSet) = GitHunkPatch.loadHunks(path: path, staged: staged, in: root)
                 {
@@ -441,6 +454,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             self.isLoading = false
             self.error = failure
             self.isUnmerged = result.unmerged
+            self.untracked = result.untracked
             self.imageComparison = failure == nil ? comparison : nil
             if failure == nil, comparison == nil, !result.untracked, let fileSet = result.hunkSet {
                 self.hunkSet = fileSet
@@ -498,6 +512,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
             && stashReference == nil
             && !untracked
             && !isUnmerged
+            && web.oldFileName == nil
             && !showsPullRequestComments
             && imageComparison == nil
             && error == nil
@@ -614,7 +629,7 @@ final class DiffTab: nonisolated ObservableObject, nonisolated Identifiable {
 
     private func reloadHunksOnly() {
         guard commitHash == nil, treeComparison == nil, stashReference == nil,
-            !untracked, !isUnmerged, imageComparison == nil, error == nil
+            !untracked, !isUnmerged, web.oldFileName == nil, imageComparison == nil, error == nil
         else { return }
         hunkReloadGeneration &+= 1
         let generation = hunkReloadGeneration

@@ -51,6 +51,15 @@ enum GitHunkPatch {
         pattern: #"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@"#
     )
     private nonisolated static let hunkHeaderMarker = Data([0x40, 0x40, 0x20]) // "@@ "
+    private nonisolated static let diffGitHeaderMarker = Data("diff --git ".utf8)
+    private nonisolated static let newFileModeMarker = Data("new file mode ".utf8)
+    private nonisolated static let devNullOldMarker = Data("--- /dev/null".utf8)
+    private nonisolated static let symlinkModeHeaderMarkers: [Data] = [
+        Data("old mode 120000".utf8),
+        Data("new mode 120000".utf8),
+        Data("deleted file mode 120000".utf8),
+        Data("new file mode 120000".utf8),
+    ]
 
     nonisolated static func loadHunks(
         path: String, staged: Bool, in repoRoot: String
@@ -92,13 +101,23 @@ enum GitHunkPatch {
             let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             return .failure(.commandFailed(readFailureMessage(detail)))
         }
-        return .success(parsePatch(result.stdout))
+        let fileSet = parsePatch(result.stdout)
+        // Worktree diffs run with `--no-renames`, so intent-to-add (`.A`) and
+        // worktree rename/copy (`.R`/`.C`) files appear as `/dev/null -> path`
+        // creations. Reversing such a hunk with `git apply --reverse` would
+        // permanently unlink the worktree file. Keep staged creations intact
+        // so unborn repository staging/unstaging continues to work.
+        if !staged, isFileCreationHeader(fileSet.fileHeader) {
+            return .success(GitFileHunkSet(fileHeader: Data(), hunks: []))
+        }
+        return .success(fileSet)
     }
 
     nonisolated static func parsePatch(_ data: Data) -> GitFileHunkSet {
         let rawLines = splitRawLines(data)
         var fileHeader = Data()
         var hunks: [GitDiffHunk] = []
+        var sawDiffHeader = false
         var currentHeader: (header: String, rawHeader: Data, oldStart: Int, oldCount: Int, newStart: Int, newCount: Int)?
         var currentLines: [Data] = []
 
@@ -132,6 +151,14 @@ enum GitHunkPatch {
         }
 
         for rawLine in rawLines {
+            if rawLine.starts(with: diffGitHeaderMarker) {
+                // Typechanges (`100644 <-> 120000`) emit a deletion block and a
+                // creation block; parsing both together corrupts hunk payloads.
+                if sawDiffHeader {
+                    return GitFileHunkSet(fileHeader: Data(), hunks: [])
+                }
+                sawDiffHeader = true
+            }
             if let parsed = parseHunkHeader(rawLine) {
                 finishCurrent()
                 currentHeader = (
@@ -141,11 +168,23 @@ enum GitHunkPatch {
             } else if currentHeader != nil {
                 currentLines.append(rawLine)
             } else {
+                if symlinkModeHeaderMarkers.contains(where: { rawLine.starts(with: $0) }) {
+                    return GitFileHunkSet(fileHeader: Data(), hunks: [])
+                }
                 fileHeader.append(rawLine)
             }
         }
         finishCurrent()
         return GitFileHunkSet(fileHeader: fileHeader, hunks: hunks)
+    }
+
+    private nonisolated static func isFileCreationHeader(_ fileHeader: Data) -> Bool {
+        for rawLine in splitRawLines(fileHeader) {
+            if rawLine.starts(with: newFileModeMarker) || rawLine.starts(with: devNullOldMarker) {
+                return true
+            }
+        }
+        return false
     }
 
     nonisolated static func singleHunkPatch(from fileSet: GitFileHunkSet, at index: Int) -> Data? {
