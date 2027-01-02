@@ -645,6 +645,182 @@ struct GitHunkStagingTests {
         pumpBrief()
     }
 
+    @MainActor static func testTypechangeAndRenameSafetyAndUntrackedSync(root: URL) throws {
+        // 1. Typechange: 120000 symlink replaced by a regular file (and direct 120000 mode header checks).
+        let symlinkRepo = root.appendingPathComponent("typechange-symlink")
+        try initRepo(at: symlinkRepo)
+        let target = symlinkRepo.appendingPathComponent("target.txt")
+        let link = symlinkRepo.appendingPathComponent("link")
+        try writeText("target\n", to: target)
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "target.txt")
+        mustGit(["add", "target.txt", "link"], in: symlinkRepo)
+        mustGit(["commit", "-m", "add symlink"], in: symlinkRepo)
+
+        try FileManager.default.removeItem(at: link)
+        let replacementText = makeMultiLineBase(count: 10)
+        try writeText(replacementText, to: link)
+        if case .success(let typechangeSet) = GitHunkPatch.loadHunks(path: "link", staged: false, in: symlinkRepo.path) {
+            check(
+                typechangeSet.hunks.isEmpty && typechangeSet.fileHeader.isEmpty,
+                "typechange (120000 -> 100644) returns empty hunk set"
+            )
+        } else {
+            check(false, "loadHunks succeeds with empty set on typechange")
+        }
+        let typechangeTab = DiffTab(repoRoot: symlinkRepo.path, path: "link", staged: false, untracked: false, origPath: nil)
+        waitForLoad(typechangeTab)
+        check(!typechangeTab.canUseHunkActions && typechangeTab.hunks.isEmpty, "typechange DiffTab disables hunk actions")
+        let indexMode = String(decoding: mustGit(["ls-files", "-s", "--", "link"], in: symlinkRepo), as: UTF8.self)
+        check(indexMode.hasPrefix("120000 "), "typechange index entry remains 120000")
+        check(String(decoding: try readData(link), as: UTF8.self) == replacementText, "typechange worktree file remains intact")
+
+        mustGit(["add", "link"], in: symlinkRepo)
+        if case .success(let stagedTypechange) = GitHunkPatch.loadHunks(path: "link", staged: true, in: symlinkRepo.path) {
+            check(
+                stagedTypechange.hunks.isEmpty && stagedTypechange.fileHeader.isEmpty,
+                "staged typechange (120000 -> 100644) returns empty hunk set"
+            )
+        } else {
+            check(false, "loadHunks succeeds with empty set on staged typechange")
+        }
+
+        for modeHeader in ["old mode 120000", "new mode 120000", "deleted file mode 120000", "new file mode 120000"] {
+            let synthetic = """
+                diff --git a/link b/link
+                \(modeHeader)
+                --- a/link
+                +++ b/link
+                @@ -1 +1 @@
+                -target.txt
+                +other.txt
+
+                """
+            let parsed = GitHunkPatch.parsePatch(Data(synthetic.utf8))
+            check(parsed.hunks.isEmpty && parsed.fileHeader.isEmpty, "parsePatch rejects \(modeHeader)")
+        }
+
+        // 2. Worktree rename (2 .R via mv + edit + git add -N).
+        let worktreeRenameRepo = root.appendingPathComponent("worktree-rename")
+        try initRepo(at: worktreeRenameRepo)
+        let oldFile = worktreeRenameRepo.appendingPathComponent("old.txt")
+        let newFile = worktreeRenameRepo.appendingPathComponent("new.txt")
+        let base = makeMultiLineBase()
+        try writeText(base, to: oldFile)
+        mustGit(["add", "old.txt"], in: worktreeRenameRepo)
+        mustGit(["commit", "-m", "base"], in: worktreeRenameRepo)
+
+        try FileManager.default.moveItem(at: oldFile, to: newFile)
+        let renamedText = base.replacingOccurrences(of: "line 2\n", with: "line 2 renamed\n")
+        try writeText(renamedText, to: newFile)
+        mustGit(["add", "-N", "--", "new.txt"], in: worktreeRenameRepo)
+        let wtStatus = String(
+            decoding: mustGit(["status", "--porcelain=v2", "-z", "--", "new.txt", "old.txt"], in: worktreeRenameRepo),
+            as: UTF8.self
+        )
+        check(wtStatus.hasPrefix("2 .R "), "worktree rename fixture reports 2 .R (got \(wtStatus.prefix(8)))")
+        if case .success(let wtRenameSet) = GitHunkPatch.loadHunks(path: "new.txt", staged: false, in: worktreeRenameRepo.path) {
+            check(wtRenameSet.hunks.isEmpty, "worktree rename loadHunks returns empty hunks")
+        } else {
+            check(false, "worktree rename loadHunks succeeds with empty hunks")
+        }
+        let wtRenameTab = DiffTab(
+            repoRoot: worktreeRenameRepo.path, path: "new.txt", staged: false, untracked: false, origPath: "old.txt"
+        )
+        waitForLoad(wtRenameTab)
+        check(wtRenameTab.web.oldFileName == "old.txt", "worktree rename tab preserves oldFileName")
+        check(!wtRenameTab.canUseHunkActions && wtRenameTab.hunks.isEmpty, "worktree rename DiffTab disables hunk actions")
+        let newFileExists = FileManager.default.fileExists(atPath: newFile.path)
+        let newFileText = newFileExists ? String(decoding: try readData(newFile), as: UTF8.self) : ""
+        check(newFileExists && newFileText == renamedText, "worktree rename keeps new.txt intact on disk")
+
+        // 3. Staged rename (2 R. via git mv + edit + git add).
+        let stagedRenameRepo = root.appendingPathComponent("staged-rename")
+        try initRepo(at: stagedRenameRepo)
+        let stagedOld = stagedRenameRepo.appendingPathComponent("old.txt")
+        let stagedNew = stagedRenameRepo.appendingPathComponent("new.txt")
+        try writeText(base, to: stagedOld)
+        mustGit(["add", "old.txt"], in: stagedRenameRepo)
+        mustGit(["commit", "-m", "base"], in: stagedRenameRepo)
+
+        mustGit(["mv", "old.txt", "new.txt"], in: stagedRenameRepo)
+        try writeText(renamedText, to: stagedNew)
+        mustGit(["add", "--", "new.txt"], in: stagedRenameRepo)
+        let stagedStatus = String(
+            decoding: mustGit(["status", "--porcelain=v2", "-z", "--", "new.txt", "old.txt"], in: stagedRenameRepo),
+            as: UTF8.self
+        )
+        check(stagedStatus.hasPrefix("2 R. "), "staged rename fixture reports 2 R. (got \(stagedStatus.prefix(8)))")
+        let stagedRenameTab = DiffTab(
+            repoRoot: stagedRenameRepo.path, path: "new.txt", staged: true, untracked: false, origPath: "old.txt"
+        )
+        waitForLoad(stagedRenameTab)
+        check(stagedRenameTab.web.oldFileName == "old.txt", "staged rename tab preserves oldFileName")
+        check(!stagedRenameTab.canUseHunkActions && stagedRenameTab.hunks.isEmpty, "staged rename DiffTab disables hunk actions")
+
+        // 4. Untracked -> tracked transition enables hunk actions after reload.
+        let transitionRepo = root.appendingPathComponent("untracked-sync")
+        try initRepo(at: transitionRepo)
+        try writeText("seed\n", to: transitionRepo.appendingPathComponent("seed.txt"))
+        mustGit(["add", "seed.txt"], in: transitionRepo)
+        mustGit(["commit", "-m", "seed"], in: transitionRepo)
+
+        let addedFile = transitionRepo.appendingPathComponent("transition.txt")
+        try writeText(base, to: addedFile)
+        let addedTab = DiffTab(
+            repoRoot: transitionRepo.path, path: "transition.txt", staged: false, untracked: true, origPath: nil
+        )
+        waitForLoad(addedTab)
+        check(addedTab.untracked && !addedTab.canUseHunkActions && addedTab.hunks.isEmpty, "untracked tab starts without hunk actions")
+
+        mustGit(["add", "--", "transition.txt"], in: transitionRepo)
+        let twoHunkEdit =
+            base
+            .replacingOccurrences(of: "line 2\n", with: "line 2 edited\n")
+            .replacingOccurrences(of: "line 22\n", with: "line 22 edited\n")
+        try writeText(twoHunkEdit, to: addedFile)
+        addedTab.reload()
+        waitForLoad(addedTab)
+        check(
+            !addedTab.untracked && addedTab.canUseHunkActions && addedTab.hunks.count == 2 && addedTab.canStageSelectedHunk,
+            "untracked -> tracked reload clears untracked flag and enables 2-hunk staging"
+        )
+
+        // 5. Tracked -> untracked transition clears baseline and disables hunk actions.
+        let trackedFile = transitionRepo.appendingPathComponent("tracked.txt")
+        try writeText(base, to: trackedFile)
+        mustGit(["add", "--", "tracked.txt"], in: transitionRepo)
+        mustGit(["commit", "-m", "add tracked"], in: transitionRepo)
+        let trackedTab = DiffTab(
+            repoRoot: transitionRepo.path, path: "tracked.txt", staged: false, untracked: false, origPath: nil
+        )
+        waitForLoad(trackedTab)
+        check(!trackedTab.untracked, "tracked tab starts with untracked == false")
+
+        mustGit(["rm", "--cached", "--", "tracked.txt"], in: transitionRepo)
+        trackedTab.reload()
+        waitForLoad(trackedTab)
+        check(
+            trackedTab.untracked && trackedTab.web.oldContent == "" && !trackedTab.canUseHunkActions && trackedTab.hunks.isEmpty,
+            "tracked -> untracked reload sets untracked, clears oldContent, and disables hunk actions"
+        )
+
+        // Deleted from both index and worktree remains non-untracked.
+        let removedFile = transitionRepo.appendingPathComponent("removed.txt")
+        try writeText(base, to: removedFile)
+        mustGit(["add", "--", "removed.txt"], in: transitionRepo)
+        mustGit(["commit", "-m", "add removed"], in: transitionRepo)
+        let removedTab = DiffTab(
+            repoRoot: transitionRepo.path, path: "removed.txt", staged: false, untracked: false, origPath: nil
+        )
+        waitForLoad(removedTab)
+        mustGit(["rm", "-f", "--", "removed.txt"], in: transitionRepo)
+        removedTab.reload()
+        waitForLoad(removedTab)
+        check(
+            !removedTab.untracked && removedTab.web.oldContent == "" && removedTab.web.newContent == "",
+            "fully removed file stays non-untracked")
+    }
+
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -653,6 +829,7 @@ struct GitHunkStagingTests {
         try testCRLFAndNoNewlineAtEOF(root: root)
         try testUnbornRepository(root: root)
         try testGuardsAndGitStatusRefresh(root: root)
+        try testTypechangeAndRenameSafetyAndUntrackedSync(root: root)
         try testAppKitControlsAndDiscardSheet(root: root)
         print("Git hunk staging tests: \(checks - failures) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
