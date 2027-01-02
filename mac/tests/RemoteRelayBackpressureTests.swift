@@ -474,6 +474,58 @@ struct RemoteRelayBackpressureTests {
             compatControls.lastSequence == 5 && compatControls.paused && !compatControls.reconnect && !compatControls.wake,
             "queued reconnect followed by detach clears reconnect and stays paused")
 
+        // 7. utf8Prefix and oversized status messages truncate on unicodeScalar boundaries.
+        let messageBudget = 16 * 1024
+        let rawEncoder = JSONEncoder()
+        rawEncoder.outputFormatting = [.withoutEscapingSlashes]
+        for (label, message) in [
+            ("CRLF", String(repeating: "\r\n", count: 170_000)),
+            ("ZWJ emoji", String(repeating: "👨‍👩‍👧‍👦", count: 14_000)),
+            ("combining marks", String(repeating: "a" + String(repeating: "\u{0301}", count: 40), count: 4_100)),
+        ] {
+            let oversized = RemoteRelayStatus(state: .failed, message: message)
+            let rawSize = try rawEncoder.encode(oversized).count
+            try check(
+                rawSize > RemoteSessionConnection.maximumStatusBytes,
+                "\(label) fixture must exceed maximumStatusBytes (got \(rawSize) bytes)")
+            let encoded = try RemoteSessionConnection.encodeStatus(oversized)
+            try check(
+                encoded.count <= RemoteSessionConnection.maximumStatusBytes,
+                "\(label) encoded status exceeded maximumStatusBytes (\(encoded.count))")
+            let decoded = try JSONDecoder().decode(RemoteRelayStatus.self, from: encoded)
+            let truncated = decoded.message ?? ""
+            try check(
+                decoded.state == .failed && !truncated.isEmpty && truncated.utf8.count <= messageBudget,
+                "\(label) status message was not truncated within \(messageBudget) UTF-8 bytes (got \(truncated.utf8.count))")
+            try check(
+                message.unicodeScalars.starts(with: truncated.unicodeScalars),
+                "\(label) truncated message is not a unicodeScalar prefix of the input")
+        }
+        try check(RemoteSessionConnection.utf8Prefix("abc", maxBytes: 0) == "", "maxBytes 0 must return empty string")
+        try check(RemoteSessionConnection.utf8Prefix("abc", maxBytes: -5) == "", "negative maxBytes must return empty string")
+        try check(RemoteSessionConnection.utf8Prefix("", maxBytes: 16) == "", "empty string must return empty string")
+        try check(
+            Array(RemoteSessionConnection.utf8Prefix("\r\n\r\n", maxBytes: 3).utf8) == Array("\r\n\r".utf8),
+            "utf8Prefix must stop on scalar boundary inside CRLF")
+        try check(
+            Array(RemoteSessionConnection.utf8Prefix("👨‍👩‍👧‍👦", maxBytes: 4).utf8) == Array("👨".utf8),
+            "utf8Prefix must fit first scalar of ZWJ emoji within 4 bytes")
+        try check(
+            Array(RemoteSessionConnection.utf8Prefix("👨‍👩‍👧‍👦", maxBytes: 6).utf8) == Array("👨".utf8),
+            "utf8Prefix must not exceed 6 bytes when next ZWJ scalar is 3 bytes")
+        try check(
+            Array(RemoteSessionConnection.utf8Prefix("👨‍👩‍👧‍👦", maxBytes: 7).utf8) == Array("👨\u{200D}".utf8),
+            "utf8Prefix must include 3-byte ZWJ scalar at exactly 7 bytes")
+        try check(
+            Array(RemoteSessionConnection.utf8Prefix("a\u{0301}\u{0301}", maxBytes: 2).utf8) == Array("a".utf8),
+            "utf8Prefix must stop before combining mark that exceeds budget")
+        try check(
+            Array(RemoteSessionConnection.utf8Prefix("a\u{0301}\u{0301}", maxBytes: 3).utf8) == Array("a\u{0301}".utf8),
+            "utf8Prefix must include combining mark that fits exact byte budget")
+        try check(
+            RemoteSessionConnection.utf8Prefix("abc", maxBytes: Int.max) == "abc",
+            "utf8Prefix must handle Int.max without overflow")
+
         print("Remote relay backpressure tests: \(passed) passed, 0 failed")
     }
 }

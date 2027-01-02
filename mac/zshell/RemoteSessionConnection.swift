@@ -300,16 +300,18 @@ final class RemoteSessionConnection: ObservableObject {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
-    private nonisolated static func utf8Prefix(_ text: String, maxBytes: Int) -> String {
+    nonisolated static func utf8Prefix(_ text: String, maxBytes: Int) -> String {
+        guard maxBytes > 0 else { return "" }
         var count = 0
-        var end = text.startIndex
+        // Step through the scalar view: String indices advance by grapheme cluster (CRLF, ZWJ, combining marks).
+        var end = text.unicodeScalars.startIndex
         for scalar in text.unicodeScalars {
             let width = scalar.utf8.count
-            if count + width > maxBytes { break }
+            if width > maxBytes - count { break }
             count += width
-            end = text.index(after: end)
+            end = text.unicodeScalars.index(after: end)
         }
-        return String(text[..<end])
+        return String(text.unicodeScalars[..<end])
     }
 
     nonisolated static func writePrivate<T: Encodable>(_ value: T, to url: URL) throws {
