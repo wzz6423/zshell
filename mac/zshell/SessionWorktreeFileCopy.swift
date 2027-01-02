@@ -206,7 +206,7 @@ nonisolated enum SessionWorktreeFileCopy {
             return .failure(.trailingSlash)
         }
         let segments = rawPath.split(separator: "/", omittingEmptySubsequences: false)
-        guard let first = segments.first else {
+        guard !segments.isEmpty else {
             return .failure(.emptyPath)
         }
         for segment in segments {
@@ -214,7 +214,7 @@ nonisolated enum SessionWorktreeFileCopy {
                 return .failure(.invalidSegment)
             }
         }
-        if first.lowercased() == ".git" {
+        if segments.contains(where: { $0.lowercased() == ".git" }) {
             return .failure(.gitMetadata)
         }
         return .success(rawPath)
@@ -299,7 +299,7 @@ nonisolated enum SessionWorktreeFileCopy {
             guard let nulIndex = rawBytes[sliceStart...].firstIndex(of: 0) else { break }
             if nulIndex > sliceStart {
                 scanned += 1
-                let entry = String(decoding: rawBytes[sliceStart..<nulIndex], as: UTF8.self)
+                let entry = String(decoding: rawBytes[sliceStart ..< nulIndex], as: UTF8.self)
                 if !seen.contains(entry), isLikelyLocalConfigFile(entry) {
                     seen.insert(entry)
                     candidates.append(entry)
@@ -779,6 +779,11 @@ nonisolated enum SessionWorktreeFileCopy {
     }
 
     private static func posixMessage(_ code: Int32) -> String {
-        String(cString: strerror(code))
+        var buffer = [CChar](repeating: 0, count: 256)
+        if strerror_r(code, &buffer, buffer.count) == 0 {
+            let end = buffer.firstIndex(of: 0) ?? buffer.endIndex
+            return String(decoding: buffer[..<end].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        }
+        return "POSIX error \(code)"
     }
 }

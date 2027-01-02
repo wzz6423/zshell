@@ -170,6 +170,7 @@ struct SessionWorktreeFileCopyTests {
             ("interior traversal", "a/../b", .invalidSegment),
             ("git dir", ".git", .gitMetadata),
             ("git nested", ".git/config", .gitMetadata),
+            ("git submodule nested", "sub/.git/config", .gitMetadata),
             ("git uppercase", ".GIT/HEAD", .gitMetadata),
         ]
         for (name, path, expected) in rejected {
@@ -241,22 +242,34 @@ struct SessionWorktreeFileCopyTests {
         let byPath = Dictionary(uniqueKeysWithValues: plan.files.map { ($0.relativePath, $0.status) })
         try check(byPath[".env.local"] == .ready(byteCount: 8), "plan reports ready size for .env.local")
         try check(byPath["missing.env"] == .missing, "plan reports missing source file")
-        if case .rejected = byPath["../outside/secret.env"] { try check(true, "plan rejects traversal") } else {
+        if case .rejected = byPath["../outside/secret.env"] {
+            try check(true, "plan rejects traversal")
+        } else {
             try check(false, "plan rejects traversal")
         }
-        if case .rejected = byPath["secret-link"] { try check(true, "plan rejects symlink leaf") } else {
+        if case .rejected = byPath["secret-link"] {
+            try check(true, "plan rejects symlink leaf")
+        } else {
             try check(false, "plan rejects symlink leaf")
         }
-        if case .rejected = byPath["linked-dir/secret.env"] { try check(true, "plan rejects symlink parent") } else {
+        if case .rejected = byPath["linked-dir/secret.env"] {
+            try check(true, "plan rejects symlink parent")
+        } else {
             try check(false, "plan rejects symlink parent")
         }
-        if case .rejected = byPath["folder-entry"] { try check(true, "plan rejects directory") } else {
+        if case .rejected = byPath["folder-entry"] {
+            try check(true, "plan rejects directory")
+        } else {
             try check(false, "plan rejects directory")
         }
-        if case .rejected = byPath["pipe.env"] { try check(true, "plan rejects FIFO without blocking") } else {
+        if case .rejected = byPath["pipe.env"] {
+            try check(true, "plan rejects FIFO without blocking")
+        } else {
             try check(false, "plan rejects FIFO without blocking")
         }
-        if case .rejected = byPath["too-big.env"] { try check(true, "plan rejects >10 MiB file") } else {
+        if case .rejected = byPath["too-big.env"] {
+            try check(true, "plan rejects >10 MiB file")
+        } else {
             try check(false, "plan rejects >10 MiB file")
         }
 
@@ -294,7 +307,9 @@ struct SessionWorktreeFileCopyTests {
             try String(contentsOfFile: URL(fileURLWithPath: worktree.path).appendingPathComponent("tracked.txt").path, encoding: .utf8)
                 == "TRACKED_ORIGINAL\n",
             "tracked file retains original contents")
-        for key in ["../outside/secret.env", "/etc/passwd", "secret-link", "linked-dir/secret.env", "folder-entry", "pipe.env", "too-big.env"] {
+        for key in [
+            "../outside/secret.env", "/etc/passwd", "secret-link", "linked-dir/secret.env", "folder-entry", "pipe.env", "too-big.env",
+        ] {
             if case .skippedRejected = outcomes[key] {
                 try check(true, "execute skips rejected path \(key)")
             } else {
@@ -511,7 +526,8 @@ struct SessionWorktreeFileCopyTests {
         try check(
             controller.detectedToggle.accessibilityLabel()?.contains("2") == true
                 && controller.detectedToggle.accessibilityLabel()?.contains("复制") == true,
-            "creation sheet disclosure refreshes live to zh-Hans on AppLocalization.didChange (got \(controller.detectedToggle.accessibilityLabel() ?? "nil"))")
+            "creation sheet disclosure refreshes live to zh-Hans on AppLocalization.didChange (got \(controller.detectedToggle.accessibilityLabel() ?? "nil"))"
+        )
 
         await applyLanguage(.english)
         let creation = try await service.prepareCreation(in: repository, branch: "ui-review")
