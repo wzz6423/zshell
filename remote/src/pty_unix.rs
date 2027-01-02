@@ -84,6 +84,37 @@ impl Pty {
             .env("TERM_PROGRAM", "ghostty");
         unsafe {
             launch.pre_exec(|| {
+                // Reset inherited signal mask and ignored dispositions so shells do not
+                // inherit blocked signals or SIG_IGN from the daemon/SSH environment;
+                // POSIX sh cannot re-enable a trap for an inherited ignored signal, and
+                // ignored SIGPIPE breaks pipelines.
+                let mut empty: libc::sigset_t = std::mem::zeroed();
+                if libc::sigemptyset(&mut empty) != 0
+                    || libc::sigprocmask(libc::SIG_SETMASK, &empty, std::ptr::null_mut()) != 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                let mut default_action: libc::sigaction = std::mem::zeroed();
+                default_action.sa_sigaction = libc::SIG_DFL;
+                default_action.sa_flags = 0;
+                if libc::sigemptyset(&mut default_action.sa_mask) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                for signal in [
+                    libc::SIGHUP,
+                    libc::SIGINT,
+                    libc::SIGQUIT,
+                    libc::SIGTERM,
+                    libc::SIGTSTP,
+                    libc::SIGTTIN,
+                    libc::SIGTTOU,
+                    libc::SIGCHLD,
+                    libc::SIGPIPE,
+                ] {
+                    if libc::sigaction(signal, &default_action, std::ptr::null_mut()) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
                 if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -893,5 +924,155 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(child.wait(), 0);
+    }
+
+    #[test]
+    fn spawn_resets_inherited_signal_mask_and_ignored_dispositions() {
+        let test =
+            "pty::implementation::tests::spawn_resets_inherited_signal_mask_and_ignored_dispositions";
+        if !crate::tests::isolated_resource_probe(test) {
+            return;
+        }
+
+        struct RestoreSignals {
+            hup: libc::sigaction,
+            int: libc::sigaction,
+            mask: libc::sigset_t,
+        }
+        impl Drop for RestoreSignals {
+            fn drop(&mut self) {
+                unsafe {
+                    libc::sigaction(libc::SIGHUP, &self.hup, std::ptr::null_mut());
+                    libc::sigaction(libc::SIGINT, &self.int, std::ptr::null_mut());
+                    libc::sigprocmask(libc::SIG_SETMASK, &self.mask, std::ptr::null_mut());
+                }
+            }
+        }
+
+        let mut prev_hup: libc::sigaction = unsafe { std::mem::zeroed() };
+        let mut prev_int: libc::sigaction = unsafe { std::mem::zeroed() };
+        let mut prev_mask: libc::sigset_t = unsafe { std::mem::zeroed() };
+        assert_eq!(
+            unsafe { libc::sigaction(libc::SIGHUP, std::ptr::null(), &mut prev_hup) },
+            0
+        );
+        assert_eq!(
+            unsafe { libc::sigaction(libc::SIGINT, std::ptr::null(), &mut prev_int) },
+            0
+        );
+        assert_eq!(
+            unsafe { libc::sigprocmask(libc::SIG_SETMASK, std::ptr::null(), &mut prev_mask) },
+            0
+        );
+        let _restore = RestoreSignals {
+            hup: prev_hup,
+            int: prev_int,
+            mask: prev_mask,
+        };
+
+        let mut ignore: libc::sigaction = unsafe { std::mem::zeroed() };
+        ignore.sa_sigaction = libc::SIG_IGN;
+        ignore.sa_flags = 0;
+        assert_eq!(unsafe { libc::sigemptyset(&mut ignore.sa_mask) }, 0);
+        assert_eq!(
+            unsafe { libc::sigaction(libc::SIGHUP, &ignore, std::ptr::null_mut()) },
+            0
+        );
+        assert_eq!(
+            unsafe { libc::sigaction(libc::SIGINT, &ignore, std::ptr::null_mut()) },
+            0
+        );
+        let mut blocked: libc::sigset_t = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { libc::sigemptyset(&mut blocked) }, 0);
+        assert_eq!(unsafe { libc::sigaddset(&mut blocked, libc::SIGTERM) }, 0);
+        assert_eq!(
+            unsafe { libc::sigprocmask(libc::SIG_BLOCK, &blocked, std::ptr::null_mut()) },
+            0
+        );
+        let mut active_mask: libc::sigset_t = unsafe { std::mem::zeroed() };
+        assert_eq!(
+            unsafe { libc::sigprocmask(libc::SIG_SETMASK, std::ptr::null(), &mut active_mask) },
+            0
+        );
+        assert_eq!(unsafe { libc::sigismember(&active_mask, libc::SIGTERM) }, 1);
+
+        let dir = TestDir::new();
+        for (trap_name, signal, marker) in [
+            ("HUP", libc::SIGHUP, "GOT_HUP"),
+            ("TERM", libc::SIGTERM, "GOT_TERM"),
+            ("INT", libc::SIGINT, "GOT_INT"),
+        ] {
+            let script = format!(
+                "sleep 30 &\nsleeper=$!\ntrap 'kill \"$sleeper\" 2>/dev/null; wait \"$sleeper\" 2>/dev/null; printf \"{marker}\\n\"; exit 0' {trap_name}\nprintf 'READY\\n'\nwait \"$sleeper\""
+            );
+            let mut child = ChildGuard::spawn(&["/bin/sh", "-c", &script], &dir.0);
+            let pty = child.pty.clone();
+            let (tx, rx) = mpsc::channel();
+            let reader = thread::spawn(move || {
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let result = pty.read(&mut buffer);
+                    if is_eof(&result) {
+                        break;
+                    }
+                    let Ok(count) = result else {
+                        break;
+                    };
+                    if tx.send(buffer[..count].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            });
+
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut output = Vec::new();
+            while !String::from_utf8_lossy(&output).contains("READY") {
+                let remaining = deadline
+                    .checked_duration_since(Instant::now())
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "Child did not become ready for {trap_name}; output={:?}",
+                            String::from_utf8_lossy(&output)
+                        )
+                    });
+                let chunk = rx.recv_timeout(remaining).unwrap_or_else(|error| {
+                    panic!(
+                        "Timed out or disconnected waiting for READY ({trap_name}): {error}; output={:?}",
+                        String::from_utf8_lossy(&output)
+                    )
+                });
+                output.extend_from_slice(&chunk);
+            }
+
+            assert_eq!(unsafe { libc::kill(child.pty.pid(), signal) }, 0);
+
+            loop {
+                let remaining = deadline
+                    .checked_duration_since(Instant::now())
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "Child did not exit after {trap_name}; output={:?}",
+                            String::from_utf8_lossy(&output)
+                        )
+                    });
+                match rx.recv_timeout(remaining) {
+                    Ok(chunk) => output.extend_from_slice(&chunk),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        panic!(
+                            "Timed out waiting for EOF after {trap_name}; output={:?}",
+                            String::from_utf8_lossy(&output)
+                        );
+                    }
+                }
+            }
+            reader.join().unwrap();
+            let text = String::from_utf8_lossy(&output);
+            assert!(
+                text.contains(marker),
+                "Expected {marker} after {trap_name}, got {text:?}"
+            );
+            assert_eq!(child.wait(), 0, "Unexpected exit status after {trap_name}");
+        }
     }
 }
