@@ -597,6 +597,15 @@ final class TerminalClipboardRequest {
         self.resolve = resolve
     }
 
+    /// Flags newlines and raw escape/C1 CSI introducers at the scalar level so
+    /// single-line escape payloads and combining-mark sequences cannot bypass
+    /// unsafe-paste confirmation.
+    nonisolated static func requiresUnsafePasteConfirmation(for text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            scalar == "\n" || scalar == "\r" || scalar == "\u{1b}" || scalar == "\u{9b}"
+        }
+    }
+
     func approve() { finish(approved: true) }
     func deny() { finish(approved: false) }
 

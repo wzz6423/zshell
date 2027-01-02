@@ -138,11 +138,19 @@ struct AlacrittyPasteSecurityTests {
             "echo PWNED\u{1b}[201~\u{1b}[27;9;13~",
             "echo PWNED\u{9b}201~",
             "echo PWNED\u{1b}\u{0301}[201~",
+            "\n\u{0301}",
+            "\r\u{0301}",
+            "\u{1b}[27;9;13~",
+            "\u{9b}201~",
             "line1\r\nline2",
             "line1\nline2",
             "line1\rline2",
         ]
         for payload in unsafePayloads {
+            try check(
+                TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: payload),
+                "Expected shared scalar unsafe-paste confirmation for \(payload.debugDescription)"
+            )
             try check(
                 AlacrittyTerminalView.requiresUnsafePasteConfirmation(for: payload),
                 "Expected unsafe-paste confirmation for \(payload.debugDescription)"
@@ -163,17 +171,22 @@ struct AlacrittyPasteSecurityTests {
             )
         }
 
-        let safePayload = "echo hello"
-        try check(
-            !AlacrittyTerminalView.requiresUnsafePasteConfirmation(for: safePayload),
-            "Safe single-line paste must not trigger confirmation"
-        )
-        let countBeforeSafe = events.confirmationRequests.count
-        view.handlePasteText(safePayload)
-        try check(
-            events.confirmationRequests.count == countBeforeSafe,
-            "Safe single-line paste must bypass confirmation"
-        )
+        for safePayload in ["echo hello", "Л201~"] {
+            try check(
+                !TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: safePayload),
+                "Safe single-line paste must not trigger shared scalar confirmation"
+            )
+            try check(
+                !AlacrittyTerminalView.requiresUnsafePasteConfirmation(for: safePayload),
+                "Safe single-line paste must not trigger confirmation"
+            )
+            let countBeforeSafe = events.confirmationRequests.count
+            view.handlePasteText(safePayload)
+            try check(
+                events.confirmationRequests.count == countBeforeSafe,
+                "Safe single-line paste must bypass confirmation"
+            )
+        }
     }
 
     private static func testDragDropPathPipelineCannotBreakBracketedPaste() throws {

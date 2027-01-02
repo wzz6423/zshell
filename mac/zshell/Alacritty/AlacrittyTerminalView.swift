@@ -2752,9 +2752,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
     /// single-line escape payloads and combining-mark sequences cannot bypass
     /// unsafe-paste confirmation.
     static func requiresUnsafePasteConfirmation(for text: String) -> Bool {
-        text.unicodeScalars.contains { scalar in
-            scalar == "\n" || scalar == "\r" || scalar == "\u{1b}" || scalar == "\u{9b}"
-        }
+        TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text)
     }
 
     func handlePasteText(_ text: String) {
@@ -2908,7 +2906,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         return "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func pasteboardString(from pasteboard: NSPasteboard) -> String? {
+    static func pasteboardString(from pasteboard: NSPasteboard) -> String? {
         if let urls = pasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
