@@ -3,6 +3,7 @@ import {
   GITHUB_URL,
   GITEE_URL,
   createClientReleaseCache,
+  createServerReleaseCache,
   fetchClientRelease,
   fetchLatestRelease,
   type Release,
@@ -269,5 +270,74 @@ describe('fetchClientRelease', () => {
     await expect(first).resolves.toEqual(expectedFallback)
     await expect(second).resolves.toEqual(validRelease)
     await expect(third).resolves.toEqual(validRelease)
+  })
+})
+
+describe('createServerReleaseCache', () => {
+  const validRelease: Release = {
+    version: '1.4.0',
+    minSystem: '15.6',
+    dmg: `${GITHUB_URL}/releases/download/v1.4.0/zshell-v1.4.0-macOS-universal.dmg`,
+    architecturePackages: true,
+  }
+
+  test('coalesces 20 concurrent and sequential calls into one load', async () => {
+    let calls = 0
+    let resolveLoad!: (release: Release) => void
+    const load = createServerReleaseCache(() => {
+      calls += 1
+      return new Promise<Release>((resolve) => {
+        resolveLoad = resolve
+      })
+    })
+
+    const concurrent = Array.from({ length: 10 }, () => load())
+    for (const pending of concurrent) {
+      expect(pending).toBe(concurrent[0])
+    }
+    await Promise.resolve()
+    expect(calls).toBe(1)
+
+    resolveLoad(validRelease)
+    const concurrentResults = await Promise.all(concurrent)
+    const sequentialResults = await Promise.all(
+      Array.from({ length: 10 }, () => load()),
+    )
+    expect(calls).toBe(1)
+    for (const result of [...concurrentResults, ...sequentialResults]) {
+      expect(result).toBe(validRelease)
+    }
+  })
+
+  test('keeps a resolved fallback cached instead of retrying on every route', async () => {
+    let calls = 0
+    const load = createServerReleaseCache(async () => {
+      calls += 1
+      return expectedFallback
+    })
+
+    const results = await Promise.all(Array.from({ length: 20 }, () => load()))
+    expect(calls).toBe(1)
+    for (const result of results) {
+      expect(result).toBe(expectedFallback)
+    }
+  })
+
+  test('evicts the cached promise on unexpected rejection and retries cleanly', async () => {
+    let calls = 0
+    const load = createServerReleaseCache(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('unexpected failure')
+      return validRelease
+    })
+
+    const first = load()
+    const duplicate = load()
+    expect(duplicate).toBe(first)
+    await expect(first).rejects.toThrow('unexpected failure')
+    await expect(duplicate).rejects.toThrow('unexpected failure')
+    await expect(load()).resolves.toBe(validRelease)
+    await expect(load()).resolves.toBe(validRelease)
+    expect(calls).toBe(2)
   })
 })

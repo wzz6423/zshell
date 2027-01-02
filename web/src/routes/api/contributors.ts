@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { fetchContributorCount } from '@/lib/contributors'
+import { loadServerContributorCount } from '@/lib/contributors'
 
 /**
  * The repository contributor count, as JSON. Prerendered to the literal path
@@ -10,7 +10,8 @@ import { fetchContributorCount } from '@/lib/contributors'
 export const Route = createFileRoute('/api/contributors')({
   server: {
     handlers: {
-      GET: async () => Response.json({ count: await fetchContributorCount() }),
+      GET: async () =>
+        Response.json({ count: await loadServerContributorCount() }),
     },
   },
 })

@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { fetchLatestRelease } from '@/lib/release'
+import { loadServerRelease } from '@/lib/release'
 
 /**
  * The release the site advertises, as JSON. Prerendered to the literal path
@@ -9,7 +9,7 @@ import { fetchLatestRelease } from '@/lib/release'
 export const Route = createFileRoute('/api/release')({
   server: {
     handlers: {
-      GET: async () => Response.json(await fetchLatestRelease()),
+      GET: async () => Response.json(await loadServerRelease()),
     },
   },
 })

@@ -95,6 +95,33 @@ export async function fetchClientContributorCount(
   }
 }
 
+/**
+ * Coalesces concurrent and subsequent server-side contributor lookups within a
+ * process (across `/changelog` and `/api/contributors` while prerendering).
+ * Evicts the cached promise only on unexpected rejection; resolved fallback
+ * values remain cached so an API outage does not repeat timeouts across routes.
+ */
+export function createServerContributorCache(
+  load: () => Promise<number> = fetchContributorCount,
+): () => Promise<number> {
+  let cached: Promise<number> | undefined
+  return () => {
+    if (!cached) {
+      const pending = Promise.resolve()
+        .then(() => load())
+        .catch((error: unknown) => {
+          if (cached === pending) cached = undefined
+          throw error
+        })
+      cached = pending
+    }
+    return cached
+  }
+}
+
+export const loadServerContributorCount =
+  /* @__PURE__ */ createServerContributorCache()
+
 let cached: Promise<number> | undefined
 
 /**
@@ -104,7 +131,7 @@ let cached: Promise<number> | undefined
  * from the browser would crash on `process.env` and hit anonymous rate limits.
  */
 export const loadContributorCount = createIsomorphicFn()
-  .server(() => fetchContributorCount())
+  .server(() => loadServerContributorCount())
   .client(() => {
     if (!cached) {
       const pending = Promise.resolve().then(() =>
