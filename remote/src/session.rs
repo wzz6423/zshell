@@ -251,6 +251,7 @@ struct QueuedInput {
 }
 
 pub struct Session {
+    id: String,
     project: String,
     state: Mutex<State>,
     pty: Arc<Pty>,
@@ -389,8 +390,9 @@ impl Session {
             columns,
             rows,
         )?;
+        let session_id = id.to_ascii_lowercase();
         let info = SessionInfo {
-            session_id: id.to_ascii_lowercase(),
+            session_id: session_id.clone(),
             project: project.clone(),
             command,
             pid: pty.pid(),
@@ -415,6 +417,7 @@ impl Session {
         let (input_sender, input_receiver) = mpsc::sync_channel::<QueuedInput>(64);
         let input_pending = Arc::new(AtomicUsize::new(0));
         let session = Arc::new(Self {
+            id: session_id,
             project,
             state: Mutex::new(State {
                 info,
@@ -516,6 +519,10 @@ impl Session {
         Ok(session)
     }
 
+    pub fn session_id(&self) -> &str {
+        &self.id
+    }
+
     pub fn project(&self) -> &str {
         &self.project
     }
@@ -528,8 +535,28 @@ impl Session {
         state.info.clone()
     }
 
+    pub fn eviction_candidate(&self) -> Option<(String, f64)> {
+        let state = self.state.lock().unwrap();
+        (!state.info.running && state.info.client_count == 0)
+            .then(|| (state.info.session_id.clone(), state.info.started_at))
+    }
+
+    pub fn matches_live_conversation(&self, project: &str, identity: &Identity) -> bool {
+        // Check the immutable project path before locking session state.
+        if self.project != project {
+            return false;
+        }
+        let state = self.state.lock().unwrap();
+        state.info.running && state.info.conversation.as_ref() == Some(identity)
+    }
+
     pub fn conversation(&self) -> Option<Identity> {
         self.state.lock().unwrap().info.conversation.clone()
+    }
+
+    #[cfg(test)]
+    pub fn set_conversation_for_test(&self, identity: Identity) {
+        self.state.lock().unwrap().info.conversation = Some(identity);
     }
 
     #[cfg(test)]
