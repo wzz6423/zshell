@@ -16,6 +16,7 @@ final class AgentPaletteController: NSObject {
         let alias: String
         let kind: ZshellAgentKind
         let recognitionID: String?
+        let processIdentity: ZshellAgentProcessIdentity?
         let displayName: String
         let phase: ZshellAgentPhase
         let detail: String
@@ -350,11 +351,16 @@ final class AgentPaletteController: NSObject {
         entries = manager.projects.flatMap { project in
             project.sessions.compactMap { session -> Entry? in
                 guard !session.hasExited, let status = session.agentStatus else { return nil }
+                let processIdentity =
+                    session.remoteConnection == nil && session.remotePasteTarget == nil
+                    ? status.processID.flatMap(ZshellAgentProcessIdentity.init(pid:))
+                    : nil
                 return Entry(
                     sessionID: session.id,
                     alias: status.alias,
                     kind: status.kind,
                     recognitionID: status.recognitionID,
+                    processIdentity: processIdentity,
                     displayName: status.displayName,
                     phase: status.phase,
                     detail: status.detail,
@@ -516,12 +522,19 @@ final class AgentPaletteController: NSObject {
             status.kind == entry.kind,
             status.recognitionID == entry.recognitionID
         else { return false }
-        // Synthetic command-authority fixtures omit processID; only verify liveness
-        // when a local status is bound to a concrete process.
+        // Synthetic command-authority fixtures omit processID; when a local
+        // status is bound to a process, match the captured incarnation and
+        // confirm it still owns the foreground TTY so exit, PID reuse, and
+        // suspended or backgrounded agents are rejected.
         if session.remoteConnection == nil, session.remotePasteTarget == nil,
             let pid = status.processID
         {
-            return ZshellAgentProcessIdentity(pid: pid)?.isAlive == true
+            guard let process = entry.processIdentity,
+                process.pid == pid,
+                process.isAlive,
+                session.surface.foregroundPid == pid,
+                session.isAutomationAgentRunning(kind: status.kind)
+            else { return false }
         }
         return true
     }

@@ -314,46 +314,128 @@ struct AgentPaletteDirectReplyTests {
         localSession.hasExited = false
         settle()
 
-        // Exited foreground agent inside a live shell (simulating monitor lag where agentStatus remains non-nil).
+        // Exited foreground recognized agent (`codex`) inside a live shell (simulating monitor lag
+        // where agentStatus remains non-nil after the parent shell reclaims the foreground TTY).
         manager.toggleAgentPalette()
         settle()
-        let child = Process()
-        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
-        child.arguments = ["10"]
-        try! child.run()
-        defer {
-            if child.isRunning {
-                child.terminate()
-                child.waitUntilExit()
-            }
-        }
-        let childPID = child.processIdentifier
-        precondition(waitUntil(2) { ZshellAgentProcessIdentity(pid: childPID)?.isAlive == true }, "Short-lived child did not start")
-        localSession.updateAutomationAgentStatus(
-            alias: "LocalAgent", kind: .codex, phase: .blocked,
-            authority: .command, reason: "Confirm deploy", processID: childPID, unseen: false)
-        manager.toggleAgentPalette()
-        settle()
-        precondition(scopeLabel.stringValue.hasPrefix("LocalAgent ·"), "Expected LocalAgent selected, got \(scopeLabel.stringValue)")
-        precondition(window.makeFirstResponder(replyInput))
-        replyInput.insertText("stale child draft", replacementRange: NSRange(location: 0, length: 0))
-        settle()
-        precondition(insertButton.isEnabled && sendButton.isEnabled, "Live child PID should keep reply buttons enabled")
-        let beforeDeadPID = readLog(localLog)
-        child.terminate()
-        child.waitUntilExit()
+        let codexLink = home.appendingPathComponent("tmp/codex")
+        try? FileManager.default.removeItem(at: codexLink)
+        try! FileManager.default.createSymbolicLink(atPath: codexLink.path, withDestinationPath: "/bin/cat")
+        let codexReady = home.appendingPathComponent("codex-ready")
+        let codexLog = home.appendingPathComponent("codex-input.log")
+        let codexFallbackLog = home.appendingPathComponent("codex-fallback.log")
+        try! Data().write(to: codexLog)
+        try! Data().write(to: codexFallbackLog)
+        let codexScript = #"""
+            stty -echo -icanon raw min 1 time 0 2>/dev/null || true
+            printf 'FG1: codex starting\r\nFG2: ready for reply\r\n'
+            touch "$2"
+            "$1" >> "$3"
+            exec /bin/cat >> "$4"
+            """#
+        let codexSession = localProject.newSession(
+            commandArguments: [
+                "/bin/zsh", "-f", "-i", "-c", codexScript, "_",
+                codexLink.path, codexReady.path, codexLog.path, codexFallbackLog.path,
+            ],
+            usesConfiguredStartupCommand: false,
+            usesConfiguredInitializationCommand: false
+        )!
+        AgentAutomationMonitor.shared.unregister(codexSession)
         precondition(
-            waitUntil(2) { ZshellAgentProcessIdentity(pid: childPID) == nil },
-            "Child PID \(childPID) stayed alive after termination")
-        precondition(!localSession.hasExited && localSession.agentStatus != nil, "Shell should remain live with stale agentStatus")
+            waitUntil(8) {
+                FileManager.default.fileExists(atPath: codexReady.path)
+                    && codexSession.isAutomationAgentRunning(kind: .codex)
+                    && (codexSession.surface.foregroundPid ?? 0) > 1
+            },
+            "Foreground codex fixture did not become active (ready=\(FileManager.default.fileExists(atPath: codexReady.path)), fg=\(String(describing: codexSession.surface.foregroundPid)), running=\(codexSession.isAutomationAgentRunning(kind: .codex)))"
+        )
+        let codexPID = codexSession.surface.foregroundPid!
+        codexSession.updateAutomationAgentStatus(
+            alias: "CodexLive", kind: .codex, phase: .blocked,
+            authority: .command, reason: "Confirm deploy", processID: codexPID, unseen: false)
+
+        manager.toggleAgentPalette()
+        settle()
+        func selectRow(matching prefix: String) {
+            for row in 0 ..< table.numberOfRows {
+                table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                settle()
+                if scopeLabel.stringValue.hasPrefix(prefix) { return }
+            }
+            fatalError("Could not find agent row matching \(prefix)")
+        }
+        selectRow(matching: "CodexLive ·")
+        precondition(window.makeFirstResponder(replyInput))
+        replyInput.insertText("stale codex draft", replacementRange: NSRange(location: 0, length: 0))
+        settle()
+        precondition(insertButton.isEnabled && sendButton.isEnabled, "Live foreground codex PID should enable reply buttons")
+        let beforeCodexExit = readLog(codexLog)
+        let beforeCodexFallback = readLog(codexFallbackLog)
+        precondition(kill(codexPID, SIGTERM) == 0, "Could not terminate foreground codex PID \(codexPID)")
+        precondition(
+            waitUntil(4) {
+                ZshellAgentProcessIdentity(pid: codexPID) == nil
+                    && codexSession.surface.foregroundPid != codexPID
+            },
+            "Foreground codex PID \(codexPID) stayed active after SIGTERM")
+        precondition(!codexSession.hasExited && codexSession.agentStatus != nil, "Shell should remain live with stale agentStatus")
         replyInput.keyDown(with: keyEvent(keyCode: 36, modifiers: [.command], characters: "\r"))
         precondition(
             feedback.stringValue == "Agent session is no longer running.",
-            "Expected exited-agent error for dead PID, got \(feedback.stringValue)")
-        precondition(!insertButton.isEnabled && !sendButton.isEnabled, "Dead PID should disable reply buttons")
-        precondition(replyInput.string == "stale child draft", "Dead PID rejection cleared the draft: \(replyInput.string)")
+            "Expected exited-agent error for terminated codex PID, got \(feedback.stringValue)")
+        precondition(!insertButton.isEnabled && !sendButton.isEnabled, "Terminated codex PID should disable reply buttons")
+        precondition(replyInput.string == "stale codex draft", "Terminated codex rejection cleared the draft: \(replyInput.string)")
         settle()
-        precondition(readLog(localLog) == beforeDeadPID, "Dead PID agent received reply bytes")
+        precondition(readLog(codexLog) == beforeCodexExit, "Terminated codex received reply bytes")
+        precondition(readLog(codexFallbackLog) == beforeCodexFallback, "Parent shell received reply bytes after codex exit")
+
+        // Alive codex process that does not own the session's foreground TTY (e.g. backgrounded)
+        // must also be rejected without clearing the draft.
+        manager.toggleAgentPalette()
+        settle()
+        let bgCodex = Process()
+        let bgInput = Pipe()
+        bgCodex.executableURL = codexLink
+        bgCodex.standardInput = bgInput
+        bgCodex.standardOutput = FileHandle.nullDevice
+        try! bgCodex.run()
+        defer {
+            try? bgInput.fileHandleForWriting.close()
+            if bgCodex.isRunning {
+                bgCodex.terminate()
+                bgCodex.waitUntilExit()
+            }
+        }
+        let bgPID = bgCodex.processIdentifier
+        precondition(waitUntil(2) { ZshellAgentProcessIdentity(pid: bgPID)?.isAlive == true }, "Background codex did not start")
+        localSession.updateAutomationAgentStatus(
+            alias: "LocalAgent", kind: .codex, phase: .blocked,
+            authority: .command, reason: "Backgrounded", processID: bgPID, unseen: false)
+        manager.toggleAgentPalette()
+        settle()
+        selectRow(matching: "LocalAgent ·")
+        precondition(
+            feedback.stringValue == "Agent session is no longer running.",
+            "Expected exited-agent error for non-foreground codex PID, got \(feedback.stringValue)")
+        precondition(!insertButton.isEnabled && !sendButton.isEnabled, "Non-foreground codex PID must disable reply buttons")
+        precondition(window.makeFirstResponder(replyInput))
+        replyInput.insertText("backgrounded draft", replacementRange: NSRange(location: 0, length: 0))
+        settle()
+        precondition(
+            !insertButton.isEnabled && !sendButton.isEnabled,
+            "Non-foreground codex PID must keep reply buttons disabled with draft text")
+        let beforeBG = readLog(localLog)
+        replyInput.keyDown(with: keyEvent(keyCode: 36, modifiers: [.command], characters: "\r"))
+        precondition(
+            feedback.stringValue == "Agent session is no longer running.",
+            "Expected exited-agent error on Send for non-foreground codex PID, got \(feedback.stringValue)")
+        precondition(replyInput.string == "backgrounded draft", "Non-foreground codex rejection cleared draft: \(replyInput.string)")
+        settle()
+        precondition(readLog(localLog) == beforeBG, "Non-foreground codex session received reply bytes")
+        try? bgInput.fileHandleForWriting.close()
+        bgCodex.terminate()
+        bgCodex.waitUntilExit()
 
         // Swapped recognitionID inside the same session must reject without clearing the draft.
         manager.toggleAgentPalette()
@@ -364,7 +446,7 @@ struct AgentPaletteDirectReplyTests {
             recognitionID: "rule-a")
         manager.toggleAgentPalette()
         settle()
-        precondition(scopeLabel.stringValue.hasPrefix("LocalAgent ·"), "Expected LocalAgent selected, got \(scopeLabel.stringValue)")
+        selectRow(matching: "LocalAgent ·")
         precondition(window.makeFirstResponder(replyInput))
         replyInput.insertText("swapped id draft", replacementRange: NSRange(location: 0, length: 0))
         settle()
@@ -386,6 +468,8 @@ struct AgentPaletteDirectReplyTests {
             alias: "LocalAgent", kind: .codex, phase: .blocked,
             authority: .command, reason: "Confirm deploy", processID: nil, unseen: false,
             recognitionID: nil)
+        codexSession.clearAutomationAgentStatus()
+        localProject.closePane(.session(codexSession))
 
         // Remote .unavailable and .connecting refusal must disable buttons, preserve draft, and write zero bytes.
         manager.toggleAgentPalette()
