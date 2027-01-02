@@ -229,13 +229,18 @@ final class EditorGitBlameController {
         let targetBlame = active.blame
 
         commitLookupTask = Task { [weak self] in
-            guard let target = await GitFileBlameLoader.resolveCommitDiffTarget(for: targetLine, in: targetBlame),
-                let self,
+            let target = await GitFileBlameLoader.resolveCommitDiffTarget(for: targetLine, in: targetBlame)
+            guard let self else { return }
+            defer {
+                if self.commitLookupGeneration == generation {
+                    self.commitLookupTask = nil
+                }
+            }
+            guard let target,
                 !Task.isCancelled,
                 self.commitLookupGeneration == generation,
                 !self.file.isClosed
             else { return }
-            self.commitLookupTask = nil
             self.routeOpenCommitDiff(target)
         }
     }
