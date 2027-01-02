@@ -2235,9 +2235,7 @@ final class BrowserWebViewContainer: NSView {
                     frame: NSRect(x: 0, y: topBarsHeight, width: bounds.width, height: max(0, bounds.height - topBarsHeight)))
                 scrollView.borderType = .noBorder
                 scrollView.drawsBackground = true
-                scrollView.hasHorizontalScroller = true
-                scrollView.hasVerticalScroller = true
-                scrollView.autohidesScrollers = true
+                scrollView.useThinScrollers(horizontal: true, style: .overlay)
                 scrollView.allowsMagnification = false
                 scrollView.horizontalScrollElasticity = .none
                 scrollView.verticalScrollElasticity = .none
@@ -2348,8 +2346,10 @@ final class BrowserWebViewContainer: NSView {
 
     private func refreshViewportAppearance() {
         viewportScrollView?.backgroundColor = Theme.sidebar
-        viewportBorderView?.layer?.borderColor = Theme.divider.cgColor
-        viewportBorderView?.layer?.backgroundColor = Theme.background.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            viewportBorderView?.layer?.borderColor = Theme.divider.cgColor
+            viewportBorderView?.layer?.backgroundColor = Theme.background.cgColor
+        }
     }
 }
 

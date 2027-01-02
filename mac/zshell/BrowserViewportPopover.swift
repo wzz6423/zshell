@@ -459,7 +459,9 @@ final class BrowserViewportPresetRowButton: NSButton {
 
     private func updateAppearance() {
         if isSelectedPreset {
-            layer?.backgroundColor = Theme.accent.withAlphaComponent(0.14).cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                layer?.backgroundColor = Theme.accent.withAlphaComponent(0.14).cgColor
+            }
             iconView.contentTintColor = Theme.accent
             nameLabel.textColor = .labelColor
             detailLabel.textColor = .secondaryLabelColor
