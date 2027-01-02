@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import {
   FALLBACK_CONTRIBUTOR_COUNT,
+  createServerContributorCache,
   fetchClientContributorCount,
   fetchContributorCount,
   parseContributorCount,
@@ -200,6 +201,68 @@ describe('fetchClientContributorCount', () => {
     }
 
     expect(errors).toBe(8)
+  })
+})
+
+describe('createServerContributorCache', () => {
+  test('coalesces 20 concurrent and sequential calls into one load', async () => {
+    let calls = 0
+    let resolveLoad!: (count: number) => void
+    const load = createServerContributorCache(() => {
+      calls += 1
+      return new Promise<number>((resolve) => {
+        resolveLoad = resolve
+      })
+    })
+
+    const concurrent = Array.from({ length: 10 }, () => load())
+    for (const pending of concurrent) {
+      expect(pending).toBe(concurrent[0])
+    }
+    await Promise.resolve()
+    expect(calls).toBe(1)
+
+    resolveLoad(17)
+    const concurrentResults = await Promise.all(concurrent)
+    const sequentialResults = await Promise.all(
+      Array.from({ length: 10 }, () => load()),
+    )
+    expect(calls).toBe(1)
+    for (const result of [...concurrentResults, ...sequentialResults]) {
+      expect(result).toBe(17)
+    }
+  })
+
+  test('keeps a resolved fallback cached instead of retrying on every route', async () => {
+    let calls = 0
+    const load = createServerContributorCache(async () => {
+      calls += 1
+      return FALLBACK_CONTRIBUTOR_COUNT
+    })
+
+    const results = await Promise.all(Array.from({ length: 20 }, () => load()))
+    expect(calls).toBe(1)
+    for (const result of results) {
+      expect(result).toBe(FALLBACK_CONTRIBUTOR_COUNT)
+    }
+  })
+
+  test('evicts the cached promise on unexpected rejection and retries cleanly', async () => {
+    let calls = 0
+    const load = createServerContributorCache(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('unexpected failure')
+      return 12
+    })
+
+    const first = load()
+    const duplicate = load()
+    expect(duplicate).toBe(first)
+    await expect(first).rejects.toThrow('unexpected failure')
+    await expect(duplicate).rejects.toThrow('unexpected failure')
+    await expect(load()).resolves.toBe(12)
+    await expect(load()).resolves.toBe(12)
+    expect(calls).toBe(2)
   })
 })
 

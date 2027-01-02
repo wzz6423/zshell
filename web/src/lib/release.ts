@@ -152,6 +152,32 @@ export function createClientReleaseCache(
 const loadClientRelease = createClientReleaseCache()
 
 /**
+ * Coalesces concurrent and subsequent server-side release lookups within a
+ * process (across the prerendered landing routes and `/api/release`). Evicts
+ * the cached promise only on unexpected rejection; resolved fallback values
+ * remain cached so an appcast outage does not repeat timeouts on every route.
+ */
+export function createServerReleaseCache(
+  load: () => Promise<Release> = fetchLatestRelease,
+): () => Promise<Release> {
+  let cached: Promise<Release> | undefined
+  return () => {
+    if (!cached) {
+      const pending = Promise.resolve()
+        .then(() => load())
+        .catch((error: unknown) => {
+          if (cached === pending) cached = undefined
+          throw error
+        })
+      cached = pending
+    }
+    return cached
+  }
+}
+
+export const loadServerRelease = /* @__PURE__ */ createServerReleaseCache()
+
+/**
  * The release the site was built against: read from the appcast while
  * prerendering, and from the JSON that render produced (`/api/release`) once
  * the browser navigates to a landing page itself. The appcast is on another
@@ -159,5 +185,5 @@ const loadClientRelease = createClientReleaseCache()
  * and would silently fall back to `FALLBACK` if it tried.
  */
 export const loadRelease = createIsomorphicFn()
-  .server(() => fetchLatestRelease())
+  .server(() => loadServerRelease())
   .client(() => loadClientRelease())
