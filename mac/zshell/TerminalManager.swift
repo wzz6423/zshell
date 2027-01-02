@@ -2039,6 +2039,11 @@ final class TerminalManager: nonisolated ObservableObject {
         selectedBrowser?.toggleConsole()
     }
 
+    func toggleSelectedBrowserViewport() {
+        guard AppSettings.shared.isCommandEnabled(.browserViewport) else { return }
+        selectedBrowser?.toggleViewportPopover()
+    }
+
     // MARK: - Files
 
     /// Opens `path` as a pinned file tab in the current project.

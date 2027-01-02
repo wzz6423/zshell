@@ -70,6 +70,27 @@ error icon and count when errors exist), right-click the page, or run
 `localhost` URLs for remote projects), or **Clear** the buffer. When errors
 exist, right-clicking a page also offers **Add Console Errors to Agent Draft**.
 
+## Responsive viewport presets [#responsive-viewport-presets]
+
+Click the viewport button in the browser toolbar (showing the viewport icon in
+**Responsive** mode or the active `W×H` size when fixed), choose
+**View → Browser → Responsive Viewport**, or run **Responsive Viewport** from
+the command palette (<kbd>Cmd</kbd>+<kbd>P</kbd>) to preview a page at fixed
+device dimensions inside a centered, hairline-bordered scrollable canvas:
+
+- **Responsive** — fills the browser pane normally (default).
+- **Mobile** — `390×844`
+- **Tablet** — `768×1024`
+- **Laptop** — `1280×800`
+- **Desktop** — `1440×900`
+- **Custom Size** — any integer width in `240–3840` and height in `240–2160`.
+
+Use **Rotate** to swap portrait and landscape dimensions for fixed sizes, and
+**Reset to Responsive** to return to normal pane sizing. Fixed viewport sizes
+match `window.innerWidth`, `window.innerHeight`, CSS `@media` queries, hit
+testing, element picking, and screenshots even inside narrower split panes, and
+persist if the pane moves between project website data stores.
+
 ## Find text in a page
 
 Focus a browser pane and choose **Edit → Find → Find** (<kbd>Cmd</kbd>+<kbd>F</kbd>).
@@ -180,6 +201,10 @@ Automation accepts explicit HTTP/HTTPS URLs and `about:blank`. Other protocols, 
 ```sh
 zshell +browser eval --browser BROWSER_ID --script 'Promise.resolve({title: document.title})'
 zshell +browser console --browser BROWSER_ID --level error --limit 50
+zshell +browser viewport --browser BROWSER_ID --preset mobile
+zshell +browser viewport --browser BROWSER_ID --rotate
+zshell +browser viewport --browser BROWSER_ID --width 1024 --height 640
+zshell +browser viewport --browser BROWSER_ID --reset
 zshell +browser state save --browser BROWSER_ID --output /tmp/zshell-login.json
 zshell +browser state load --browser BROWSER_ID --input /tmp/zshell-login.json
 zshell +browser reload --browser BROWSER_ID --wait
@@ -192,6 +217,13 @@ entries, 2 KiB per message). Filter with `--level` (`all`, `error`, `warn`,
 to empty the buffer after reading. `--pane-id` is accepted as an alias for
 `--pane`. The response includes `error_count`, `warning_count`, and
 `dropped_count`.
+
+`viewport` reads or updates the pane's responsive viewport preset as JSON.
+Pass no mutation flags to inspect the current viewport state. Use `--preset`
+(`responsive`, `mobile`, `tablet`, `laptop`, or `desktop`), `--width` and
+`--height` together (`240–3840` × `240–2160`), `--rotate` to swap fixed
+dimensions, or `--reset` to return to responsive mode. `--reset` cannot be
+combined with `--preset`, `--width`, `--height`, or `--rotate`.
 
 `eval --script` runs in the real main-frame page, awaits a returned Promise, and returns JSON in `value`; `undefined` becomes `null`. Use an async function expression for `await`. Scripts are limited to 64 KiB; results to 256 KiB, 10000 values, and 64 levels. Existing DOM references expire after evaluation. A timeout stops waiting but does not cancel the script. Inspect the page before retrying a mutation; synchronous endless code can stall the page and require closing it. Single expressions, including IIFEs, are injected as native global Scripts. Multi-statement strings still follow the page’s CSP; if string evaluation is blocked, wrap the statements in an IIFE.
 

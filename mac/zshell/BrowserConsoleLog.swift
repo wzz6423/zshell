@@ -984,7 +984,7 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
     }
 
     private func resolvedDraftOwner(for browser: BrowserTab) -> (project: Project, manager: TerminalManager)? {
-        if let container = browser.webView.superview as? BrowserWebViewContainer,
+        if let container = browser.webView.hostContainer,
             let owner = container.draftOwner
         {
             return owner
@@ -1130,10 +1130,11 @@ private final class BrowserConsoleRowView: NSTableCellView {
     }
 }
 
-/// Pure AppKit right-side browser toolbar controls: zoom pill, console badge button, Share, and Open External.
+/// Pure AppKit right-side browser toolbar controls: zoom pill, viewport pill, console badge button, Share, and Open External.
 @MainActor
 final class BrowserToolbarControlsNSView: NSView {
     let zoomButton = NSButton(title: "", target: nil, action: nil)
+    let viewportButton = NSButton(title: "", target: nil, action: nil)
     let consoleButton = NSButton(title: "", target: nil, action: nil)
     let shareButton = NSButton(title: "", target: nil, action: nil)
     let openExternalButton = NSButton(title: "", target: nil, action: nil)
@@ -1144,7 +1145,9 @@ final class BrowserToolbarControlsNSView: NSView {
     private var onFocused: () -> Void = {}
     private var observations: [AnyCancellable] = []
     private var lastToggleConsoleRequest: UInt = 0
+    private var lastToggleViewportRequest: UInt = 0
     private(set) var consolePopover: BrowserConsolePopoverController?
+    private(set) var viewportPopover: BrowserViewportPopoverController?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1159,6 +1162,16 @@ final class BrowserToolbarControlsNSView: NSView {
         zoomButton.action = #selector(resetZoomClicked)
         zoomButton.setContentHuggingPriority(.required, for: .horizontal)
         zoomButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        viewportButton.isBordered = false
+        viewportButton.wantsLayer = true
+        viewportButton.layer?.cornerRadius = 5
+        viewportButton.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        viewportButton.contentTintColor = .labelColor
+        viewportButton.target = self
+        viewportButton.action = #selector(viewportClicked)
+        viewportButton.setContentHuggingPriority(.required, for: .horizontal)
+        viewportButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         consoleButton.isBordered = false
         consoleButton.wantsLayer = true
@@ -1188,9 +1201,12 @@ final class BrowserToolbarControlsNSView: NSView {
         }
 
         zoomButton.translatesAutoresizingMaskIntoConstraints = false
+        viewportButton.translatesAutoresizingMaskIntoConstraints = false
         consoleButton.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             zoomButton.heightAnchor.constraint(equalToConstant: 22),
+            viewportButton.heightAnchor.constraint(equalToConstant: 26),
+            viewportButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 28),
             consoleButton.heightAnchor.constraint(equalToConstant: 26),
             consoleButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 28),
         ])
@@ -1199,7 +1215,7 @@ final class BrowserToolbarControlsNSView: NSView {
         stack.alignment = .centerY
         stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
-        for control in [zoomButton, consoleButton, shareButton, openExternalButton] {
+        for control in [zoomButton, viewportButton, consoleButton, shareButton, openExternalButton] {
             stack.addArrangedSubview(control)
         }
         addSubview(stack)
@@ -1227,12 +1243,17 @@ final class BrowserToolbarControlsNSView: NSView {
         self.onFocused = onFocused
         consolePopover?.manager = manager
         consolePopover?.onFocusRequested = onFocused
+        viewportPopover?.onFocusRequested = onFocused
         if self.browser !== browser {
             consolePopover?.dismiss()
+            viewportPopover?.dismiss()
             self.browser = browser
             lastToggleConsoleRequest = browser.toggleConsoleRequest
+            lastToggleViewportRequest = browser.toggleViewportRequest
             consolePopover = BrowserConsolePopoverController(browser: browser, manager: manager)
             consolePopover?.onFocusRequested = onFocused
+            viewportPopover = BrowserViewportPopoverController(browser: browser)
+            viewportPopover?.onFocusRequested = onFocused
             bindObservations(to: browser)
         }
         refresh()
@@ -1241,6 +1262,8 @@ final class BrowserToolbarControlsNSView: NSView {
     func tearDown() {
         consolePopover?.dismiss()
         consolePopover = nil
+        viewportPopover?.dismiss()
+        viewportPopover = nil
         observations.removeAll()
         browser = nil
     }
@@ -1248,6 +1271,9 @@ final class BrowserToolbarControlsNSView: NSView {
     private func bindObservations(to browser: BrowserTab) {
         observations.removeAll()
         browser.$pageZoom.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.refresh()
+        }.store(in: &observations)
+        browser.$viewportState.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.refresh()
         }.store(in: &observations)
         browser.$urlString.receive(on: DispatchQueue.main).sink { [weak self] _ in
@@ -1263,6 +1289,11 @@ final class BrowserToolbarControlsNSView: NSView {
             guard let self, request != self.lastToggleConsoleRequest else { return }
             self.lastToggleConsoleRequest = request
             self.toggleConsolePopover()
+        }.store(in: &observations)
+        browser.$toggleViewportRequest.receive(on: DispatchQueue.main).sink { [weak self] request in
+            guard let self, request != self.lastToggleViewportRequest else { return }
+            self.lastToggleViewportRequest = request
+            self.toggleViewportPopover()
         }.store(in: &observations)
         AppSettings.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.refresh()
@@ -1288,6 +1319,30 @@ final class BrowserToolbarControlsNSView: NSView {
             zoomButton.isHidden = false
         } else {
             zoomButton.isHidden = true
+        }
+
+        let viewportState = browser.viewportState
+        viewportButton.isEnabled = settings.isCommandEnabled(.browserViewport)
+        if let dimension = viewportState.dimensionLabel {
+            viewportButton.image = NSImage(systemSymbolName: viewportState.preset.symbolName, accessibilityDescription: nil)
+            viewportButton.imagePosition = .imageLeading
+            viewportButton.title = "\(dimension) "
+            viewportButton.contentTintColor = Theme.accent
+            viewportButton.layer?.backgroundColor = Theme.accent.withAlphaComponent(0.14).cgColor
+            let label = String(localized: "Responsive Viewport (\(dimension))")
+            viewportButton.toolTip = label
+            viewportButton.setAccessibilityLabel(label)
+            viewportButton.setAccessibilityValue(dimension)
+        } else {
+            viewportButton.image = NSImage(systemSymbolName: viewportState.preset.symbolName, accessibilityDescription: nil)
+            viewportButton.imagePosition = .imageOnly
+            viewportButton.title = ""
+            viewportButton.contentTintColor = .labelColor
+            viewportButton.layer?.backgroundColor = NSColor.clear.cgColor
+            let label = AppCommand.browserViewport.title
+            viewportButton.toolTip = label
+            viewportButton.setAccessibilityLabel(label)
+            viewportButton.setAccessibilityValue(BrowserViewportPreset.responsive.title)
         }
 
         let errors = browser.consoleLog.errorCount
@@ -1327,6 +1382,11 @@ final class BrowserToolbarControlsNSView: NSView {
         invalidateIntrinsicContentSize()
     }
 
+    func toggleViewportPopover() {
+        guard AppSettings.shared.isCommandEnabled(.browserViewport), window != nil else { return }
+        viewportPopover?.toggle(relativeTo: viewportButton.bounds, of: viewportButton, preferredEdge: .minY)
+    }
+
     func toggleConsolePopover() {
         guard AppSettings.shared.isCommandEnabled(.browserConsole), window != nil else { return }
         consolePopover?.toggle(relativeTo: consoleButton.bounds, of: consoleButton, preferredEdge: .minY)
@@ -1335,6 +1395,11 @@ final class BrowserToolbarControlsNSView: NSView {
     @objc private func resetZoomClicked() {
         onFocused()
         browser?.resetZoom()
+    }
+
+    @objc private func viewportClicked() {
+        onFocused()
+        toggleViewportPopover()
     }
 
     @objc private func consoleClicked() {
@@ -1376,7 +1441,7 @@ final class BrowserConsoleErrorsDraftMenuTarget: NSObject, NSMenuItemValidation 
             let webView, let browser, !browser.isClosed,
             browser.consoleLog.errorCount > 0,
             let project, let manager,
-            let owner = (webView.superview as? BrowserWebViewContainer)?.draftOwner,
+            let owner = webView.hostContainer?.draftOwner,
             owner.project === project, owner.manager === manager
         else { return false }
         return true
@@ -1444,6 +1509,18 @@ extension PaletteCommand {
                     shortcut: settings.resolvedCommandShortcut(for: .browserResetZoom)?.displayString
                 ) {
                     manager.resetZoomInSelectedBrowser()
+                }
+            )
+        }
+        if settings.isCommandEnabled(.browserViewport) {
+            commands.append(
+                PaletteCommand(
+                    id: AppCommand.browserViewport.rawValue,
+                    verbatimTitle: AppCommand.browserViewport.title,
+                    systemImage: "aspectratio",
+                    shortcut: settings.resolvedCommandShortcut(for: .browserViewport)?.displayString
+                ) {
+                    manager.toggleSelectedBrowserViewport()
                 }
             )
         }

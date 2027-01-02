@@ -227,6 +227,9 @@ final class AppMenuController: NSObject, NSMenuDelegate {
         managed(browser, .browserConsole, enabled: { $0.hasSelectedBrowser }) {
             $0.toggleSelectedBrowserConsole()
         }
+        managed(browser, .browserViewport, enabled: { $0.hasSelectedBrowser }) {
+            $0.toggleSelectedBrowserViewport()
+        }
         browser.addItem(.separator())
         managed(browser, .devServerPreview, enabled: { $0.canPreviewDevServer }) {
             $0.openSelectedDevServerPreview()

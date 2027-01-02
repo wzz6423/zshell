@@ -38,7 +38,7 @@ extension ZshellAutomationRouter {
         let methods: Set<String> = [
             "browser.get", "browser.navigate", "browser.back", "browser.forward", "browser.reload", "browser.stop",
             "browser.snapshot", "browser.click", "browser.fill", "browser.wait", "browser.screenshot",
-            "browser.eval", "browser.console", "browser.state.save", "browser.state.load",
+            "browser.eval", "browser.console", "browser.viewport", "browser.state.save", "browser.state.load",
         ]
         guard methods.contains(request.method) else {
             throw browserError("method_not_found", "Unknown browser automation method.")
@@ -65,6 +65,9 @@ extension ZshellAutomationRouter {
         }
         if request.method == "browser.console" {
             return try browserConsoleResult(params, target: target, browser: browser)
+        }
+        if request.method == "browser.viewport" {
+            return try browserViewportResult(params, target: target, browser: browser)
         }
         guard !browser.automation.isBusy else {
             throw browserError("browser_busy", "Another operation is active in this browser. Wait for it to finish.")
@@ -381,6 +384,72 @@ extension ZshellAutomationRouter {
             ]),
             target: target
         )
+    }
+
+    private static func browserViewportResult(
+        _ params: [String: ZshellJSONValue],
+        target: PaneContext,
+        browser: BrowserTab
+    ) throws -> ZshellJSONValue {
+        guard AppSettings.shared.isCommandEnabled(.browserViewport) else {
+            throw browserError("command_disabled", "Responsive viewport control is disabled in Settings.")
+        }
+        if let value = params["reset"], value.boolValue == nil {
+            throw browserError("invalid_params", "reset must be a Boolean.")
+        }
+        if let value = params["rotate"], value.boolValue == nil {
+            throw browserError("invalid_params", "rotate must be a Boolean.")
+        }
+        let hasReset = params["reset"]?.boolValue == true
+        let hasRotate = params["rotate"]?.boolValue == true
+        let hasPreset = params["preset"] != nil
+        let hasWidth = params["width"] != nil
+        let hasHeight = params["height"] != nil
+
+        if hasReset && (hasPreset || hasWidth || hasHeight || hasRotate) {
+            throw browserError("invalid_params", "reset cannot be combined with preset, width, height, or rotate.")
+        }
+        if hasWidth != hasHeight {
+            throw browserError("invalid_params", "Provide both width and height together.")
+        }
+        if hasPreset && (hasWidth || hasHeight) {
+            throw browserError("invalid_params", "Choose preset or width/height, not both.")
+        }
+
+        if hasReset {
+            browser.resetViewport()
+        } else if let presetValue = params["preset"] {
+            guard let presetName = presetValue.stringValue,
+                let preset = BrowserViewportPreset.parse(presetName: presetName)
+            else {
+                throw browserError("invalid_params", "preset must be responsive, mobile, tablet, laptop, or desktop.")
+            }
+            if preset == .responsive && hasRotate {
+                throw browserError("invalid_params", "rotate cannot be combined with the responsive preset.")
+            }
+            browser.setViewport(preset, landscape: preset.isFixed ? hasRotate : false)
+        } else if hasWidth && hasHeight {
+            let width = try browserInteger(
+                params, "width", default: BrowserViewportPreset.minWidth,
+                range: BrowserViewportPreset.minWidth ... BrowserViewportPreset.maxWidth)
+            let height = try browserInteger(
+                params, "height", default: BrowserViewportPreset.minHeight,
+                range: BrowserViewportPreset.minHeight ... BrowserViewportPreset.maxHeight)
+            guard let custom = BrowserViewportPreset.validatedCustom(width: width, height: height) else {
+                throw browserError(
+                    "invalid_params",
+                    "width must be between \(BrowserViewportPreset.minWidth) and \(BrowserViewportPreset.maxWidth), and height between \(BrowserViewportPreset.minHeight) and \(BrowserViewportPreset.maxHeight)."
+                )
+            }
+            browser.setViewport(custom, landscape: hasRotate)
+        } else if hasRotate {
+            guard browser.viewportState.isFixed else {
+                throw browserError("invalid_params", "Cannot rotate in responsive mode. Choose a fixed preset or custom size first.")
+            }
+            browser.rotateViewport()
+        }
+
+        return browserEnvelope(browser.viewportState.jsonValue(), target: target)
     }
 
     private static func browserEnvelope(_ result: ZshellJSONValue, target: PaneContext) -> ZshellJSONValue {

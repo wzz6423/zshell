@@ -86,6 +86,7 @@ private final class BrowserContextMenuBridge: NSObject, WKScriptMessageHandler {
 /// the outer SwiftUI host is not enough to keep pane focus in sync.
 final class BrowserWebView: WKWebView {
     weak var browserTab: BrowserTab?
+    weak var hostContainer: BrowserWebViewContainer?
     lazy var pageFind = BrowserFind(webView: self)
     lazy var elementPicker = BrowserElementPicker(webView: self)
     var onFocused: (() -> Void)?
@@ -195,7 +196,7 @@ final class BrowserWebView: WKWebView {
 
         guard AppSettings.shared.isCommandEnabled(.agentContextDraft),
             let browserTab, !browserTab.isClosed, !browserTab.isBlank,
-            let container = superview as? BrowserWebViewContainer,
+            let container = hostContainer,
             let owner = container.draftOwner
         else { return }
 
@@ -265,7 +266,7 @@ final class BrowserWebView: WKWebView {
 
         if browserTab.consoleLog.errorCount > 0,
             AppSettings.shared.isCommandEnabled(.agentContextDraft),
-            let container = superview as? BrowserWebViewContainer,
+            let container = hostContainer,
             let owner = container.draftOwner
         {
             let target = BrowserConsoleErrorsDraftMenuTarget(
@@ -385,6 +386,7 @@ final class BrowserWebView: WKWebView {
         if settings.matches(event, command: .browserZoomOut) { browserTab.zoomOut(); return true }
         if settings.matches(event, command: .browserResetZoom) { browserTab.resetZoom(); return true }
         if settings.matches(event, command: .browserConsole) { browserTab.toggleConsole(); return true }
+        if settings.matches(event, command: .browserViewport) { browserTab.toggleViewportPopover(); return true }
         if let zoomCommand = Self.defaultBrowserZoomCommand(for: event),
             settings.isCommandEnabled(zoomCommand),
             settings.resolvedCommandShortcut(for: zoomCommand) == nil
@@ -424,11 +426,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published private(set) var errorMessage: String?
     @Published private(set) var favicon: NSImage?
     @Published private(set) var pageZoom: Double = 1.0
+    @Published private(set) var viewportState: BrowserViewportState = .responsive
     /// Incremented by the app-level Focus Address Bar command. A sequence is
     /// used instead of a Bool so repeated ⌘L presses are never coalesced.
     @Published private(set) var focusAddressRequest: UInt = 0
     /// Sequence counter so repeated Browser Console toggles are never coalesced.
     @Published private(set) var toggleConsoleRequest: UInt = 0
+    /// Sequence counter so repeated Responsive Viewport toggles are never coalesced.
+    @Published private(set) var toggleViewportRequest: UInt = 0
     @Published private(set) var isPreparingNavigation = false {
         didSet { isLoading = isPreparingNavigation || webView.isLoading }
     }
@@ -591,6 +596,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         contextMenuBridge.webView = webView
         consoleMessageBridge.browser = self
         webView.pageZoom = pageZoom
+        if let size = viewportState.effectiveSize {
+            webView.frame = NSRect(origin: .zero, size: size)
+        }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -718,6 +726,37 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func toggleConsole() {
         guard !isClosed, AppSettings.shared.isCommandEnabled(.browserConsole) else { return }
         toggleConsoleRequest &+= 1
+    }
+
+    var serializedViewportState: String {
+        viewportState.serialized
+    }
+
+    func setViewport(_ preset: BrowserViewportPreset, landscape: Bool? = nil) {
+        guard !isClosed, AppSettings.shared.isCommandEnabled(.browserViewport) else { return }
+        let nextLandscape = landscape ?? (preset.isFixed ? viewportState.isLandscape : false)
+        viewportState = BrowserViewportState(preset: preset, isLandscape: nextLandscape)
+    }
+
+    func rotateViewport() {
+        guard !isClosed, AppSettings.shared.isCommandEnabled(.browserViewport), viewportState.isFixed else { return }
+        viewportState = viewportState.rotated()
+    }
+
+    func resetViewport() {
+        guard !isClosed, AppSettings.shared.isCommandEnabled(.browserViewport) else { return }
+        viewportState = .responsive
+    }
+
+    /// Restores persisted viewport state without consulting UI command gates.
+    func restoreViewportState(from serialized: String) {
+        guard !isClosed, let restored = BrowserViewportState.deserialize(serialized) else { return }
+        viewportState = restored
+    }
+
+    func toggleViewportPopover() {
+        guard !isClosed, AppSettings.shared.isCommandEnabled(.browserViewport) else { return }
+        toggleViewportRequest &+= 1
     }
 
     var snapshotURL: String? {
@@ -1953,7 +1992,7 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
         coordinator: Coordinator
     ) {
         guard let webView = container.webView,
-            webView.superview === container
+            webView.hostContainer === container
         else {
             if let webView = container.webView {
                 container.releaseWebView(webView)
@@ -2004,7 +2043,7 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
                     let container,
                     browser.belongs(to: manager),
                     container.webView === webView,
-                    webView.superview === container
+                    webView.hostContainer === container
                 else { return }
                 if webView.pageFind.hasFieldFocus { return }
                 if let window = webView.window,
@@ -2028,11 +2067,22 @@ private struct BrowserWebViewRepresentable: NSViewRepresentable {
 @MainActor
 final class BrowserWebViewContainer: NSView {
     private static let findBarHeight: CGFloat = 34
+    private static let viewportCanvasPadding: CGFloat = 16
 
     weak var webView: BrowserWebView?
     weak var manager: TerminalManager?
     private var webViewConstraints: [NSLayoutConstraint] = []
     private var webViewTop: NSLayoutConstraint?
+    private var viewportScrollView: NSScrollView?
+    private var viewportCanvasView: BrowserViewportCanvasView?
+    private var viewportBorderView: NSView?
+    private var activeViewportState: BrowserViewportState = .responsive
+    private var viewportObservation: AnyCancellable?
+    private var themeObservation: AnyCancellable?
+
+    var isFixedViewportActive: Bool {
+        viewportScrollView != nil && activeViewportState.isFixed
+    }
 
     var isFindTarget: Bool {
         guard let manager, let webView, let browser = webView.browserTab, !browser.isClosed,
@@ -2097,6 +2147,11 @@ final class BrowserWebViewContainer: NSView {
 
     override var isFlipped: Bool { true }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshViewportAppearance()
+    }
+
     override func layout() {
         super.layout()
         var y: CGFloat = 0
@@ -2106,6 +2161,11 @@ final class BrowserWebViewContainer: NSView {
         }
         if let bar = webView?.elementPicker.bar, bar.superview === self {
             bar.frame = NSRect(x: 0, y: y, width: bounds.width, height: BrowserElementPickerBar.height)
+            y += BrowserElementPickerBar.height
+        }
+        if let scrollView = viewportScrollView, let fixedSize = activeViewportState.effectiveSize {
+            scrollView.frame = NSRect(x: 0, y: y, width: bounds.width, height: max(0, bounds.height - y))
+            layoutViewportCanvas(size: fixedSize)
         }
     }
 
@@ -2113,32 +2173,194 @@ final class BrowserWebViewContainer: NSView {
         if let previous = self.webView {
             previous.pageFind.detach(from: self)
             previous.elementPicker.detach(from: self)
+            if previous.hostContainer === self {
+                previous.hostContainer = nil
+            }
         }
+        viewportObservation = nil
+        tearDownViewportCanvas(reparenting: nil)
         NSLayoutConstraint.deactivate(webViewConstraints)
         webViewConstraints.removeAll()
+        webViewTop = nil
         self.webView = webView
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(webView)
-        let top = webView.topAnchor.constraint(equalTo: topAnchor)
-        webViewTop = top
-        webViewConstraints = [
-            webView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            top,
-            webView.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ]
-        NSLayoutConstraint.activate(webViewConstraints)
+        webView.hostContainer = self
+        activeViewportState = webView.browserTab?.viewportState ?? .responsive
+        applyViewportState(activeViewportState, resetScrollOrigin: false)
         webView.pageFind.attach(to: self)
         webView.elementPicker.attach(to: self)
+
+        if let browser = webView.browserTab {
+            viewportObservation = browser.$viewportState.receive(on: DispatchQueue.main).sink { [weak self] state in
+                guard let self, self.webView === webView else { return }
+                let sizeChanged = self.activeViewportState.effectiveSize != state.effectiveSize
+                self.activeViewportState = state
+                self.applyViewportState(state, resetScrollOrigin: sizeChanged)
+            }
+        }
+        if themeObservation == nil {
+            themeObservation = Theme.changes.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+                self?.refreshViewportAppearance()
+            }
+        }
     }
 
     func releaseWebView(_ requested: BrowserWebView) {
         guard webView === requested else { return }
+        viewportObservation = nil
         requested.pageFind.detach(from: self)
         requested.elementPicker.detach(from: self)
+        if requested.hostContainer === self {
+            requested.hostContainer = nil
+        }
+        tearDownViewportCanvas(reparenting: nil)
         NSLayoutConstraint.deactivate(webViewConstraints)
         webViewConstraints.removeAll()
         webViewTop = nil
         webView = nil
+        activeViewportState = .responsive
+    }
+
+    private func applyViewportState(_ state: BrowserViewportState, resetScrollOrigin: Bool) {
+        guard let webView else { return }
+        let wasFocused = (window?.firstResponder as? NSView)?.isDescendant(of: webView) == true
+
+        if let fixedSize = state.effectiveSize {
+            if viewportScrollView == nil {
+                NSLayoutConstraint.deactivate(webViewConstraints)
+                webViewConstraints.removeAll()
+                webViewTop = nil
+                webView.removeFromSuperview()
+
+                let scrollView = NSScrollView(
+                    frame: NSRect(x: 0, y: topBarsHeight, width: bounds.width, height: max(0, bounds.height - topBarsHeight)))
+                scrollView.borderType = .noBorder
+                scrollView.drawsBackground = true
+                scrollView.useThinScrollers(horizontal: true, style: .overlay)
+                scrollView.allowsMagnification = false
+                scrollView.horizontalScrollElasticity = .none
+                scrollView.verticalScrollElasticity = .none
+
+                let canvas = BrowserViewportCanvasView(frame: scrollView.bounds)
+                canvas.onBackgroundClicked = { [weak webView] in webView?.onFocused?() }
+
+                let borderView = NSView(frame: .zero)
+                borderView.wantsLayer = true
+                borderView.layer?.borderWidth = 1
+                canvas.addSubview(borderView)
+
+                webView.translatesAutoresizingMaskIntoConstraints = true
+                webView.autoresizingMask = []
+                canvas.addSubview(webView)
+                scrollView.documentView = canvas
+                addSubview(
+                    scrollView, positioned: .below,
+                    relativeTo: subviews.first(where: { $0 === webView.pageFind.bar || $0 === webView.elementPicker.bar }))
+
+                viewportScrollView = scrollView
+                viewportCanvasView = canvas
+                viewportBorderView = borderView
+                refreshViewportAppearance()
+            } else if webView.superview !== viewportCanvasView, let canvas = viewportCanvasView {
+                webView.translatesAutoresizingMaskIntoConstraints = true
+                webView.autoresizingMask = []
+                canvas.addSubview(webView)
+            }
+            if let scrollView = viewportScrollView {
+                scrollView.frame = NSRect(x: 0, y: topBarsHeight, width: bounds.width, height: max(0, bounds.height - topBarsHeight))
+                layoutViewportCanvas(size: fixedSize)
+                if resetScrollOrigin {
+                    scrollView.contentView.scroll(to: .zero)
+                    scrollView.reflectScrolledClipView(scrollView.contentView)
+                }
+            }
+        } else {
+            tearDownViewportCanvas(reparenting: nil)
+            if webView.superview !== self {
+                webView.removeFromSuperview()
+                webView.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(
+                    webView, positioned: .below,
+                    relativeTo: subviews.first(where: { $0 === webView.pageFind.bar || $0 === webView.elementPicker.bar }))
+            } else {
+                webView.translatesAutoresizingMaskIntoConstraints = false
+            }
+            if webViewConstraints.isEmpty {
+                let top = webView.topAnchor.constraint(equalTo: topAnchor, constant: topBarsHeight)
+                webViewTop = top
+                webViewConstraints = [
+                    webView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    webView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    top,
+                    webView.bottomAnchor.constraint(equalTo: bottomAnchor),
+                ]
+                NSLayoutConstraint.activate(webViewConstraints)
+            } else {
+                webViewTop?.constant = topBarsHeight
+            }
+        }
+
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        if wasFocused, let window {
+            window.makeFirstResponder(webView)
+        }
+    }
+
+    private func layoutViewportCanvas(size fixedSize: CGSize) {
+        guard let scrollView = viewportScrollView,
+            let canvas = viewportCanvasView,
+            let borderView = viewportBorderView,
+            let webView
+        else { return }
+        let padding = Self.viewportCanvasPadding
+        let visibleSize = scrollView.bounds.size
+        let canvasWidth = max(visibleSize.width, fixedSize.width + padding * 2)
+        let canvasHeight = max(visibleSize.height, fixedSize.height + padding * 2)
+        let originX = floor((canvasWidth - fixedSize.width) / 2)
+        let originY = floor((canvasHeight - fixedSize.height) / 2)
+        canvas.frame = NSRect(x: 0, y: 0, width: canvasWidth, height: canvasHeight)
+        let webFrame = NSRect(x: originX, y: originY, width: fixedSize.width, height: fixedSize.height)
+        if webView.frame != webFrame {
+            webView.frame = webFrame
+        }
+        let borderFrame = webFrame.insetBy(dx: -1, dy: -1)
+        if borderView.frame != borderFrame {
+            borderView.frame = borderFrame
+        }
+    }
+
+    private func tearDownViewportCanvas(reparenting target: NSView?) {
+        guard let scrollView = viewportScrollView else { return }
+        if let webView, webView.superview === viewportCanvasView {
+            webView.removeFromSuperview()
+            if let target {
+                target.addSubview(webView)
+            }
+        }
+        scrollView.documentView = nil
+        scrollView.removeFromSuperview()
+        viewportScrollView = nil
+        viewportCanvasView = nil
+        viewportBorderView = nil
+    }
+
+    private func refreshViewportAppearance() {
+        viewportScrollView?.backgroundColor = Theme.sidebar
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            viewportBorderView?.layer?.borderColor = Theme.divider.cgColor
+            viewportBorderView?.layer?.backgroundColor = Theme.background.cgColor
+        }
+    }
+}
+
+/// Flipped scrollable canvas backing a fixed-size WKWebView frame.
+private final class BrowserViewportCanvasView: NSView {
+    var onBackgroundClicked: (() -> Void)?
+
+    override var isFlipped: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        onBackgroundClicked?()
+        super.mouseDown(with: event)
     }
 }

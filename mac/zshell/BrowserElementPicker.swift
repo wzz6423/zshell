@@ -1307,7 +1307,7 @@ final class BrowserSelectionDraftMenuTarget: NSObject, NSMenuItemValidation {
             browser.belongs(to: manager),
             browser.automation.documentRevision == documentRevision,
             webView.url == pageURL,
-            let owner = (webView.superview as? BrowserWebViewContainer)?.draftOwner,
+            let owner = webView.hostContainer?.draftOwner,
             owner.project === project,
             owner.manager === manager
         else { return nil }

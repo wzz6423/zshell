@@ -248,6 +248,7 @@ enum AppCommand: String, CaseIterable {
     case browserZoomOut = "browser-zoom-out"
     case browserResetZoom = "browser-reset-zoom"
     case browserConsole = "browser-console"
+    case browserViewport = "browser-viewport"
     case splitRight = "split-right"
     case splitLeft = "split-left"
     case splitUp = "split-up"
@@ -429,7 +430,7 @@ enum AppCommand: String, CaseIterable {
             .info
         case .newBrowserTab, .newBrowserPane, .devServerPreview, .focusBrowserAddressBar, .reloadBrowser, .stopBrowserLoading,
             .navigateBrowser, .browserBack, .browserForward, .openInDefaultBrowser, .browserPickElementForAgentDraft,
-            .browserZoomIn, .browserZoomOut, .browserResetZoom, .browserConsole,
+            .browserZoomIn, .browserZoomOut, .browserResetZoom, .browserConsole, .browserViewport,
             .importBrowserData, .importedBrowserHistory:
             .browser
         case .agentPalette, .agentDirectReply, .agentConversationHistory, .searchAgentConversations, .agentAttention,
@@ -520,6 +521,7 @@ enum AppCommand: String, CaseIterable {
         case .browserZoomOut: String(localized: "Zoom Out")
         case .browserResetZoom: String(localized: "Actual Size")
         case .browserConsole: String(localized: "Browser Console")
+        case .browserViewport: String(localized: "Responsive Viewport")
         case .splitRight: String(localized: "Split Right")
         case .splitLeft: String(localized: "Split Left")
         case .splitUp: String(localized: "Split Up")

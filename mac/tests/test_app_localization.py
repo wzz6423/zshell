@@ -28,7 +28,7 @@ SHARED_TEXT = {
     "Password", "Port", "Program", "Project", "Services", "Session", "Sessions", "Status", "Parameters",
     "Stop", "System", "Tab", "Tab %lld", "Tab %lld, %@", "Tabs", "Terminal", "Trackpad",
     "Type", "Updates", "Version", "Version %@", "Visual", "STASHES", "WORKTREES", "Zoom", "detached HEAD",
-    "example.com", "worktree",
+    "example.com", "worktree", "Desktop", "Laptop", "Tablet",
 }
 PLACEHOLDER = re.compile(r"%(?:\d+\$)?(?:\d+(?:\.\d+)?)?(?:ll|l)?[@difus]")
 
