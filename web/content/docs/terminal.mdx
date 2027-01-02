@@ -78,7 +78,7 @@ There is no default shortcut. Configure the action in **Settings → Shortcuts**
 
 Select terminal text and choose **Edit → Paste Selection** or **Paste Selection** in the terminal context menu. It pastes the selected text into the same terminal, even when the clipboard contains something else. It leaves the system clipboard unchanged and does not add Return.
 
-Multiline text uses the usual unsafe-paste confirmation. Cancel leaves the input unchanged. It works with both backends and Quick Terminal; no selection, read-only mode, **Block Zshell Commands**, or missing terminal focus disables it. A closed, moved, or no-longer-focused target cannot receive an approved paste. Selections larger than 256 KiB are not pasted.
+When **Settings → Terminal → Input → Ask before pasting unsafe text** is enabled (`terminal.confirm-unsafe-paste = true`), multiline or escape-sequence text uses the editable unsafe-paste confirmation dialog. Cancel leaves the input unchanged. It works with both backends and Quick Terminal; no selection, read-only mode, **Block Zshell Commands**, or missing terminal focus disables it. A closed, moved, or no-longer-focused target cannot receive an approved paste. Selections larger than 256 KiB are not pasted.
 
 ## Command bookmarks [#command-bookmarks]
 
@@ -170,7 +170,7 @@ Enable **Settings → Terminal → Input → Focus follows mouse** to focus a te
 
 In **Settings → Terminal → Input → Right-click action**, choose **Context Menu** (default), **Paste**, or **Copy or Paste**. The last choice copies the current selection and pastes only when nothing is selected. Changes apply immediately to both backends. Set `terminal.right-click-action` to `"context-menu"`, `"paste"`, or `"copy-or-paste"` in `config.toml`.
 
-**Shift-right-click**, **Control-click**, and **Command-right-click** still open the menu. **Edit → Show Terminal Context Menu** (<kbd>Shift</kbd>+<kbd>F10</kbd>) opens it from the keyboard. Applications using mouse reporting keep receiving ordinary right-clicks unless **Block Zshell Commands** is enabled for the pane. Paste uses the same multi-line confirmation and local or remote file handling as <kbd>Cmd</kbd>+<kbd>V</kbd>.
+**Shift-right-click**, **Control-click**, and **Command-right-click** still open the menu. **Edit → Show Terminal Context Menu** (<kbd>Shift</kbd>+<kbd>F10</kbd>) opens it from the keyboard. Applications using mouse reporting keep receiving ordinary right-clicks unless **Block Zshell Commands** is enabled for the pane. Paste follows the same unsafe-paste confirmation setting and local or remote file handling as <kbd>Cmd</kbd>+<kbd>V</kbd>.
 
 When shell integration identifies the block you right-click, the menu offers **Copy Command**, **Copy Output**, **Copy Command Block** (visible prompt, command, and output), and **Select Command Output**. **Insert at Prompt** fills a ready, empty native zsh prompt with the command for editing; press Enter yourself to run it. Empty output disables output actions. These actions use the clicked block in both backends; the keyboard menu keeps the general terminal actions.
 
@@ -473,8 +473,7 @@ program reports progress, the pane shows it.
 
 - **Clipboard reads are confirmed.** `OSC 52` can ask for the macOS clipboard,
   including from a remote host over SSH. Zshell asks before returning it.
-- **Risky pastes are flagged.** Multi-line or command-like text is held behind
-  a confirmation instead of being submitted immediately.
+- **Risky pastes can be reviewed and edited.** Enable **Settings → Terminal → Input → Ask before pasting unsafe text** (`terminal.confirm-unsafe-paste = true`, off by default) to hold multiline or escape-sequence pastes behind a confirmation dialog where you can edit text up to 256 KiB before sending. Larger pastes show a read-only preview and send the full original text on approval. Press <kbd>Cmd</kbd>+<kbd>Return</kbd> to paste edited text or <kbd>Esc</kbd> to cancel.
 - **Files and screenshots become shell-safe paths.** Finder files are inserted as quoted absolute paths. A clipboard containing only an image is saved as a private temporary PNG, then its path is pasted for the terminal program to read. Remote panes upload copied files and screenshots to their host before inserting remote paths.
 
 Clipboard images support PNG, TIFF, JPEG, GIF and WebP and are saved as PNG; animated images use their first frame. Remote file drops upload before inserting remote paths. The two automatic upload switches are in **Settings → Terminal → Remote files**; **Upload Files…** in a remote terminal’s context menu stays available when they are off. See [remote uploads](/en/docs/remote-sessions#paste).

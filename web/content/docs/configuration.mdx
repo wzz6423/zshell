@@ -464,6 +464,7 @@ Control it with **Settings → Automation → Resume agent conversations**. This
 | `terminal.cursor-shape` | `"bar"` | `"bar"` / `"block"` / `"underline"` | Terminal cursor shape |
 | `terminal.cursor-blinking` | `true` | boolean | Blink the cursor |
 | `terminal.copy-on-select` | `true` | boolean | Copy selected terminal text |
+| `terminal.confirm-unsafe-paste` | `false` | boolean | Ask before pasting multiline or escape-sequence text and allow editing up to 256 KiB before sending; OSC 52 clipboard reads are always confirmed read-only |
 | `terminal.remote-paste-upload` | `true` | boolean | Upload copied files and clipboard images to remote panes; explicit Upload Files… remains available when off |
 | `terminal.remote-drop-upload` | `true` | boolean | Upload files dropped onto remote panes; local file drops keep their existing behavior |
 | `terminal.right-click-action` | `"context-menu"` | string | Context menu, paste, or copy selection and otherwise paste (`"context-menu"`, `"paste"`, `"copy-or-paste"`) |

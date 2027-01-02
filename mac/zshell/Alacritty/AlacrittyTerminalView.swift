@@ -2762,7 +2762,7 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
 
     func handlePasteText(_ text: String) {
         guard !isReadOnly else { return }
-        let submitRisk = Self.requiresUnsafePasteConfirmation(for: text)
+        let submitRisk = AppSettings.shared.confirmUnsafePaste && Self.requiresUnsafePasteConfirmation(for: text)
         guard submitRisk else {
             pasteAIInput(text)
             return
@@ -2770,11 +2770,13 @@ final class AlacrittyTerminalView: NSView, TerminalBackendSurface, NSUserInterfa
         let generation = inputGeneration
         events?.terminalDidRequestClipboardConfirmation(
             TerminalClipboardRequest(kind: .unsafePaste, contents: text) {
-                [weak self] approved in
-                guard approved, let self, !self.isReadOnly, self.inputGeneration == generation else { return }
+                [weak self] approvedText in
+                guard let approvedText, !approvedText.isEmpty, let self,
+                    !self.isReadOnly, self.inputGeneration == generation
+                else { return }
                 // Erase at approval time: the prompt selection may have gone
                 // stale while the sheet was up, and the helper is a no-op then.
-                self.pasteAIInput(text)
+                self.pasteAIInput(approvedText)
             }
         )
     }

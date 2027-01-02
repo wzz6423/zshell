@@ -206998,6 +206998,648 @@
         "vi": { "stringUnit": { "state": "translated", "value": "Chỉnh sửa chưa lưu" } },
         "tr": { "stringUnit": { "state": "translated", "value": "Kaydedilmemiş düzenlemeler" } }
       }
+    },
+    "Ask before pasting unsafe text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "السؤال قبل لصق نص غير آمن"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor dem Einfügen unsicherer Texte nachfragen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before pasting unsafe text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preguntar antes de pegar texto no seguro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander avant de coller du texte dangereux"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanya sebelum menempel teks tidak aman"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi prima di incollare testo non sicuro"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全でないテキストをペーストする前に確認"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "안전하지 않은 텍스트 붙여넣기 전 확인"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vraag vóór het plakken van onveilige tekst"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar antes de colar texto inseguro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрашивать перед вставкой небезопасного текста"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ถามก่อนวางข้อความที่ไม่ปลอดภัย"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenli olmayan metni yapıştırmadan önce sor"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỏi trước khi dán văn bản không an toàn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴不安全文本前询问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上不安全文字前詢問"
+          }
+        }
+      }
+    },
+    "Review and edit multiline or escape-sequence pastes before sending them to the terminal.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "راجع وحرّر النصوص متعددة الأسطر أو المحتوية على تسلسلات هروب قبل إرسالها إلى الطرفية."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehrzeilige oder Escape-Sequenz-Einfügungen vor dem Senden an das Terminal prüfen und bearbeiten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review and edit multiline or escape-sequence pastes before sending them to the terminal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa y edita el texto pegado con varias líneas o secuencias de escape antes de enviarlo al terminal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez et modifiez les collages multilignes ou contenant des séquences d’échappement avant de les envoyer au terminal."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tinjau dan edit tempelan multibaris atau urutan escape sebelum mengirimkannya ke terminal."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlla e modifica il testo incollato su più righe o con sequenze di escape prima di inviarlo al terminale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複数行やエスケープシーケンスを含むペースト内容を、ターミナルに送信する前に確認して編集できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여러 줄이나 이스케이프 시퀀스가 포함된 붙여넣기 내용을 터미널로 보내기 전에 검토하고 편집합니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controleer en bewerk geplakte tekst met meerdere regels of escape-reeksen voordat deze naar de terminal wordt verzonden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revise e edite colagens de várias linhas ou com sequências de escape antes de enviá-las ao terminal."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяйте и редактируйте многострочный текст или управляющие последовательности перед вставкой в терминал."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจสอบและแก้ไขข้อความหลายบรรทัดหรือลำดับหลีกก่อนส่งไปยังเทอร์มินัล"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çok satırlı veya kaçış dizisi içeren yapıştırmaları terminale göndermeden önce inceleyin ve düzenleyin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem lại và chỉnh sửa nội dung dán nhiều dòng hoặc chứa chuỗi escape trước khi gửi vào terminal."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在发送多行或包含转义序列的粘贴内容到终端前，先检查并编辑。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在傳送多行或包含跳脫序列的貼上內容至終端機前，先檢視並編輯。"
+          }
+        }
+      }
+    },
+    "Pasting this text to the terminal may be dangerous because it looks like one or more commands may execute. You can edit the text below before pasting.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد يكون لصق هذا النص في الطرفية خطيراً لأنه يبدو أن أمراً واحداً أو أكثر قد يُنفَّذ. يمكنك تحرير النص أدناه قبل اللصق."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Einfügen dieses Texts ins Terminal kann gefährlich sein, da möglicherweise ein oder mehrere Befehle ausgeführt werden. Du kannst den Text unten vor dem Einfügen bearbeiten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasting this text to the terminal may be dangerous because it looks like one or more commands may execute. You can edit the text below before pasting."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar este texto en el terminal puede ser peligroso porque parece que podrían ejecutarse uno o varios comandos. Puedes editar el texto a continuación antes de pegarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coller ce texte dans le terminal peut être dangereux, car il semble qu’une ou plusieurs commandes puissent s’exécuter. Vous pouvez modifier le texte ci-dessous avant de coller."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menempel teks ini ke terminal mungkin berbahaya karena terlihat seperti satu atau beberapa perintah dapat dijalankan. Anda dapat mengedit teks di bawah sebelum menempel."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incollare questo testo nel terminale potrebbe essere pericoloso perché sembra che uno o più comandi possano essere eseguiti. Puoi modificare il testo qui sotto prima di incollarlo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1つ以上のコマンドが実行される可能性があるため、このテキストをターミナルにペーストするのは危険かもしれません。ペーストする前に下のテキストを編集できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하나 이상의 명령이 실행될 수 있어 이 텍스트를 터미널에 붙여넣는 것이 위험할 수 있습니다. 붙여넣기 전에 아래 텍스트를 편집할 수 있습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze tekst in de terminal plakken kan gevaarlijk zijn omdat het erop lijkt dat een of meer opdrachten kunnen worden uitgevoerd. Je kunt de onderstaande tekst bewerken voordat je plakt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colar este texto no terminal pode ser perigoso porque parece que um ou mais comandos podem ser executados. Você pode editar o texto abaixo antes de colar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставка этого текста в терминал может быть опасной, так как похоже, что выполнится одна или несколько команд. Вы можете отредактировать текст ниже перед вставкой."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การวางข้อความนี้ลงในเทอร์มินัลอาจเป็นอันตราย เนื่องจากดูเหมือนว่าคำสั่งหนึ่งคำสั่งหรือมากกว่าอาจทำงาน คุณสามารถแก้ไขข้อความด้านล่างก่อนวางได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir veya daha fazla komut çalışabilecek gibi göründüğünden bu metni terminale yapıştırmak tehlikeli olabilir. Yapıştırmadan önce aşağıdaki metni düzenleyebilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dán văn bản này vào terminal có thể nguy hiểm vì có vẻ như một hoặc nhiều lệnh sẽ được thực thi. Bạn có thể chỉnh sửa văn bản bên dưới trước khi dán."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将此文本粘贴到终端可能会有危险，因为它看起来可能会执行一条或多条命令。你可以在粘贴前编辑下方文本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將此文字貼上到終端機可能會很危險，因為它看起來可能會執行一或多個指令。你可以在貼上前編輯下方文字。"
+          }
+        }
+      }
+    },
+    "Pasting this text to the terminal may be dangerous because it looks like one or more commands may execute. This paste is too large to edit here; pasting sends the full original text.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد يكون لصق هذا النص في الطرفية خطيراً لأنه يبدو أن أمراً واحداً أو أكثر قد يُنفَّذ. هذا النص أكبر من أن يُحرَّر هنا؛ اللصق يرسل النص الأصلي كاملاً."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Einfügen dieses Texts ins Terminal kann gefährlich sein, da möglicherweise ein oder mehrere Befehle ausgeführt werden. Dieser Text ist zu groß zum Bearbeiten; beim Einfügen wird der vollständige Originaltext gesendet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasting this text to the terminal may be dangerous because it looks like one or more commands may execute. This paste is too large to edit here; pasting sends the full original text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar este texto en el terminal puede ser peligroso porque parece que podrían ejecutarse uno o varios comandos. Este texto es demasiado grande para editarlo aquí; al pegarlo se envía el texto original completo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coller ce texte dans le terminal peut être dangereux, car il semble qu’une ou plusieurs commandes puissent s’exécuter. Ce texte est trop volumineux pour être modifié ici ; le collage envoie le texte d’origine complet."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menempel teks ini ke terminal mungkin berbahaya karena terlihat seperti satu atau beberapa perintah dapat dijalankan. Tempelan ini terlalu besar untuk diedit di sini; menempel akan mengirim teks asli lengkap."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incollare questo testo nel terminale potrebbe essere pericoloso perché sembra che uno o più comandi possano essere eseguiti. Questo testo è troppo grande per essere modificato qui; incollando verrà inviato il testo originale completo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1つ以上のコマンドが実行される可能性があるため、このテキストをターミナルにペーストするのは危険かもしれません。サイズが大きすぎるためここでは編集できません。ペーストすると元の全文が送信されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하나 이상의 명령이 실행될 수 있어 이 텍스트를 터미널에 붙여넣는 것이 위험할 수 있습니다. 내용이 너무 커서 여기에서 편집할 수 없으며, 붙여넣으면 원본 전체가 전송됩니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze tekst in de terminal plakken kan gevaarlijk zijn omdat het erop lijkt dat een of meer opdrachten kunnen worden uitgevoerd. Deze tekst is te groot om hier te bewerken; plakken verzendt de volledige oorspronkelijke tekst."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colar este texto no terminal pode ser perigoso porque parece que um ou mais comandos podem ser executados. Este conteúdo é grande demais para editar aqui; colar envia o texto original completo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставка этого текста в терминал может быть опасной, так как похоже, что выполнится одна или несколько команд. Этот текст слишком велик для редактирования здесь; вставка отправит исходный текст целиком."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การวางข้อความนี้ลงในเทอร์มินัลอาจเป็นอันตราย เนื่องจากดูเหมือนว่าคำสั่งหนึ่งคำสั่งหรือมากกว่าอาจทำงาน ข้อความนี้ใหญ่เกินกว่าจะแก้ไขที่นี่ การวางจะส่งข้อความต้นฉบับทั้งหมด"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir veya daha fazla komut çalışabilecek gibi göründüğünden bu metni terminale yapıştırmak tehlikeli olabilir. Bu içerik burada düzenlenemeyecek kadar büyük; yapıştırmak orijinal metnin tamamını gönderir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dán văn bản này vào terminal có thể nguy hiểm vì có vẻ như một hoặc nhiều lệnh sẽ được thực thi. Nội dung này quá lớn để chỉnh sửa tại đây; dán sẽ gửi toàn bộ văn bản gốc."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将此文本粘贴到终端可能会有危险，因为它看起来可能会执行一条或多条命令。此内容过大，无法在此编辑；粘贴将发送完整的原始文本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將此文字貼上到終端機可能會很危險，因為它看起來可能會執行一或多個指令。此內容過大，無法在此編輯；貼上會傳送完整的原始文字。"
+          }
+        }
+      }
+    },
+    "Text to paste": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "النص المراد لصقه"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einzufügender Text"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text to paste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto para pegar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte à coller"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teks untuk ditempel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testo da incollare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペーストするテキスト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "붙여넣을 텍스트"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te plakken tekst"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto a colar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст для вставки"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้อความที่จะวาง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapıştırılacak metin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn bản cần dán"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要粘贴的文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要貼上的文字"
+          }
+        }
+      }
+    },
+    "Clipboard contents": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محتويات الحافظة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inhalt der Zwischenablage"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard contents"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenido del portapapeles"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenu du presse-papiers"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isi papan klip"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contenuto degli appunti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリップボードの内容"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클립보드 내용"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klembordinhoud"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conteúdo da área de transferência"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Содержимое буфера обмена"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เนื้อหาคลิปบอร์ด"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pano içeriği"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nội dung bảng nhớ tạm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板内容"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪貼簿內容"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

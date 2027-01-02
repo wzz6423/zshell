@@ -46,13 +46,19 @@ extension ZshellTerminalView {
         )
         self.controller = controller
         applyAppearance()
-        scrollSettingsObservation = Publishers.CombineLatest(
+        scrollSettingsObservation = Publishers.CombineLatest3(
             AppSettings.shared.$mouseScrollMultiplier.removeDuplicates(),
-            AppSettings.shared.$trackpadScrollMultiplier.removeDuplicates()
+            AppSettings.shared.$trackpadScrollMultiplier.removeDuplicates(),
+            AppSettings.shared.$confirmUnsafePaste.removeDuplicates()
         )
         .dropFirst()
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in self?.applyAppearance() }
+    }
+
+    func syncPasteProtectionConfigurationIfNeeded() {
+        guard appliedConfirmUnsafePaste != AppSettings.shared.confirmUnsafePaste else { return }
+        applyAppearance()
     }
 
     /// Reconfigures libghostty in place when appearance, font, or terminal
@@ -220,19 +226,19 @@ extension ZshellTerminalView {
             builder.withBackgroundOpacity(backgroundOpacity)
             // Terminal-program clipboard access via OSC 52, matching the
             // Ghostty app defaults: reads prompt the user per request
-            // (TerminalSession presents the confirmation sheet), writes
-            // are allowed so OSC 52 copy from remote tmux/vim works, and
-            // paste protection warns before pastes that look like they
-            // could execute commands. Never `allow` reads without a
-            // prompt — that lets any program whose output reaches the
-            // terminal, including a remote SSH host, silently exfiltrate
-            // the macOS clipboard through the PTY. Set explicitly so the
-            // wrapper's base config can never drift them. Cmd-C/Cmd-V are
-            // host-initiated and stay prompt-free (unless an unsafe paste
-            // trips protection).
+            // (TerminalSession presents the confirmation sheet) and writes
+            // are allowed so OSC 52 copy from remote tmux/vim works. Never
+            // `allow` reads without a prompt — that lets any program whose
+            // output reaches the terminal, including a remote SSH host,
+            // silently exfiltrate the macOS clipboard through the PTY.
+            // Paste protection follows `settings.confirmUnsafePaste` (default
+            // off). Set all three explicitly so the wrapper's base config
+            // can never drift them.
+            let confirmUnsafePaste = settings.confirmUnsafePaste
+            appliedConfirmUnsafePaste = confirmUnsafePaste
             builder.withCustom("clipboard-read", "ask")
             builder.withCustom("clipboard-write", "allow")
-            builder.withCustom("clipboard-paste-protection", "true")
+            builder.withCustom("clipboard-paste-protection", confirmUnsafePaste ? "true" : "false")
         }
     }
 
@@ -413,13 +419,20 @@ extension ZshellTerminalView: TerminalSurfaceClipboardConfirmationDelegate {
         case .osc52Read: kind = .programRead
         }
         let generation = inputGeneration
-        guard kind != .unsafePaste || !isReadOnly else { request.deny(); return }
+        if kind == .unsafePaste {
+            guard !isReadOnly else { request.deny(); return }
+            guard AppSettings.shared.confirmUnsafePaste else { request.approve(); return }
+        }
         events?.terminalDidRequestClipboardConfirmation(
-            TerminalClipboardRequest(kind: kind, contents: request.contents) { [weak self] approved in
-                if approved, let self,
+            TerminalClipboardRequest(kind: kind, contents: request.contents) { [weak self] approvedText in
+                if let approvedText, let self,
                     kind != .unsafePaste || !self.isReadOnly && self.inputGeneration == generation
                 {
-                    request.approve()
+                    if kind == .unsafePaste {
+                        if approvedText.isEmpty { request.deny() } else { request.approve(with: approvedText) }
+                    } else {
+                        request.approve()
+                    }
                 } else {
                     request.deny()
                 }

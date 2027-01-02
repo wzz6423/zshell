@@ -535,6 +535,7 @@ struct SettingsReloadTests {
             terminal.preserve-sessions = true
             terminal.confirm-close = true
             terminal.confirm-worktree-on-close = true
+            terminal.confirm-unsafe-paste = true
             terminal.copy-on-select = false
             terminal.remote-paste-upload = false
             terminal.remote-drop-upload = false
@@ -618,6 +619,7 @@ struct SettingsReloadTests {
         check(settings.focusFollowsMouse && !settings.isAtDefaults, "pointer focus imports and changes default state")
         check(settings.confirmTerminalClose, "terminal close confirmation imports")
         check(settings.confirmWorktreeOnClose, "worktree close confirmation imports")
+        check(settings.confirmUnsafePaste, "unsafe paste confirmation imports")
         check(!settings.remotePasteUpload && !settings.remoteDropUpload, "import applies both remote upload preferences")
         check(settings.diffWrapLines, "diff line wrapping imports through production settings")
         check(settings.terminalRightClickAction == .paste, "right-click action survives the full settings round trip")
@@ -776,6 +778,7 @@ struct SettingsReloadTests {
         check(!settings.focusFollowsMouse, "pointer focus resets on external config reload")
         check(!settings.confirmTerminalClose, "omitted terminal close confirmation defaults to off on reload")
         check(!settings.confirmWorktreeOnClose, "omitted worktree close confirmation defaults to off on reload")
+        check(!settings.confirmUnsafePaste, "omitted unsafe paste confirmation defaults to off on reload")
         check(settings.remotePasteUpload && settings.remoteDropUpload, "omitted remote upload preferences restore compatible defaults")
         check(
             !settings.browserAccessEnabled && settings.browserAccessInterface == "loopback" && settings.browserAccessPort == 7443,
@@ -836,6 +839,14 @@ struct SettingsReloadTests {
             "worktree close confirmation persists")
         settings.resetToDefaults()
         check(!settings.confirmWorktreeOnClose, "reset disables worktree close confirmation")
+        settings.confirmUnsafePaste = true
+        check(!settings.isAtDefaults, "unsafe paste confirmation enables reset")
+        check(
+            TOML.parseStrictly(text: settings.serializedConfig()).values["terminal.confirm-unsafe-paste"] == .bool(true),
+            "unsafe paste confirmation persists"
+        )
+        settings.resetToDefaults()
+        check(!settings.confirmUnsafePaste, "reset disables unsafe paste confirmation")
         settings.browserAccessEnabled = true
         check(!settings.isAtDefaults, "browser access enables reset")
         settings.resetToDefaults()

@@ -285,12 +285,37 @@ import ObjectiveC.runtime
         try buffer(historicalSelection)
         try check(surface.readSelectedText() == historicalSelection, "pasting preserves the original scrollback selection")
         try select("echo 'first'\necho 'second'")
+        try check(!settings.confirmUnsafePaste, "unsafe-paste confirmation defaults to off")
+        try invokeFocused(surface: surface, window: window)
+        try buffer("echo 'first'\necho 'second'")
+        try check(window.attachedSheet == nil, "multiline selection pastes directly when confirmation is off")
+        control("\u{12}", in: surface)
+        try buffer("")
+        settings.confirmUnsafePaste = true
+        defer { settings.confirmUnsafePaste = false }
+        try select("echo 'first'\necho 'second'")
         try invokeFocused(surface: surface, window: window)
         try decide(false)
         try buffer("")
         try invokeFocused(surface: surface, window: window)
         try decide(true)
         try buffer("echo 'first'\necho 'second'")
+        control("\u{12}", in: surface)
+        try buffer("")
+        try select("echo 'orig'\necho 'two'")
+        try invokeFocused(surface: surface, window: window)
+        try wait("editable unsafe-paste sheet opens") { window.attachedSheet != nil }
+        guard let editSheet = window.attachedSheet,
+            let pasteEditor = findTextView("unsafe-paste-editor", in: editSheet.contentView!)
+        else { throw failure("unsafe-paste editor missing") }
+        try check(pasteEditor.isEditable && pasteEditor.string == "echo 'orig'\necho 'two'", "editor loads original multiline selection")
+        pasteEditor.string = "echo 'edited'"
+        pasteEditor.didChangeText()
+        findButton("Paste", in: editSheet.contentView!)!.performClick(nil)
+        try wait("edited unsafe-paste sheet closes") { window.attachedSheet == nil }
+        if !gui { window.makeFirstResponder(surface) }
+        pump(0.15)
+        try buffer("echo 'edited'")
         try select("echo 'disabled pending'\necho 'approval'")
         try invokeFocused(surface: surface, window: window)
         try wait("Paste Selection confirmation opens before disabling") { window.attachedSheet != nil }
@@ -491,6 +516,12 @@ import ObjectiveC.runtime
     private static func findButton(_ title: String, in view: NSView) -> NSButton? {
         if let button = view as? NSButton, button.title == title { return button }
         for child in view.subviews { if let button = findButton(title, in: child) { return button } }
+        return nil
+    }
+
+    private static func findTextView(_ identifier: String, in view: NSView) -> NSTextView? {
+        if let textView = view as? NSTextView, textView.identifier?.rawValue == identifier { return textView }
+        for child in view.subviews { if let textView = findTextView(identifier, in: child) { return textView } }
         return nil
     }
 

@@ -61,8 +61,8 @@ final class TerminalPasteSelectionController: NSObject, NSMenuItemValidation {
         let connection = session.remoteConnection
         let remoteGeneration = connection?.pasteGeneration
         let target = session.remotePasteTarget
-        let paste = { @MainActor @Sendable [weak session, weak surface, weak window] in
-            guard let session, let surface, let window,
+        let paste = { @MainActor @Sendable [weak session, weak surface, weak window] (payload: String) in
+            guard !payload.isEmpty, let session, let surface, let window,
                 AppSettings.shared.isCommandEnabled(.pasteSelection),
                 NSApp.modalWindow == nil, NSApp.keyWindow === window, window.attachedSheet == nil,
                 surface.window === window, surface.hasEffectiveTerminalFocus,
@@ -73,16 +73,18 @@ final class TerminalPasteSelectionController: NSObject, NSMenuItemValidation {
                 connection?.pasteGeneration == remoteGeneration,
                 connection == nil || connection?.status.state == .connected && connection?.isActiveClient == true
             else { return }
-            surface.sendPaste(text)
+            surface.sendPaste(payload)
         }
-        if TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text) {
+        if AppSettings.shared.confirmUnsafePaste, TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text) {
             session.terminalDidRequestClipboardConfirmation(
-                TerminalClipboardRequest(kind: .unsafePaste, contents: text) { approved in
+                TerminalClipboardRequest(kind: .unsafePaste, contents: text) { approvedText in
                     // AppKit restores the original responder after the sheet's completion.
-                    if approved { DispatchQueue.main.async(execute: paste) }
+                    if let approvedText, !approvedText.isEmpty {
+                        DispatchQueue.main.async { paste(approvedText) }
+                    }
                 })
         } else {
-            paste()
+            paste(text)
         }
     }
 }

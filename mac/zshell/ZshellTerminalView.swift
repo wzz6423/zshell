@@ -60,6 +60,7 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
     var lastCommandRevision: UInt64?
     var ghosttyController: TerminalController?
     var scrollSettingsObservation: AnyCancellable?
+    var appliedConfirmUnsafePaste = false
     private(set) var logContentRevision: UInt64 = 0
     private var viewportScrollRevision: UInt64 = 0
     /// True between `findSelection()` and Ghostty's `start_search(needle)` report.
@@ -1065,12 +1066,16 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
             return
         }
         if aiInputEditor.hasSelection, let text = NSPasteboard.general.string(forType: .string) {
-            if TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text) {
+            if AppSettings.shared.confirmUnsafePaste,
+                TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text)
+            {
                 let generation = inputGeneration
                 events?.terminalDidRequestClipboardConfirmation(
-                    TerminalClipboardRequest(kind: .unsafePaste, contents: text) { [weak self] approved in
-                        guard approved, let self, !self.isReadOnly, self.inputGeneration == generation else { return }
-                        self.pasteAIInput(text)
+                    TerminalClipboardRequest(kind: .unsafePaste, contents: text) { [weak self] approvedText in
+                        guard let approvedText, !approvedText.isEmpty, let self,
+                            !self.isReadOnly, self.inputGeneration == generation
+                        else { return }
+                        self.pasteAIInput(approvedText)
                     }
                 )
             } else {
@@ -1082,20 +1087,26 @@ final class ZshellTerminalView: AppTerminalView, TerminalBackendSurface {
         if TerminalBroadcastController.shared.isBroadcasting(from: self),
             let text = AlacrittyTerminalView.pasteboardString(from: NSPasteboard.general), !text.isEmpty
         {
-            if TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text) {
+            if AppSettings.shared.confirmUnsafePaste,
+                TerminalClipboardRequest.requiresUnsafePasteConfirmation(for: text)
+            {
                 let generation = inputGeneration
                 events?.terminalDidRequestClipboardConfirmation(
-                    TerminalClipboardRequest(kind: .unsafePaste, contents: text) { [weak self] approved in
-                        guard approved, let self, !self.isReadOnly, self.inputGeneration == generation else { return }
-                        self.pasteAIInput(text)
+                    TerminalClipboardRequest(kind: .unsafePaste, contents: text) { [weak self] approvedText in
+                        guard let approvedText, !approvedText.isEmpty, let self,
+                            !self.isReadOnly, self.inputGeneration == generation
+                        else { return }
+                        self.pasteAIInput(approvedText)
                     }
                 )
                 return
             }
+            syncPasteProtectionConfigurationIfNeeded()
             super.paste(sender)
             TerminalBroadcastController.shared.broadcastPaste(text, from: self)
             return
         }
+        syncPasteProtectionConfigurationIfNeeded()
         super.paste(sender)
     }
 

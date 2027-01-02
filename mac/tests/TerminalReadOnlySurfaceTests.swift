@@ -181,6 +181,7 @@ import GhosttyTerminal
         try check(!surface.isReadOnly, "fresh surface starts editable")
         _ = surface.sendText("editable")
         try wait("editable surface writes real PTY input") { String(decoding: bytes(), as: UTF8.self).contains("editable") }
+        settings.confirmUnsafePaste = true
         clipboardText("late-approval\n")
         NSApp.sendAction(#selector(NSText.paste(_:)), to: surface, from: nil)
         try wait("real unsafe paste requests approval before writing") { !events.confirmations.isEmpty }
@@ -188,6 +189,7 @@ import GhosttyTerminal
         surface.isReadOnly = true
         surface.isReadOnly = false
         try blocked("unlock cannot revive an earlier unsafe-paste approval") { pendingPaste.approve() }
+        settings.confirmUnsafePaste = false
         surface.isReadOnly = true
         try blocked("raw text, paste, Return and queued submit are rejected") {
             try check(!surface.sendText("blocked"), "sendText reports rejection")

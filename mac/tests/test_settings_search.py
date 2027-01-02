@@ -81,6 +81,7 @@ CONFIGURATION_ITEMS = {
     "terminal.confirm-close": ("terminal", "Ask before closing terminal panes", ""),
     "terminal.confirm-worktree-on-close": ("terminal", "Ask about worktrees when closing tabs", ""),
     "terminal.copy-on-select": ("terminal", "Copy on select", "Input"),
+    "terminal.confirm-unsafe-paste": ("terminal", "Ask before pasting unsafe text", "Input"),
     "terminal.remote-paste-upload": ("terminal", "Upload copied files and images", "Remote files"),
     "terminal.remote-drop-upload": ("terminal", "Upload dropped files", "Remote files"),
     "terminal.right-click-action": ("terminal", "Right-click action", "Input"),
@@ -125,6 +126,8 @@ DESCRIPTION_ITEMS = {
     "When a command finishes, send the next entry at an empty prompt in the original zsh shell. Send Now is available with automatic sending on or off.":
         ("terminal", "Send queued prompts automatically", "Prompt Queue"),
     "Changes apply to new zsh terminals.": ("terminal", "Long-running commands", "Notifications"),
+    "Review and edit multiline or escape-sequence pastes before sending them to the terminal.":
+        ("terminal", "Ask before pasting unsafe text", "Input"),
     "Lets agents delegate work and coordinate across Zshell panes": ("automation", "AI", ""),
     "Install Homebrew, then click Refresh to enable one-click installation.":
         ("recommendations", "Homebrew", "Manage Tools"),
