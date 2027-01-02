@@ -289,6 +289,65 @@ print("ok")
       expect(homeWins.stderr.toString()).toContain("home-cargo-selected");
     } finally { rmSync(dir, { recursive: true }); }
   }, { timeout: 30_000 });
+  test("build-alacritty-bridge.sh guards rustup fallback and prepends rustup toolchain before rustc check", () => {
+    const script = resolve(import.meta.dir, "build-alacritty-bridge.sh");
+    const dir = mkdtempSync(join(tmpdir(), "zshell-alacritty-bridge-build-test-"));
+    try {
+      const bin = join(dir, "bin");
+      const toolchainBin = join(dir, "toolchain/bin");
+      const home = join(dir, "home");
+      const srcRoot = join(dir, "mac");
+      const tempDir = join(dir, "tmp");
+      const productsDir = join(dir, "products");
+      const targetLibDir = join(dir, "target-libdir");
+      for (const path of [bin, toolchainBin, home, join(srcRoot, "Vendor/alacritty-bridge/src"), tempDir, productsDir, targetLibDir]) {
+        mkdirSync(path, { recursive: true });
+      }
+      writeFileSync(join(srcRoot, "Vendor/alacritty-bridge/Cargo.toml"), "");
+      writeFileSync(join(srcRoot, "Vendor/alacritty-bridge/Cargo.lock"), "");
+
+      const writeStub = (directory: string, name: string, body: string) => {
+        writeFileSync(join(directory, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      };
+      const baseEnv = {
+        HOME: home,
+        PATH: `${bin}:/usr/bin:/bin`,
+        SRCROOT: srcRoot,
+        BUILT_PRODUCTS_DIR: productsDir,
+        TARGET_TEMP_DIR: tempDir,
+        ARCHS: "arm64",
+      };
+
+      // Unconfigured rustup falls back to rustc target-libdir and reaches cargo.
+      writeStub(bin, "rustup", "exit 1");
+      writeStub(bin, "cargo", 'echo "bridge-cargo-selected" >&2\nexit 42');
+      writeStub(bin, "rustc", `if [ "$1" = "--print" ] && [ "$2" = "sysroot" ]; then echo /nonexistent; exit 0; fi\nif [ "$1" = "--print" ] && [ "$2" = "target-libdir" ]; then echo "${targetLibDir}"; exit 0; fi\nexit 1`);
+      const unconfiguredFallback = Bun.spawnSync(["zsh", script], { env: baseEnv, stdout: "pipe", stderr: "pipe" });
+      expect(unconfiguredFallback.exitCode).toBe(42);
+      expect(unconfiguredFallback.stderr.toString()).toContain("bridge-cargo-selected");
+
+      // Unconfigured rustup with a missing target suggests installing a toolchain.
+      writeStub(bin, "rustc", 'if [ "$1" = "--print" ] && [ "$2" = "sysroot" ]; then echo /nonexistent; exit 0; fi\nexit 1');
+      const unconfiguredMissing = Bun.spawnSync(["zsh", script], { env: baseEnv, stdout: "pipe", stderr: "pipe" });
+      expect(unconfiguredMissing.exitCode).not.toBe(0);
+      expect(unconfiguredMissing.stderr.toString()).toContain("Rust target aarch64-apple-darwin is not installed. Install a Rust toolchain that includes aarch64-apple-darwin.");
+
+      // Active rustup toolchain missing target suggests rustup target add, even if rustc has a target libdir.
+      rmSync(join(bin, "rustc"));
+      writeStub(toolchainBin, "cargo", 'echo "rustup-cargo-selected" >&2\nexit 42');
+      writeStub(toolchainBin, "rustc", `if [ "$1" = "--print" ] && [ "$2" = "sysroot" ]; then echo /nonexistent; exit 0; fi\nif [ "$1" = "--print" ] && [ "$2" = "target-libdir" ]; then echo "${targetLibDir}"; exit 0; fi\nexit 1`);
+      writeStub(bin, "rustup", `if [ "$1" = "which" ] && [ "$2" = "cargo" ]; then echo "${join(toolchainBin, "cargo")}"; exit 0; fi\nexit 1`);
+      const rustupMissing = Bun.spawnSync(["zsh", script], { env: baseEnv, stdout: "pipe", stderr: "pipe" });
+      expect(rustupMissing.exitCode).not.toBe(0);
+      expect(rustupMissing.stderr.toString()).toContain("Rust target aarch64-apple-darwin is not installed. Run: rustup target add aarch64-apple-darwin");
+
+      // rustc exists only beside `rustup which cargo`, proving PATH is prepended before checking rustc.
+      writeStub(bin, "rustup", `if [ "$1" = "which" ] && [ "$2" = "cargo" ]; then echo "${join(toolchainBin, "cargo")}"; exit 0; fi\nif [ "$1" = "target" ] && [ "$2" = "list" ]; then echo "aarch64-apple-darwin"; exit 0; fi\nexit 1`);
+      const toolchainOnlyRustc = Bun.spawnSync(["zsh", script], { env: baseEnv, stdout: "pipe", stderr: "pipe" });
+      expect(toolchainOnlyRustc.exitCode).toBe(42);
+      expect(toolchainOnlyRustc.stderr.toString()).toContain("rustup-cargo-selected");
+    } finally { rmSync(dir, { recursive: true }); }
+  }, { timeout: 30_000 });
 });
 
 // The real lipo and codesign calls can exceed Bun's default timeout on macOS runners.
