@@ -634,6 +634,11 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
     private var observations: [AnyCancellable] = []
     private var reloadScheduled = false
     private var lastTableWidth: CGFloat = 0
+    // Keyed by monotonic BrowserConsoleEntry.id and invalidated whenever rounded column width changes.
+    private var cachedRowHeights: [UInt64: CGFloat] = [:]
+    private var cachedHeightWidth: Int = 0
+    private(set) var rowHeightMeasurementCount = 0
+    private(set) var tableReloadCount = 0
 
     var isShown: Bool { popover.isShown }
     var visibleEntriesCount: Int { filteredEntries.count }
@@ -785,7 +790,10 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
         if abs(width - lastTableWidth) > 1 {
             lastTableWidth = width
             contentColumn.width = width
-            tableView.reloadData()
+            cachedRowHeights.removeAll()
+            if popover.isShown {
+                performTableReload()
+            }
         }
     }
 
@@ -868,18 +876,27 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
         clearButton.title = String(localized: "Clear")
         clearButton.toolTip = clearButton.title
         updateStatusAndButtons()
-        tableView.reloadData()
+        // Closed popovers always refresh and reload on reopen (popoverWillShow / toggle).
+        if popover.isShown {
+            performTableReload()
+        }
     }
 
     func reloadData() {
         guard let browser else {
             filteredEntries = []
-            tableView.reloadData()
+            cachedRowHeights.removeAll()
+            performTableReload()
             updateStatusAndButtons()
             return
         }
         filteredEntries = browser.consoleLog.entries(matching: currentFilter)
-        tableView.reloadData()
+        if browser.consoleLog.entries.isEmpty {
+            cachedRowHeights.removeAll()
+        } else if cachedRowHeights.count > BrowserConsoleLog.maximumEntries * 2 {
+            pruneRowHeightCache()
+        }
+        performTableReload()
         updateStatusAndButtons()
     }
 
@@ -891,13 +908,27 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
         guard filteredEntries.indices.contains(row) else { return 44 }
         let entry = filteredEntries[row]
         let width = max(140, contentColumn.width - 24)
+        let widthKey = Int(width.rounded())
+        if cachedHeightWidth != widthKey {
+            cachedRowHeights.removeAll()
+            cachedHeightWidth = widthKey
+        }
+        if let cached = cachedRowHeights[entry.id] {
+            return cached
+        }
+        rowHeightMeasurementCount += 1
         let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         let textRect = (entry.message as NSString).boundingRect(
             with: NSSize(width: width, height: 320),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: font]
         )
-        return min(340, max(44, ceil(textRect.height) + 30))
+        let height = min(340, max(44, ceil(textRect.height) + 30))
+        cachedRowHeights[entry.id] = height
+        if cachedRowHeights.count > BrowserConsoleLog.maximumEntries * 2 {
+            pruneRowHeightCache()
+        }
+        return height
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -920,6 +951,10 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
         reloadData()
     }
 
+    func popoverDidClose(_ notification: Notification) {
+        reloadScheduled = false
+    }
+
     private func bindObservations() {
         observations.removeAll()
         if let browser {
@@ -939,12 +974,27 @@ final class BrowserConsolePopoverController: NSViewController, NSTableViewDataSo
         }.store(in: &observations)
     }
 
+    private func performTableReload() {
+        tableReloadCount += 1
+        tableView.reloadData()
+    }
+
+    private func pruneRowHeightCache() {
+        guard let browser else {
+            cachedRowHeights.removeAll()
+            return
+        }
+        let liveIDs = Set(browser.consoleLog.entries.map(\.id))
+        cachedRowHeights = cachedRowHeights.filter { liveIDs.contains($0.key) }
+    }
+
     private func scheduleReload() {
-        guard !reloadScheduled else { return }
+        guard popover.isShown, !reloadScheduled else { return }
         reloadScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.reloadScheduled = false
+            guard self.popover.isShown else { return }
             self.reloadData()
         }
     }

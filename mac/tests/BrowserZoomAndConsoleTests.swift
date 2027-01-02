@@ -378,7 +378,8 @@ struct BrowserZoomAndConsoleTests {
         try check(project.agentContextDraft.text.contains("boom failure"), "Draft contains console error message")
         try check(project.agentContextDraft.sources.last?.kind == .browserConsole, "Draft source kind is .browserConsole")
 
-        // AppLocalization.didChange refreshes popover controls immediately.
+        // AppLocalization.didChange refreshes popover controls immediately without reloading a closed table.
+        let reloadsBeforeLocalization = popoverController.tableReloadCount
         AppLocalization.apply(.simplifiedChinese)
         NotificationCenter.default.post(name: AppLocalization.didChange, object: nil)
         try await Task.sleep(for: .milliseconds(30))
@@ -390,12 +391,95 @@ struct BrowserZoomAndConsoleTests {
         NotificationCenter.default.post(name: AppLocalization.didChange, object: nil)
         try await Task.sleep(for: .milliseconds(30))
         try check(popoverController.copyButton.title == "Copy", "Copy button restored to en")
+        try check(
+            popoverController.tableReloadCount == reloadsBeforeLocalization,
+            "Closed popover skips table reloads on localization changes")
 
         // Clear resets log and displays empty state.
         popoverController.setFilter(.all)
         popoverController.clearLog()
         try check(log.entries.isEmpty && popoverController.visibleEntriesCount == 0, "Clear empties console log and table")
         try check(popoverController.emptyStateLabel.stringValue == "No console messages", "Empty state label displayed after Clear")
+
+        // Offscreen console bursts must not reload or measure heights while the popover is closed.
+        try check(!popoverController.isShown, "Popover starts closed for offscreen reload checks")
+        let reloadsBeforeBurst = popoverController.tableReloadCount
+        let measurementsBeforeBurst = popoverController.rowHeightMeasurementCount
+        for index in 0 ..< BrowserConsoleLog.maximumEntries {
+            log.append(
+                level: index.isMultiple(of: 3) ? .error : .log,
+                message: "burst line 1 (#\(index))\nburst line 2 with wrapping details\nburst line 3"
+            )
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        await drainMainQueue()
+        try check(
+            popoverController.tableReloadCount == reloadsBeforeBurst,
+            "Closed popover skips table reloads across 200 incoming multiline entries")
+        try check(
+            popoverController.rowHeightMeasurementCount == measurementsBeforeBurst,
+            "Closed popover skips row height measurements across 200 incoming multiline entries")
+
+        // Reopening syncs all buffered entries.
+        popoverController.popoverWillShow(Notification(name: NSPopover.willShowNotification, object: popoverController.popover))
+        try check(popoverController.visibleEntriesCount == 200, "popoverWillShow syncs all 200 buffered entries")
+
+        // Row height caching avoids re-measuring unchanged rows and invalidates on column width changes.
+        guard let contentColumn = popoverController.tableView.tableColumns.first else {
+            throw failure("Missing browser console content column")
+        }
+        contentColumn.width = 440
+        let measurementsBeforeInitialPass = popoverController.rowHeightMeasurementCount
+        for row in 0 ..< popoverController.visibleEntriesCount {
+            _ = popoverController.tableView(popoverController.tableView, heightOfRow: row)
+        }
+        let initialMeasurements = popoverController.rowHeightMeasurementCount - measurementsBeforeInitialPass
+        try check(initialMeasurements == 200, "Initial height pass measures all 200 rows (got \(initialMeasurements))")
+
+        log.append(level: .warn, message: "incremental multiline entry\nsecond line for measurement")
+        popoverController.reloadData()
+        try check(popoverController.visibleEntriesCount == 200, "Ring buffer remains capped at 200 after incremental append")
+        let measurementsBeforeIncrementalPass = popoverController.rowHeightMeasurementCount
+        for row in 0 ..< popoverController.visibleEntriesCount {
+            _ = popoverController.tableView(popoverController.tableView, heightOfRow: row)
+        }
+        let incrementalMeasurements = popoverController.rowHeightMeasurementCount - measurementsBeforeIncrementalPass
+        try check(
+            incrementalMeasurements <= 1,
+            "Appending 1 entry measures at most 1 new row (got \(incrementalMeasurements))")
+
+        contentColumn.width = 240
+        let measurementsBeforeWidthChange = popoverController.rowHeightMeasurementCount
+        for row in 0 ..< popoverController.visibleEntriesCount {
+            _ = popoverController.tableView(popoverController.tableView, heightOfRow: row)
+        }
+        let widthChangeMeasurements = popoverController.rowHeightMeasurementCount - measurementsBeforeWidthChange
+        try check(
+            widthChangeMeasurements == 200,
+            "Changing column width invalidates row height cache (got \(widthChangeMeasurements))")
+
+        // Showing the popover resumes coalesced live reloads, and closing stops them again.
+        if let anchorView = browser.webView.hostContainer, anchorView.window != nil {
+            popoverController.popover.animates = false
+            defer {
+                popoverController.dismiss()
+                popoverController.popover.animates = true
+            }
+            popoverController.popover.show(relativeTo: NSRect(x: 0, y: 0, width: 10, height: 10), of: anchorView, preferredEdge: .minY)
+            try await wait { popoverController.isShown }
+            let reloadsWhileShown = popoverController.tableReloadCount
+            log.append(level: .error, message: "live while open")
+            try await wait { popoverController.tableReloadCount > reloadsWhileShown }
+            popoverController.dismiss()
+            try await wait { !popoverController.isShown }
+            let reloadsAfterClose = popoverController.tableReloadCount
+            log.append(level: .error, message: "quiet after close")
+            try await Task.sleep(for: .milliseconds(30))
+            await drainMainQueue()
+            try check(
+                popoverController.tableReloadCount == reloadsAfterClose,
+                "Closing popover stops subsequent background reloads")
+        }
     }
 
     @MainActor
@@ -515,6 +599,17 @@ struct BrowserZoomAndConsoleTests {
 
     private static func failure(_ message: String) -> NSError {
         NSError(domain: "BrowserZoomAndConsoleTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    @MainActor private static func drainMainQueue() async {
+        // Two hops flush Combine receive(on: .main) and any follow-up DispatchQueue.main.async reload.
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                DispatchQueue.main.async {
+                    continuation.resume()
+                }
+            }
+        }
     }
 
     @MainActor private static func wait(line: Int = #line, _ condition: () -> Bool) async throws {
