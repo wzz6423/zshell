@@ -160,7 +160,8 @@ struct GitPullRequestCreationTests {
         let bin = try makeFakeGH(at: root, name: "guards-ok", script: "exit 0")
 
         // Remote repository guard.
-        if case .failure(.remoteRepository) = GitPullRequestCreation.prepare(in: repo.path, isRemote: true, environment: testEnv(binDir: bin))
+        if case .failure(.remoteRepository) = GitPullRequestCreation.prepare(
+            in: repo.path, isRemote: true, environment: testEnv(binDir: bin))
         {
             check(true, "remote repo rejected")
         } else {
@@ -239,11 +240,13 @@ struct GitPullRequestCreationTests {
         mustGit(["add", "x.txt"], in: featureRepo.repo)
         mustGit(["commit", "-m", "unauth change"], in: featureRepo.repo)
         let unauthBin = try makeFakeGH(at: root, name: "unauth", script: "exit 1")
-        guard case .success(let unauthDraft) = GitPullRequestCreation.prepare(
-            in: featureRepo.repo.path,
-            environment: testEnv(binDir: unauthBin),
-            locate: { env in ProcessRunner.resolveExecutable("gh", environment: env) }
-        ) else {
+        guard
+            case .success(let unauthDraft) = GitPullRequestCreation.prepare(
+                in: featureRepo.repo.path,
+                environment: testEnv(binDir: unauthBin),
+                locate: { env in ProcessRunner.resolveExecutable("gh", environment: env) }
+            )
+        else {
             check(false, "prepare succeeds with unauthenticated gh")
             return
         }
@@ -331,11 +334,13 @@ struct GitPullRequestCreationTests {
         GitProxy.update(enabled: true, address: "http://127.0.0.1:7897")
         defer { GitProxy.update(enabled: false, address: GitProxy.defaultAddress) }
 
-        guard case .success(let draft) = GitPullRequestCreation.prepare(
-            in: repo.path,
-            environment: testEnv(binDir: bin),
-            locate: { env in ProcessRunner.resolveExecutable("gh", environment: env) }
-        ) else {
+        guard
+            case .success(let draft) = GitPullRequestCreation.prepare(
+                in: repo.path,
+                environment: testEnv(binDir: bin),
+                locate: { env in ProcessRunner.resolveExecutable("gh", environment: env) }
+            )
+        else {
             check(false, "prepare succeeds on happy-repo")
             return
         }
@@ -545,7 +550,9 @@ struct GitPullRequestCreationTests {
                 !$0.isEditable && $0.stringValue.contains(substring)
             }
         }
-        pump(until: { findLabel(containing: "example/sheet-repo · feat/sheet-test → main") != nil }, "header renders repo and branch comparison")
+        pump(
+            until: { findLabel(containing: "example/sheet-repo · feat/sheet-test → main") != nil },
+            "header renders repo and branch comparison")
 
         check(findLabel(containing: "2 uncommitted changes") != nil, "uncommitted changes notice displayed")
         let pushCheckbox = findButton("Push branch to origin")!
@@ -644,9 +651,10 @@ struct GitPullRequestCreationTests {
         bar.update(directory: "/tmp/fixture", fontScale: 1)
         // Drive the bar's internal state? The real model probes /tmp/fixture (not a repo -> .hidden).
         // Verify initial narrow-safe layout and menu item registration without mutating private state.
-        let hasCreateMenuItem = bar.menu?.items.contains {
-            ($0.representedObject as? AppCommand) == .gitCreatePullRequest
-        } == true
+        let hasCreateMenuItem =
+            bar.menu?.items.contains {
+                ($0.representedObject as? AppCommand) == .gitCreatePullRequest
+            } == true
         check(hasCreateMenuItem, "PR bar context menu includes Create Pull Request")
         check(bar.createButton.accessibilityRole() == .button, "PR bar create button exposes button role")
         bar.frame = NSRect(x: 0, y: 0, width: 162, height: 23)

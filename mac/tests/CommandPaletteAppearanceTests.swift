@@ -213,6 +213,7 @@ extension PaletteCommand {
     static func gitStashCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func gitCommitCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
     static func gitHunkCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
+    static func gitPullRequestCommands(for manager: TerminalManager) -> [PaletteCommand] { [] }
 }
 
 enum TerminalFontZoomController {
