@@ -1,10 +1,25 @@
 import Foundation
 
 nonisolated enum SessionWorktreeSetup {
-    enum Configuration: Equatable {
+    struct Config: Equatable, Sendable {
+        let setupCommand: String?
+        let copyFiles: [String]
+    }
+
+    enum Configuration: Equatable, Sendable {
         case absent
         case invalid
-        case command(String)
+        case configured(Config)
+
+        var setupCommand: String? {
+            if case .configured(let config) = self { return config.setupCommand }
+            return nil
+        }
+
+        var copyFiles: [String] {
+            if case .configured(let config) = self { return config.copyFiles }
+            return []
+        }
     }
 
     struct Approval {
@@ -86,20 +101,173 @@ nonisolated enum SessionWorktreeSetup {
         return parse(blob.stdout)
     }
 
-    private static func parse(_ text: String) -> Configuration {
+    /// Strictly parses `.zshell/worktree.toml` accepting `setup = "..."`,
+    /// `copy_files = ["...", ...]`, or both, with no unknown or duplicate keys.
+    static func parse(_ text: String) -> Configuration {
         let content = text.first == "\u{FEFF}" ? text.dropFirst() : text[...]
-        let assignments = content.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-        guard !assignments.isEmpty else { return .absent }
-        let parsed = TOML.parseStrictly(text: text, allowsLegacyEscapes: false)
-        guard assignments.count == 1, parsed.malformed == nil,
-            let command = parsed.values["setup"]?.string,
-            !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            !command.unicodeScalars.contains(where: {
-                CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\t"
-            })
-        else { return .invalid }
-        return .command(command)
+        var parser = ConfigParser(String(content))
+        return parser.parse()
+    }
+
+    private struct ConfigParser {
+        private let characters: [Character]
+        private var offset = 0
+
+        init(_ text: String) {
+            self.characters = Array(text)
+        }
+
+        private var current: Character? {
+            offset < characters.count ? characters[offset] : nil
+        }
+
+        private mutating func advance() {
+            offset += 1
+        }
+
+        private mutating func skipHorizontalWhitespace() {
+            while let ch = current, ch == " " || ch == "\t" {
+                advance()
+            }
+        }
+
+        private mutating func skipComment() {
+            guard current == "#" else { return }
+            while let ch = current, !isNewline(ch) {
+                advance()
+            }
+        }
+
+        private mutating func skipWhitespaceAndComments(newlines: Bool) {
+            while let ch = current {
+                if ch == " " || ch == "\t" || (newlines && isNewline(ch)) {
+                    advance()
+                } else if ch == "#" {
+                    skipComment()
+                } else {
+                    break
+                }
+            }
+        }
+
+        private func isNewline(_ ch: Character) -> Bool {
+            ch == "\n" || ch == "\r\n" || ch == "\r"
+        }
+
+        private mutating func parseIdentifier() -> String? {
+            var key = ""
+            while let ch = current, ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_" || ch == "-") {
+                key.append(ch)
+                advance()
+            }
+            return key.isEmpty ? nil : key
+        }
+
+        // Uses the same strict escape rules as `TOML.parseStrictly(..., allowsLegacyEscapes: false)`.
+        private mutating func parseBasicString() -> String? {
+            guard current == "\"" else { return nil }
+            advance()
+            var result = ""
+            while let ch = current {
+                advance()
+                if ch == "\"" {
+                    return result
+                }
+                if isNewline(ch) {
+                    return nil
+                }
+                if ch == "\\" {
+                    guard let escaped = current else { return nil }
+                    advance()
+                    switch escaped {
+                    case "n": result.append("\n")
+                    case "r": result.append("\r")
+                    case "t": result.append("\t")
+                    case "\\", "\"": result.append(escaped)
+                    default: return nil
+                    }
+                } else {
+                    result.append(ch)
+                }
+            }
+            return nil
+        }
+
+        private mutating func parseStringArray() -> [String]? {
+            guard current == "[" else { return nil }
+            advance()
+            var items: [String] = []
+            var expectsValue = false
+            skipWhitespaceAndComments(newlines: true)
+            while let ch = current {
+                if ch == "]" {
+                    advance()
+                    return items
+                }
+                guard let value = parseBasicString() else { return nil }
+                guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    value.utf8.count <= SessionWorktreeFileCopy.maximumPathBytes,
+                    !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+                else {
+                    return nil
+                }
+                items.append(value)
+                guard items.count <= SessionWorktreeFileCopy.maximumFileCount else { return nil }
+                expectsValue = false
+                skipWhitespaceAndComments(newlines: true)
+                if current == "," {
+                    advance()
+                    expectsValue = true
+                    skipWhitespaceAndComments(newlines: true)
+                    // Trailing comma before `]` is allowed by TOML 1.0.
+                    if current == "]" {
+                        expectsValue = false
+                        continue
+                    }
+                } else if current != "]" {
+                    return nil
+                }
+            }
+            if expectsValue { return nil }
+            return nil
+        }
+
+        mutating func parse() -> Configuration {
+            var setupCommand: String?
+            var copyFiles: [String]?
+            skipWhitespaceAndComments(newlines: true)
+            while current != nil {
+                guard let key = parseIdentifier() else { return .invalid }
+                skipHorizontalWhitespace()
+                guard current == "=" else { return .invalid }
+                advance()
+                skipHorizontalWhitespace()
+                switch key {
+                case "setup":
+                    guard setupCommand == nil, let command = parseBasicString(),
+                        !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        !command.unicodeScalars.contains(where: {
+                            CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\t"
+                        })
+                    else { return .invalid }
+                    setupCommand = command
+                case "copy_files":
+                    guard copyFiles == nil, let files = parseStringArray() else { return .invalid }
+                    copyFiles = files
+                default:
+                    return .invalid
+                }
+                skipHorizontalWhitespace()
+                skipComment()
+                if let ch = current {
+                    guard isNewline(ch) else { return .invalid }
+                    advance()
+                }
+                skipWhitespaceAndComments(newlines: true)
+            }
+            let files = copyFiles ?? []
+            guard setupCommand != nil || !files.isEmpty else { return .absent }
+            return .configured(Config(setupCommand: setupCommand, copyFiles: files))
+        }
     }
 }

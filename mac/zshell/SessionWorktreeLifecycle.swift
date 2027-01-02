@@ -59,11 +59,18 @@ extension TerminalManager {
         sourceDirectory: String? = nil, base: SessionWorktreeService.Base = .repositoryDefault,
         expectedHead: String? = nil, commandArguments: [String]? = nil,
         environmentPath: String? = nil, focus: Bool = true,
-        approvedSetup: SessionWorktreeSetup.Approval? = nil
+        approvedSetup: SessionWorktreeSetup.Approval? = nil,
+        approvedCopy: SessionWorktreeFileCopy.Approval? = nil,
+        onCopyReport: (@MainActor (SessionWorktreeFileCopy.ExecutionReport) -> Void)? = nil
     ) async throws -> TerminalSession {
         guard projects.contains(where: { $0 === project }), !project.isRemote else {
             throw SessionWorktreeError(message: String(localized: "Choose an open local project for the worktree session."))
         }
+        if let approvedSetup, let approvedCopy, approvedSetup.target != approvedCopy.target {
+            throw SessionWorktreeError(
+                message: String(localized: "The worktree target changed. Review the copy list and try again."))
+        }
+        let approvedTarget = approvedSetup?.target ?? approvedCopy?.target
         guard WorktreeLifecycle.creatingProjects.insert(project.id).inserted else {
             throw SessionWorktreeError(message: String(localized: "A worktree session is already being created in this project."))
         }
@@ -71,14 +78,28 @@ extension TerminalManager {
         let service = SessionWorktreeService()
         let worktree = try await service.create(
             in: sourceDirectory ?? worktreeSourceDirectory(for: project), branch: branch,
-            at: directory, base: base, expectedHead: expectedHead, approvedSetupTarget: approvedSetup?.target
+            at: directory, base: base, expectedHead: expectedHead, approvedSetupTarget: approvedTarget
         )
         var session: TerminalSession?
+        var didCopyFiles = false
         do {
             let setupLaunch: SessionWorktreeSetup.Launch?
-            if let approvedSetup {
-                let identity = try await service.validateSetupCheckout(worktree, target: approvedSetup.target)
-                setupLaunch = .init(approval: approvedSetup, worktree: worktree, directoryIdentity: identity)
+            if let approvedTarget {
+                let identity = try await service.validateSetupCheckout(worktree, target: approvedTarget)
+                if let approvedCopy {
+                    // Copy approved local ignored files before starting setup or the shell
+                    // so setup scripts and the initial prompt see them immediately.
+                    let report = try await Task.detached(priority: .userInitiated) {
+                        try SessionWorktreeFileCopy.execute(approvedCopy, into: worktree, destinationIdentity: identity)
+                    }.value
+                    didCopyFiles = report.copiedCount > 0
+                    onCopyReport?(report)
+                }
+                if let approvedSetup {
+                    setupLaunch = .init(approval: approvedSetup, worktree: worktree, directoryIdentity: identity)
+                } else {
+                    setupLaunch = nil
+                }
             } else {
                 setupLaunch = nil
             }
@@ -100,9 +121,9 @@ extension TerminalManager {
             }
             return session
         } catch {
-            // A launched setup may already have made changes, even if the
-            // shell exits before the PTY is reported as ready.
-            if approvedSetup != nil, session != nil {
+            // A launched setup or copied local files may already have modified the
+            // checkout, even if the shell fails to report ready.
+            if didCopyFiles || (approvedSetup != nil && session != nil) {
                 throw SessionWorktreeError(
                     message: String(localized: "\(error.localizedDescription) The worktree was kept at \(worktree.path)."))
             }
@@ -272,6 +293,33 @@ extension TerminalManager {
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Worktree Session")
         alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: String(localized: "OK"))
+        _ = await alert.beginSheetModal(for: host)
+    }
+
+    func showWorktreeCopyNotice(_ report: SessionWorktreeFileCopy.ExecutionReport, in window: NSWindow?) async {
+        guard report.hasIssues, let summary = report.summaryMessage(),
+            let host = AppWindowPresentation.hostWindow(relativeTo: window),
+            host.isVisible, host.attachedSheet == nil
+        else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = String(localized: "Some local files were not copied")
+        alert.informativeText = String(localized: "The worktree session is ready. Check the skipped or failed paths below.")
+        let scroll = NSTextView.scrollableTextView()
+        scroll.useThinScrollers()
+        scroll.frame = NSRect(x: 0, y: 0, width: 460, height: 120)
+        scroll.borderType = .bezelBorder
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            text.isRichText = false
+            text.baseWritingDirection = .leftToRight
+            text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            text.string = summary
+            text.setAccessibilityLabel(String(localized: "Worktree File Copy Preview"))
+            text.setAccessibilityIdentifier("worktreeCopyReport")
+        }
+        alert.accessoryView = scroll
         alert.addButton(withTitle: String(localized: "OK"))
         _ = await alert.beginSheetModal(for: host)
     }
